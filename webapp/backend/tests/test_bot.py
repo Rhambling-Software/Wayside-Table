@@ -1,0 +1,573 @@
+"""Tests for bot-authenticated endpoints (X-Bot-Key).
+
+``bot_client`` bypasses ``require_bot_auth`` via dependency override.
+Tests that validate the key itself use the real ``require_bot_auth``
+dependency with an unauthenticated client.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.app_setting import AppSetting
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.platform_link import PlatformLink, PlatformType
+from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.timeslot import TimeSlot
+from app.models.user import User
+from tests.conftest import TEST_BOT_KEY
+
+
+# ── Auth enforcement ───────────────────────────────────────────────────────────
+
+async def test_bot_endpoint_rejects_missing_key(anon_client: AsyncClient):
+    resp = await anon_client.get("/api/bot/sessions/upcoming")
+    assert resp.status_code == 422  # missing required header → validation error
+
+
+async def test_bot_endpoint_rejects_wrong_key(
+    anon_client: AsyncClient, bot_api_key_setting: str, db: AsyncSession
+):
+    # anon_client does NOT override require_bot_auth, so the real check runs
+    resp = await anon_client.get(
+        "/api/bot/sessions/upcoming",
+        headers={"X-Bot-Key": "wrong-key"},
+    )
+    assert resp.status_code == 401
+
+
+# ── Upcoming sessions ──────────────────────────────────────────────────────────
+
+async def test_bot_upcoming_sessions_empty(bot_client: AsyncClient):
+    resp = await bot_client.get("/api/bot/sessions/upcoming")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_bot_upcoming_sessions_returns_confirmed(
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign.id,
+        title="Upcoming",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=2),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/sessions/upcoming")
+    assert resp.status_code == 200
+    sessions = resp.json()
+    assert any(str(item["session_id"]) == str(s.id) for item in sessions)
+
+
+async def test_bot_upcoming_excludes_past(
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign.id,
+        title="Past",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) - timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/sessions/upcoming")
+    assert all(str(item["session_id"]) != str(s.id) for item in resp.json())
+
+
+# ── Linked users ───────────────────────────────────────────────────────────────
+
+async def test_bot_linked_users(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    discord_link: PlatformLink,
+):
+    resp = await bot_client.get(
+        f"/api/bot/campaigns/{campaign_with_player.id}/linked-users"
+    )
+    assert resp.status_code == 200
+    users = resp.json()
+    assert any(u["discord_user_id"] == discord_link.platform_user_id for u in users)
+
+
+async def test_bot_linked_users_empty_without_links(
+    bot_client: AsyncClient, campaign: Campaign
+):
+    resp = await bot_client.get(f"/api/bot/campaigns/{campaign.id}/linked-users")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+# ── Platform link lookup ───────────────────────────────────────────────────────
+
+async def test_bot_platform_link_found(
+    bot_client: AsyncClient,
+    discord_link: PlatformLink,
+    player_user: User,
+):
+    resp = await bot_client.get(
+        f"/api/bot/platform-links/discord/{discord_link.platform_user_id}"
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert str(data["user_id"]) == str(player_user.id)
+    assert data["display_name"] == player_user.display_name
+
+
+async def test_bot_platform_link_not_found(bot_client: AsyncClient):
+    resp = await bot_client.get("/api/bot/platform-links/discord/nonexistent-uid")
+    assert resp.status_code == 404
+
+
+async def test_bot_platform_link_unknown_platform(bot_client: AsyncClient):
+    resp = await bot_client.get("/api/bot/platform-links/telegram/uid")
+    assert resp.status_code == 400
+
+
+# ── Bot vote submission ────────────────────────────────────────────────────────
+
+async def test_bot_submit_vote(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    from sqlalchemy import select
+    slot = await db.scalar(
+        select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
+    )
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "yes"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["detail"] == "Vote recorded"
+
+
+async def test_bot_submit_vote_unlinked_user(
+    bot_client: AsyncClient, vote_session: Session, db: AsyncSession
+):
+    from sqlalchemy import select
+    slot = await db.scalar(
+        select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
+    )
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": "ghost-user", "availability": "yes"},
+    )
+    assert resp.status_code == 404
+
+
+async def test_bot_submit_vote_invalid_availability(
+    bot_client: AsyncClient,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    from sqlalchemy import select
+    slot = await db.scalar(
+        select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
+    )
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "definitely"},
+    )
+    assert resp.status_code == 400
+
+
+# ── Bot attendance ─────────────────────────────────────────────────────────────
+
+async def test_bot_set_attendance(
+    bot_client: AsyncClient,
+    confirmed_session: Session,
+    discord_link: PlatformLink,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    # confirmed_session belongs to `campaign`, not `campaign_with_player`
+    # Create a confirmed session on campaign_with_player so the discord-linked player is a member
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Attend",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{s.id}/attendance/{discord_link.platform_user_id}",
+        json={"attended": True},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["detail"] == "Attendance recorded"
+
+
+async def test_bot_set_attendance_unlinked_user(
+    bot_client: AsyncClient, confirmed_session: Session
+):
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{confirmed_session.id}/attendance/ghost-uid",
+        json={"attended": True},
+    )
+    assert resp.status_code == 404
+
+
+# ── Session timeslots (bot) ────────────────────────────────────────────────────
+
+async def test_bot_session_timeslots(
+    bot_client: AsyncClient, vote_session: Session
+):
+    resp = await bot_client.get(f"/api/bot/sessions/{vote_session.id}/timeslots")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["session_id"] == str(vote_session.id)
+    assert len(data["slots"]) == 2
+    for slot in data["slots"]:
+        assert slot["vote_counts"]["yes"] == 0
+
+
+async def test_bot_session_timeslots_not_found(bot_client: AsyncClient):
+    resp = await bot_client.get(f"/api/bot/sessions/{uuid.uuid4()}/timeslots")
+    assert resp.status_code == 404
+
+
+# ── Guild endpoints ────────────────────────────────────────────────────────────
+
+async def test_bot_guild_next_session_found(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    gm_user: User,
+):
+    # Create campaign with guild_id and a confirmed session
+    c = Campaign(name="Guild Campaign", guild_id="guild-abc-123")
+    db.add(c)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
+    s = Session(
+        campaign_id=c.id,
+        title="Next",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-abc-123/next-session")
+    assert resp.status_code == 200
+    assert str(resp.json()["session_id"]) == str(s.id)
+
+
+async def test_bot_guild_next_session_not_found(bot_client: AsyncClient):
+    resp = await bot_client.get("/api/bot/guilds/nonexistent-guild/next-session")
+    assert resp.status_code == 404
+
+
+async def test_bot_guild_session_history(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    gm_user: User,
+):
+    c = Campaign(name="History Campaign", guild_id="guild-hist-456")
+    db.add(c)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
+    s = Session(
+        campaign_id=c.id,
+        title="Old Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime.now(timezone.utc) - timedelta(days=7),
+        created_by=gm_user.id,
+        summary="It was a dark and stormy night.",
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-hist-456/sessions/history")
+    assert resp.status_code == 200
+    items = resp.json()
+    assert len(items) == 1
+    assert items[0]["summary"] == "It was a dark and stormy night."
+
+
+# ── Session summary ────────────────────────────────────────────────────────────
+
+async def test_bot_session_summary(
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    resp = await bot_client.get(f"/api/bot/sessions/{ready_audio_session.id}/summary")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["summary"] == "AI-generated summary."
+
+
+# ── Bot unlink Discord ─────────────────────────────────────────────────────────
+
+async def test_bot_unlink_discord(
+    bot_client: AsyncClient, discord_link: PlatformLink
+):
+    resp = await bot_client.delete(
+        f"/api/bot/platform-links/discord/{discord_link.platform_user_id}"
+    )
+    assert resp.status_code == 200
+    assert resp.json()["detail"] == "unlinked"
+
+
+async def test_bot_unlink_discord_not_found(bot_client: AsyncClient):
+    resp = await bot_client.delete("/api/bot/platform-links/discord/ghost-uid")
+    assert resp.status_code == 404
+
+
+# ── Audio upload ───────────────────────────────────────────────────────────────
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_bot_upload_audio(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+    gm_user: User,
+):
+    mock_task.delay = lambda *a, **kw: None
+    # Create a completed session so audio upload makes sense
+    s = Session(
+        campaign_id=campaign.id,
+        title="Recording Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio",
+        json={
+            "audio_file_path": "/tmp/questboard-audio-test/recording.mp3",
+            "guild_id": "g1",
+            "channel_id": "c1",
+            "duration_seconds": 3600,
+        },
+    )
+    assert resp.status_code == 202
+    assert resp.json()["detail"] == "processing queued"
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_bot_upload_audio_path_traversal_rejected(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    mock_task.delay = lambda *a, **kw: None
+    s = Session(
+        campaign_id=campaign.id,
+        title="S",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio",
+        json={
+            "audio_file_path": "/etc/passwd",
+            "guild_id": "g1",
+            "channel_id": "c1",
+        },
+    )
+    assert resp.status_code == 400
+
+
+# ── Transcript feedback ────────────────────────────────────────────────────────
+
+async def test_bot_upsert_transcript_feedback(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    ready_audio_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+    gm_user: User,
+):
+    # ready_audio_session belongs to `campaign`, not `campaign_with_player`
+    # Create a session on campaign_with_player where discord_link.player_user is a member
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Feedback Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        summary="Some summary.",
+        audio_processing_status="ready",
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{s.id}/transcript-feedback",
+        json={"discord_user_id": discord_link.platform_user_id, "rating": "accurate"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["detail"] == "feedback recorded"
+
+
+async def test_bot_transcript_feedback_invalid_rating(
+    bot_client: AsyncClient,
+    ready_audio_session: Session,
+    discord_link: PlatformLink,
+):
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{ready_audio_session.id}/transcript-feedback",
+        json={"discord_user_id": discord_link.platform_user_id, "rating": "meh"},
+    )
+    assert resp.status_code == 400
+
+
+async def test_bot_delete_transcript_feedback(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+    gm_user: User,
+):
+    from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Del Feedback",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    db.add(TranscriptFeedback(
+        session_id=s.id,
+        user_id=discord_link.user_id,
+        rating=TranscriptRating.accurate,
+    ))
+    await db.flush()
+
+    resp = await bot_client.delete(
+        f"/api/bot/sessions/{s.id}/transcript-feedback/{discord_link.platform_user_id}"
+    )
+    assert resp.status_code == 200
+
+
+async def test_bot_delete_transcript_feedback_unlinked_noop(
+    bot_client: AsyncClient,
+    ready_audio_session: Session,
+):
+    resp = await bot_client.delete(
+        f"/api/bot/sessions/{ready_audio_session.id}/transcript-feedback/ghost-uid"
+    )
+    assert resp.status_code == 200
+    assert "not linked" in resp.json()["detail"]
+
+
+# ── Bot note creation ──────────────────────────────────────────────────────────
+
+async def test_bot_create_note(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Note Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/notes",
+        json={"discord_user_id": discord_link.platform_user_id, "note": "Fought a dragon."},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["detail"] == "Note saved"
+
+
+async def test_bot_create_note_appends_to_existing(
+    bot_client: AsyncClient,
+    campaign_with_player: Campaign,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Append Note Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    await bot_client.post(
+        f"/api/bot/sessions/{s.id}/notes",
+        json={"discord_user_id": discord_link.platform_user_id, "note": "Line one."},
+    )
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/notes",
+        json={"discord_user_id": discord_link.platform_user_id, "note": "Line two."},
+    )
+    assert resp.status_code == 201
+
+    from sqlalchemy import select
+    from app.models.session_note import SessionNote
+    note = await db.scalar(
+        select(SessionNote).where(
+            SessionNote.session_id == s.id,
+            SessionNote.user_id == discord_link.user_id,
+        )
+    )
+    assert "Line one." in note.content
+    assert "Line two." in note.content
+
+
+# ── Bot settings ───────────────────────────────────────────────────────────────
+
+async def test_bot_get_settings_no_config(bot_client: AsyncClient):
+    resp = await bot_client.get("/api/bot/settings")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["whisper_endpoint_url"] is None
+    assert data["llm_endpoint_url"] is None

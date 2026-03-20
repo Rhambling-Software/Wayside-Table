@@ -1,0 +1,402 @@
+"""Tests for session lifecycle, notes, attendance, and audio pipeline."""
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign
+from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.timeslot import TimeSlot
+from app.models.user import User
+
+
+# ── Create session ─────────────────────────────────────────────────────────────
+
+@patch("app.tasks.reminder_tasks.send_session_proposed")
+async def test_create_vote_session(mock_task, gm_client: AsyncClient, campaign: Campaign):
+    mock_task.delay = lambda *a, **kw: None
+    future = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
+    future2 = (datetime.now(timezone.utc) + timedelta(days=8)).isoformat()
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/sessions",
+        json={
+            "title": "Session One",
+            "scheduling_mode": "vote",
+            "proposed_times": [future, future2],
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["scheduling_mode"] == "vote"
+    assert data["status"] == "proposed"
+    assert len(data["time_slots"]) == 2
+
+
+@patch("app.tasks.reminder_tasks.send_session_confirmed")
+async def test_create_direct_session_auto_confirms(
+    mock_task, gm_client: AsyncClient, campaign: Campaign
+):
+    mock_task.delay = lambda *a, **kw: None
+    future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/sessions",
+        json={
+            "title": "Direct Session",
+            "scheduling_mode": "direct",
+            "proposed_times": [future],
+        },
+    )
+    assert resp.status_code == 201
+    assert resp.json()["status"] == "confirmed"
+
+
+async def test_create_session_player_forbidden(
+    player_client: AsyncClient, campaign_with_player: Campaign
+):
+    future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    resp = await player_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/sessions",
+        json={"title": "Nope", "scheduling_mode": "direct", "proposed_times": [future]},
+    )
+    assert resp.status_code == 403
+
+
+async def test_create_session_requires_auth(anon_client: AsyncClient, campaign: Campaign):
+    future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    resp = await anon_client.post(
+        f"/api/campaigns/{campaign.id}/sessions",
+        json={"title": "Nope", "scheduling_mode": "direct", "proposed_times": [future]},
+    )
+    assert resp.status_code == 401
+
+
+# ── List sessions ──────────────────────────────────────────────────────────────
+
+async def test_list_sessions(
+    gm_client: AsyncClient, campaign: Campaign, vote_session: Session
+):
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/sessions")
+    assert resp.status_code == 200
+    assert len(resp.json()) == 1
+
+
+async def test_list_sessions_non_member_forbidden(
+    player_client: AsyncClient, campaign: Campaign
+):
+    resp = await player_client.get(f"/api/campaigns/{campaign.id}/sessions")
+    assert resp.status_code == 403
+
+
+# ── Get session ────────────────────────────────────────────────────────────────
+
+async def test_get_session_gm_sees_transcript(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["transcript"] == "Full transcript text."
+    assert data["summary"] == "AI-generated summary."
+
+
+async def test_get_session_player_sees_summary_not_transcript(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    # Create a ready-audio session on campaign_with_player
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Audio Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path="/tmp/questboard-audio-test/s.mp3",
+        audio_processing_status=AudioProcessingStatus.ready,
+        summary="Summary for all.",
+        transcript="GM-only transcript.",
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await player_client.get(f"/api/sessions/{s.id}")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["summary"] == "Summary for all."
+    assert data["transcript"] is None
+
+
+async def test_get_session_non_member_forbidden(
+    player_client: AsyncClient, vote_session: Session
+):
+    resp = await player_client.get(f"/api/sessions/{vote_session.id}")
+    assert resp.status_code == 403
+
+
+# ── Confirm session ────────────────────────────────────────────────────────────
+
+@patch("app.tasks.reminder_tasks.send_session_confirmed")
+async def test_confirm_vote_session(
+    mock_task,
+    gm_client: AsyncClient,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    mock_task.delay = lambda *a, **kw: None
+
+    # Fetch the first slot id
+    from sqlalchemy import select
+    slot = await db.scalar(
+        select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
+    )
+
+    resp = await gm_client.post(
+        f"/api/sessions/{vote_session.id}/confirm",
+        json={"time_slot_id": str(slot.id)},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "confirmed"
+
+
+@patch("app.tasks.reminder_tasks.send_session_cancelled")
+async def test_cancel_confirmed_session(
+    mock_task,
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    mock_task.delay = lambda *a, **kw: None
+    resp = await gm_client.delete(f"/api/sessions/{confirmed_session.id}")
+    assert resp.status_code == 204
+
+
+async def test_confirm_session_player_forbidden(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="S",
+        scheduling_mode=SchedulingMode.vote,
+        status=SessionStatus.proposed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    slot = TimeSlot(session_id=s.id, proposed_time=datetime.now(timezone.utc) + timedelta(days=7))
+    db.add(slot)
+    await db.flush()
+
+    resp = await player_client.post(
+        f"/api/sessions/{s.id}/confirm",
+        json={"time_slot_id": str(slot.id)},
+    )
+    assert resp.status_code == 403
+
+
+# ── Session notes ──────────────────────────────────────────────────────────────
+
+async def test_upsert_private_note(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+):
+    resp = await gm_client.put(
+        f"/api/sessions/{vote_session.id}/my-note",
+        json={"content": "My private note.", "visibility": "private"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["content"] == "My private note."
+    assert data["visibility"] == "private"
+
+
+async def test_gm_can_create_public_note(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+):
+    resp = await gm_client.put(
+        f"/api/sessions/{vote_session.id}/my-note",
+        json={"content": "Public GM note.", "visibility": "public"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["visibility"] == "public"
+
+
+async def test_player_public_note_silently_becomes_private(
+    player_client: AsyncClient,
+    db: AsyncSession,
+    campaign_with_player: Campaign,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Notes Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.proposed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await player_client.put(
+        f"/api/sessions/{s.id}/my-note",
+        json={"content": "Trying public.", "visibility": "public"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["visibility"] == "private"
+
+
+async def test_get_my_notes(
+    gm_client: AsyncClient, campaign: Campaign, vote_session: Session
+):
+    await gm_client.put(
+        f"/api/sessions/{vote_session.id}/my-note",
+        json={"content": "Note A.", "visibility": "private"},
+    )
+    resp = await gm_client.get(f"/api/sessions/{vote_session.id}/my-notes")
+    assert resp.status_code == 200
+    notes = resp.json()
+    assert any(n["content"] == "Note A." for n in notes)
+
+
+# ── Attendance ─────────────────────────────────────────────────────────────────
+
+async def test_set_and_get_attendance(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    player_user: User,
+):
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Attendance Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await gm_client.put(
+        f"/api/sessions/{s.id}/attendance/{player_user.id}",
+        json={"attended": True},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["attended"] is True
+
+    get_resp = await gm_client.get(f"/api/sessions/{s.id}/attendance")
+    assert get_resp.status_code == 200
+    records = get_resp.json()
+    attended = [r for r in records if str(r["user_id"]) == str(player_user.id)]
+    assert attended[0]["attended"] is True
+
+
+async def test_set_attendance_non_member_rejected(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    player_user: User,
+    vote_session: Session,
+):
+    # player_user is NOT in campaign (only gm_user is)
+    resp = await gm_client.put(
+        f"/api/sessions/{vote_session.id}/attendance/{player_user.id}",
+        json={"attended": True},
+    )
+    assert resp.status_code == 404
+
+
+# ── Audio pipeline — approve ───────────────────────────────────────────────────
+
+async def test_approve_audio(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/approve")
+    assert resp.status_code == 200
+
+
+async def test_approve_audio_wrong_status_rejected(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    failed_audio_session: Session,
+):
+    resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/approve")
+    assert resp.status_code == 409
+
+
+async def test_approve_audio_player_forbidden(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign_with_player.id,
+        title="Audio S",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path="/tmp/questboard-audio-test/s.mp3",
+        audio_processing_status=AudioProcessingStatus.ready,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await player_client.post(f"/api/sessions/{s.id}/audio/approve")
+    assert resp.status_code == 403
+
+
+# ── Audio pipeline — retry ─────────────────────────────────────────────────────
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_retry_failed_audio(
+    mock_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    failed_audio_session: Session,
+):
+    mock_task.delay = lambda *a, **kw: None
+    resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/retry")
+    assert resp.status_code == 202
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_retry_non_failed_audio_rejected(
+    mock_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    mock_task.delay = lambda *a, **kw: None
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/retry")
+    assert resp.status_code == 409
+
+
+# ── ICS download ───────────────────────────────────────────────────────────────
+
+async def test_download_ics_confirmed_session(
+    gm_client: AsyncClient, confirmed_session: Session
+):
+    resp = await gm_client.get(f"/api/sessions/{confirmed_session.id}/calendar.ics")
+    assert resp.status_code == 200
+    assert "text/calendar" in resp.headers["content-type"]
+    assert "BEGIN:VCALENDAR" in resp.text
+
+
+async def test_download_ics_proposed_session_rejected(
+    gm_client: AsyncClient, vote_session: Session
+):
+    resp = await gm_client.get(f"/api/sessions/{vote_session.id}/calendar.ics")
+    assert resp.status_code == 400

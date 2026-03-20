@@ -1,0 +1,344 @@
+"""Tests for admin-only endpoints (users, settings, recordings)."""
+
+import uuid
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.app_setting import AppSetting
+from app.models.campaign import Campaign
+from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.user import User
+from app.services import settings_service
+
+
+# ── Auth enforcement ───────────────────────────────────────────────────────────
+
+async def test_admin_users_requires_admin(gm_client: AsyncClient):
+    resp = await gm_client.get("/api/admin/users")
+    assert resp.status_code == 403
+
+
+async def test_admin_users_requires_auth(anon_client: AsyncClient):
+    resp = await anon_client.get("/api/admin/users")
+    assert resp.status_code == 401
+
+
+# ── User management ────────────────────────────────────────────────────────────
+
+async def test_admin_list_users(admin_client: AsyncClient, gm_user: User):
+    resp = await admin_client.get("/api/admin/users")
+    assert resp.status_code == 200
+    users = resp.json()
+    assert any(u["id"] == str(gm_user.id) for u in users)
+
+
+async def test_admin_set_admin_status(
+    admin_client: AsyncClient, gm_user: User, admin_user: User
+):
+    resp = await admin_client.patch(
+        f"/api/admin/users/{gm_user.id}/admin",
+        params={"is_admin": True},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["is_admin"] is True
+
+
+async def test_admin_set_admin_user_not_found(admin_client: AsyncClient):
+    resp = await admin_client.patch(
+        f"/api/admin/users/{uuid.uuid4()}/admin",
+        params={"is_admin": True},
+    )
+    assert resp.status_code == 404
+
+
+async def test_admin_get_user_detail(
+    admin_client: AsyncClient, gm_user: User
+):
+    resp = await admin_client.get(f"/api/admin/users/{gm_user.id}/details")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["user"]["id"] == str(gm_user.id)
+    assert "campaigns" in data
+
+
+async def test_admin_get_user_detail_not_found(admin_client: AsyncClient):
+    resp = await admin_client.get(f"/api/admin/users/{uuid.uuid4()}/details")
+    assert resp.status_code == 404
+
+
+# ── Notification settings ──────────────────────────────────────────────────────
+
+async def test_admin_get_notification_settings_defaults(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/settings/notifications")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "smtp" in data
+    assert data["smtp"]["configured"] is False
+
+
+async def test_admin_set_notification_settings(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/settings/notifications",
+        json={
+            "smtp": {
+                "host": "smtp.example.com",
+                "port": 587,
+                "username": "user@example.com",
+                "password": "secret",
+                "from_address": "noreply@example.com",
+                "use_tls": True,
+            }
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["smtp"]["host"] == "smtp.example.com"
+    assert data["smtp"]["configured"] is True
+
+
+async def test_admin_notification_settings_non_admin_forbidden(gm_client: AsyncClient):
+    resp = await gm_client.get("/api/admin/settings/notifications")
+    assert resp.status_code == 403
+
+
+# ── Bot settings ───────────────────────────────────────────────────────────────
+
+async def test_admin_get_bot_settings(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/settings/bot")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "bot_token_configured" in data
+    assert "api_key_configured" in data
+
+
+async def test_admin_set_bot_url(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"bot_url": "http://bot:8080"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["bot_url"] == "http://bot:8080"
+
+
+async def test_admin_regenerate_bot_api_key(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    resp = await admin_client.post("/api/admin/settings/bot/regenerate-key")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert "api_key" in data
+    assert len(data["api_key"]) == 64  # secrets.token_hex(32) = 64 hex chars
+
+
+async def test_admin_bot_ping_no_url_configured(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/settings/bot/ping")
+    assert resp.status_code == 200
+    assert resp.json()["reachable"] is False
+
+
+async def test_admin_bot_ping_with_url(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
+    await db.flush()
+
+    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
+        mock_response = AsyncMock()
+        mock_response.status_code = 200
+        mock_get.return_value = mock_response
+
+        resp = await admin_client.get("/api/admin/settings/bot/ping")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["reachable"] is True
+
+
+async def test_admin_bot_ping_connect_error(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    import httpx
+    db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
+    await db.flush()
+
+    with patch("httpx.AsyncClient.get", side_effect=httpx.ConnectError("refused")):
+        resp = await admin_client.get("/api/admin/settings/bot/ping")
+
+    assert resp.status_code == 200
+    assert resp.json()["reachable"] is False
+    assert "Connection refused" in resp.json()["error"]
+
+
+# ── Test notify ────────────────────────────────────────────────────────────────
+
+async def test_admin_test_notify_no_bot_url(admin_client: AsyncClient):
+    resp = await admin_client.post(
+        "/api/admin/settings/bot/test-notify",
+        json={"guild_id": "g1", "channel_id": "c1"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is False
+    assert "No bot URL" in resp.json()["error"]
+
+
+async def test_admin_test_notify_bot_success(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    import httpx
+    db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
+    await db.flush()
+
+    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
+        mock_response = AsyncMock()
+        mock_response.status_code = 200
+        mock_post.return_value = mock_response
+
+        resp = await admin_client.post(
+            "/api/admin/settings/bot/test-notify",
+            json={"guild_id": "g1", "channel_id": "c1"},
+        )
+
+    assert resp.status_code == 200
+    assert resp.json()["ok"] is True
+
+
+async def test_admin_test_notify_non_admin_forbidden(gm_client: AsyncClient):
+    resp = await gm_client.post(
+        "/api/admin/settings/bot/test-notify",
+        json={"guild_id": "g1", "channel_id": "c1"},
+    )
+    assert resp.status_code == 403
+
+
+# ── Test email ─────────────────────────────────────────────────────────────────
+
+async def test_admin_send_test_email_no_smtp(admin_client: AsyncClient):
+    resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 400
+
+
+async def test_admin_send_test_email_no_email_address(
+    admin_client: AsyncClient, db: AsyncSession, admin_user: User
+):
+    admin_user.email = None
+    await db.flush()
+
+    db.add(AppSetting(
+        key=settings_service.KEY_SMTP,
+        value={"host": "smtp.example.com", "port": 587,
+               "username": "", "password": "", "from_address": "", "use_tls": True},
+    ))
+    await db.flush()
+
+    resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 400
+
+
+@patch("app.tasks.reminder_tasks.send_test_email")
+async def test_admin_send_test_email_success(
+    mock_task, admin_client: AsyncClient, db: AsyncSession
+):
+    mock_task.delay = lambda *a, **kw: None
+    db.add(AppSetting(
+        key=settings_service.KEY_SMTP,
+        value={"host": "smtp.example.com", "port": 587,
+               "username": "", "password": "", "from_address": "", "use_tls": True},
+    ))
+    await db.flush()
+
+    resp = await admin_client.post("/api/admin/settings/notifications/test-email")
+    assert resp.status_code == 202
+
+
+# ── Recordings ─────────────────────────────────────────────────────────────────
+
+async def test_admin_list_recordings_empty(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/recordings")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_admin_list_recordings(
+    admin_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    resp = await admin_client.get("/api/admin/recordings")
+    assert resp.status_code == 200
+    recordings = resp.json()
+    assert any(r["session_id"] == str(ready_audio_session.id) for r in recordings)
+
+
+async def test_admin_restore_audio(
+    admin_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    s = Session(
+        campaign_id=campaign.id,
+        title="Trashed",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path="/tmp/questboard-audio-test/t.mp3",
+        audio_processing_status=AudioProcessingStatus.trashed,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await admin_client.post(f"/api/admin/sessions/{s.id}/audio/restore")
+    assert resp.status_code == 200
+
+
+async def test_admin_restore_audio_wrong_status(
+    admin_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    resp = await admin_client.post(
+        f"/api/admin/sessions/{ready_audio_session.id}/audio/restore"
+    )
+    assert resp.status_code == 409
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_admin_retry_audio(
+    mock_task,
+    admin_client: AsyncClient,
+    campaign: Campaign,
+    failed_audio_session: Session,
+):
+    mock_task.delay = lambda *a, **kw: None
+    resp = await admin_client.post(
+        f"/api/admin/sessions/{failed_audio_session.id}/audio/retry"
+    )
+    assert resp.status_code == 202
+
+
+# ── Audio retention setting ────────────────────────────────────────────────────
+
+async def test_admin_get_audio_retention_default(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/settings/audio-retention")
+    assert resp.status_code == 200
+    assert resp.json()["audio_trash_retention_days"] == 7  # default
+
+
+async def test_admin_set_audio_retention(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/settings/audio-retention",
+        json={"audio_trash_retention_days": 14},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["audio_trash_retention_days"] == 14
+
+
+async def test_admin_set_audio_retention_non_admin_forbidden(gm_client: AsyncClient):
+    resp = await gm_client.put(
+        "/api/admin/settings/audio-retention",
+        json={"audio_trash_retention_days": 14},
+    )
+    assert resp.status_code == 403

@@ -1,0 +1,355 @@
+"""pytest configuration and shared fixtures for the Quest Board backend test suite.
+
+Database strategy
+-----------------
+A real PostgreSQL database is used (asyncpg cannot target SQLite).  The URL
+defaults to ``postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test``
+and can be overridden via the ``TEST_DATABASE_URL`` environment variable.
+
+Tables are created once per session via ``Base.metadata.create_all()`` and
+dropped on teardown.  Each individual test receives an ``AsyncSession`` whose
+underlying connection has an open transaction; ``session.commit`` is replaced
+by ``session.flush`` so that data is visible within the test but never actually
+committed to the database.  The connection is rolled back after every test.
+
+Auth strategy
+-------------
+- ``get_current_user`` is overridden per client fixture to return a specific
+  ``User`` ORM object directly — no cookies or Redis involved.
+- ``require_bot_auth`` is overridden to a no-op in the ``bot_client`` fixture.
+- ``get_db`` is always overridden to yield the per-test transactional session.
+
+External services (Celery, Redis, outbound httpx) are mocked per test using
+``unittest.mock.patch``.
+"""
+
+import os
+
+# ── Environment vars must be set before any app module is imported ─────────────
+os.environ.setdefault("SECRET_KEY", "test-secret-key-at-least-32-chars!!")
+os.environ.setdefault(
+    "DATABASE_URL",
+    os.environ.get(
+        "TEST_DATABASE_URL",
+        "postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test",
+    ),
+)
+os.environ.setdefault("DATABASE_MIGRATE_URL", os.environ["DATABASE_URL"])
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
+os.environ.setdefault("OIDC_DISCOVERY_URL", "http://localhost/oidc/.well-known/openid-configuration")
+os.environ.setdefault("OIDC_CLIENT_ID", "test-client-id")
+os.environ.setdefault("OIDC_CLIENT_SECRET", "test-client-secret")
+os.environ.setdefault("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback")
+os.environ.setdefault("AUDIO_TEMP_DIR", "/tmp/questboard-audio-test")
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+# Clear the settings LRU cache so our env vars are picked up
+from app.config import get_settings
+get_settings.cache_clear()
+
+import app.models  # registers all ORM models with Base before create_all
+from app.database import Base, get_db
+from app.main import app
+from app.auth.dependencies import get_current_user, require_bot_auth
+from app.models.app_setting import AppSetting
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.platform_link import PlatformLink, PlatformType
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
+from app.models.timeslot import TimeSlot
+from app.models.user import User
+
+# ── Constants ──────────────────────────────────────────────────────────────────
+
+TEST_DATABASE_URL = os.environ["DATABASE_URL"]
+TEST_BOT_KEY = "test-bot-api-key-hex32chars0000"
+
+
+# ── Session-scoped engine + schema ────────────────────────────────────────────
+
+@pytest_asyncio.fixture(scope="session")
+async def engine():
+    """Create all tables once for the test session; drop them on teardown."""
+    _engine = create_async_engine(TEST_DATABASE_URL, echo=False)
+    async with _engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield _engine
+    async with _engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await _engine.dispose()
+
+
+# ── Per-test transactional session ────────────────────────────────────────────
+
+@pytest_asyncio.fixture
+async def db(engine):
+    """Yield an AsyncSession within a rolled-back connection transaction.
+
+    ``session.commit`` is replaced with ``session.flush`` so that the code
+    under test can call ``await db.commit()`` without actually committing —
+    all changes are visible within the transaction but are rolled back when
+    the fixture tears down.
+    """
+    async with engine.connect() as conn:
+        await conn.begin()
+        session = AsyncSession(conn, expire_on_commit=False, autoflush=True)
+
+        # Prevent real commits — flush is enough to make data visible within
+        # the transaction, and conn.rollback() at teardown undoes everything.
+        session.commit = session.flush  # type: ignore[method-assign]
+
+        try:
+            yield session
+        finally:
+            await session.close()
+            await conn.rollback()
+
+
+# ── User fixtures ──────────────────────────────────────────────────────────────
+
+@pytest_asyncio.fixture
+async def gm_user(db: AsyncSession) -> User:
+    """A non-admin user who will act as GM."""
+    user = User(
+        oidc_sub=f"gm-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Test GM",
+        email="gm@test.example",
+        is_admin=False,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+@pytest_asyncio.fixture
+async def player_user(db: AsyncSession) -> User:
+    """A non-admin player user."""
+    user = User(
+        oidc_sub=f"player-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Test Player",
+        email="player@test.example",
+        is_admin=False,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+@pytest_asyncio.fixture
+async def admin_user(db: AsyncSession) -> User:
+    """A site admin user."""
+    user = User(
+        oidc_sub=f"admin-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Test Admin",
+        email="admin@test.example",
+        is_admin=True,
+    )
+    db.add(user)
+    await db.flush()
+    return user
+
+
+# ── HTTP client fixtures ───────────────────────────────────────────────────────
+
+def _build_overrides(db_session: AsyncSession, auth_user=None, bot_auth=False):
+    """Return a dependency_overrides dict for the given context."""
+
+    async def _get_db():
+        yield db_session
+
+    overrides = {get_db: _get_db}
+
+    if auth_user is not None:
+        _u = auth_user
+
+        async def _get_user():
+            return _u
+
+        overrides[get_current_user] = _get_user
+
+    if bot_auth:
+        async def _bot_auth():
+            return None
+
+        overrides[require_bot_auth] = _bot_auth
+
+    return overrides
+
+
+@pytest_asyncio.fixture
+async def gm_client(db: AsyncSession, gm_user: User):
+    """AsyncClient authenticated as the GM user."""
+    app.dependency_overrides.update(_build_overrides(db, auth_user=gm_user))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def player_client(db: AsyncSession, player_user: User):
+    """AsyncClient authenticated as the player user."""
+    app.dependency_overrides.update(_build_overrides(db, auth_user=player_user))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def admin_client(db: AsyncSession, admin_user: User):
+    """AsyncClient authenticated as the admin user."""
+    app.dependency_overrides.update(_build_overrides(db, auth_user=admin_user))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def bot_client(db: AsyncSession):
+    """AsyncClient with bot auth bypassed."""
+    app.dependency_overrides.update(_build_overrides(db, bot_auth=True))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def anon_client(db: AsyncSession):
+    """AsyncClient with no auth (get_db overridden only)."""
+    app.dependency_overrides.update(_build_overrides(db))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        yield client
+    app.dependency_overrides.clear()
+
+
+# ── Campaign / session fixtures ────────────────────────────────────────────────
+
+@pytest_asyncio.fixture
+async def campaign(db: AsyncSession, gm_user: User) -> Campaign:
+    """A campaign with gm_user as GM."""
+    c = Campaign(name="Test Campaign", game_system="D&D 5e")
+    db.add(c)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
+    await db.flush()
+    return c
+
+
+@pytest_asyncio.fixture
+async def campaign_with_player(db: AsyncSession, campaign: Campaign, player_user: User) -> Campaign:
+    """Same campaign as `campaign`, but player_user is also a member."""
+    db.add(CampaignMember(campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player))
+    await db.flush()
+    return campaign
+
+
+@pytest_asyncio.fixture
+async def vote_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
+    """A vote-mode session in proposed state with two time slots."""
+    s = Session(
+        campaign_id=campaign.id,
+        title="Vote Session",
+        scheduling_mode=SchedulingMode.vote,
+        status=SessionStatus.proposed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    now = datetime.now(timezone.utc)
+    db.add(TimeSlot(session_id=s.id, proposed_time=now + timedelta(days=7)))
+    db.add(TimeSlot(session_id=s.id, proposed_time=now + timedelta(days=8)))
+    await db.flush()
+    return s
+
+
+@pytest_asyncio.fixture
+async def confirmed_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
+    """A direct-mode session already in confirmed state."""
+    s = Session(
+        campaign_id=campaign.id,
+        title="Confirmed Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=3),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+@pytest_asyncio.fixture
+async def ready_audio_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
+    """A session with audio in 'ready' state (transcript processed, awaiting GM approval)."""
+    s = Session(
+        campaign_id=campaign.id,
+        title="Audio Ready Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path="/tmp/questboard-audio-test/session.mp3",
+        audio_processing_status=AudioProcessingStatus.ready,
+        summary="AI-generated summary.",
+        transcript="Full transcript text.",
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+@pytest_asyncio.fixture
+async def failed_audio_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
+    """A session with audio in 'failed' state."""
+    s = Session(
+        campaign_id=campaign.id,
+        title="Failed Audio Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path="/tmp/questboard-audio-test/session.mp3",
+        audio_processing_status=AudioProcessingStatus.failed,
+        audio_processing_error="Whisper endpoint unreachable",
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+# ── Linked Discord user fixture ────────────────────────────────────────────────
+
+@pytest_asyncio.fixture
+async def discord_link(db: AsyncSession, player_user: User) -> PlatformLink:
+    """A Discord platform link for player_user."""
+    link = PlatformLink(
+        user_id=player_user.id,
+        platform=PlatformType.discord,
+        platform_user_id="discord-uid-12345",
+    )
+    db.add(link)
+    await db.flush()
+    return link
+
+
+# ── Bot API key fixture ────────────────────────────────────────────────────────
+
+@pytest_asyncio.fixture
+async def bot_api_key_setting(db: AsyncSession) -> str:
+    """Store TEST_BOT_KEY in app_settings and return the key string."""
+    setting = AppSetting(key="bot_api_key", value={"key": TEST_BOT_KEY})
+    db.add(setting)
+    await db.flush()
+    return TEST_BOT_KEY

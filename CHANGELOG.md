@@ -76,6 +76,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `transcriptrating` enums; adds 5 columns to `sessions`; creates `transcript_feedback`
   table
 
+### Backend test suite
+
+- **`webapp/backend/tests/`** — first comprehensive pytest suite for the backend;
+  ~110 tests covering all routers, auth/authz enforcement, session lifecycle,
+  voting, bot endpoints, admin panel, and user/platform-link management
+- **`pytest.ini`** — `asyncio_mode = auto`, `testpaths = tests`
+- **`conftest.py`** — session-scoped PostgreSQL engine (`Base.metadata.create_all`),
+  per-test transactional rollback (`session.commit → flush`), client fixtures for
+  GM / player / admin / bot / anon personas; Celery tasks and outbound httpx calls
+  are mocked per test with `unittest.mock.patch`
+- Tests run against a real PostgreSQL database (configured via `TEST_DATABASE_URL`)
+  to avoid the mock/prod divergence that bit us on previous projects
+
 ### Discord test notification
 
 - **[webapp] `POST /api/admin/settings/bot/test-notify`** — new admin endpoint
