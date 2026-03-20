@@ -56,11 +56,6 @@ class BotAttendanceRequest(BaseModel):
     attended: bool
 
 
-class TranscriptRequest(BaseModel):
-    recording_url: str | None = None
-    transcript: str
-    summary: str
-
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
@@ -202,34 +197,7 @@ async def bot_set_attendance(
     return {"detail": "Attendance recorded"}
 
 
-@router.post("/bot/sessions/{session_id}/transcript")
-async def bot_post_transcript(
-    session_id: uuid.UUID,
-    data: TranscriptRequest,
-    _: None = Depends(require_bot_auth),
-    db: AsyncSession = Depends(get_db),
-) -> dict:
-    """Upload a transcript and summary for a session."""
-    session = await db.get(Session, session_id)
-    if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
-
-    if data.recording_url is not None:
-        session.recording_url = data.recording_url
-    session.transcript = data.transcript
-    session.summary = data.summary
-    session.transcript_updated_at = datetime.now(timezone.utc)
-
-    await db.commit()
-
-    # Fire recap email task for opted-in attendees (no-op if SMTP or opt-ins not configured)
-    from app.tasks.reminder_tasks import send_recap_email
-    send_recap_email.delay(str(session_id))
-
-    return {"detail": "Transcript saved"}
-
-
-# ── New endpoints for bot ↔ Questboard integration ────────────────────────────
+# ── Bot ↔ Questboard integration endpoints ────────────────────────────────────
 
 class VoteCounts(BaseModel):
     yes: int = 0
