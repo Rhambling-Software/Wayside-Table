@@ -1,0 +1,125 @@
+"""Tests for the aiohttp HTTP server in main.py — /health and /notify endpoints."""
+
+from unittest.mock import MagicMock
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from questboard_bot.main import _build_web_app
+
+
+# ── Fixtures ──────────────────────────────────────────────────────────────────
+
+
+BOT_API_KEY = "test-bot-key-abcdef1234567890"
+
+
+@pytest.fixture
+def mock_bot():
+    b = MagicMock()
+    b.settings = MagicMock()
+    b.settings.bot_api_key = BOT_API_KEY
+    b.dispatch = MagicMock()
+    return b
+
+
+@pytest.fixture
+async def client(mock_bot):
+    app = await _build_web_app(mock_bot)
+    async with TestClient(TestServer(app)) as c:
+        yield c
+
+
+# ── GET /health ───────────────────────────────────────────────────────────────
+
+
+async def test_health_returns_ok(client):
+    resp = await client.get("/health")
+    assert resp.status == 200
+    data = await resp.json()
+    assert data == {"status": "ok"}
+
+
+# ── POST /notify — authentication ─────────────────────────────────────────────
+
+
+async def test_notify_no_key_returns_401(client):
+    resp = await client.post("/notify", json={"event_type": "test"})
+    assert resp.status == 401
+
+
+async def test_notify_empty_key_returns_401(client):
+    resp = await client.post(
+        "/notify",
+        json={"event_type": "test"},
+        headers={"X-Bot-Key": ""},
+    )
+    assert resp.status == 401
+
+
+async def test_notify_wrong_key_returns_401(client):
+    resp = await client.post(
+        "/notify",
+        json={"event_type": "test"},
+        headers={"X-Bot-Key": "definitely-wrong-key"},
+    )
+    assert resp.status == 401
+
+
+async def test_notify_missing_key_when_bot_key_empty(mock_bot):
+    """If bot_api_key is empty/falsy, all requests are rejected."""
+    mock_bot.settings.bot_api_key = ""
+    app = await _build_web_app(mock_bot)
+    async with TestClient(TestServer(app)) as c:
+        resp = await c.post(
+            "/notify",
+            json={"event_type": "test"},
+            headers={"X-Bot-Key": ""},
+        )
+    assert resp.status == 401
+
+
+# ── POST /notify — valid key dispatches event ─────────────────────────────────
+
+
+async def test_notify_valid_key_returns_ok(client, mock_bot):
+    payload = {"event_type": "test", "channel_id": "123456789", "session_id": "s1"}
+    resp = await client.post(
+        "/notify",
+        json=payload,
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+    assert resp.status == 200
+    data = await resp.json()
+    assert data["detail"] == "ok"
+
+
+async def test_notify_valid_key_dispatches_bot_notify_event(client, mock_bot):
+    payload = {
+        "event_type": "session_confirmed",
+        "session_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "channel_id": "999888777",
+        "guild_id": "111222333",
+        "extra": {"title": "Test Session"},
+    }
+    await client.post(
+        "/notify",
+        json=payload,
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+    mock_bot.dispatch.assert_called_once_with("bot_notify", payload)
+
+
+# ── POST /notify — invalid JSON ───────────────────────────────────────────────
+
+
+async def test_notify_invalid_json_returns_400(client):
+    resp = await client.post(
+        "/notify",
+        data="not json at all",
+        headers={
+            "X-Bot-Key": BOT_API_KEY,
+            "Content-Type": "application/json",
+        },
+    )
+    assert resp.status == 400

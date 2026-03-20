@@ -76,6 +76,37 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `transcriptrating` enums; adds 5 columns to `sessions`; creates `transcript_feedback`
   table
 
+### Bot test suite
+
+- **`bot/tests/`** — comprehensive pytest suite for the Discord bot; ~85 tests
+  covering all cogs, the HTTP server, the API client, and the audio mixer
+- **`bot/pytest.ini`** — `asyncio_mode = auto`, `testpaths = tests`
+- **`bot/tests/conftest.py`** — shared mock fixtures for bot, settings, API
+  client, Discord channel/message/interaction, and common response objects;
+  all tests are pure unit tests with no Discord gateway or real HTTP connections
+- **`test_api_client.py`** — QuestBoardClient HTTP calls, response parsing, and
+  404→None handling for `get_platform_link`, `get_next_session`,
+  `delete_platform_link`; context manager and `close()` lifecycle
+- **`test_notifications.py`** — `on_bot_notify` dispatch, all event handlers
+  (`session_proposed`, `session_confirmed`, `session_reminder`,
+  `session_cancelled`, `session_completed`, `session_summarised`, `vote_update`,
+  `test`), message-mapping storage/retrieval (in-memory), `_reminder_label`
+- **`test_voting.py`** — bot-own-reaction filtering, untracked message pass-through,
+  unlinked-user DM prompt, voting/attendance/transcript_feedback routing,
+  legacy mapping backwards-compatibility, reaction add/remove listener delegation
+- **`test_sessions_cog.py`** — `/next`, `/recap`, `/note`, `/ask` happy paths,
+  invalid UUID handling, unlinked user guard, API error fallbacks
+- **`test_linking.py`** — `/link` token registration, DM send, DM-forbidden
+  fallback, polling task creation/cancellation, `/unlink` success and not-linked
+- **`test_recording.py`** — `/record start` guards (no guild, already active,
+  invalid UUID, not in voice), start success, `/record stop`, `_process` pipeline
+  (no audio, success, API error, WAV cleanup), `_auto_stop`
+- **`test_audio.py`** — `mix_to_mp3` single/multi-file FFmpeg command
+  construction, empty input, FFmpeg not found, non-zero exit
+- **`test_http_server.py`** — `GET /health`, `POST /notify` auth enforcement
+  (no key, empty key, wrong key, empty stored key), valid key dispatches event,
+  invalid JSON returns 400
+
 ### Backend test suite
 
 - **`webapp/backend/tests/`** — first comprehensive pytest suite for the backend;

@@ -1,0 +1,318 @@
+"""Tests for QuestBoardClient — HTTP calls, response parsing, 404 handling."""
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+
+from questboard_bot.api_client import (
+    BotSettingsResponse,
+    LinkStatusResponse,
+    NextSessionResponse,
+    PlatformLinkResponse,
+    QuestBoardClient,
+    SessionSummaryResponse,
+    SessionTimeslotsResponse,
+    UpcomingSession,
+    LinkedUser,
+)
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+
+def _mock_resp(status_code: int, json_data=None):
+    """Return a mock httpx response."""
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.json = MagicMock(return_value=json_data or {})
+    resp.raise_for_status = MagicMock()
+    return resp
+
+
+@pytest.fixture
+def http():
+    """Mock httpx.AsyncClient attached to the QuestBoardClient."""
+    return AsyncMock()
+
+
+@pytest.fixture
+def client(http):
+    c = QuestBoardClient("https://questboard.example.com", "test-key")
+    c._http = http
+    return c
+
+
+SESSION_UUID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+CAMPAIGN_UUID = uuid.UUID("11111111-2222-3333-4444-555555555555")
+SLOT_UUID = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
+NOW = datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc).isoformat()
+
+
+# ── get_upcoming_sessions ─────────────────────────────────────────────────────
+
+
+async def test_get_upcoming_sessions_empty(client, http):
+    http.get.return_value = _mock_resp(200, [])
+    result = await client.get_upcoming_sessions()
+    http.get.assert_called_once_with("/api/bot/sessions/upcoming")
+    assert result == []
+
+
+async def test_get_upcoming_sessions_parses_items(client, http):
+    http.get.return_value = _mock_resp(200, [
+        {
+            "session_id": str(SESSION_UUID),
+            "campaign_id": str(CAMPAIGN_UUID),
+            "campaign_name": "My Campaign",
+            "title": "Session 1",
+            "confirmed_time": NOW,
+            "webhook_url": None,
+        }
+    ])
+    result = await client.get_upcoming_sessions()
+    assert len(result) == 1
+    assert isinstance(result[0], UpcomingSession)
+    assert result[0].session_id == SESSION_UUID
+    assert result[0].campaign_name == "My Campaign"
+
+
+# ── get_linked_users ──────────────────────────────────────────────────────────
+
+
+async def test_get_linked_users(client, http):
+    http.get.return_value = _mock_resp(200, [
+        {
+            "user_id": str(SESSION_UUID),
+            "display_name": "Player One",
+            "discord_user_id": "discord-111",
+        }
+    ])
+    result = await client.get_linked_users(CAMPAIGN_UUID)
+    http.get.assert_called_once_with(
+        f"/api/bot/campaigns/{CAMPAIGN_UUID}/linked-users"
+    )
+    assert len(result) == 1
+    assert isinstance(result[0], LinkedUser)
+    assert result[0].discord_user_id == "discord-111"
+
+
+# ── put_vote ──────────────────────────────────────────────────────────────────
+
+
+async def test_put_vote(client, http):
+    http.put.return_value = _mock_resp(200, {"ok": True})
+    result = await client.put_vote(SESSION_UUID, SLOT_UUID, "discord-123", "yes")
+    http.put.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/timeslots/{SLOT_UUID}/vote",
+        json={"discord_user_id": "discord-123", "availability": "yes"},
+    )
+    assert result == {"ok": True}
+
+
+# ── put_attendance ────────────────────────────────────────────────────────────
+
+
+async def test_put_attendance(client, http):
+    http.put.return_value = _mock_resp(200, {"attended": True})
+    result = await client.put_attendance(SESSION_UUID, "discord-123", True)
+    http.put.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/attendance/discord-123",
+        json={"attended": True},
+    )
+    assert result == {"attended": True}
+
+
+# ── get_platform_link ─────────────────────────────────────────────────────────
+
+
+async def test_get_platform_link_found(client, http):
+    user_id = uuid.uuid4()
+    http.get.return_value = _mock_resp(200, {
+        "user_id": str(user_id),
+        "display_name": "Test Player",
+    })
+    result = await client.get_platform_link("discord", "discord-456")
+    assert isinstance(result, PlatformLinkResponse)
+    assert result.user_id == user_id
+    assert result.display_name == "Test Player"
+
+
+async def test_get_platform_link_not_found_returns_none(client, http):
+    http.get.return_value = _mock_resp(404)
+    result = await client.get_platform_link("discord", "discord-999")
+    assert result is None
+
+
+# ── get_link_status ───────────────────────────────────────────────────────────
+
+
+async def test_get_link_status_not_linked(client, http):
+    http.get.return_value = _mock_resp(200, {"linked": False, "user_id": None})
+    result = await client.get_link_status("some-token")
+    assert isinstance(result, LinkStatusResponse)
+    assert result.linked is False
+
+
+async def test_get_link_status_linked(client, http):
+    user_id = uuid.uuid4()
+    http.get.return_value = _mock_resp(200, {"linked": True, "user_id": str(user_id)})
+    result = await client.get_link_status("some-token")
+    assert result.linked is True
+    assert result.user_id == user_id
+
+
+# ── get_next_session ──────────────────────────────────────────────────────────
+
+
+async def test_get_next_session_found(client, http):
+    http.get.return_value = _mock_resp(200, {
+        "session_id": str(SESSION_UUID),
+        "campaign_id": str(CAMPAIGN_UUID),
+        "campaign_name": "Test Campaign",
+        "game_system": "D&D 5e",
+        "title": "Next Session",
+        "confirmed_time": NOW,
+    })
+    result = await client.get_next_session("guild-123")
+    http.get.assert_called_once_with("/api/bot/guilds/guild-123/next-session")
+    assert isinstance(result, NextSessionResponse)
+    assert result.title == "Next Session"
+
+
+async def test_get_next_session_not_found_returns_none(client, http):
+    http.get.return_value = _mock_resp(404)
+    result = await client.get_next_session("guild-999")
+    assert result is None
+
+
+# ── get_session_summary ───────────────────────────────────────────────────────
+
+
+async def test_get_session_summary(client, http):
+    http.get.return_value = _mock_resp(200, {
+        "session_id": str(SESSION_UUID),
+        "campaign_name": "Test Campaign",
+        "title": "Epic Session",
+        "confirmed_time": NOW,
+        "summary": "The party won.",
+        "session_notes": "GM notes.",
+    })
+    result = await client.get_session_summary(SESSION_UUID)
+    assert isinstance(result, SessionSummaryResponse)
+    assert result.summary == "The party won."
+
+
+# ── delete_platform_link ──────────────────────────────────────────────────────
+
+
+async def test_delete_platform_link_success(client, http):
+    http.delete.return_value = _mock_resp(200)
+    result = await client.delete_platform_link("discord-123")
+    assert result is True
+
+
+async def test_delete_platform_link_not_found_returns_false(client, http):
+    http.delete.return_value = _mock_resp(404)
+    result = await client.delete_platform_link("discord-999")
+    assert result is False
+
+
+# ── post_linking_token ────────────────────────────────────────────────────────
+
+
+async def test_post_linking_token(client, http):
+    http.post.return_value = _mock_resp(200, {"ok": True})
+    result = await client.post_linking_token("tok-abc", "discord-123")
+    http.post.assert_called_once_with(
+        "/api/bot/linking-tokens",
+        json={"token": "tok-abc", "discord_user_id": "discord-123"},
+    )
+    assert result == {"ok": True}
+
+
+# ── post_audio_file ───────────────────────────────────────────────────────────
+
+
+async def test_post_audio_file(client, http):
+    http.post.return_value = _mock_resp(200, {"queued": True})
+    result = await client.post_audio_file(
+        SESSION_UUID, "/audio/session.mp3", "guild-1", "chan-1", 120
+    )
+    http.post.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/audio",
+        json={
+            "audio_file_path": "/audio/session.mp3",
+            "guild_id": "guild-1",
+            "channel_id": "chan-1",
+            "duration_seconds": 120,
+        },
+    )
+    assert result == {"queued": True}
+
+
+# ── get_session_timeslots ─────────────────────────────────────────────────────
+
+
+async def test_get_session_timeslots(client, http):
+    http.get.return_value = _mock_resp(200, {
+        "session_id": str(SESSION_UUID),
+        "campaign_name": "Test Campaign",
+        "game_system": "D&D 5e",
+        "title": None,
+        "description": None,
+        "reminder_offsets_minutes": [60],
+        "slots": [],
+    })
+    result = await client.get_session_timeslots(SESSION_UUID)
+    http.get.assert_called_once_with(f"/api/bot/sessions/{SESSION_UUID}/timeslots")
+    assert isinstance(result, SessionTimeslotsResponse)
+
+
+# ── ask_question ──────────────────────────────────────────────────────────────
+
+
+async def test_ask_question(client, http):
+    http.post.return_value = _mock_resp(200, {"answer": "Yes.", "sessions_searched": 3})
+    result = await client.ask_question("guild-1", "What happened last session?")
+    http.post.assert_called_once_with(
+        "/api/bot/guilds/guild-1/sessions/ask",
+        json={"question": "What happened last session?"},
+    )
+    assert result["answer"] == "Yes."
+    assert result["sessions_searched"] == 3
+
+
+# ── get_bot_settings ──────────────────────────────────────────────────────────
+
+
+async def test_get_bot_settings(client, http):
+    http.get.return_value = _mock_resp(200, {
+        "whisper_endpoint_url": "http://whisper:9000",
+        "whisper_api_key": None,
+        "llm_endpoint_url": None,
+        "llm_api_key": None,
+        "llm_model": "llama3",
+    })
+    result = await client.get_bot_settings()
+    assert isinstance(result, BotSettingsResponse)
+    assert result.whisper_endpoint_url == "http://whisper:9000"
+    assert result.llm_model == "llama3"
+
+
+# ── close / context manager ───────────────────────────────────────────────────
+
+
+async def test_close(client):
+    client._http = AsyncMock()
+    await client.close()
+    client._http.aclose.assert_called_once()
+
+
+async def test_context_manager():
+    c = QuestBoardClient("https://questboard.example.com", "key")
+    c._http = AsyncMock()
+    async with c as entered:
+        assert entered is c
+    c._http.aclose.assert_called_once()

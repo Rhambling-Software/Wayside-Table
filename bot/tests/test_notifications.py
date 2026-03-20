@@ -1,0 +1,323 @@
+"""Tests for NotificationsCog — on_bot_notify dispatch and embed handlers."""
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import discord
+import pytest
+
+from questboard_bot.cogs.notifications import NotificationsCog, _reminder_label
+
+
+# ── Fixtures ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def cog(bot, channel, message):
+    c = NotificationsCog(bot)
+    # Patch _resolve_channel to always return our mock channel.
+    c._resolve_channel = AsyncMock(return_value=channel)
+    return c
+
+
+SESSION_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+CHANNEL_ID = "999888777666555444"
+
+
+def _base_payload(event_type: str, extra: dict | None = None) -> dict:
+    return {
+        "event_type": event_type,
+        "session_id": SESSION_ID,
+        "campaign_id": "11111111-2222-3333-4444-555555555555",
+        "guild_id": "777666555444333222",
+        "channel_id": CHANNEL_ID,
+        "extra": extra or {},
+    }
+
+
+# ── on_bot_notify — dispatch ──────────────────────────────────────────────────
+
+
+async def test_missing_channel_id_is_ignored(cog):
+    payload = _base_payload("session_cancelled")
+    payload["channel_id"] = ""
+    await cog.on_bot_notify(payload)
+    cog._resolve_channel.assert_not_called()
+
+
+async def test_unknown_event_type_is_ignored(cog, channel):
+    await cog.on_bot_notify(_base_payload("made_up_event"))
+    channel.send.assert_not_called()
+
+
+async def test_channel_not_found_is_handled_gracefully(bot, message):
+    cog = NotificationsCog(bot)
+    cog._resolve_channel = AsyncMock(return_value=None)
+    # Should not raise even though channel is None.
+    await cog.on_bot_notify(_base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"}))
+
+
+# ── _handle_test ──────────────────────────────────────────────────────────────
+
+
+async def test_handle_test_posts_embed(cog, channel):
+    await cog.on_bot_notify(_base_payload("test"))
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Quest Board is connected" in embed.title
+
+
+# ── _handle_cancelled ─────────────────────────────────────────────────────────
+
+
+async def test_handle_cancelled_posts_embed(cog, channel):
+    await cog.on_bot_notify(
+        _base_payload("session_cancelled", {"title": "Dragon Fight", "campaign_name": "Westmarch"})
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Dragon Fight" in embed.title
+    assert "Cancelled" in embed.title
+
+
+# ── _handle_confirmed ─────────────────────────────────────────────────────────
+
+
+async def test_handle_confirmed_posts_embed_and_seeds_reactions(cog, channel, message):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_confirmed",
+            {
+                "title": "Boss Fight",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+            },
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Confirmed" in embed.title
+    # Attendance reactions seeded: ✅ and ❌
+    assert message.add_reaction.call_count == 2
+    reaction_emojis = [call.args[0] for call in message.add_reaction.call_args_list]
+    assert "✅" in reaction_emojis
+    assert "❌" in reaction_emojis
+
+
+async def test_handle_confirmed_stores_attendance_mapping(cog, channel, message):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_confirmed",
+            {"title": "T", "campaign_name": "C", "confirmed_time": "2026-04-01T19:00:00+00:00"},
+        )
+    )
+    mapping = await cog.get_message_mapping(message.id)
+    assert mapping is not None
+    assert mapping["type"] == "attendance"
+    assert mapping["session_id"] == SESSION_ID
+
+
+# ── _handle_reminder ──────────────────────────────────────────────────────────
+
+
+async def test_handle_reminder_posts_embed(cog, channel):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_reminder",
+            {
+                "title": "Weekly Game",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+                "hours_until": 24,
+            },
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "24 hours" in embed.title
+
+
+# ── _handle_session_completed ─────────────────────────────────────────────────
+
+
+async def test_handle_session_completed_with_summary(
+    cog, channel, bot, session_summary_response
+):
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.on_bot_notify(
+        _base_payload("session_completed", {"title": "Big Fight", "campaign_name": "C"})
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Complete" in embed.title
+
+
+async def test_handle_session_completed_no_summary(cog, channel, bot, session_summary_response):
+    session_summary_response.summary = None
+    bot.api.get_session_summary.return_value = session_summary_response
+    await cog.on_bot_notify(
+        _base_payload("session_completed", {"title": "Big Fight", "campaign_name": "C"})
+    )
+    channel.send.assert_called_once()
+
+
+async def test_handle_session_completed_api_error(cog, channel, bot):
+    bot.api.get_session_summary.side_effect = Exception("network error")
+    await cog.on_bot_notify(
+        _base_payload("session_completed", {"title": "T", "campaign_name": "C"})
+    )
+    # Still posts the embed even if summary fetch fails.
+    channel.send.assert_called_once()
+
+
+# ── _handle_session_summarised ────────────────────────────────────────────────
+
+
+async def test_handle_summarised_posts_embed_and_seeds_feedback_reactions(
+    cog, channel, message
+):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_summarised",
+            {
+                "title": "Dragon Slain",
+                "campaign_name": "Westmarch",
+                "summary": "The party defeated Tiamat.",
+            },
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Summary Ready" in embed.title
+    assert message.add_reaction.call_count == 3
+    reaction_emojis = [call.args[0] for call in message.add_reaction.call_args_list]
+    assert "👍" in reaction_emojis
+    assert "⚠️" in reaction_emojis
+    assert "❌" in reaction_emojis
+
+
+async def test_handle_summarised_stores_transcript_feedback_mapping(cog, channel, message):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_summarised",
+            {"title": "T", "campaign_name": "C", "summary": "Summary."},
+        )
+    )
+    mapping = await cog.get_message_mapping(message.id)
+    assert mapping is not None
+    assert mapping["type"] == "transcript_feedback"
+
+
+# ── _handle_proposed ──────────────────────────────────────────────────────────
+
+
+async def test_handle_proposed_fetches_timeslots(
+    cog, channel, message, bot, session_timeslots_response
+):
+    slot_ids = [
+        "aaaaaaaa-0000-0000-0000-000000000001",
+        "aaaaaaaa-0000-0000-0000-000000000002",
+    ]
+    bot.api.get_session_timeslots.return_value = session_timeslots_response
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_proposed",
+            {"slot_ids": slot_ids, "title": "Big Adventure", "campaign_name": "C"},
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Proposed" in embed.title
+    # Two slot emojis seeded.
+    assert message.add_reaction.call_count == 2
+
+
+async def test_handle_proposed_stores_voting_mapping(
+    cog, channel, message, bot, session_timeslots_response
+):
+    slot_ids = ["aaaaaaaa-0000-0000-0000-000000000001"]
+    bot.api.get_session_timeslots.return_value = session_timeslots_response
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_proposed",
+            {"slot_ids": slot_ids, "title": "T", "campaign_name": "C"},
+        )
+    )
+    mapping = await cog.get_message_mapping(message.id)
+    assert mapping is not None
+    assert mapping["type"] == "voting"
+    assert mapping["slot_order"] == slot_ids
+
+
+async def test_handle_proposed_api_error_falls_back_to_description(cog, channel, message, bot):
+    bot.api.get_session_timeslots.side_effect = Exception("timeout")
+    slot_ids = ["aaaaaaaa-0000-0000-0000-000000000001"]
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_proposed",
+            {"slot_ids": slot_ids, "title": "T", "campaign_name": "C"},
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    # Fallback description instead of timeslot fields.
+    assert embed.description is not None
+
+
+# ── _handle_vote_update ───────────────────────────────────────────────────────
+
+
+async def test_handle_vote_update_posts_embed(cog, channel, bot, session_timeslots_response):
+    bot.api.get_session_timeslots.return_value = session_timeslots_response
+    await cog.on_bot_notify(_base_payload("vote_update"))
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Vote Update" in embed.title
+
+
+async def test_handle_vote_update_api_error_silently_exits(cog, channel, bot):
+    bot.api.get_session_timeslots.side_effect = Exception("timeout")
+    await cog.on_bot_notify(_base_payload("vote_update"))
+    channel.send.assert_not_called()
+
+
+# ── message map in-memory storage ────────────────────────────────────────────
+
+
+async def test_get_message_mapping_unknown_returns_none(cog):
+    result = await cog.get_message_mapping(99999999)
+    assert result is None
+
+
+async def test_store_and_retrieve_message_map(cog):
+    await cog._store_message_map(12345, SESSION_ID, ["slot-a", "slot-b"], "voting")
+    result = await cog.get_message_mapping(12345)
+    assert result == {
+        "session_id": SESSION_ID,
+        "slot_order": ["slot-a", "slot-b"],
+        "type": "voting",
+    }
+
+
+# ── _reminder_label helper ────────────────────────────────────────────────────
+
+
+def test_reminder_label_minutes():
+    assert _reminder_label(0.5) == "30 minutes"
+
+
+def test_reminder_label_1_hour():
+    assert _reminder_label(1) == "1 hour"
+
+
+def test_reminder_label_hours():
+    assert _reminder_label(24) == "24 hours"
+
+
+def test_reminder_label_days():
+    assert _reminder_label(48) == "2 days"
+
+
+def test_reminder_label_singular_day():
+    assert _reminder_label(24.5) == "1 day"

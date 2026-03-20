@@ -1,0 +1,208 @@
+"""Shared fixtures for the Quest Board bot test suite.
+
+All tests are pure unit tests — no Discord gateway, no real HTTP connections.
+Discord objects and the Quest Board API client are replaced with mocks.
+"""
+
+import uuid
+from datetime import datetime, timezone
+from unittest.mock import AsyncMock, MagicMock
+
+import discord
+import pytest
+
+from questboard_bot.api_client import (
+    BotSettingsResponse,
+    LinkStatusResponse,
+    NextSessionResponse,
+    PlatformLinkResponse,
+    SessionSummaryResponse,
+    SessionTimeslotsResponse,
+    TimeSlotItem,
+    TimeSlotVoteCounts,
+    UpcomingSession,
+)
+
+
+# ── Settings ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def settings():
+    s = MagicMock()
+    s.bot_api_key = "test-bot-api-key"
+    s.questboard_public_url = "https://questboard.example.com"
+    s.questboard_api_url = "https://questboard.example.com"
+    s.audio_temp_dir = "/tmp/questboard-audio-test"
+    s.max_recording_hours = 6
+    s.redis_url = ""
+    return s
+
+
+# ── API client mock ───────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def mock_api():
+    api = MagicMock()
+    api.get_upcoming_sessions = AsyncMock(return_value=[])
+    api.get_linked_users = AsyncMock(return_value=[])
+    api.get_session_timeslots = AsyncMock()
+    api.get_platform_link = AsyncMock(return_value=None)
+    api.get_link_status = AsyncMock(return_value=LinkStatusResponse(linked=False))
+    api.get_bot_settings = AsyncMock(return_value=BotSettingsResponse())
+    api.get_next_session = AsyncMock(return_value=None)
+    api.get_session_summary = AsyncMock()
+    api.get_session_history = AsyncMock(return_value=[])
+    api.put_vote = AsyncMock(return_value={})
+    api.put_attendance = AsyncMock(return_value={})
+    api.put_transcript_feedback = AsyncMock(return_value={})
+    api.delete_transcript_feedback = AsyncMock(return_value={})
+    api.delete_platform_link = AsyncMock(return_value=True)
+    api.post_linking_token = AsyncMock(return_value={})
+    api.post_session_note = AsyncMock(return_value={})
+    api.post_audio_file = AsyncMock(return_value={})
+    api.ask_question = AsyncMock(return_value={"answer": "", "sessions_searched": 0})
+    api.close = AsyncMock()
+    return api
+
+
+# ── Discord bot mock ──────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def bot(settings, mock_api):
+    b = MagicMock(spec=discord.ext.commands.Bot)
+    b.settings = settings
+    b.api = mock_api
+    b.user = MagicMock()
+    b.user.id = 111111111111111111
+    b.get_channel = MagicMock(return_value=None)
+    b.fetch_channel = AsyncMock()
+    b.get_cog = MagicMock(return_value=None)
+    b.get_user = MagicMock(return_value=None)
+    b.fetch_user = AsyncMock()
+    b.dispatch = MagicMock()
+    return b
+
+
+# ── Discord channel mock ──────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def channel():
+    ch = AsyncMock(spec=discord.TextChannel)
+    ch.id = 999888777666555444
+    ch.send = AsyncMock()
+    return ch
+
+
+@pytest.fixture
+def message(channel):
+    msg = AsyncMock()
+    msg.id = 123456789012345678
+    msg.add_reaction = AsyncMock()
+    msg.channel = channel
+    channel.send.return_value = msg
+    return msg
+
+
+# ── Discord interaction mock ──────────────────────────────────────────────────
+
+
+@pytest.fixture
+def guild():
+    g = MagicMock(spec=discord.Guild)
+    g.id = 777666555444333222
+    g.name = "Test Guild"
+    return g
+
+
+@pytest.fixture
+def interaction(guild):
+    inter = MagicMock(spec=discord.Interaction)
+    inter.guild = guild
+    inter.user = MagicMock(spec=discord.Member)
+    inter.user.id = 444333222111000999
+    inter.channel_id = 999888777666555444
+    inter.channel = AsyncMock(spec=discord.TextChannel)
+    inter.response = AsyncMock()
+    inter.followup = AsyncMock()
+    return inter
+
+
+# ── Common UUIDs ──────────────────────────────────────────────────────────────
+
+
+SESSION_ID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+CAMPAIGN_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
+SLOT_ID_A = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
+SLOT_ID_B = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000002")
+
+
+@pytest.fixture
+def upcoming_session():
+    return UpcomingSession(
+        session_id=SESSION_ID,
+        campaign_id=CAMPAIGN_ID,
+        campaign_name="Test Campaign",
+        title="Test Session",
+        confirmed_time=datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc),
+        webhook_url=None,
+    )
+
+
+@pytest.fixture
+def next_session_response():
+    return NextSessionResponse(
+        session_id=SESSION_ID,
+        campaign_id=CAMPAIGN_ID,
+        campaign_name="Test Campaign",
+        game_system="D&D 5e",
+        title="Next Big Adventure",
+        confirmed_time=datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc),
+    )
+
+
+@pytest.fixture
+def session_summary_response():
+    return SessionSummaryResponse(
+        session_id=SESSION_ID,
+        campaign_name="Test Campaign",
+        title="Epic Session",
+        confirmed_time=datetime(2026, 3, 15, 19, 0, tzinfo=timezone.utc),
+        summary="The party defeated the dragon.",
+        session_notes="GM notes here.",
+    )
+
+
+@pytest.fixture
+def session_timeslots_response():
+    return SessionTimeslotsResponse(
+        session_id=SESSION_ID,
+        campaign_name="Test Campaign",
+        game_system="D&D 5e",
+        title="Upcoming Session",
+        description=None,
+        reminder_offsets_minutes=[60, 1440],
+        slots=[
+            TimeSlotItem(
+                slot_id=SLOT_ID_A,
+                proposed_time=datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc),
+                vote_counts=TimeSlotVoteCounts(yes=2, maybe=1, no=0),
+            ),
+            TimeSlotItem(
+                slot_id=SLOT_ID_B,
+                proposed_time=datetime(2026, 4, 2, 19, 0, tzinfo=timezone.utc),
+                vote_counts=TimeSlotVoteCounts(yes=1, maybe=0, no=1),
+            ),
+        ],
+    )
+
+
+@pytest.fixture
+def platform_link_response():
+    return PlatformLinkResponse(
+        user_id=uuid.UUID("cccccccc-dddd-eeee-ffff-000000000001"),
+        display_name="Test Player",
+    )

@@ -1,0 +1,340 @@
+"""Tests for RecordingCog — /record start|stop and the audio pipeline."""
+
+import asyncio
+import io
+import uuid
+from pathlib import Path
+from unittest.mock import AsyncMock, MagicMock, patch, call
+
+import discord
+import pytest
+
+from questboard_bot.cogs.recording import RecordingCog, _RecordingSession
+
+
+# ── Fixtures ──────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def cog(bot):
+    return RecordingCog(bot)
+
+
+SESSION_UUID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+SESSION_ID_STR = str(SESSION_UUID)
+
+
+@pytest.fixture
+def member_in_voice(interaction):
+    """Interaction user is a Member with an active voice state."""
+    member = MagicMock(spec=discord.Member)
+    vc_channel = MagicMock()
+    vc_channel.name = "General"
+    member.voice = MagicMock()
+    member.voice.channel = vc_channel
+    interaction.user = member
+    return interaction
+
+
+@pytest.fixture
+def mock_voice_client():
+    vc = AsyncMock(spec=discord.VoiceClient)
+    vc.stop_recording = MagicMock()
+    vc.disconnect = AsyncMock()
+    return vc
+
+
+# ── /record start ─────────────────────────────────────────────────────────────
+
+
+async def test_record_start_no_guild(cog, interaction):
+    interaction.guild = None
+    await cog.record_start(interaction, SESSION_ID_STR)
+    interaction.response.send_message.assert_called_once()
+    assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
+
+
+async def test_record_start_already_active(cog, interaction):
+    cog._active[interaction.guild.id] = MagicMock()
+    await cog.record_start(interaction, SESSION_ID_STR)
+    interaction.response.send_message.assert_called_once()
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "already in progress" in msg
+
+
+async def test_record_start_already_starting(cog, interaction):
+    cog._starting.add(interaction.guild.id)
+    await cog.record_start(interaction, SESSION_ID_STR)
+    interaction.response.send_message.assert_called_once()
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "already in progress" in msg
+    cog._starting.discard(interaction.guild.id)
+
+
+async def test_record_start_invalid_session_id(cog, interaction):
+    await cog.record_start(interaction, "not-a-uuid")
+    interaction.response.send_message.assert_called_once()
+    assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
+
+
+async def test_record_start_user_not_in_voice(cog, interaction):
+    # user is a Member but not in a voice channel.
+    member = MagicMock(spec=discord.Member)
+    member.voice = None
+    interaction.user = member
+    await cog.record_start(interaction, SESSION_ID_STR)
+    interaction.response.send_message.assert_called_once()
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "voice channel" in msg
+
+
+async def test_record_start_user_not_member(cog, interaction):
+    # user is a discord.User (no voice attribute in the Member sense).
+    user = MagicMock(spec=discord.User)
+    interaction.user = user
+    await cog.record_start(interaction, SESSION_ID_STR)
+    interaction.response.send_message.assert_called_once()
+
+
+async def test_record_start_success(cog, bot, member_in_voice, mock_voice_client, tmp_path):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.settings.max_recording_hours = 6
+    bot.api.get_session_timeslots.return_value = MagicMock(
+        campaign_name="Test Campaign", game_system="D&D 5e"
+    )
+
+    voice_channel = member_in_voice.user.voice.channel
+    voice_channel.connect = AsyncMock(return_value=mock_voice_client)
+
+    with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as mock_loop:
+        mock_loop.return_value.call_later = MagicMock(return_value=MagicMock())
+        await cog.record_start(member_in_voice, SESSION_ID_STR)
+
+    assert member_in_voice.guild.id in cog._active
+    member_in_voice.followup.send.assert_called_once()
+    embed = member_in_voice.followup.send.call_args.kwargs.get("embed")
+    assert embed is not None
+    assert "Recording started" in embed.title
+
+
+async def test_record_start_removes_from_starting_on_error(cog, bot, member_in_voice, tmp_path):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.settings.max_recording_hours = 6
+    bot.api.get_session_timeslots.side_effect = Exception("metadata fetch error")
+
+    voice_channel = member_in_voice.user.voice.channel
+    voice_channel.connect = AsyncMock(side_effect=discord.ClientException("cannot connect"))
+
+    await cog.record_start(member_in_voice, SESSION_ID_STR)
+
+    # guild_id should be cleaned up from _starting even on error.
+    assert member_in_voice.guild.id not in cog._starting
+
+
+# ── /record stop ─────────────────────────────────────────────────────────────
+
+
+async def test_record_stop_no_guild(cog, interaction):
+    interaction.guild = None
+    await cog.record_stop(interaction)
+    interaction.response.send_message.assert_called_once()
+    assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
+
+
+async def test_record_stop_no_active_recording(cog, interaction):
+    await cog.record_stop(interaction)
+    interaction.response.send_message.assert_called_once()
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "No recording" in msg
+
+
+async def test_record_stop_triggers_pipeline(cog, interaction, mock_voice_client, bot, tmp_path):
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id=str(interaction.guild.id),
+        channel_id=str(interaction.channel_id),
+        voice_client=mock_voice_client,
+        sink=MagicMock(),
+        text_channel=interaction.channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+    cog._active[interaction.guild.id] = rec
+
+    with patch.object(cog, "_stop_recording", new_callable=AsyncMock) as mock_stop:
+        await cog.record_stop(interaction)
+        mock_stop.assert_called_once_with(interaction.guild.id, interaction.channel)
+
+
+# ── _process pipeline ─────────────────────────────────────────────────────────
+
+
+async def test_process_no_audio_sends_warning(cog, bot, channel, tmp_path):
+    sink = MagicMock()
+    sink.audio_data = {}  # No audio captured.
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    await cog._process(rec, channel, 60)
+
+    channel.send.assert_called_once()
+    assert "No audio" in channel.send.call_args.args[0]
+
+
+async def test_process_success(cog, bot, channel, tmp_path):
+    # Set up fake audio data.
+    fake_audio = MagicMock()
+    fake_audio.file = io.BytesIO(b"fake wav data")
+    fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
+
+    sink = MagicMock()
+    sink.audio_data = {"user-1": fake_audio}
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test Session",
+        campaign_name="Test Campaign",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_mix(wav_files, output_path):
+        output_path.write_bytes(b"fake mp3")
+
+    with patch("questboard_bot.cogs.recording.mix_to_mp3", side_effect=fake_mix):
+        await cog._process(rec, channel, 120)
+
+    bot.api.post_audio_file.assert_called_once()
+    call_kwargs = bot.api.post_audio_file.call_args.kwargs
+    assert call_kwargs["session_id"] == SESSION_UUID
+    assert call_kwargs["duration_seconds"] == 120
+
+    # Success embed posted.
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs.get("embed")
+    assert embed is not None
+    assert "uploaded" in embed.title.lower()
+
+
+async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
+    fake_audio = MagicMock()
+    fake_audio.file = io.BytesIO(b"fake wav data")
+    fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
+
+    sink = MagicMock()
+    sink.audio_data = {"user-1": fake_audio}
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_mix(wav_files, output_path):
+        output_path.write_bytes(b"fake mp3")
+
+    bot.api.post_audio_file.side_effect = Exception("backend unreachable")
+
+    with patch("questboard_bot.cogs.recording.mix_to_mp3", side_effect=fake_mix):
+        await cog._process(rec, channel, 60)
+
+    channel.send.assert_called_once()
+    assert "could not be submitted" in channel.send.call_args.args[0].lower()
+
+
+async def test_process_cleans_up_wav_files(cog, bot, channel, tmp_path):
+    fake_audio = MagicMock()
+    fake_audio.file = io.BytesIO(b"fake wav data")
+    fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
+
+    sink = MagicMock()
+    sink.audio_data = {"user-1": fake_audio}
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_mix(wav_files, output_path):
+        output_path.write_bytes(b"fake mp3")
+
+    with patch("questboard_bot.cogs.recording.mix_to_mp3", side_effect=fake_mix):
+        await cog._process(rec, channel, 60)
+
+    # WAV files should be deleted; MP3 should remain.
+    remaining = list(tmp_path.iterdir())
+    assert all(f.suffix == ".mp3" for f in remaining)
+
+
+# ── _auto_stop ────────────────────────────────────────────────────────────────
+
+
+async def test_auto_stop_no_active_recording_is_noop(cog, channel):
+    # Should not raise when guild is no longer active.
+    await cog._auto_stop(99999, channel)
+    channel.send.assert_not_called()
+
+
+async def test_auto_stop_sends_message_and_stops(cog, channel, mock_voice_client, tmp_path):
+    sink = MagicMock()
+    sink.audio_data = {}  # Empty — just testing the stop flow.
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="T",
+        campaign_name="C",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=mock_voice_client,
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+    guild_id = 12345
+    cog._active[guild_id] = rec
+
+    await cog._auto_stop(guild_id, channel)
+
+    # Announcement sent and recording removed from _active.
+    channel.send.assert_called()
+    assert guild_id not in cog._active
