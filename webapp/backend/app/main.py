@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 app = FastAPI(
     title="Quest Board",
     description="Self-hosted TTRPG session scheduling tool.",
-    version="0.1.0",
+    version="0.10.0",
 )
 
 # ── Rate limiting ───────────────────────────────────────────────────────────────
