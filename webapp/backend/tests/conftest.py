@@ -24,6 +24,7 @@ External services (Celery, Redis, outbound httpx) are mocked per test using
 """
 
 import os
+import asyncio
 
 # ── Environment vars must be set before any app module is imported ─────────────
 os.environ.setdefault("SECRET_KEY", "test-secret-key-at-least-32-chars!!")
@@ -49,6 +50,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 # Clear the settings LRU cache so our env vars are picked up
 from app.config import get_settings
@@ -80,8 +82,13 @@ TEST_BOT_KEY = "test-bot-api-key-hex32chars0000"
 
 @pytest_asyncio.fixture(scope="session")
 async def engine():
-    """Create all tables once for the test session; drop them on teardown."""
-    _engine = create_async_engine(TEST_DATABASE_URL, echo=False)
+    """Create all tables once for the test session; drop them on teardown.
+
+    NullPool disables connection pooling so every engine.connect() gets a
+    fresh asyncpg connection — this prevents stale transaction state from
+    leaking between tests when they share the same event loop.
+    """
+    _engine = create_async_engine(TEST_DATABASE_URL, echo=False, poolclass=NullPool)
     async with _engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
@@ -101,9 +108,14 @@ async def db(engine):
     under test can call ``await db.commit()`` without actually committing —
     all changes are visible within the transaction but are rolled back when
     the fixture tears down.
+
+    We do NOT call ``conn.begin()`` explicitly: letting SQLAlchemy start the
+    transaction on first use avoids the asyncpg
+    ``cannot use Connection.transaction() in a manually started transaction``
+    error that occurs when the explicit begin conflicts with SQLAlchemy's
+    internal transaction management.
     """
     async with engine.connect() as conn:
-        await conn.begin()
         session = AsyncSession(conn, expire_on_commit=False, autoflush=True)
 
         # Prevent real commits — flush is enough to make data visible within
