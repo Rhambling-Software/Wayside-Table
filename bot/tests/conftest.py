@@ -11,6 +11,34 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
+# ── py-cord compatibility shim ────────────────────────────────────────────────
+# The bot cogs were written against the discord.py 2.x app_commands API
+# (from discord import app_commands), but py-cord 2.x exposes slash commands
+# under a different namespace.  At test time we don't exercise the Discord
+# gateway at all, so we just need the decorators to be no-ops so the cog
+# modules can be imported.
+
+if not hasattr(discord, "app_commands"):
+    class _PassthroughGroup:
+        """Minimal stand-in for app_commands.Group that lets @record.command work."""
+        def __init__(self, **kwargs):
+            pass
+        def command(self, **kwargs):
+            return lambda f: f
+        def describe(self, **kwargs):
+            return lambda f: f
+
+    class _AppCommandsShim:
+        Group = _PassthroughGroup
+        @staticmethod
+        def command(**kwargs):
+            return lambda f: f
+        @staticmethod
+        def describe(**kwargs):
+            return lambda f: f
+
+    discord.app_commands = _AppCommandsShim()
+
 from questboard_bot.api_client import (
     BotSettingsResponse,
     LinkStatusResponse,
