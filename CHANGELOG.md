@@ -10,6 +10,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Bot notification handlers
+
+- **[bot] Session title in confirmed and reminder embeds** — `_handle_confirmed`
+  and `_handle_reminder` now read `title` and `campaign_name` from the notify
+  payload's `extra` field; embed titles include the session name and footers
+  show the campaign name without a redundant API round-trip
+- **[bot] `session_completed` event handler** — new `_handle_session_completed`
+  in `notifications.py`; posts a grey "Session Complete" embed; if no summary
+  exists yet, the embed prompts the GM to run `/record`
+- **[bot] `/unlink` now calls the API directly** — uses
+  `DELETE /api/bot/platform-links/discord/{id}` instead of redirecting to the
+  web profile; confirms success or "not linked" via ephemeral reply
+- **[bot] `SessionTimeslotsResponse` gains `title` and `description`** —
+  `api_client.py` now captures these fields from the timeslots endpoint so
+  future cog code can use them without silent data loss
+- **[bot] `QuestBoardClient.delete_platform_link`** — new async method wrapping
+  `DELETE /api/bot/platform-links/discord/{id}`; returns `False` on 404
+
+### Docs
+
+- **`docs/questboard-improvements.md`** — all previously tracked items are
+  now implemented; file retains the entry template for future additions
+
 ### Monorepo consolidation
 
 - **Unified Dockerfile** — single root `Dockerfile` with named targets (`backend-dev`,

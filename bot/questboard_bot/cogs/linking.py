@@ -11,8 +11,8 @@ Flow for /link:
   4. When linked: confirmation DM.  On timeout: expiry DM.
 
 Flow for /unlink:
-  No bot-facing delete endpoint exists yet (tracked in docs/questboard-improvements.md).
-  User is directed to their Quest Board profile page.
+  Calls DELETE /api/bot/platform-links/discord/{discord_user_id}.
+  On 200: ephemeral confirmation.  On 404: tells the user they were not linked.
 """
 
 import asyncio
@@ -155,20 +155,29 @@ class LinkingCog(commands.Cog, name="Linking"):
         description="Unlink your Discord account from Quest Board.",
     )
     async def unlink(self, interaction: discord.Interaction) -> None:
-        """Direct the user to their Quest Board profile to remove the link.
+        """Remove the Discord platform link for this user via the Quest Board API."""
+        await interaction.response.defer(ephemeral=True)
+        try:
+            removed = await self.bot.api.delete_platform_link(str(interaction.user.id))
+        except Exception as exc:
+            log.warning("Failed to unlink user %s: %s", interaction.user.id, exc)
+            await interaction.followup.send(
+                "⚠️ Could not reach Quest Board right now. Please try again later.",
+                ephemeral=True,
+            )
+            return
 
-        A dedicated bot-facing unlink endpoint is tracked in
-        docs/questboard-improvements.md (Priority 3).  Until that endpoint
-        exists the user needs to visit the web UI.
-        """
-        profile_url = (
-            f"{self.bot.settings.questboard_public_url.rstrip('/')}/profile"
-        )
-        await interaction.response.send_message(
-            f"To unlink your Discord account, visit your Quest Board profile:\n"
-            f"{profile_url}",
-            ephemeral=True,
-        )
+        if removed:
+            log.info("Discord user %s unlinked from Quest Board.", interaction.user.id)
+            await interaction.followup.send(
+                "✅ Your Discord account has been unlinked from Quest Board.",
+                ephemeral=True,
+            )
+        else:
+            await interaction.followup.send(
+                "Your Discord account wasn't linked to Quest Board.",
+                ephemeral=True,
+            )
 
 
 async def setup(bot: commands.Bot) -> None:

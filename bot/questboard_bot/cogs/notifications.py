@@ -21,11 +21,13 @@ Payload shape from Quest Board (all events):
     }
 
 extra fields by event_type:
-    session_proposed  — slot_ids: list[str], title: str, campaign_name: str
-    session_confirmed — confirmed_time: ISO-8601 str
-    session_reminder  — confirmed_time: ISO-8601 str, hours_until: float
-    session_cancelled — title: str, campaign_name: str
-    vote_update       — (no extra fields required; bot fetches from API)
+    session_proposed   — slot_ids: list[str], title: str, campaign_name: str
+    session_confirmed  — confirmed_time: ISO-8601 str, title: str, campaign_name: str
+    session_reminder   — confirmed_time: ISO-8601 str, hours_until: float,
+                         title: str, campaign_name: str
+    session_cancelled  — title: str, campaign_name: str
+    session_completed  — title: str, campaign_name: str
+    vote_update        — (no extra fields required; bot fetches from API)
 """
 
 import asyncio
@@ -55,6 +57,7 @@ _COLOR_PROPOSED = 0x5865F2   # Discord blurple
 _COLOR_CONFIRMED = 0x57F287  # Green
 _COLOR_REMINDER = 0xF0A500   # Amber
 _COLOR_CANCELLED = 0xED4245  # Red
+_COLOR_COMPLETED = 0x99AAB5  # Grey
 
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
@@ -156,6 +159,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_confirmed": self._handle_confirmed,
             "session_reminder": self._handle_reminder,
             "session_cancelled": self._handle_cancelled,
+            "session_completed": self._handle_session_completed,
             "vote_update": self._handle_vote_update,
         }
         handler = _handlers.get(event_type)
@@ -274,20 +278,19 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
         """Post a session_confirmed embed with attendance RSVP reactions."""
-        embed = discord.Embed(title="✅ Session Confirmed", color=_COLOR_CONFIRMED)
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+
+        embed = discord.Embed(
+            title=f"✅ Session Confirmed — {title}", color=_COLOR_CONFIRMED
+        )
         _add_time_field(embed, extra.get("confirmed_time"), "When")
         embed.add_field(
             name="Attendance",
             value="React ✅ if you'll be there, ❌ if you can't make it.",
             inline=False,
         )
-
-        # Enrich with campaign name from the API.
-        try:
-            timeslots = await self.bot.api.get_session_timeslots(uuid.UUID(session_id))
-            embed.set_footer(text=timeslots.campaign_name)
-        except Exception:
-            embed.set_footer(text="Quest Board")
+        embed.set_footer(text=campaign_name)
 
         message = await channel.send(embed=embed)
 
@@ -306,18 +309,15 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         """Post a session_reminder embed."""
         hours_until = extra.get("hours_until") or 0
         label = _reminder_label(hours_until)
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
 
         embed = discord.Embed(
-            title=f"⏰ Reminder — {label} until the session!",
+            title=f"⏰ {label} until {title}!",
             color=_COLOR_REMINDER,
         )
         _add_time_field(embed, extra.get("confirmed_time"), "When")
-
-        try:
-            timeslots = await self.bot.api.get_session_timeslots(uuid.UUID(session_id))
-            embed.set_footer(text=timeslots.campaign_name)
-        except Exception:
-            embed.set_footer(text="Quest Board")
+        embed.set_footer(text=campaign_name)
 
         await channel.send(embed=embed)
         log.info(
@@ -339,6 +339,41 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         await channel.send(embed=embed)
         log.info("Posted session_cancelled (session_id=%s)", session_id)
+
+    async def _handle_session_completed(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post a session_completed embed; prompt GM to record if no summary exists."""
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+
+        embed = discord.Embed(
+            title=f"🎲 Session Complete — {title}",
+            color=_COLOR_COMPLETED,
+        )
+        embed.set_footer(text=campaign_name)
+
+        # Check whether a summary already exists; if not, nudge the GM.
+        try:
+            summary_resp = await self.bot.api.get_session_summary(uuid.UUID(session_id))
+            if summary_resp.summary:
+                embed.description = summary_resp.summary[:500] + (
+                    "…" if len(summary_resp.summary) > 500 else ""
+                )
+            else:
+                embed.add_field(
+                    name="No recap yet",
+                    value="Use `/record` to upload a session recording, or `/recap` to add notes.",
+                    inline=False,
+                )
+        except Exception as exc:
+            log.warning(
+                "Could not fetch summary for session_completed (session_id=%s): %s",
+                session_id, exc,
+            )
+
+        await channel.send(embed=embed)
+        log.info("Posted session_completed (session_id=%s)", session_id)
 
     async def _handle_vote_update(
         self, channel: discord.TextChannel, session_id: str, extra: dict

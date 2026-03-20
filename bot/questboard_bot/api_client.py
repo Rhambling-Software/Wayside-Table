@@ -57,6 +57,8 @@ class SessionTimeslotsResponse(BaseModel):
     session_id: uuid.UUID
     campaign_name: str
     game_system: str | None
+    title: str | None = None
+    description: str | None = None
     reminder_offsets_minutes: list[int] | None
     slots: list[TimeSlotItem]
 
@@ -300,6 +302,20 @@ class QuestBoardClient:
         )
         resp.raise_for_status()
         return [SessionHistoryItem.model_validate(s) for s in resp.json()]
+
+    async def delete_platform_link(self, discord_user_id: str) -> bool:
+        """Remove the Discord platform link for a user.
+
+        Returns True on success, False if the link did not exist (404).
+        Raises httpx.HTTPStatusError for other error responses.
+        """
+        resp = await self._http.delete(
+            f"/api/bot/platform-links/discord/{discord_user_id}"
+        )
+        if resp.status_code == 404:
+            return False
+        resp.raise_for_status()
+        return True
 
     async def post_linking_token(
         self, token: str, discord_user_id: str
