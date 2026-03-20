@@ -24,6 +24,16 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+class AudioProcessingStatus(str, enum.Enum):
+    """Lifecycle state of the audio file associated with a session."""
+
+    processing = "processing"  # Celery task running
+    ready = "ready"            # Transcript saved; MP3 on disk; awaiting GM approval
+    failed = "failed"          # Processing error; MP3 on disk; can be retried
+    trashed = "trashed"        # GM approved; MP3 on disk; within grace-period
+    approved = "approved"      # Grace period elapsed; MP3 permanently deleted
+
+
 class SchedulingMode(str, enum.Enum):
     """How a session is scheduled and confirmed."""
 
@@ -89,6 +99,23 @@ class Session(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # ── Audio pipeline fields (recording refactor) ─────────────────────────────
+    # Path on the shared audio_temp volume; null when no audio is on disk.
+    audio_file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    audio_processing_status: Mapped[AudioProcessingStatus | None] = mapped_column(
+        SAEnum(AudioProcessingStatus, name="audioprocessingstatus"), nullable=True
+    )
+    # Error message stored when status=failed so the admin panel can display it.
+    audio_processing_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when GM moves status to trashed; used to calculate grace-period expiry.
+    audio_trashed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # The GM (or admin-GM) who approved; kept for the admin audit trail.
+    audio_trashed_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821
         back_populates="sessions"
@@ -104,4 +131,10 @@ class Session(Base):
     )
     attendance: Mapped[list["SessionAttendance"]] = relationship(  # noqa: F821
         back_populates="session", cascade="all, delete-orphan"
+    )
+    transcript_feedback: Mapped[list["TranscriptFeedback"]] = relationship(  # noqa: F821
+        back_populates="session", cascade="all, delete-orphan"
+    )
+    audio_trasher: Mapped["User | None"] = relationship(  # noqa: F821
+        back_populates="trashed_sessions", foreign_keys=[audio_trashed_by_id]
     )

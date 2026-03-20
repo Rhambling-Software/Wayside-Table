@@ -19,12 +19,14 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { fetchMembers } from "../api/campaigns.js";
 import {
+  approveAudio,
   cancelSession,
   confirmSession,
   fetchAttendance,
   fetchMyNotes,
   fetchSession,
   fetchVotes,
+  retryAudio,
   setAttendance,
   updateSession,
   upsertMyNote,
@@ -69,35 +71,123 @@ function googleCalendarUrl(session) {
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
 
-function RecordingSection({ session }) {
+const AUDIO_STATUS_LABELS = {
+  processing: { label: "Processing…", cls: "bg-yellow-900/50 text-yellow-300" },
+  ready:      { label: "Ready for review", cls: "bg-blue-900/50 text-blue-300" },
+  failed:     { label: "Processing failed", cls: "bg-red-900/50 text-red-300" },
+  trashed:    { label: "Approved (in trash)", cls: "bg-gray-800 text-gray-400" },
+  approved:   { label: "Approved", cls: "bg-green-900/50 text-green-300" },
+};
+
+function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
+  const [busy, setBusy] = useState(null); // "approve" | "retry"
+  const [actionError, setActionError] = useState(null);
+
+  const status = session.audio_processing_status;
+  if (!status && !session.summary && !session.transcript) return null;
+
+  const statusMeta = AUDIO_STATUS_LABELS[status] ?? null;
+
+  const handleApprove = async () => {
+    if (!confirm("Approve the transcript? The audio file will be moved to trash (recoverable for 7 days).")) return;
+    setBusy("approve");
+    setActionError(null);
+    try {
+      await approveAudio(session.id);
+      onAction();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleRetry = async () => {
+    setBusy("retry");
+    setActionError(null);
+    try {
+      await retryAudio(session.id);
+      onAction();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const counts = session.transcript_feedback_counts;
+  const hasFeedback = counts && (counts.accurate + counts.issues + counts.wrong > 0);
 
   return (
     <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between flex-wrap gap-2">
         <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Recording & Transcript</h3>
-        {session.transcript_updated_at && (
-          <span className="text-xs text-gray-500 dark:text-gray-600">
-            Last updated:{" "}
-            {new Date(session.transcript_updated_at).toLocaleString(undefined, {
-              month: "short", day: "numeric", year: "numeric",
-              hour: "2-digit", minute: "2-digit",
-            })}
-          </span>
-        )}
+        <div className="flex items-center gap-2 flex-wrap">
+          {statusMeta && (
+            <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusMeta.cls}`}>
+              {statusMeta.label}
+            </span>
+          )}
+          {session.transcript_updated_at && (
+            <span className="text-xs text-gray-500 dark:text-gray-600">
+              {new Date(session.transcript_updated_at).toLocaleString(undefined, {
+                month: "short", day: "numeric", year: "numeric",
+                hour: "2-digit", minute: "2-digit",
+              })}
+            </span>
+          )}
+        </div>
       </div>
 
-      {session.recording_url && (
-        <a
-          href={session.recording_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 text-sm text-indigo-400 hover:text-indigo-300 transition"
-        >
-          Listen to recording ↗
-        </a>
+      {actionError && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+          {actionError}
+        </p>
       )}
 
+      {/* Error details for failed state */}
+      {status === "failed" && session.audio_processing_error && (
+        <p className="text-xs text-red-400 bg-red-900/20 rounded-lg px-3 py-2">
+          Error: {session.audio_processing_error}
+        </p>
+      )}
+
+      {/* Feedback tally — GM only, shown when ready */}
+      {isGm && status === "ready" && hasFeedback && (
+        <div className="flex items-center gap-4 text-sm">
+          <span className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide font-medium">Party feedback:</span>
+          <span title="Accurate">👍 {counts.accurate}</span>
+          <span title="Minor issues">⚠️ {counts.issues}</span>
+          <span title="Inaccurate">❌ {counts.wrong}</span>
+        </div>
+      )}
+
+      {/* GM actions */}
+      {isGm && (
+        <div className="flex gap-2 flex-wrap">
+          {status === "ready" && (
+            <button
+              onClick={handleApprove}
+              disabled={busy === "approve"}
+              className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-medium hover:bg-green-600 disabled:opacity-50 transition"
+            >
+              {busy === "approve" ? "Approving…" : "Approve transcript"}
+            </button>
+          )}
+          {status === "failed" && (
+            <button
+              onClick={handleRetry}
+              disabled={busy === "retry"}
+              className="rounded-lg bg-yellow-700 px-3 py-1.5 text-xs font-medium hover:bg-yellow-600 disabled:opacity-50 transition"
+            >
+              {busy === "retry" ? "Queuing…" : "Retry processing"}
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Summary — visible to all members */}
       {session.summary && (
         <div>
           <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-2">
@@ -107,6 +197,7 @@ function RecordingSection({ session }) {
         </div>
       )}
 
+      {/* Full transcript — GM only */}
       {session.transcript && (
         <div>
           <button
@@ -722,10 +813,12 @@ export default function SessionDetail() {
           </section>
         )}
 
-        {/* Transcript & summary — populated by the Discord bot */}
-        {(session.summary || session.transcript) && (
-          <RecordingSection session={session} />
-        )}
+        {/* Audio status, summary, and transcript */}
+        <AudioStatusSection
+          session={session}
+          isGm={isGm}
+          onAction={() => fetchSession(id).then(setSession)}
+        />
       </main>
     </div>
   );

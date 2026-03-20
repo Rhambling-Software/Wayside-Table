@@ -53,53 +53,19 @@ class QuestBoardBot(commands.Bot):
         await self._apply_remote_settings()
 
     async def _apply_remote_settings(self) -> None:
-        """Fetch admin-configured settings from Quest Board and apply overrides.
+        """Confirm connectivity to Quest Board at startup.
 
-        Environment variables remain as documented defaults; values set in the
-        Quest Board admin panel (Whisper/LLM config) take precedence if present.
-        Non-critical — a failure here is logged but does not prevent the bot
-        from operating with its env-var defaults.
+        Whisper/LLM configuration is managed entirely by the backend; the bot
+        has no local AI settings to override.  This call is retained so we get
+        an early log warning if the API is unreachable.
         """
         try:
-            remote = await self.api.get_bot_settings()
+            await self.api.get_bot_settings()
+            log.info("Quest Board API reachable — bot settings confirmed.")
         except Exception as exc:
             log.warning(
-                "Could not fetch bot settings from Quest Board (using env defaults): %s", exc
+                "Could not fetch bot settings from Quest Board at startup: %s", exc
             )
-            return
-
-        overrides: list[str] = []
-
-        if remote.whisper_endpoint_url:
-            self.settings.whisper_api_url = remote.whisper_endpoint_url
-            overrides.append(f"whisper_api_url={remote.whisper_endpoint_url!r}")
-
-        if remote.llm_endpoint_url:
-            self.settings.ollama_url = remote.llm_endpoint_url
-            overrides.append(f"ollama_url={remote.llm_endpoint_url!r}")
-
-        if remote.llm_model:
-            self.settings.ollama_model = remote.llm_model
-            overrides.append(f"ollama_model={remote.llm_model!r}")
-
-        # API keys from the admin panel override blank env vars (never logged).
-        if remote.whisper_api_key and not self.settings.openai_api_key:
-            self.settings.openai_api_key = remote.whisper_api_key
-            overrides.append("openai_api_key=<set from admin panel>")
-
-        if remote.llm_api_key:
-            # Could be an Anthropic or OpenAI key — apply to whichever is blank.
-            if not self.settings.anthropic_api_key:
-                self.settings.anthropic_api_key = remote.llm_api_key
-                overrides.append("anthropic_api_key=<set from admin panel>")
-            elif not self.settings.openai_api_key:
-                self.settings.openai_api_key = remote.llm_api_key
-                overrides.append("openai_api_key=<set from admin panel>")
-
-        if overrides:
-            log.info("Applied remote settings: %s", ", ".join(overrides))
-        else:
-            log.info("Remote settings fetched — no overrides (env defaults in use).")
 
     async def close(self) -> None:
         await self.api.close()
@@ -147,17 +113,20 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
 
 def _cleanup_audio_temp(audio_temp_dir: str) -> None:
-    """Delete orphaned audio files from a previous crashed run."""
+    """Delete orphaned WAV files left by a previous crashed run.
+
+    MP3 files are intentionally left in place — their lifecycle is managed
+    by the backend (cleanup_trashed_audio Celery Beat task).
+    """
     p = Path(audio_temp_dir)
     if not p.exists():
         return
     removed = 0
-    for pattern in ("*.wav", "*.mp3"):
-        for f in p.glob(pattern):
-            f.unlink(missing_ok=True)
-            removed += 1
+    for f in p.glob("*.wav"):
+        f.unlink(missing_ok=True)
+        removed += 1
     if removed:
-        log.info("Cleaned up %d orphaned audio file(s) from %s", removed, audio_temp_dir)
+        log.info("Cleaned up %d orphaned WAV file(s) from %s", removed, audio_temp_dir)
 
 
 # ── Entrypoint ─────────────────────────────────────────────────────────────────

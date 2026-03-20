@@ -42,10 +42,7 @@ bot/                          ← bot/ subdirectory in monorepo
 │   │   ├── linking.py        /link, /unlink slash commands
 │   │   ├── recording.py      /record start|stop; voice capture; audio upload
 │   │   └── sessions.py       /next, /recap, /note, /ask slash commands
-│   ├── services/
-│   │   ├── transcription.py  Whisper local + API modes  ← MOVING TO BACKEND
-│   │   ├── summarisation.py  Ollama + Anthropic/OpenAI  ← MOVING TO BACKEND
-│   │   └── qa.py             LLM Q&A over session summaries  ← MOVING TO BACKEND
+│   ├── services/             (empty — all AI/ML work moved to backend)
 │   └── utils/
 │       └── audio.py          FFmpeg WAV→MP3 mixer (stays here — Discord-side work)
 ├── requirements.txt
@@ -66,26 +63,17 @@ The bot exposes an aiohttp server (default port 8080) for calls from Quest Board
 
 All write endpoints validate `X-Bot-Key` header with `secrets.compare_digest`.
 
-## Recording pipeline — planned refactor
+## Recording pipeline
 
-**Current (v0.9.0):**
-bot records → mixes WAV→MP3 → calls Whisper → summarises with LLM → uploads transcript
-
-**Target:**
 bot records → mixes WAV→MP3 → writes MP3 to shared `audio_temp` volume →
 POSTs file path to `POST /api/bot/sessions/{id}/audio` on backend →
 backend Celery task runs Whisper + summarisation →
 backend calls `POST <bot_url>/notify` with `event_type: "session_summarised"` →
-bot posts summary embed
+bot posts summary embed with 👍/⚠️/❌ feedback reactions
 
-After this refactor, `services/transcription.py`, `services/summarisation.py`,
-and `services/qa.py` move to the backend. `utils/audio.py` stays.
-The bot's `config.py` loses all Whisper/LLM/Ollama settings.
-
-The `/record start` and `/record stop` slash commands remain, but they delegate
-to the backend (`POST /api/sessions/{id}/recording/start`) which then calls
-back to the bot via the HTTP server. Quest Board becomes the authoritative
-trigger, so GMs can start recordings from the web UI too.
+Transcription, summarisation, and Q&A all live in `webapp/backend/app/services/audio_service.py`.
+The bot owns only FFmpeg mixing (`utils/audio.py`) and Discord I/O.
+Whisper/LLM configuration lives in the Quest Board admin panel (Admin → Bot Settings).
 
 ## Bot → backend authentication
 

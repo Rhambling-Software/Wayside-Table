@@ -1,16 +1,22 @@
 """Voting cog — reaction add/remove → Quest Board vote and attendance APIs.
 
-Handles two types of reaction messages, distinguished by the "type" field in
+Handles three types of reaction messages, distinguished by the "type" field in
 the message mapping stored by NotificationsCog:
 
-  "voting"     (session_proposed embeds)
+  "voting"              (session_proposed embeds)
     🇦–🇪 emojis map to time slots.
     Add → availability="yes", Remove → availability="no"
     Calls PUT /api/bot/sessions/{id}/timeslots/{slot_id}/vote
 
-  "attendance" (session_confirmed embeds)
+  "attendance"          (session_confirmed embeds)
     ✅ → attended=True, ❌ → attended=False
     Calls PUT /api/bot/sessions/{id}/attendance/{discord_user_id}
+    All other emojis are ignored.
+
+  "transcript_feedback" (session_summarised embeds)
+    👍 → "accurate", ⚠️ → "issues", ❌ → "wrong"
+    Add → PUT /api/bot/sessions/{id}/transcript-feedback
+    Remove → DELETE /api/bot/sessions/{id}/transcript-feedback/{discord_user_id}
     All other emojis are ignored.
 
 Old message mappings without a "type" key default to "voting" for
@@ -36,6 +42,13 @@ _EMOJI_TO_INDEX: dict[str, int] = {e: i for i, e in enumerate(_SLOT_EMOJIS)}
 # Must match _ATTENDANCE_EMOJIS in notifications.py.
 _ATTEND_YES = "✅"
 _ATTEND_NO = "❌"
+
+# Must match _FEEDBACK_EMOJIS in notifications.py.
+_FEEDBACK_EMOJI_TO_RATING: dict[str, str] = {
+    "👍": "accurate",
+    "⚠️": "issues",
+    "❌": "wrong",
+}
 
 
 class VotingCog(commands.Cog, name="Voting"):
@@ -104,6 +117,10 @@ class VotingCog(commands.Cog, name="Voting"):
 
         if map_type == "attendance":
             await self._handle_attendance_reaction(
+                payload, session_uuid, discord_user_id, reaction_added
+            )
+        elif map_type == "transcript_feedback":
+            await self._handle_feedback_reaction(
                 payload, session_uuid, discord_user_id, reaction_added
             )
         else:
@@ -197,6 +214,54 @@ class VotingCog(commands.Cog, name="Voting"):
                 "Failed to record vote for user %s session %s slot %s: %s",
                 discord_user_id, session_uuid, slot_id_str, exc,
             )
+
+    async def _handle_feedback_reaction(
+        self,
+        payload: discord.RawReactionActionEvent,
+        session_uuid: uuid.UUID,
+        discord_user_id: str,
+        reaction_added: bool,
+    ) -> None:
+        """Record or remove a transcript accuracy rating on a session_summarised embed."""
+        emoji_str = str(payload.emoji)
+
+        if reaction_added:
+            rating = _FEEDBACK_EMOJI_TO_RATING.get(emoji_str)
+            if rating is None:
+                return  # Not one of our feedback emojis — ignore.
+            try:
+                await self.bot.api.put_transcript_feedback(
+                    session_id=session_uuid,
+                    discord_user_id=discord_user_id,
+                    rating=rating,
+                )
+                log.info(
+                    "Transcript feedback recorded: user=%s session=%s rating=%s",
+                    discord_user_id, session_uuid, rating,
+                )
+            except Exception as exc:
+                log.warning(
+                    "Failed to record transcript feedback for user %s session %s: %s",
+                    discord_user_id, session_uuid, exc,
+                )
+        else:
+            # Remove feedback regardless of which emoji was un-reacted.
+            if emoji_str not in _FEEDBACK_EMOJI_TO_RATING:
+                return
+            try:
+                await self.bot.api.delete_transcript_feedback(
+                    session_id=session_uuid,
+                    discord_user_id=discord_user_id,
+                )
+                log.info(
+                    "Transcript feedback removed: user=%s session=%s",
+                    discord_user_id, session_uuid,
+                )
+            except Exception as exc:
+                log.warning(
+                    "Failed to remove transcript feedback for user %s session %s: %s",
+                    discord_user_id, session_uuid, exc,
+                )
 
     async def _prompt_link(self, user_id: int) -> None:
         """DM an unlinked user to run /link."""

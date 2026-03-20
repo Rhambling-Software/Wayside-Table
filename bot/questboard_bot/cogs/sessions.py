@@ -22,8 +22,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from questboard_bot.services import qa
-
 log = logging.getLogger(__name__)
 
 # Embed colours (shared with notifications.py conventions).
@@ -279,7 +277,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
     )
     @app_commands.describe(question="Your question about the campaign.")
     async def ask(self, interaction: discord.Interaction, question: str) -> None:
-        """Answer a question using stored session summaries as context."""
+        """Answer a question using session summaries stored in Quest Board."""
         if interaction.guild is None:
             await interaction.response.send_message(
                 "This command must be used in a server.", ephemeral=True
@@ -290,61 +288,26 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         guild_id = str(interaction.guild.id)
 
-        # Get campaign context (also confirms a campaign is linked to this guild).
         try:
-            next_session = await self.bot.api.get_next_session(guild_id)
+            result = await self.bot.api.ask_question(guild_id, question)
         except Exception as exc:
-            log.warning("Failed to fetch campaign context for /ask (guild=%s): %s", guild_id, exc)
+            log.warning("Q&A API call failed for guild %s: %s", guild_id, exc)
             await interaction.followup.send(
                 "Could not reach Quest Board right now. Please try again shortly.",
                 ephemeral=True,
             )
             return
 
-        # get_next_session returns None when there is no upcoming session, but
-        # we still want the campaign name.  Use a fallback label if needed.
-        campaign_name = next_session.campaign_name if next_session else "your campaign"
-        game_system = next_session.game_system if next_session else None
+        answer: str = result.get("answer", "")
+        sessions_searched: int = result.get("sessions_searched", 0)
 
-        # Fetch session history with summaries.
-        try:
-            sessions = await self.bot.api.get_session_history(guild_id, limit=10)
-        except Exception as exc:
-            log.warning("Failed to fetch session history for /ask (guild=%s): %s", guild_id, exc)
-            await interaction.followup.send(
-                "Could not fetch session history from Quest Board. "
-                "Please try again shortly.",
-                ephemeral=True,
-            )
-            return
-
-        if not sessions:
+        if not answer.strip():
             await interaction.followup.send(
                 "No session recordings found for this campaign yet.\n"
-                "Record a session with `/record start` to build campaign memory — "
-                "once a transcript is uploaded, `/ask` can search it.",
+                "Record a session with `/record start` to build campaign memory.",
             )
             return
 
-        # Query the LLM.
-        try:
-            answer = await qa.answer_question(
-                question=question,
-                sessions=sessions,
-                campaign_name=campaign_name,
-                game_system=game_system,
-                settings=self.bot.settings,
-            )
-        except Exception as exc:
-            log.warning("Q&A LLM call failed for guild %s: %s", guild_id, exc)
-            await interaction.followup.send(
-                f"The language model returned an error: {exc}\n"
-                "Check the bot logs or try again shortly.",
-                ephemeral=True,
-            )
-            return
-
-        # Truncate question for title if very long.
         title_question = question if len(question) <= 100 else question[:97] + "…"
 
         embed = discord.Embed(
@@ -353,8 +316,8 @@ class SessionsCog(commands.Cog, name="Sessions"):
             color=_COLOR_QA,
         )
         embed.set_footer(
-            text=f"{campaign_name} • Answer drawn from {len(sessions)} session "
-                 f"{'summary' if len(sessions) == 1 else 'summaries'}"
+            text=f"Answer drawn from {sessions_searched} session "
+                 f"{'summary' if sessions_searched == 1 else 'summaries'}"
         )
 
         await interaction.followup.send(embed=embed)

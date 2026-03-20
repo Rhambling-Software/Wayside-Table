@@ -103,6 +103,14 @@ export const setAttendance = (sessionId, userId, attended) =>
     body: JSON.stringify({ attended }),
   });
 
+// ── Audio pipeline — GM actions ────────────────────────────────────────────────
+
+export const approveAudio = (sessionId) =>
+  request(`/api/sessions/${sessionId}/audio/approve`, { method: "POST" });
+
+export const retryAudio = (sessionId) =>
+  request(`/api/sessions/${sessionId}/audio/retry`, { method: "POST" });
+
 // ── Admin ───────────────────────────────────────────────────────────────────────
 
 export const fetchAdminUserDetail = (userId) =>
@@ -119,3 +127,23 @@ export const saveNotificationSettings = (data) =>
 
 export const sendTestEmail = () =>
   request("/api/admin/settings/notifications/test-email", { method: "POST" });
+
+// ── Admin recordings ────────────────────────────────────────────────────────────
+
+export const fetchAdminRecordings = () =>
+  request("/api/admin/recordings");
+
+export const adminRestoreAudio = (sessionId) =>
+  request(`/api/admin/sessions/${sessionId}/audio/restore`, { method: "POST" });
+
+export const adminRetryAudio = (sessionId) =>
+  request(`/api/admin/sessions/${sessionId}/audio/retry`, { method: "POST" });
+
+export const fetchAudioRetention = () =>
+  request("/api/admin/settings/audio-retention");
+
+export const setAudioRetention = (days) =>
+  request("/api/admin/settings/audio-retention", {
+    method: "PUT",
+    body: JSON.stringify({ days }),
+  });

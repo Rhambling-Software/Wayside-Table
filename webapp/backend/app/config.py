@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     celery_broker_url: str = "redis://redis:6379/1"
     celery_result_backend: str = "redis://redis:6379/2"
 
+    # ── Audio pipeline ─────────────────────────────────────────────────────────
+    # Shared volume path — must match the bot's AUDIO_TEMP_DIR mount.
+    audio_temp_dir: str = "/tmp/questboard-audio"
+
     # ── Session ────────────────────────────────────────────────────────────────
     session_ttl_seconds: int = 8 * 3600  # 8 hours
 

@@ -22,6 +22,9 @@ KEY_WHISPER = "whisper_config"
 KEY_LLM = "llm_config"
 KEY_BOT_API_KEY = "bot_api_key"
 KEY_BOT_URL = "bot_url"
+KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
+
+_DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 
 
 # ── Generic get/set ────────────────────────────────────────────────────────────
@@ -144,6 +147,17 @@ async def get_bot_url(db: AsyncSession) -> str:
         return value["url"]
     import os
     return os.environ.get("QUESTBOARD_BOT_URL", "")
+
+
+async def get_audio_trash_retention_days(db: AsyncSession) -> int:
+    """Return the grace period (days) before trashed audio is permanently deleted.
+
+    Falls back to _DEFAULT_AUDIO_TRASH_RETENTION_DAYS (7) if not configured.
+    """
+    value = await get_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS)
+    if value and isinstance(value.get("days"), int):
+        return max(1, value["days"])
+    return _DEFAULT_AUDIO_TRASH_RETENTION_DAYS
 
 
 async def get_discord_webhook_fallback(db: AsyncSession) -> str | None:

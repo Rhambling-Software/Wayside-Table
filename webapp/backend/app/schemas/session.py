@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, model_validator
 
-from app.models.session import SchedulingMode, SessionStatus
+from app.models.session import AudioProcessingStatus, SchedulingMode, SessionStatus
 from app.models.session_note import NoteVisibility
 
 
@@ -74,6 +74,13 @@ class SessionListItem(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class TranscriptFeedbackCounts(BaseModel):
+    """Tally of party member accuracy reactions on the session summary embed."""
+    accurate: int = 0
+    issues: int = 0
+    wrong: int = 0
+
+
 class SessionResponse(BaseModel):
     """Full session detail including time slots."""
     id: uuid.UUID
@@ -92,6 +99,10 @@ class SessionResponse(BaseModel):
     transcript: str | None = None
     summary: str | None = None
     transcript_updated_at: datetime | None = None
+    # Audio pipeline status (null = no recording ever submitted)
+    audio_processing_status: str | None = None
+    audio_processing_error: str | None = None
+    transcript_feedback_counts: TranscriptFeedbackCounts | None = None
 
     model_config = {"from_attributes": True}
 

@@ -21,13 +21,14 @@ Payload shape from Quest Board (all events):
     }
 
 extra fields by event_type:
-    session_proposed   — slot_ids: list[str], title: str, campaign_name: str
-    session_confirmed  — confirmed_time: ISO-8601 str, title: str, campaign_name: str
-    session_reminder   — confirmed_time: ISO-8601 str, hours_until: float,
-                         title: str, campaign_name: str
-    session_cancelled  — title: str, campaign_name: str
-    session_completed  — title: str, campaign_name: str
-    vote_update        — (no extra fields required; bot fetches from API)
+    session_proposed    — slot_ids: list[str], title: str, campaign_name: str
+    session_confirmed   — confirmed_time: ISO-8601 str, title: str, campaign_name: str
+    session_reminder    — confirmed_time: ISO-8601 str, hours_until: float,
+                          title: str, campaign_name: str
+    session_cancelled   — title: str, campaign_name: str
+    session_completed   — title: str, campaign_name: str
+    session_summarised  — title: str, campaign_name: str, summary: str
+    vote_update         — (no extra fields required; bot fetches from API)
 """
 
 import asyncio
@@ -53,11 +54,15 @@ _MSG_MAP_PREFIX = "qb_msg:"
 _MSG_MAP_TTL = 30 * 24 * 3600  # 30 days — long enough to cover any voting window
 
 # Embed accent colours.
-_COLOR_PROPOSED = 0x5865F2   # Discord blurple
-_COLOR_CONFIRMED = 0x57F287  # Green
-_COLOR_REMINDER = 0xF0A500   # Amber
-_COLOR_CANCELLED = 0xED4245  # Red
-_COLOR_COMPLETED = 0x99AAB5  # Grey
+_COLOR_PROPOSED = 0x5865F2    # Discord blurple
+_COLOR_CONFIRMED = 0x57F287   # Green
+_COLOR_REMINDER = 0xF0A500    # Amber
+_COLOR_CANCELLED = 0xED4245   # Red
+_COLOR_COMPLETED = 0x99AAB5   # Grey
+_COLOR_SUMMARISED = 0x57F287  # Green — summary ready
+
+# Transcript accuracy feedback reactions seeded on session_summarised embeds.
+_FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
 
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
@@ -160,6 +165,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_reminder": self._handle_reminder,
             "session_cancelled": self._handle_cancelled,
             "session_completed": self._handle_session_completed,
+            "session_summarised": self._handle_session_summarised,
             "vote_update": self._handle_vote_update,
         }
         handler = _handlers.get(event_type)
@@ -374,6 +380,46 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         await channel.send(embed=embed)
         log.info("Posted session_completed (session_id=%s)", session_id)
+
+    async def _handle_session_summarised(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post a session_summarised embed with transcript accuracy feedback reactions.
+
+        Party members react 👍/⚠️/❌ to signal whether the AI summary is
+        accurate. The voting cog maps those reactions to put_transcript_feedback
+        / delete_transcript_feedback API calls. The GM sees the tally on Quest
+        Board before approving the transcript.
+        """
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+        summary = extra.get("summary") or ""
+
+        embed = discord.Embed(
+            title=f"📜 Session Summary Ready — {title}",
+            description=summary[:4000] if summary else "No summary was generated.",
+            color=_COLOR_SUMMARISED,
+        )
+        embed.add_field(
+            name="Accuracy feedback",
+            value="👍 Accurate  •  ⚠️ Minor issues  •  ❌ Inaccurate\n"
+                  "React to let the GM know how well the AI captured the session.",
+            inline=False,
+        )
+        embed.set_footer(text=f"{campaign_name} • Full transcript available to GMs on Quest Board")
+
+        message = await channel.send(embed=embed)
+
+        for emoji in _FEEDBACK_EMOJIS:
+            await message.add_reaction(emoji)
+            await asyncio.sleep(0.5)
+
+        await self._store_message_map(
+            message.id, session_id, [], map_type="transcript_feedback"
+        )
+        log.info(
+            "Posted session_summarised (session_id=%s message_id=%d)", session_id, message.id
+        )
 
     async def _handle_vote_update(
         self, channel: discord.TextChannel, session_id: str, extra: dict

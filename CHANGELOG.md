@@ -10,6 +10,72 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Recording pipeline refactor
+
+- **Audio upload via shared volume** — bot no longer calls Whisper or LLMs directly;
+  it mixes audio to MP3, writes it to the shared `audio_temp` volume, and POSTs the
+  file path to `POST /api/bot/sessions/{id}/audio`; all transcription and summarisation
+  now happen on the backend via a Celery task
+- **`process_audio` Celery task** — reads the MP3 from `audio_temp`, transcribes with
+  remote Whisper, summarises with configured LLM (Anthropic/OpenAI/Ollama auto-detected
+  from endpoint URL), saves transcript + summary to the session, and fires a
+  `session_summarised` notification back to the bot; on failure, stores the error and
+  notifies the admin panel for manual retry (`max_retries=0`)
+- **`cleanup_trashed_audio` Celery Beat task** — runs daily; reads the admin-configurable
+  grace period from `app_settings`; permanently deletes MP3 files for sessions past the
+  retention window and sets their status to `approved`
+- **MP3 file lifecycle managed by the backend** — files are never deleted automatically
+  after processing; GMs approve the transcript from SessionDetail, which moves the file
+  to a trash state with a configurable grace period (default 7 days); admins can restore
+  files from the Recordings console before permanent deletion
+- **`AudioProcessingStatus` enum** — `processing / ready / failed / trashed / approved`
+  added to the `Session` model along with `audio_file_path`, `audio_processing_error`,
+  `audio_trashed_at`, and `audio_trashed_by_id` columns
+- **`TranscriptFeedback` model** — party members react 👍/⚠️/❌ to the summary embed;
+  votes are stored per `(session_id, user_id)` and visible to the GM before approval
+- **Transcript visibility gating** — summary is visible to all campaign members as soon
+  as it is ready; full transcript is GM-only (stripped at the `GET /api/sessions/{id}`
+  endpoint for non-GMs)
+- **[webapp] Bot endpoints** — `POST /api/bot/sessions/{id}/audio`,
+  `PUT/DELETE /api/bot/sessions/{id}/transcript-feedback`,
+  `POST /api/bot/guilds/{guild_id}/sessions/ask`
+- **[webapp] GM session endpoints** — `POST /api/sessions/{id}/audio/approve`,
+  `POST /api/sessions/{id}/audio/retry`
+- **[webapp] Admin endpoints** — `GET /api/admin/recordings`,
+  `POST /api/admin/sessions/{id}/audio/restore`,
+  `POST /api/admin/sessions/{id}/audio/retry`,
+  `GET/PUT /api/admin/settings/audio-retention`
+- **[webapp] `audio_trash_retention_days` app setting** — admin-configurable grace
+  period for the trash stage; default 7 days; editable in Admin → Recordings
+- **[bot] Recording cog slimmed** — `_process()` now just mixes WAV→MP3 and calls
+  `post_audio_file()`; posts an "uploaded" embed instead of a local summary
+- **[bot] `session_summarised` notification handler** — new `_handle_session_summarised`
+  in `notifications.py`; posts a summary embed with 👍/⚠️/❌ feedback reactions seeded;
+  stores message mapping with type `transcript_feedback`
+- **[bot] Transcript feedback reactions** — `voting.py` handles `transcript_feedback`
+  map type, calling `put_transcript_feedback` / `delete_transcript_feedback`
+- **[bot] `/ask` now uses backend LLM** — `SessionsCog.ask` calls
+  `api.ask_question(guild_id, question)` instead of running a local Q&A chain
+- **[bot] `services/transcription.py`, `services/summarisation.py`, `services/qa.py`
+  deleted** — all AI work moved to `webapp/backend/app/services/audio_service.py`
+- **[bot] Config simplified** — removed `whisper_mode`, `whisper_api_url`,
+  `openai_api_key` (whisper), `summariser_mode`, `ollama_url`, `ollama_model`,
+  `anthropic_api_key`; Whisper/LLM config lives entirely in the backend admin panel
+- **[webapp] `SessionResponse` schema extended** — new fields `audio_processing_status`,
+  `audio_processing_error`, `transcript_feedback_counts` surfaced to the frontend
+- **[webapp] `SessionDetail` recording panel** — shows audio status badge, party feedback
+  tally (👍/⚠️/❌), Approve/Retry buttons (GM only), summary (all members), and full
+  transcript (GM only)
+- **[webapp] Admin → Recordings tab** — lists all sessions with audio on disk (status,
+  error, trashed-by, deletion deadline) with Restore/Retry actions; audio retention
+  setting editable inline
+- **Docker** — `beat` service now mounts `audio_temp` volume in both
+  `docker-compose.yml` and `docker-compose.prod.yml` so `cleanup_trashed_audio` can
+  delete files
+- **Alembic migration `a4b5c6d7e8f9`** — creates `audioprocessingstatus` and
+  `transcriptrating` enums; adds 5 columns to `sessions`; creates `transcript_feedback`
+  table
+
 ### Bot notification handlers
 
 - **[bot] Session title in confirmed and reminder embeds** — `_handle_confirmed`

@@ -1,0 +1,214 @@
+"""Admin API routes — require is_admin=True on the current user.
+
+Covers:
+  - Recordings management (audio pipeline: restore from trash, retry, list)
+  - Grace period configuration (audio_trash_retention_days)
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import require_admin
+from app.database import get_db
+from app.models.campaign import Campaign
+from app.models.session import AudioProcessingStatus, Session
+from app.models.user import User
+
+router = APIRouter()
+
+
+# ── Response schemas ──────────────────────────────────────────────────────────
+
+class RecordingListItem(BaseModel):
+    session_id: uuid.UUID
+    session_title: str | None
+    campaign_id: uuid.UUID
+    campaign_name: str
+    audio_processing_status: str
+    audio_processing_error: str | None
+    audio_trashed_at: datetime | None
+    audio_trashed_by_display_name: str | None
+    permanent_deletion_at: datetime | None  # null if not trashed
+    audio_file_path: str | None
+
+    model_config = {"from_attributes": True}
+
+
+# ── Endpoints ─────────────────────────────────────────────────────────────────
+
+@router.get("/admin/recordings", response_model=list[RecordingListItem])
+async def list_recordings(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[RecordingListItem]:
+    """List all sessions that have audio on disk (status: processing/ready/failed/trashed).
+
+    'approved' sessions are excluded — their audio has already been deleted.
+    """
+    from app.services.settings_service import get_audio_trash_retention_days
+
+    retention_days = await get_audio_trash_retention_days(db)
+
+    rows = await db.execute(
+        select(Session, Campaign)
+        .join(Campaign, Campaign.id == Session.campaign_id)
+        .where(
+            Session.audio_processing_status.in_([
+                AudioProcessingStatus.processing,
+                AudioProcessingStatus.ready,
+                AudioProcessingStatus.failed,
+                AudioProcessingStatus.trashed,
+            ])
+        )
+        .order_by(Session.audio_trashed_at.desc().nullslast(), Session.created_at.desc())
+    )
+
+    result = []
+    for session, campaign in rows:
+        trasher_name: str | None = None
+        if session.audio_trashed_by_id:
+            trasher = await db.get(User, session.audio_trashed_by_id)
+            trasher_name = trasher.effective_display_name if trasher else None
+
+        deletion_at: datetime | None = None
+        if (
+            session.audio_processing_status == AudioProcessingStatus.trashed
+            and session.audio_trashed_at
+        ):
+            deletion_at = session.audio_trashed_at + timedelta(days=retention_days)
+
+        result.append(
+            RecordingListItem(
+                session_id=session.id,
+                session_title=session.title,
+                campaign_id=campaign.id,
+                campaign_name=campaign.name,
+                audio_processing_status=session.audio_processing_status.value,
+                audio_processing_error=session.audio_processing_error,
+                audio_trashed_at=session.audio_trashed_at,
+                audio_trashed_by_display_name=trasher_name,
+                permanent_deletion_at=deletion_at,
+                audio_file_path=session.audio_file_path,
+            )
+        )
+    return result
+
+
+@router.post(
+    "/admin/sessions/{session_id}/audio/restore",
+    status_code=status.HTTP_200_OK,
+)
+async def restore_audio(
+    session_id: uuid.UUID,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Restore a trashed audio file — moves it back to 'ready' state.
+
+    Clears the trashed_at timestamp and trashed_by so the GM sees the
+    Approve button again on their session page.
+    """
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+    if session.audio_processing_status != AudioProcessingStatus.trashed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Session audio is in '{session.audio_processing_status}' state; "
+                "only 'trashed' sessions can be restored."
+            ),
+        )
+
+    session.audio_processing_status = AudioProcessingStatus.ready
+    session.audio_trashed_at = None
+    session.audio_trashed_by_id = None
+    await db.commit()
+    return {"detail": "Audio restored to 'ready' state."}
+
+
+@router.post(
+    "/admin/sessions/{session_id}/audio/retry",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def admin_retry_audio(
+    session_id: uuid.UUID,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Re-queue audio processing for a failed session (admin version).
+
+    Identical to the GM endpoint but accessible from the admin console.
+    """
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+    if session.audio_processing_status != AudioProcessingStatus.failed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Session audio is in '{session.audio_processing_status}' state; "
+                "only 'failed' sessions can be retried."
+            ),
+        )
+    if not session.audio_file_path:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No audio file path recorded — cannot retry.",
+        )
+
+    session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_error = None
+    await db.commit()
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    guild_id = campaign.guild_id or "" if campaign else ""
+    channel_id = campaign.notification_channel_id or "" if campaign else ""
+
+    from app.tasks.reminder_tasks import process_audio
+    process_audio.delay(
+        str(session_id),
+        session.audio_file_path,
+        guild_id,
+        channel_id,
+        0,
+    )
+    return {"detail": "Audio processing re-queued."}
+
+
+# ── Grace period configuration ─────────────────────────────────────────────────
+
+class RetentionDaysRequest(BaseModel):
+    days: int
+
+
+@router.get("/admin/settings/audio-retention", status_code=status.HTTP_200_OK)
+async def get_audio_retention(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return the current audio trash retention period in days."""
+    from app.services.settings_service import get_audio_trash_retention_days
+    days = await get_audio_trash_retention_days(db)
+    return {"days": days}
+
+
+@router.put("/admin/settings/audio-retention", status_code=status.HTTP_200_OK)
+async def set_audio_retention(
+    data: RetentionDaysRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Update the audio trash retention period (minimum 1 day)."""
+    from app.services.settings_service import KEY_AUDIO_TRASH_RETENTION_DAYS, set_setting
+
+    days = max(1, data.days)
+    await set_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": days})
+    return {"days": days}

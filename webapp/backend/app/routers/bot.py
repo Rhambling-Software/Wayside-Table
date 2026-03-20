@@ -602,3 +602,238 @@ async def bot_create_note(
 
     await db.commit()
     return {"detail": "Note saved"}
+
+
+# ── Audio upload ───────────────────────────────────────────────────────────────
+
+class AudioUploadRequest(BaseModel):
+    audio_file_path: str
+    guild_id: str
+    channel_id: str
+    duration_seconds: int = 0
+
+
+@router.post("/bot/sessions/{session_id}/audio", status_code=status.HTTP_202_ACCEPTED)
+async def bot_upload_audio(
+    session_id: uuid.UUID,
+    data: AudioUploadRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Accept an MP3 path from the bot and queue the transcription/summarisation task.
+
+    The bot writes the MP3 to the shared audio_temp volume, then calls this
+    endpoint with the file path.  The Celery worker reads and processes the file.
+    """
+    from app.config import settings
+    from pathlib import Path
+
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+    # Basic path traversal guard at intake — the Celery task re-validates.
+    allowed_root = Path(settings.audio_temp_dir).resolve()
+    try:
+        mp3_path = Path(data.audio_file_path).resolve()
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid audio_file_path"
+        )
+    if not str(mp3_path).startswith(str(allowed_root)):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="audio_file_path must be within the audio_temp_dir",
+        )
+
+    from app.models.session import AudioProcessingStatus
+    session.audio_file_path = str(mp3_path)
+    session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_error = None
+    await db.commit()
+
+    from app.tasks.reminder_tasks import process_audio
+    process_audio.delay(
+        str(session_id),
+        str(mp3_path),
+        data.guild_id,
+        data.channel_id,
+        data.duration_seconds,
+    )
+
+    return {"detail": "processing queued"}
+
+
+# ── Transcript feedback ────────────────────────────────────────────────────────
+
+class TranscriptFeedbackRequest(BaseModel):
+    discord_user_id: str
+    rating: str  # "accurate" | "issues" | "wrong"
+
+
+@router.put(
+    "/bot/sessions/{session_id}/transcript-feedback",
+    status_code=status.HTTP_200_OK,
+)
+async def bot_upsert_transcript_feedback(
+    session_id: uuid.UUID,
+    data: TranscriptFeedbackRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Upsert a party member's accuracy rating for a session's AI summary."""
+    from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+    from sqlalchemy import select
+
+    link = await db.scalar(
+        select(PlatformLink).where(
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.platform_user_id == data.discord_user_id,
+        )
+    )
+    if link is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No Quest Board user linked to that Discord ID",
+        )
+
+    try:
+        rating = TranscriptRating(data.rating)
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid rating: {data.rating}. Must be accurate, issues, or wrong.",
+        )
+
+    existing = await db.scalar(
+        select(TranscriptFeedback).where(
+            TranscriptFeedback.session_id == session_id,
+            TranscriptFeedback.user_id == link.user_id,
+        )
+    )
+    if existing is None:
+        db.add(TranscriptFeedback(
+            session_id=session_id, user_id=link.user_id, rating=rating
+        ))
+    else:
+        existing.rating = rating
+        from datetime import datetime, timezone
+        existing.created_at = datetime.now(timezone.utc)
+
+    await db.commit()
+    return {"detail": "feedback recorded"}
+
+
+@router.delete(
+    "/bot/sessions/{session_id}/transcript-feedback/{discord_user_id}",
+    status_code=status.HTTP_200_OK,
+)
+async def bot_delete_transcript_feedback(
+    session_id: uuid.UUID,
+    discord_user_id: str,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Remove a party member's accuracy rating (reaction removed)."""
+    from app.models.transcript_feedback import TranscriptFeedback
+    from sqlalchemy import select
+
+    link = await db.scalar(
+        select(PlatformLink).where(
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.platform_user_id == discord_user_id,
+        )
+    )
+    if link is None:
+        return {"detail": "not linked — nothing to delete"}
+
+    row = await db.scalar(
+        select(TranscriptFeedback).where(
+            TranscriptFeedback.session_id == session_id,
+            TranscriptFeedback.user_id == link.user_id,
+        )
+    )
+    if row is not None:
+        await db.delete(row)
+        await db.commit()
+    return {"detail": "feedback removed"}
+
+
+# ── /ask endpoint ─────────────────────────────────────────────────────────────
+
+class AskRequest(BaseModel):
+    question: str
+
+
+class AskResponse(BaseModel):
+    answer: str
+    sessions_searched: int
+
+
+@router.post(
+    "/bot/guilds/{guild_id}/sessions/ask",
+    response_model=AskResponse,
+)
+async def bot_ask_question(
+    guild_id: str,
+    data: AskRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> AskResponse:
+    """Answer a campaign Q&A question using recent session summaries as context."""
+    from sqlalchemy import select
+
+    from app.models.campaign import Campaign
+    from app.models.session import Session, SessionStatus
+    from app.services.audio_service import answer_question
+    from app.services.settings_service import get_llm_config
+
+    llm_cfg = await get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+
+    # Fetch up to 10 completed sessions with summaries for this guild.
+    rows = await db.execute(
+        select(Session, Campaign)
+        .join(Campaign, Campaign.id == Session.campaign_id)
+        .where(
+            Campaign.guild_id == guild_id,
+            Session.status == SessionStatus.completed,
+            Session.summary.isnot(None),
+        )
+        .order_by(Session.confirmed_time.desc())
+        .limit(10)
+    )
+    results = rows.all()
+    if not results:
+        return AskResponse(
+            answer="No session summaries are available yet for this campaign.",
+            sessions_searched=0,
+        )
+
+    session_objs, campaign_objs = zip(*results)
+    campaign_name = campaign_objs[0].name
+    summaries = [
+        {"title": s.title or "Untitled Session", "summary": s.summary}
+        for s in session_objs
+    ]
+
+    try:
+        answer = await answer_question(
+            data.question,
+            summaries,
+            campaign_name,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+        )
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"LLM error: {exc}",
+        )
+
+    return AskResponse(answer=answer, sessions_searched=len(summaries))

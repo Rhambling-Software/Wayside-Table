@@ -574,6 +574,239 @@ def send_session_proposed(
 
 @celery_app.task(
     bind=True,
+    max_retries=0,  # failures are surfaced to the admin panel; no automatic retry
+    name="app.tasks.reminder_tasks.process_audio",
+)
+def process_audio(
+    self,
+    session_id_str: str,
+    audio_file_path: str,
+    guild_id: str,
+    channel_id: str,
+    duration_seconds: int,
+) -> None:
+    """Transcribe and summarise an MP3 uploaded by the Discord bot.
+
+    The MP3 is read from the shared audio_temp volume.  On success the
+    transcript and summary are saved to the session and a session_summarised
+    notify is sent to the bot.  On failure the error is stored and the bot
+    is also notified so it can post a failure embed in the right channel.
+
+    The MP3 is NEVER deleted here — it stays until a GM approves it.
+    """
+    import asyncio
+    import logging
+    from pathlib import Path
+
+    logger = logging.getLogger(__name__)
+
+    async def _run() -> None:
+        import uuid as _uuid
+
+        from app.config import settings
+        from app.database import AsyncSessionLocal
+        from app.models.campaign import Campaign
+        from app.models.session import AudioProcessingStatus, Session
+        from app.services.audio_service import summarise, transcribe
+        from app.services.settings_service import get_llm_config, get_whisper_config
+
+        # ── Path traversal guard ──────────────────────────────────────────────
+        allowed_root = Path(settings.audio_temp_dir).resolve()
+        mp3_path = Path(audio_file_path).resolve()
+        if not str(mp3_path).startswith(str(allowed_root)):
+            raise ValueError(
+                f"audio_file_path '{audio_file_path}' is outside AUDIO_TEMP_DIR"
+            )
+        if not mp3_path.exists():
+            raise FileNotFoundError(f"Audio file not found: {mp3_path}")
+
+        async with AsyncSessionLocal() as db:
+            session = await db.get(Session, _uuid.UUID(session_id_str))
+            if session is None:
+                logger.warning("process_audio: session %s not found", session_id_str)
+                return
+
+            campaign = await db.get(Campaign, session.campaign_id)
+            campaign_name = campaign.name if campaign else "Quest Board"
+            game_system = campaign.game_system if campaign else None
+
+            whisper_cfg = await get_whisper_config(db)
+            llm_cfg = await get_llm_config(db)
+
+            if whisper_cfg is None:
+                raise RuntimeError(
+                    "Whisper endpoint not configured. Set it in Admin → Bot Settings."
+                )
+            if llm_cfg is None:
+                raise RuntimeError(
+                    "LLM endpoint not configured. Set it in Admin → Bot Settings."
+                )
+
+            try:
+                transcript = await transcribe(
+                    mp3_path, whisper_cfg.endpoint_url, whisper_cfg.api_key
+                )
+                if not transcript.strip():
+                    raise RuntimeError(
+                        "Transcript was empty — audio may have contained no speech."
+                    )
+
+                summary = await summarise(
+                    transcript,
+                    campaign_name,
+                    game_system,
+                    llm_cfg.endpoint_url,
+                    llm_cfg.api_key,
+                    llm_cfg.model,
+                )
+
+                from datetime import datetime, timezone
+                session.transcript = transcript
+                session.summary = summary
+                session.transcript_updated_at = datetime.now(timezone.utc)
+                session.audio_processing_status = AudioProcessingStatus.ready
+                session.audio_processing_error = None
+                await db.commit()
+
+                # Fire recap email for opted-in attendees.
+                send_recap_email.delay(session_id_str)
+
+                word_count = len(transcript.split())
+                title = session.title or "Untitled Session"
+
+                await _notify_bot_summarised(
+                    db,
+                    session_id_str,
+                    guild_id,
+                    channel_id,
+                    extra={
+                        "title": title,
+                        "campaign_name": campaign_name,
+                        "summary": summary,
+                        "duration_seconds": duration_seconds,
+                        "word_count": word_count,
+                    },
+                )
+                logger.info(
+                    "process_audio success: session=%s words=%d", session_id_str, word_count
+                )
+
+            except Exception as exc:
+                error_msg = str(exc)
+                logger.error(
+                    "process_audio failed: session=%s error=%s", session_id_str, error_msg
+                )
+                session.audio_processing_status = AudioProcessingStatus.failed
+                session.audio_processing_error = error_msg
+                await db.commit()
+
+                await _notify_bot_summarised(
+                    db,
+                    session_id_str,
+                    guild_id,
+                    channel_id,
+                    extra={"error": error_msg},
+                )
+                raise
+
+    asyncio.run(_run())
+
+
+async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra):
+    """POST session_summarised event to the bot's /notify endpoint."""
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+    import httpx as _httpx
+
+    bot_url = await get_bot_url(db)
+    bot_key = await get_bot_api_key(db) or ""
+    if not bot_url or not guild_id:
+        return
+    try:
+        _httpx.post(
+            f"{bot_url}/notify",
+            json={
+                "event_type": "session_summarised",
+                "session_id": session_id_str,
+                "guild_id": guild_id,
+                "channel_id": channel_id,
+                "extra": extra,
+            },
+            headers={"X-Bot-Key": bot_key},
+            timeout=10,
+        )
+    except Exception as exc:
+        import logging
+        logging.getLogger(__name__).warning(
+            "Failed to notify bot of session_summarised (session=%s): %s",
+            session_id_str, exc,
+        )
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.cleanup_trashed_audio",
+)
+def cleanup_trashed_audio() -> None:
+    """Permanently delete audio files whose grace period has elapsed.
+
+    Runs daily via Celery Beat.  Reads the retention period from
+    app_settings (key: audio_trash_retention_days, default 7).
+    """
+    import asyncio
+    asyncio.run(_cleanup_trashed_audio_async())
+
+
+async def _cleanup_trashed_audio_async() -> None:
+    import logging
+    from datetime import datetime, timedelta, timezone
+    from pathlib import Path
+
+    from sqlalchemy import select
+
+    from app.database import AsyncSessionLocal
+    from app.models.session import AudioProcessingStatus, Session
+    from app.services.settings_service import get_audio_trash_retention_days
+
+    logger = logging.getLogger(__name__)
+
+    async with AsyncSessionLocal() as db:
+        retention_days = await get_audio_trash_retention_days(db)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
+
+        result = await db.execute(
+            select(Session).where(
+                Session.audio_processing_status == AudioProcessingStatus.trashed,
+                Session.audio_trashed_at < cutoff,
+            )
+        )
+        sessions = result.scalars().all()
+
+        for session in sessions:
+            if session.audio_file_path:
+                mp3 = Path(session.audio_file_path)
+                try:
+                    mp3.unlink(missing_ok=True)
+                    logger.info(
+                        "Deleted trashed audio: session=%s path=%s",
+                        session.id, session.audio_file_path,
+                    )
+                except Exception as exc:
+                    logger.error(
+                        "Failed to delete audio for session %s: %s", session.id, exc
+                    )
+                    continue  # Don't mark approved if file deletion failed
+
+            session.audio_processing_status = AudioProcessingStatus.approved
+            session.audio_file_path = None
+            session.audio_trashed_at = None
+            session.audio_trashed_by_id = None
+
+        if sessions:
+            await db.commit()
+            logger.info("cleanup_trashed_audio: permanently deleted %d audio files", len(sessions))
+
+
+@celery_app.task(
+    bind=True,
     max_retries=3,
     default_retry_delay=60,
     name="app.tasks.reminder_tasks.send_session_cancelled",

@@ -1,4 +1,4 @@
-"""Recording cog — /record start|stop and the full voice pipeline.
+"""Recording cog — /record start|stop and the audio upload pipeline.
 
 Flow:
   1. GM runs /record start <session_id> in a text channel.
@@ -7,17 +7,14 @@ Flow:
   4. GM runs /record stop (or auto-stop fires).
   5. Bot leaves voice, mixes WAV files to a mono MP3 (utils/audio.py).
   6. Raw WAV files are deleted.
-  7. MP3 is transcribed (services/transcription.py).
-  8. Transcript is summarised (services/summarisation.py).
-  9. Transcript + summary are uploaded to Quest Board via POST /api/bot/sessions/{id}/transcript.
- 10. Summary embed is posted to the text channel.
- 11. MP3 is deleted.
+  7. MP3 is left on the shared audio_temp volume (backend manages its lifecycle).
+  8. Bot notifies the backend via POST /api/bot/sessions/{id}/audio with the file path.
+  9. Backend Celery task handles transcription, summarisation, and notification.
 
-Only one recording can be active per guild at a time.  The session_id is
-optional on /record start — if omitted the cog asks the GM to provide it.
+Only one recording can be active per guild at a time.
 
-Nothing from the transcript is ever written to logs.  Only metadata:
-session_id, word count, duration in seconds, and file sizes.
+Nothing from the recording is ever written to logs — only metadata:
+session_id, duration in seconds, file sizes.
 """
 
 import asyncio
@@ -30,7 +27,6 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from questboard_bot.services import summarisation, transcription
 from questboard_bot.utils.audio import mix_to_mp3
 
 log = logging.getLogger(__name__)
@@ -144,6 +140,8 @@ class RecordingCog(commands.Cog, name="Recording"):
                 session_title=session_title,
                 campaign_name=campaign_name,
                 game_system=game_system,
+                guild_id=str(guild.id),
+                channel_id=str(interaction.channel_id),
                 voice_client=vc,
                 sink=sink,
                 text_channel=interaction.channel,
@@ -254,7 +252,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         channel: discord.abc.Messageable,
         duration_s: int,
     ) -> None:
-        """Mix → transcribe → summarise → upload → post summary embed."""
+        """Mix WAV files → MP3 → notify backend to transcribe and summarise."""
         wav_files: list[Path] = []
         mp3_path: Path | None = None
 
@@ -277,60 +275,40 @@ class RecordingCog(commands.Cog, name="Recording"):
             # ── Mix to MP3 ────────────────────────────────────────────────────
             mp3_path = rec.audio_dir / f"{rec.session_id}.mp3"
             await mix_to_mp3(wav_files, mp3_path)
+            mp3_size = mp3_path.stat().st_size
 
             # Delete raw WAV files immediately after mixing.
             for p in wav_files:
                 p.unlink(missing_ok=True)
             wav_files.clear()
 
-            # ── Transcribe ────────────────────────────────────────────────────
-            transcript = await transcription.transcribe(mp3_path, self.bot.settings)
-            word_count = len(transcript.split())
             log.info(
-                "Transcription done: session=%s duration=%ds words=%d",
-                rec.session_id, duration_s, word_count,
+                "Audio mixed: session=%s duration=%ds size=%d bytes",
+                rec.session_id, duration_s, mp3_size,
             )
 
-            if not transcript.strip():
+            # ── Notify backend (MP3 stays on volume — backend manages lifecycle) ──
+            try:
+                await self.bot.api.post_audio_file(
+                    session_id=rec.session_id,
+                    file_path=str(mp3_path),
+                    guild_id=rec.guild_id,
+                    channel_id=rec.channel_id,
+                    duration_seconds=duration_s,
+                )
+                log.info("Audio path submitted for session %s.", rec.session_id)
+            except Exception as exc:
+                log.error(
+                    "Failed to notify backend for session %s: %s", rec.session_id, exc
+                )
                 await channel.send(
-                    "⚠️ The transcript came back empty — the audio may have been "
-                    "too quiet or contained no speech."
+                    "⚠️ The recording was saved but could not be submitted to Quest Board. "
+                    "Check the bot logs — an admin can retry processing from the console."
                 )
                 return
 
-            # ── Summarise ─────────────────────────────────────────────────────
-            summary = await summarisation.summarise(
-                transcript,
-                rec.campaign_name,
-                rec.game_system,
-                self.bot.settings,
-            )
-
-            # ── Upload to Quest Board ─────────────────────────────────────────
-            try:
-                await self.bot.api.post_transcript(
-                    session_id=rec.session_id,
-                    transcript=transcript,
-                    summary=summary,
-                )
-                log.info("Transcript uploaded for session %s.", rec.session_id)
-            except Exception as exc:
-                log.error("Failed to upload transcript for session %s: %s", rec.session_id, exc)
-                await channel.send(
-                    "⚠️ The transcript was generated but could not be uploaded to "
-                    "Quest Board. Check the bot logs and upload manually if needed."
-                )
-                # Still post the summary embed — the GM has the info.
-
-            # ── Post summary embed ────────────────────────────────────────────
             await channel.send(
-                embed=_summary_embed(
-                    rec.session_title,
-                    rec.campaign_name,
-                    summary,
-                    duration_s,
-                    word_count,
-                )
+                embed=_uploaded_embed(rec.session_title, rec.campaign_name, duration_s)
             )
 
         except Exception as exc:
@@ -344,11 +322,9 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
 
         finally:
-            # Always clean up any remaining temp files.
+            # Clean up any remaining WAV files (MP3 is kept for backend processing).
             for p in wav_files:
                 p.unlink(missing_ok=True)
-            if mp3_path is not None:
-                mp3_path.unlink(missing_ok=True)
 
 
 # ── Data class ─────────────────────────────────────────────────────────────────
@@ -359,6 +335,7 @@ class _RecordingSession:
 
     __slots__ = (
         "session_id", "session_title", "campaign_name", "game_system",
+        "guild_id", "channel_id",
         "voice_client", "sink", "text_channel", "audio_dir",
         "started_at", "auto_stop_handle",
     )
@@ -369,6 +346,8 @@ class _RecordingSession:
         session_title: str,
         campaign_name: str,
         game_system: str | None,
+        guild_id: str,
+        channel_id: str,
         voice_client: discord.VoiceClient,
         sink: discord.sinks.WaveSink,
         text_channel,
@@ -379,6 +358,8 @@ class _RecordingSession:
         self.session_title = session_title
         self.campaign_name = campaign_name
         self.game_system = game_system
+        self.guild_id = guild_id
+        self.channel_id = channel_id
         self.voice_client = voice_client
         self.sink = sink
         self.text_channel = text_channel
@@ -390,7 +371,7 @@ class _RecordingSession:
 # ── Embed helpers ─────────────────────────────────────────────────────────────
 
 _COLOR_RECORDING = 0xED4245   # Red — live
-_COLOR_SUMMARY = 0x57F287     # Green — done
+_COLOR_UPLOADED = 0xFEE75C    # Yellow — processing
 
 
 def _recording_started_embed(
@@ -407,27 +388,23 @@ def _recording_started_embed(
     return embed
 
 
-def _summary_embed(
+def _uploaded_embed(
     session_title: str,
     campaign_name: str,
-    summary: str,
     duration_s: int,
-    word_count: int,
 ) -> discord.Embed:
     hours, remainder = divmod(duration_s, 3600)
     minutes = remainder // 60
-    duration_label = (
-        f"{hours}h {minutes}m" if hours else f"{minutes}m"
-    )
+    duration_label = f"{hours}h {minutes}m" if hours else f"{minutes}m"
 
     embed = discord.Embed(
-        title=f"📜 Session Summary — {session_title}",
-        description=summary[:4000],  # Discord embed description limit
-        color=_COLOR_SUMMARY,
+        title=f"⏳ Recording uploaded — {session_title}",
+        description="The audio has been submitted for transcription and summarisation. "
+                    "You'll be notified here when the summary is ready.",
+        color=_COLOR_UPLOADED,
     )
     embed.add_field(name="Duration", value=duration_label, inline=True)
-    embed.add_field(name="Words transcribed", value=f"{word_count:,}", inline=True)
-    embed.set_footer(text=f"{campaign_name} • Full transcript saved to Quest Board")
+    embed.set_footer(text=f"{campaign_name} • Processing on Quest Board")
     return embed
 
 

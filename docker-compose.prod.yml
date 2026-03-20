@@ -41,7 +41,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: backend-prod
-    volumes: []
+    volumes:
+      - audio_temp:/tmp/questboard-audio   # cleanup_trashed_audio deletes expired MP3s
     restart: unless-stopped
     # --schedule writes to /tmp so the non-root container user has write access
     command: celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule

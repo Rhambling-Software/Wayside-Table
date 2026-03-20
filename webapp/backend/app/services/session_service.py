@@ -9,11 +9,17 @@ from sqlalchemy.orm import selectinload
 
 from app.config import settings
 from app.models.campaign import Campaign
-from app.services import settings_service
-from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
+from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
 from app.models.user import User
-from app.schemas.session import SessionCreate, SessionUpdate
+from app.schemas.session import (
+    SessionCreate,
+    SessionResponse,
+    SessionUpdate,
+    TranscriptFeedbackCounts,
+)
+from app.services import settings_service
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -220,13 +226,69 @@ async def get_session_with_slots(
     db: AsyncSession,
     session_id: uuid.UUID,
 ) -> Session | None:
-    """Return a Session with its time_slots eagerly loaded (avoids lazy-load errors)."""
+    """Return a Session with time_slots and transcript_feedback eagerly loaded."""
     result = await db.execute(
         select(Session)
-        .options(selectinload(Session.time_slots))
+        .options(
+            selectinload(Session.time_slots),
+            selectinload(Session.transcript_feedback),
+        )
         .where(Session.id == session_id)
     )
     return result.scalar_one_or_none()
+
+
+async def build_session_response(
+    session: Session,
+    is_gm: bool = False,
+) -> SessionResponse:
+    """Build a SessionResponse from a Session ORM object.
+
+    - Strips the full transcript for non-GMs.
+    - Computes transcript_feedback_counts from the eagerly loaded relationship.
+    - Serialises audio_processing_status as a string value or None.
+    """
+    counts: TranscriptFeedbackCounts | None = None
+    if session.transcript_feedback:
+        counts = TranscriptFeedbackCounts(
+            accurate=sum(
+                1 for f in session.transcript_feedback
+                if f.rating == TranscriptRating.accurate
+            ),
+            issues=sum(
+                1 for f in session.transcript_feedback
+                if f.rating == TranscriptRating.issues
+            ),
+            wrong=sum(
+                1 for f in session.transcript_feedback
+                if f.rating == TranscriptRating.wrong
+            ),
+        )
+
+    return SessionResponse(
+        id=session.id,
+        campaign_id=session.campaign_id,
+        title=session.title,
+        description=session.description,
+        scheduling_mode=session.scheduling_mode,
+        status=session.status,
+        confirmed_time=session.confirmed_time,
+        session_notes=session.session_notes,
+        created_by=session.created_by,
+        created_at=session.created_at,
+        time_slots=list(session.time_slots),
+        recording_url=session.recording_url,
+        transcript=session.transcript if is_gm else None,
+        summary=session.summary,
+        transcript_updated_at=session.transcript_updated_at,
+        audio_processing_status=(
+            session.audio_processing_status.value
+            if session.audio_processing_status is not None
+            else None
+        ),
+        audio_processing_error=session.audio_processing_error,
+        transcript_feedback_counts=counts,
+    )
 
 
 async def list_campaign_sessions(

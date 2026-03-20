@@ -8,6 +8,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -18,7 +19,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.database import get_db
-from app.models.campaign import Campaign
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.session import (
@@ -75,11 +76,22 @@ async def create_session(
 @router.get("/sessions/{session_id}", response_model=SessionResponse)
 async def get_session(
     session_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
     _: Session = Depends(get_session_for_member),
     db: AsyncSession = Depends(get_db),
 ) -> SessionResponse:
     session = await session_service.get_session_with_slots(db, session_id)
-    return session  # type: ignore[return-value]
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    # Check if the current user is a GM of the campaign (transcript visibility gating)
+    is_gm = bool(await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == session.campaign_id,
+            CampaignMember.user_id == current_user.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+    ))
+    return await session_service.build_session_response(session, is_gm=is_gm)
 
 
 @router.patch("/sessions/{session_id}", response_model=SessionResponse)
@@ -236,6 +248,87 @@ async def set_attendance(
         display_name=u.effective_display_name if u else str(user_id),
         attended=record.attended,
     )
+
+
+# ── Audio pipeline — GM actions ───────────────────────────────────────────────
+
+@router.post("/sessions/{session_id}/audio/approve", status_code=status.HTTP_200_OK)
+async def approve_audio(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """GM approves the transcript — moves audio to trash for the grace period.
+
+    The MP3 is NOT deleted immediately.  It stays on disk until the
+    cleanup_trashed_audio Celery Beat task removes it after the configured
+    retention period (default 7 days, configurable in Admin → Settings).
+    """
+    from datetime import datetime, timezone
+    from app.models.session import AudioProcessingStatus
+
+    if session.audio_processing_status != AudioProcessingStatus.ready:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Session audio is in '{session.audio_processing_status}' state; "
+                "only 'ready' sessions can be approved."
+            ),
+        )
+
+    session.audio_processing_status = AudioProcessingStatus.trashed
+    session.audio_trashed_at = datetime.now(timezone.utc)
+    session.audio_trashed_by_id = current_user.id
+    await db.commit()
+    return {"detail": "Audio approved and moved to trash."}
+
+
+@router.post("/sessions/{session_id}/audio/retry", status_code=status.HTTP_202_ACCEPTED)
+async def retry_audio(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Re-queue the audio processing task for a failed session (GM or admin).
+
+    Requires audio_processing_status = 'failed' and audio_file_path to be set.
+    """
+    from app.models.session import AudioProcessingStatus
+
+    if session.audio_processing_status != AudioProcessingStatus.failed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                f"Session audio is in '{session.audio_processing_status}' state; "
+                "only 'failed' sessions can be retried."
+            ),
+        )
+    if not session.audio_file_path:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No audio file path recorded — cannot retry.",
+        )
+
+    session.audio_processing_status = AudioProcessingStatus.processing
+    session.audio_processing_error = None
+    await db.commit()
+
+    # guild_id / channel_id are not stored on the session; the task will
+    # notify the bot using the campaign's default notification_channel_id.
+    campaign = await db.get(Campaign, session.campaign_id)
+    guild_id = campaign.guild_id or "" if campaign else ""
+    channel_id = campaign.notification_channel_id or "" if campaign else ""
+
+    from app.tasks.reminder_tasks import process_audio
+    process_audio.delay(
+        str(session_id),
+        session.audio_file_path,
+        guild_id,
+        channel_id,
+        0,  # duration unknown on retry
+    )
+    return {"detail": "Audio processing re-queued."}
 
 
 # ── Calendar / ICS download ────────────────────────────────────────────────────

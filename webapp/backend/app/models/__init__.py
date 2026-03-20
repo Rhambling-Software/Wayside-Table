@@ -14,3 +14,5 @@ from app.models.session_attendance import SessionAttendance as SessionAttendance
 from app.models.platform_link import PlatformLink as PlatformLink  # noqa: F401
 from app.models.app_setting import AppSetting as AppSetting  # noqa: F401
 from app.models.milestone import Milestone as Milestone  # noqa: F401
+from app.models.transcript_feedback import TranscriptFeedback as TranscriptFeedback  # noqa: F401
+from app.models.lore_entry import LoreEntry as LoreEntry  # noqa: F401

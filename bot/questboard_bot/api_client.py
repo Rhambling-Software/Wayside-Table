@@ -199,20 +199,65 @@ class QuestBoardClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def post_transcript(
+    async def post_audio_file(
         self,
         session_id: uuid.UUID,
-        transcript: str,
-        summary: str,
-        recording_url: str | None = None,
+        file_path: str,
+        guild_id: str,
+        channel_id: str,
+        duration_seconds: int = 0,
     ) -> dict:
-        """Upload a transcript and summary for a completed session."""
-        body: dict = {"transcript": transcript, "summary": summary}
-        if recording_url is not None:
-            body["recording_url"] = recording_url
+        """Notify the backend that an MP3 has been written to the shared volume.
+
+        The backend queues a Celery task to transcribe, summarise, and save the
+        result.  The MP3 must already be on the shared audio_temp volume.
+        """
         resp = await self._http.post(
-            f"/api/bot/sessions/{session_id}/transcript",
-            json=body,
+            f"/api/bot/sessions/{session_id}/audio",
+            json={
+                "audio_file_path": file_path,
+                "guild_id": guild_id,
+                "channel_id": channel_id,
+                "duration_seconds": duration_seconds,
+            },
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def put_transcript_feedback(
+        self,
+        session_id: uuid.UUID,
+        discord_user_id: str,
+        rating: str,
+    ) -> dict:
+        """Upsert a party member's accuracy rating for a session's AI summary."""
+        resp = await self._http.put(
+            f"/api/bot/sessions/{session_id}/transcript-feedback",
+            json={"discord_user_id": discord_user_id, "rating": rating},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def delete_transcript_feedback(
+        self,
+        session_id: uuid.UUID,
+        discord_user_id: str,
+    ) -> dict:
+        """Remove a party member's accuracy rating (reaction removed)."""
+        resp = await self._http.delete(
+            f"/api/bot/sessions/{session_id}/transcript-feedback/{discord_user_id}"
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    async def ask_question(self, guild_id: str, question: str) -> dict:
+        """Ask a Q&A question answered by the backend using session summaries.
+
+        Returns {"answer": str, "sessions_searched": int}.
+        """
+        resp = await self._http.post(
+            f"/api/bot/guilds/{guild_id}/sessions/ask",
+            json={"question": question},
         )
         resp.raise_for_status()
         return resp.json()

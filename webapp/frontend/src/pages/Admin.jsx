@@ -14,10 +14,15 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import { fetchAdminUsers, setAdminStatus } from "../api/auth.js";
 import {
+  adminRestoreAudio,
+  adminRetryAudio,
+  fetchAdminRecordings,
   fetchAdminUserDetail,
+  fetchAudioRetention,
   fetchNotificationSettings,
   saveNotificationSettings,
   sendTestEmail,
+  setAudioRetention,
 } from "../api/sessions.js";
 import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings } from "../api/users.js";
 
@@ -572,6 +577,213 @@ function BotSettings() {
 }
 
 
+// ── Recordings section ─────────────────────────────────────────────────────────
+
+const AUDIO_STATUS_LABELS = {
+  processing: { label: "Processing", cls: "bg-yellow-900/50 text-yellow-300" },
+  ready:      { label: "Ready",      cls: "bg-blue-900/50 text-blue-300" },
+  failed:     { label: "Failed",     cls: "bg-red-900/50 text-red-300" },
+  trashed:    { label: "In trash",   cls: "bg-gray-800 text-gray-400" },
+  approved:   { label: "Approved",   cls: "bg-green-900/50 text-green-300" },
+};
+
+function RecordingsSection() {
+  const [recordings, setRecordings] = useState(null);
+  const [retention, setRetention] = useState(null);
+  const [retentionInput, setRetentionInput] = useState("");
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(null);
+  const [busyId, setBusyId] = useState(null);
+
+  const load = () => {
+    setLoading(true);
+    Promise.all([fetchAdminRecordings(), fetchAudioRetention()])
+      .then(([recs, ret]) => {
+        setRecordings(recs);
+        setRetention(ret.days);
+        setRetentionInput(String(ret.days));
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(load, []);
+
+  const handleRestore = async (sessionId) => {
+    setBusyId(sessionId + ":restore");
+    setError(null);
+    setSuccess(null);
+    try {
+      await adminRestoreAudio(sessionId);
+      setSuccess("Audio restored to 'ready' state.");
+      load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRetry = async (sessionId) => {
+    setBusyId(sessionId + ":retry");
+    setError(null);
+    setSuccess(null);
+    try {
+      await adminRetryAudio(sessionId);
+      setSuccess("Audio processing re-queued.");
+      load();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleSaveRetention = async (e) => {
+    e.preventDefault();
+    const days = parseInt(retentionInput, 10);
+    if (!days || days < 1) return;
+    setSavingRetention(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const result = await setAudioRetention(days);
+      setRetention(result.days);
+      setSuccess(`Retention period updated to ${result.days} days.`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSavingRetention(false);
+    }
+  };
+
+  if (loading) return <p className="text-sm text-gray-500">Loading recordings…</p>;
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+      {success && (
+        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+          {success}
+        </p>
+      )}
+
+      {/* Retention setting */}
+      <div>
+        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-2">
+          Audio Trash Retention
+        </p>
+        <p className="text-xs text-gray-500 dark:text-gray-500 mb-3">
+          After a GM approves a transcript, the MP3 stays in trash for this many days before permanent deletion.
+          Admins can restore it from the table below during this window.
+        </p>
+        <form onSubmit={handleSaveRetention} className="flex items-center gap-3">
+          <input
+            type="number"
+            min="1"
+            value={retentionInput}
+            onChange={(e) => setRetentionInput(e.target.value)}
+            className="w-24 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <span className="text-sm text-gray-600 dark:text-gray-400">days</span>
+          <button
+            type="submit"
+            disabled={savingRetention}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+          >
+            {savingRetention ? "Saving…" : "Save"}
+          </button>
+        </form>
+      </div>
+
+      {/* Recordings table */}
+      <div>
+        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-3">
+          Sessions with Audio on Disk ({recordings?.length ?? 0})
+        </p>
+        {!recordings || recordings.length === 0 ? (
+          <p className="text-sm text-gray-500 dark:text-gray-600">No recordings on disk.</p>
+        ) : (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-200 dark:border-gray-800 text-left text-gray-600 dark:text-gray-400">
+                  <th className="px-4 py-3 font-medium">Campaign / Session</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Trashed by</th>
+                  <th className="px-4 py-3 font-medium">Deletes at</th>
+                  <th className="px-4 py-3 font-medium"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {recordings.map((r) => {
+                  const st = AUDIO_STATUS_LABELS[r.audio_processing_status] ?? { label: r.audio_processing_status, cls: "bg-gray-800 text-gray-400" };
+                  return (
+                    <tr key={r.session_id} className="border-b border-gray-200/50 dark:border-gray-800/50">
+                      <td className="px-4 py-3">
+                        <div className="font-medium text-gray-800 dark:text-gray-200">{r.campaign_name}</div>
+                        <div className="text-gray-500">{r.session_title || "Untitled Session"}</div>
+                        {r.audio_processing_error && (
+                          <div className="text-red-400 mt-0.5 text-xs">{r.audio_processing_error}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>
+                          {st.label}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">
+                        {r.audio_trashed_by_display_name || "—"}
+                        {r.audio_trashed_at && (
+                          <div className="text-gray-600 dark:text-gray-600">
+                            {fmt(r.audio_trashed_at)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">
+                        {r.permanent_deletion_at ? fmt(r.permanent_deletion_at) : "—"}
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="flex justify-end gap-2">
+                          {r.audio_processing_status === "trashed" && (
+                            <button
+                              onClick={() => handleRestore(r.session_id)}
+                              disabled={busyId === r.session_id + ":restore"}
+                              className="text-indigo-400 hover:text-indigo-300 transition disabled:opacity-50"
+                            >
+                              {busyId === r.session_id + ":restore" ? "…" : "Restore"}
+                            </button>
+                          )}
+                          {r.audio_processing_status === "failed" && (
+                            <button
+                              onClick={() => handleRetry(r.session_id)}
+                              disabled={busyId === r.session_id + ":retry"}
+                              className="text-yellow-400 hover:text-yellow-300 transition disabled:opacity-50"
+                            >
+                              {busyId === r.session_id + ":retry" ? "…" : "Retry"}
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
 // ── Main Admin page ────────────────────────────────────────────────────────────
 
 export default function Admin() {
@@ -583,7 +795,7 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot"
+  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings"
 
   // Redirect non-admins
   useEffect(() => {
@@ -630,7 +842,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -743,6 +955,13 @@ export default function Admin() {
         {activeTab === "bot" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <BotSettings />
+          </div>
+        )}
+
+        {/* Recordings tab */}
+        {activeTab === "recordings" && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <RecordingsSection />
           </div>
         )}
       </main>

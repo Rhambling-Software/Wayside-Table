@@ -73,3 +73,9 @@ class User(Base):
     platform_links: Mapped[list["PlatformLink"]] = relationship(  # noqa: F821
         back_populates="user", cascade="all, delete-orphan"
     )
+    transcript_feedback: Mapped[list["TranscriptFeedback"]] = relationship(  # noqa: F821
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    trashed_sessions: Mapped[list["Session"]] = relationship(  # noqa: F821
+        back_populates="audio_trasher", foreign_keys="Session.audio_trashed_by_id"
+    )

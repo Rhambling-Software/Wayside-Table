@@ -34,5 +34,9 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.auto_complete_sessions",
             "schedule": 300.0,  # every 5 minutes
         },
+        "cleanup-trashed-audio": {
+            "task": "app.tasks.reminder_tasks.cleanup_trashed_audio",
+            "schedule": 86400.0,  # every 24 hours
+        },
     },
 )
