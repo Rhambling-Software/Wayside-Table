@@ -1,242 +1,87 @@
-# Quest Board — Web App
+# Quest Board — Monorepo
 
-Self-hosted TTRPG session scheduling tool. Players vote on proposed time slots,
-the GM confirms the winner, and the group gets reminded via Discord before every
-session. A companion Discord bot (separate package in this monorepo) handles
-reaction-based voting and session recording.
+Quest Board is a tabletop RPG session management web app with a Discord companion bot.
+Both components are always deployed together on the same Docker host.
 
----
+## Repository structure
 
-## Tech stack
+questboard/
+├── webapp/          FastAPI web application + React frontend (Python 3.12)
+├── bot/             Discord bot (Python 3.12, py-cord)
+├── docker-compose.yml
+├── .env.example
+└── CLAUDE.md        ← you are here
 
-| Layer | Technology |
-|---|---|
-| Backend API | Python 3.12, FastAPI 0.115, SQLAlchemy 2 (async), Pydantic v2 |
-| Database | PostgreSQL 16, Alembic migrations |
-| Async driver | asyncpg |
-| Task queue | Celery 5 + Redis 7 (broker on db 1, results on db 2) |
-| Auth | Generic OIDC via authlib (Authentik, Keycloak, Google, etc.) |
-| Sessions | Redis (db 0), server-side, opaque cookie |
-| Frontend | React 18, Vite 6, Tailwind 3, react-router-dom 6 |
-| Container | Docker Compose — dev (bind mounts) and prod (pre-built images) |
 
-TLS is terminated externally. Do **not** add TLS/cert logic to this project.
 
----
+Changes that touch the API contract between `webapp/` and `bot/` should update
+both sides in the same commit. The canonical contract is `webapp/app/routers/bot.py`
+and `bot/api_client.py` — keep these in sync.
 
-## Repository layout
+## Shared infrastructure
 
+| Service | Purpose |
+|---------|---------|
+| PostgreSQL | Application database |
+| Redis DB 0 | Sessions, OIDC state, linking tokens (`discord_link:<token>`) |
+| Redis DB 1 | Celery broker |
+| Redis DB 2 | Celery result backend |
+| `audio_temp` volume | Bot writes MP3s here; backend worker reads them for transcription |
+
+Never use Redis DB 1 or 2 directly — those belong to Celery.
+
+Whisper ASR and Ollama run on a **separate GPU server** and are not part of this
+Docker Compose stack. Configure their URLs in Admin → Bot Settings.
+
+## Cross-component authentication
+
+Backend → Bot and Bot → Backend both use `X-Bot-Key: <BOT_API_KEY>`.
+- Backend validates with the `require_bot_auth` FastAPI dependency (`webapp/app/auth/dependencies.py`)
+- Bot validates with `secrets.compare_digest` in its HTTP request handler
+
+`BOT_API_KEY` is in `.env` and must be set identically for both components.
+Generate with `openssl rand -hex 32`. Rotate independently of all other secrets.
+Never log this value.
+
+## Error response format
+
+All HTTP error responses across both components use:
+```json
+{"detail": "Human-readable message"}
 ```
-backend/
-  app/
-    auth/           # OIDC flow, Redis sessions, auth dependencies
-    middleware/     # Security headers
-    models/         # SQLAlchemy ORM models (one file per table)
-    notifications/  # Discord webhook + email backends
-    routers/        # FastAPI routers (one file per resource)
-    schemas/        # Pydantic request/response schemas
-    services/       # Business logic (one file per domain)
-    tasks/          # Celery tasks (reminder_tasks.py is the main one)
-    config.py       # Pydantic Settings singleton (`settings`)
-    database.py     # Async engine, AsyncSessionLocal, Base, get_db()
-    main.py         # App factory, middleware, router registration
-  alembic/
-    versions/       # Migration files (never edit existing ones)
-  requirements.txt
-  requirements-dev.txt
-  Dockerfile        # Multi-stage: development / production
+No stack traces in responses. 4xx for client errors, 5xx for server errors.
 
-frontend/
-  src/
-    api/            # Fetch wrappers (one file per resource)
-    components/     # Shared UI components
-    hooks/          # useAuth, useTheme
-    pages/          # One file per route
-  nginx.conf        # Production: serves SPA + proxies /api and /auth
-  Dockerfile        # Multi-stage: development / builder / production (nginx)
+## Recording architecture
+**Status: not yet implemented.** The current implementation has the bot upload a
+finished transcript and summary directly via POST `/api/bot/sessions/{session_id}/transcript`.
+The architecture below is the target design. Required work:
 
-postgres/
-  init.sql          # Creates questboard_migrate DDL user
-```
+- Backend: new `POST /api/bot/sessions/{session_id}/audio` endpoint + Celery task that reads from the volume, calls remote Whisper, summarises, saves, and notifies the bot
+- Bot: write MP3 to `audio_temp` volume and call the new `/audio` endpoint instead of uploading a finished transcript
 
----
+The bot captures Discord voice audio and mixes it to a mono MP3.
+It writes the MP3 to the shared `audio_temp` Docker volume and notifies the backend via `POST /api/bot/sessions/{session_id}/audio`.
 
-## Running locally
+The backend queues a Celery task that:
 
-```bash
-cp .env.example .env   # fill in required values (see below)
-docker compose up --build
-docker compose exec backend alembic upgrade head
-```
+1. Reads the MP3 from audio_temp
+2. POSTs it to the configured remote Whisper endpoint for transcription
+3. Summarises with the configured LLM (Ollama or API)
+4. Saves transcript + summary to the session record
+5. Deletes the MP3 from the volume
+6. Fires a session_summarised notification back to the bot
 
-- Frontend: `http://localhost:$FRONTEND_PORT` (default 5173)
-- Backend API: `http://localhost:$BACKEND_PORT` (default 8000)
-- Swagger docs: `http://localhost:$BACKEND_PORT/docs`
+All Whisper and LLM configuration belongs to the backend (`Admin → Bot Settings`).
+The bot only owns FFmpeg mixing and the volume write.
 
-### Minimum required env vars
+## Consent model
+All members of each group have given standing consent to be recorded. There is no
+per-session individual opt-in flow. The only requirement is a channel announcement
+when recording begins. Do not add consent gates.
 
-| Variable | Notes |
-|---|---|
-| `SECRET_KEY` | `openssl rand -hex 32` |
-| `DATABASE_URL` | `postgresql+asyncpg://questboard:pw@postgres/questboard` |
-| `DATABASE_MIGRATE_URL` | Same but using the `questboard_migrate` user |
-| `OIDC_DISCOVERY_URL` | Provider's `.well-known/openid-configuration` URL |
-| `OIDC_CLIENT_ID` | From your OIDC provider |
-| `OIDC_CLIENT_SECRET` | From your OIDC provider |
-| `OIDC_REDIRECT_URI` | `http://localhost:8000/auth/callback` in dev |
-| `APP_URL` | Frontend origin — `http://localhost:5173` in dev |
-
----
-
-## Database conventions
-
-- **Two DB users**: `questboard` (app, DML only) and `questboard_migrate`
-  (Alembic, DDL). Never use the migrate user from application code.
-- **All PKs are UUIDs** (`UUID(as_uuid=True)`) — prevents enumeration attacks.
-- **Never edit an existing migration.** Always generate a new one:
-  ```bash
-  docker compose exec backend alembic revision --autogenerate -m "describe change"
-  docker compose exec backend alembic upgrade head
-  ```
-- **Import every new model** in `backend/app/models/__init__.py` so Alembic's
-  autogenerate picks it up.
-- The migrate URL uses `postgresql+asyncpg://` but Alembic `env.py` strips the
-  `+asyncpg` driver prefix for synchronous use.
-
-### Current migration chain (in order)
-
-1. `e3a8f2c1d9b4` — initial schema
-2. `b3c4d5e6f7a8` — v1 completion and v2 groundwork
-3. `c5d6e7f8a9b0` — vote notifications and autocomplete
-4. `d6e7f8a9b0c1` — session notes per-visibility
-5. `e7f8a9b0c1d2` — milestones
-6. `f8a9b0c1d2e3` — bot campaign fields
-7. `930af97f5798` — lore entries
-8. `98520cae8a4b` — character sheets and recap email
-
----
-
-## Data model overview
-
-| Model | Table | Notes |
-|---|---|---|
-| `User` | `users` | Unique on `(oidc_sub, oidc_issuer)`. Has `display_name_override`, `timezone`, `is_admin`, `recap_email_opt_in`. |
-| `Campaign` | `campaigns` | Has `guild_id`, `notification_channel_id` for bot routing; `reminder_offsets_minutes` JSONB. |
-| `CampaignMember` | `campaign_members` | PK is `(campaign_id, user_id)`. Roles: `gm`, `player`. Has `character_sheet_url`. |
-| `Session` | `sessions` | `SchedulingMode`: vote/direct/tentative. `SessionStatus`: proposed/confirmed/completed/cancelled. Has `summary`, `transcript`, `recording_url`. |
-| `TimeSlot` | `time_slots` | Proposed times for vote-mode sessions. |
-| `Vote` | `votes` | `Availability`: yes/maybe/no. Unique on `(time_slot_id, user_id)`. |
-| `SessionNote` | `session_notes` | Per-user notes. `NoteVisibility`: private/public. Unique on `(session_id, user_id, visibility)`. |
-| `SessionAttendance` | `session_attendance` | PK is `(session_id, user_id)`. `attended` bool, defaults true. |
-| `PlatformLink` | `platform_links` | Links a User to a Discord or Matrix account. |
-| `Milestone` | `milestones` | Campaign milestones, optionally linked to a session. |
-| `LoreEntry` | `lore_entries` | Campaign wiki entries. `LoreType`: location/faction/npc/item/event/other. |
-| `AppSetting` | `app_settings` | Key-value store for admin-configurable settings (SMTP, bot key, LLM config, etc.). |
-
----
-
-## Authentication and authorisation
-
-### User auth (OIDC + session cookie)
-
-- Login flow: `GET /auth/login` → OIDC provider → `GET /auth/callback` →
-  session written to Redis → `qb_session` cookie set → redirect to frontend.
-- Cookie: `qb_session`, HttpOnly, SameSite=Lax, Secure (in prod).
-- Redis key: `session:{token}`, TTL 8h sliding window.
-- PKCE state key: `oidc_state:{state}`, TTL 10 min, deleted on first use.
-- After callback: redirect to `{APP_URL}/dashboard`.
-
-### Auth dependencies (use these in routers)
-
-```python
-get_current_user         # Returns User or raises 401
-require_campaign_member  # Returns User or raises 403 (needs campaign_id path param)
-require_gm               # Returns User or raises 403 (needs campaign_id path param)
-get_session_for_member   # Returns Session or raises 403/404 (needs session_id path param)
-get_session_for_gm       # Returns Session or raises 403/404 (needs session_id path param)
-require_admin            # Returns User or raises 403
-require_bot_auth         # Validates X-Bot-Key header; raises 401 on mismatch
-```
-
-### Bot auth
-
-The bot authenticates with `X-Bot-Key: <key>` on all `/api/bot/*` endpoints.
-The key is stored in `app_settings` and validated via `secrets.compare_digest`.
-Generate/rotate it in the Admin → Bot Settings panel.
-
----
-
-## API organisation
-
-Routers are mounted in `main.py`:
-
-| Prefix | Router file | Who uses it |
-|---|---|---|
-| `/auth` | `routers/auth.py` | Browser (OIDC flow) |
-| `/api` | `routers/users.py` | Frontend + admin |
-| `/api/campaigns` | `routers/campaigns.py` | Frontend |
-| `/api` | `routers/sessions.py` | Frontend |
-| `/api` | `routers/timeslots.py` | Frontend |
-| `/api` | `routers/votes.py` | Frontend |
-| `/api` | `routers/bot.py` | Discord bot only (`X-Bot-Key`) |
-
-Route ordering matters inside campaign router: literal paths (`/join`, `/me`)
-must be declared **before** parameterised paths (`/{campaign_id}`).
-
----
-
-## Celery tasks
-
-All tasks live in `backend/app/tasks/reminder_tasks.py`. Key tasks:
-
-| Task name | When fired |
-|---|---|
-| `send_session_confirmed` | Session confirmed; routes to bot or webhook |
-| `send_session_reminder` | Scheduled at reminder offsets before session time |
-| `send_session_proposed` | Vote-mode session created on a bot-connected campaign |
-| `send_session_cancelled` | Session cancelled on a bot-connected campaign |
-| `send_session_completed` | Session auto-transitions confirmed → completed |
-| `send_vote_notification` | Each vote cast (mode=each_vote) or all votes in (mode=all_voted) |
-| `send_recap_email` | After bot uploads a transcript |
-| `auto_close_voting` | Scheduled when vote-mode session created (if vote_auto_close_hours set) |
-| `auto_complete_sessions` | Celery Beat, every 5 min; confirmed → completed when time passes |
-
-### Bot notification routing pattern
-
-Every task that sends a notification follows this pattern:
-
-1. If `guild_id` and `bot_url` are both set → POST to `{bot_url}/notify` with
-   `X-Bot-Key`. On success, return early. On HTTP failure, log a warning and
-   **fall through** to the webhook (do not silently drop).
-2. Otherwise → post to the Discord webhook directly.
-
----
-
-## Adding a new feature — checklist
-
-1. **Model** — add a file in `backend/app/models/`, import it in `models/__init__.py`.
-2. **Migration** — `alembic revision --autogenerate -m "..."`, then `alembic upgrade head`.
-3. **Schema** — add Pydantic request/response models in `backend/app/schemas/`.
-4. **Service** — add business logic in `backend/app/services/`. Keep DB access out of routers.
-5. **Router** — add endpoints in `backend/app/routers/`. Register in `main.py` if it's a new file.
-6. **Frontend API client** — add fetch functions in `frontend/src/api/`.
-7. **Frontend page/component** — add in `frontend/src/pages/` or `components/`. Register route in `App.jsx`.
-
----
-
-## Important constraints
-
-- **No local passwords.** Auth is OIDC-only; never store or accept passwords.
-- **No TLS in this codebase.** It's terminated by the external reverse proxy.
-- **All UUIDs, no integer PKs.**
-- **`votes.updated_at` has `server_default` only** — the service layer must set
-  it manually on UPDATE.
-- **`session.status` server_default** uses `text("'proposed'")` (quoted, for
-  PostgreSQL ENUM).
-- **`celery_task_ids`** on Session is a JSONB list of Celery task ID strings.
-  Set on confirmation so reminders can be revoked on reschedule/cancel.
-- **Settings singleton** — import `from app.config import settings`. Never
-  instantiate `Settings()` directly.
-- **Admin-configurable secrets** (SMTP password, bot API key, LLM API key) are
-  stored in `app_settings` via `settings_service`, not in env vars, so they can
-  be rotated without a redeploy.
+## What NOT to do
+- Do not call the Discord API from the backend — route all Discord actions through the bot
+- Do not hardcode reminder timing values — read reminder_offsets_minutes from the campaign
+- Do not expose Redis, PostgreSQL, or the bot's internal HTTP server on public ports
+- Do not commit .env or audio files
+- Do not split a cross-component change (bot API + backend endpoint) across separate PRs
