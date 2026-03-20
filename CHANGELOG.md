@@ -76,6 +76,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `transcriptrating` enums; adds 5 columns to `sessions`; creates `transcript_feedback`
   table
 
+### Discord test notification
+
+- **[webapp] `POST /api/admin/settings/bot/test-notify`** — new admin endpoint
+  that forwards an `event_type: "test"` event to the bot's `/notify` endpoint for a
+  given guild ID and channel ID; returns `{"ok": true}` or `{"ok": false, "error": "…"}`
+- **[bot] `_handle_test` in `notifications.py`** — posts a "Quest Board is connected"
+  confirmation embed to the target channel
+- **[webapp] Admin → Bot Settings** — "Send test notification" subsection with Server ID
+  and Channel ID inputs; button disabled until both fields and the bot URL are filled
+- **[webapp] CampaignDetail edit form** — "Send test message" button appears inline
+  below the notification channel ID field whenever both guild ID and channel ID are
+  non-empty; uses the campaign's current form values so the channel can be verified
+  before saving
+
 ### Bot notification handlers
 
 - **[bot] Session title in confirmed and reminder embeds** — `_handle_confirmed`

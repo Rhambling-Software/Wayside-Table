@@ -24,7 +24,7 @@ import {
   sendTestEmail,
   setAudioRetention,
 } from "../api/sessions.js";
-import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings } from "../api/users.js";
+import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify } from "../api/users.js";
 
 function fmt(iso) {
   if (!iso) return "Never";
@@ -289,6 +289,10 @@ function BotSettings() {
   const [success, setSuccess] = useState(null);
   const [pingStatus, setPingStatus] = useState(null); // null | {reachable, latency_ms?, error?}
   const [pinging, setPinging] = useState(false);
+  const [testGuildId, setTestGuildId] = useState("");
+  const [testChannelId, setTestChannelId] = useState("");
+  const [testNotifyStatus, setTestNotifyStatus] = useState(null); // null | {ok, error?}
+  const [testNotifying, setTestNotifying] = useState(false);
 
   const [form, setForm] = useState({
     bot_token: "",
@@ -310,6 +314,19 @@ function BotSettings() {
       setPingStatus({ reachable: false, error: "Request failed" });
     } finally {
       setPinging(false);
+    }
+  };
+
+  const handleTestNotify = async () => {
+    setTestNotifying(true);
+    setTestNotifyStatus(null);
+    try {
+      const result = await sendTestNotify(testGuildId.trim(), testChannelId.trim());
+      setTestNotifyStatus(result);
+    } catch (e) {
+      setTestNotifyStatus({ ok: false, error: e.message });
+    } finally {
+      setTestNotifying(false);
     }
   };
 
@@ -457,6 +474,57 @@ function BotSettings() {
                 )}
               </span>
             )
+          )}
+        </div>
+        {/* Test notification */}
+        <div className="mt-4 border-t border-gray-200 dark:border-gray-700 pt-4">
+          <p className="text-xs font-medium text-gray-600 dark:text-gray-400 mb-2">
+            Send test notification
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-500 mb-3">
+            Posts a confirmation message to a Discord channel to verify the bot can reach it.
+          </p>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={testGuildId}
+              onChange={(e) => { setTestGuildId(e.target.value); setTestNotifyStatus(null); }}
+              placeholder="Discord Server ID"
+              className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-1.5 text-xs placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <input
+              type="text"
+              value={testChannelId}
+              onChange={(e) => { setTestChannelId(e.target.value); setTestNotifyStatus(null); }}
+              placeholder="Channel ID"
+              className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-1.5 text-xs placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <button
+              type="button"
+              onClick={handleTestNotify}
+              disabled={testNotifying || !testGuildId.trim() || !testChannelId.trim() || !form.bot_url}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 disabled:opacity-50 transition whitespace-nowrap"
+            >
+              {testNotifying ? "Sending…" : "Send test message"}
+            </button>
+          </div>
+          {testNotifyStatus && !testNotifying && (
+            <div className="mt-2">
+              {testNotifyStatus.ok ? (
+                <span className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400">
+                  <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+                  Message sent successfully
+                </span>
+              ) : (
+                <span className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
+                  <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
+                  Failed
+                  {testNotifyStatus.error && (
+                    <span className="text-gray-500">— {testNotifyStatus.error}</span>
+                  )}
+                </span>
+              )}
+            </div>
           )}
         </div>
       </div>

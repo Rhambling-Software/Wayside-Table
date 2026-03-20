@@ -444,3 +444,53 @@ async def admin_bot_ping(
         return {"reachable": False, "error": "Timed out after 5 s"}
     except Exception as exc:
         return {"reachable": False, "error": str(exc)}
+
+
+class TestNotifyRequest(BaseModel):
+    guild_id: str
+    channel_id: str
+
+
+@router.post("/admin/settings/bot/test-notify", response_model=dict)
+async def admin_bot_test_notify(
+    data: TestNotifyRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Send a test notification embed to a Discord channel via the bot (admin only).
+
+    Posts event_type='test' to the bot's /notify endpoint.  Returns whether the
+    bot accepted the request and any error detail.
+    """
+    import httpx
+
+    bot_url = await settings_service.get_bot_url(db)
+    if not bot_url:
+        return {"ok": False, "error": "No bot URL configured"}
+
+    bot_key = await settings_service.get_bot_api_key(db) or ""
+    payload = {
+        "event_type": "test",
+        "session_id": "",
+        "campaign_id": "",
+        "guild_id": data.guild_id,
+        "channel_id": data.channel_id,
+        "extra": {},
+    }
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{bot_url.rstrip('/')}/notify",
+                json=payload,
+                headers={"X-Bot-Key": bot_key},
+                timeout=10.0,
+            )
+        if resp.status_code == 200:
+            return {"ok": True}
+        return {"ok": False, "error": f"Bot returned HTTP {resp.status_code}"}
+    except httpx.ConnectError:
+        return {"ok": False, "error": "Could not reach the bot — check Bot URL"}
+    except httpx.TimeoutException:
+        return {"ok": False, "error": "Bot did not respond within 10 s"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}

@@ -49,3 +49,9 @@ export const regenerateBotApiKey = () =>
 
 export const pingBot = () =>
   request("/api/admin/settings/bot/ping");
+
+export const sendTestNotify = (guildId, channelId) =>
+  request("/api/admin/settings/bot/test-notify", {
+    method: "POST",
+    body: JSON.stringify({ guild_id: guildId, channel_id: channelId }),
+  });

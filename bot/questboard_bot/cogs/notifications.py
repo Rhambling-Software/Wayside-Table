@@ -167,6 +167,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_completed": self._handle_session_completed,
             "session_summarised": self._handle_session_summarised,
             "vote_update": self._handle_vote_update,
+            "test": self._handle_test,
         }
         handler = _handlers.get(event_type)
         if handler is None:
@@ -420,6 +421,19 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         log.info(
             "Posted session_summarised (session_id=%s message_id=%d)", session_id, message.id
         )
+
+    async def _handle_test(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post a test embed to confirm the bot is connected to this channel."""
+        embed = discord.Embed(
+            title="✅ Quest Board is connected",
+            description="This channel is correctly configured to receive Quest Board notifications.",
+            color=_COLOR_CONFIRMED,
+        )
+        embed.set_footer(text="Quest Board • Test notification")
+        await channel.send(embed=embed)
+        log.info("Posted test notification (channel_id=%s)", channel.id)
 
     async def _handle_vote_update(
         self, channel: discord.TextChannel, session_id: str, extra: dict

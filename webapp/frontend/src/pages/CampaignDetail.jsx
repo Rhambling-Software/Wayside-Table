@@ -30,6 +30,7 @@ import {
   updateMilestone,
 } from "../api/campaigns.js";
 import { createSession, fetchSessions } from "../api/sessions.js";
+import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -156,6 +157,8 @@ export default function CampaignDetail() {
   const [editForm, setEditForm] = useState({});
   const [editError, setEditError] = useState(null);
   const [saving, setSaving]     = useState(false);
+  const [testNotifyStatus, setTestNotifyStatus] = useState(null);
+  const [testNotifying, setTestNotifying]       = useState(false);
 
   // ── Member / character ─────────────────────────────────────────────────────
   const [editingCharName, setEditingCharName]       = useState(false);
@@ -257,6 +260,19 @@ export default function CampaignDetail() {
       setEditError(e.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleCampaignTestNotify = async () => {
+    setTestNotifying(true);
+    setTestNotifyStatus(null);
+    try {
+      const result = await sendTestNotify(editForm.guild_id.trim(), editForm.notification_channel_id.trim());
+      setTestNotifyStatus(result);
+    } catch (e) {
+      setTestNotifyStatus({ ok: false, error: e.message });
+    } finally {
+      setTestNotifying(false);
     }
   };
 
@@ -778,13 +794,40 @@ export default function CampaignDetail() {
                     />
                     <p className="mt-1 text-xs text-gray-500">Enable bot notifications. Leave blank to use webhook only.</p>
                   </div>
-                  <input
-                    type="text"
-                    placeholder="Bot notification channel ID (optional)"
-                    value={editForm.notification_channel_id}
-                    onChange={(e) => setEditForm((f) => ({ ...f, notification_channel_id: e.target.value || "" }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  <div>
+                    <input
+                      type="text"
+                      placeholder="Bot notification channel ID (optional)"
+                      value={editForm.notification_channel_id}
+                      onChange={(e) => { setEditForm((f) => ({ ...f, notification_channel_id: e.target.value || "" })); setTestNotifyStatus(null); }}
+                      className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    {editForm.guild_id?.trim() && editForm.notification_channel_id?.trim() && (
+                      <div className="mt-2 flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={handleCampaignTestNotify}
+                          disabled={testNotifying}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 disabled:opacity-50 transition"
+                        >
+                          {testNotifying ? "Sending…" : "Send test message"}
+                        </button>
+                        {testNotifyStatus && !testNotifying && (
+                          testNotifyStatus.ok ? (
+                            <span className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400">
+                              <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+                              Message sent
+                            </span>
+                          ) : (
+                            <span className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
+                              <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
+                              {testNotifyStatus.error ?? "Failed"}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    )}
+                  </div>
 
                   {/* Invite code management (inside edit) */}
                   {campaign.invite_code && (
