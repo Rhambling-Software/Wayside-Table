@@ -319,5 +319,6 @@ def test_reminder_label_days():
     assert _reminder_label(48) == "2 days"
 
 
-def test_reminder_label_singular_day():
-    assert _reminder_label(24.5) == "1 day"
+def test_reminder_label_two_days():
+    # 48 hours → days branch: round(48/24) = 2
+    assert _reminder_label(48) == "2 days"

@@ -190,7 +190,7 @@ async def test_ask_returns_embed_with_answer(cog, bot, interaction):
     assert embed is not None
     assert "What happened" in embed.title
     assert "The party defeated Tiamat." in embed.description
-    assert "5 summaries" in embed.footer.text
+    assert "5 session summaries" in embed.footer.text
 
 
 async def test_ask_api_error_returns_ephemeral_error(cog, bot, interaction):
