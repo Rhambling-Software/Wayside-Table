@@ -1,22 +1,30 @@
-# Quest Board — Monorepo
+# Quest Board
 
 Quest Board is a tabletop RPG session management web app with a Discord companion bot.
 Both components are always deployed together on the same Docker host.
 
 ## Repository structure
 
+```
 questboard/
-├── webapp/          FastAPI web application + React frontend (Python 3.12)
-├── bot/             Discord bot (Python 3.12, py-cord)
-├── docker-compose.yml
-├── .env.example
-└── CLAUDE.md        ← you are here
-
-
+├── webapp/                  FastAPI web application + React frontend (Python 3.12)
+│   ├── backend/             FastAPI app, Celery tasks, Alembic migrations
+│   ├── frontend/            React SPA (Vite, Tailwind)
+│   └── postgres/            PostgreSQL init scripts
+├── bot/                     Discord bot (Python 3.12, py-cord)
+│   └── questboard_bot/      Python package (cogs/, services/, utils/)
+├── docs/                    Architecture, API, and improvement docs
+├── Dockerfile               Unified multi-stage (backend-dev/prod, frontend-dev/prod, bot-dev/prod)
+├── docker-compose.yml       Development stack
+├── docker-compose.prod.yml  Production overrides
+├── docker-compose.override.yml  Dev port bindings (auto-loaded)
+├── .env.example             Canonical env template (webapp + bot combined)
+└── CLAUDE.md                ← you are here
+```
 
 Changes that touch the API contract between `webapp/` and `bot/` should update
-both sides in the same commit. The canonical contract is `webapp/app/routers/bot.py`
-and `bot/api_client.py` — keep these in sync.
+both sides in the same commit. The canonical contract is `webapp/backend/app/routers/bot.py`
+and `bot/questboard_bot/api_client.py` — keep these in sync.
 
 ## Shared infrastructure
 

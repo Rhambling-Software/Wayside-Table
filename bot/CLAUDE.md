@@ -1,7 +1,7 @@
 # Quest Board Bot — Component Context
 
 This directory (`bot/`) contains the Discord bot for Quest Board. It lives
-alongside `backend/` in the monorepo. See the root `CLAUDE.md` for shared
+alongside `webapp/` in the monorepo. See the root `CLAUDE.md` for shared
 infrastructure, the cross-component auth model, and the recording pipeline.
 
 ## What this component does
@@ -31,11 +31,11 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
 ## Directory layout
 
 ```
-bot/                     ← repo root (= bot/ subdirectory in monorepo)
-├── bot/                 ← Python package
-│   ├── main.py          Entry point; Discord client + aiohttp HTTP server
-│   ├── config.py        Pydantic Settings (all env vars documented here)
-│   ├── api_client.py    Typed async httpx wrapper for all Quest Board endpoints
+bot/                          ← bot/ subdirectory in monorepo
+├── questboard_bot/           ← Python package (python -m questboard_bot.main)
+│   ├── main.py               Entry point; Discord client + aiohttp HTTP server
+│   ├── config.py             Pydantic Settings (all env vars documented here)
+│   ├── api_client.py         Typed async httpx wrapper for all Quest Board endpoints
 │   ├── cogs/
 │   │   ├── notifications.py  Handles /notify payloads; sends embeds; seeds reactions
 │   │   ├── voting.py         on_raw_reaction_add/remove → votes + attendance API
@@ -47,9 +47,10 @@ bot/                     ← repo root (= bot/ subdirectory in monorepo)
 │   │   ├── summarisation.py  Ollama + Anthropic/OpenAI  ← MOVING TO BACKEND
 │   │   └── qa.py             LLM Q&A over session summaries  ← MOVING TO BACKEND
 │   └── utils/
-│       └── audio.py     FFmpeg WAV→MP3 mixer (stays here — Discord-side work)
-├── Dockerfile
-└── requirements.txt
+│       └── audio.py          FFmpeg WAV→MP3 mixer (stays here — Discord-side work)
+├── requirements.txt
+└── requirements-dev.txt
+# No per-component Dockerfile — see root Dockerfile (bot-dev / bot-prod targets)
 ```
 
 ## HTTP server endpoints
@@ -88,7 +89,7 @@ trigger, so GMs can start recordings from the web UI too.
 
 ## Bot → backend authentication
 
-Every API call uses `X-Bot-Key: <BOT_API_KEY>` header (see `api_client.py`).
+Every API call uses `X-Bot-Key: <BOT_API_KEY>` header (see `questboard_bot/api_client.py`).
 Never log this value — use a placeholder string in any log lines that reference it.
 
 ## Key conventions

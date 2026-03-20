@@ -1,11 +1,10 @@
 # Quest Board Improvement Backlog
 
-Improvements to the Quest Board backend that would make the bot richer or more
-resilient. Items here are not blocking — the bot works without them — but each
-one is worth doing at some point.
+Improvements that would make the bot richer or more resilient. Items here are
+not blocking — the bot works without them — but each one is worth doing.
 
-**Note for bot-side work:** All Quest Board API changes described below are
-already deployed. The remaining work in each item is entirely on the bot side.
+All Quest Board backend API changes listed below are already deployed.
+The remaining work in each item is entirely on the bot side (`bot/questboard_bot/`).
 
 ---
 

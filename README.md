@@ -1,25 +1,31 @@
 # Quest Board
 
-A self-hosted TTRPG session scheduling tool. The GM proposes time slots, players vote on availability, and the group gets notified via Discord before every session.
+A self-hosted TTRPG session scheduling tool with a Discord companion bot. The GM proposes time slots, players vote on availability, and the group gets notified via Discord before every session. The Discord bot enables reaction-based voting, attendance tracking, and voice session recording with AI transcription and summarisation.
 
 ### AI Usage Disclaimer
 
 This project has been created with the assistance of Claude Code, which is an AI coding tool, and may contain errors or vulnerabilities. Review the code before running it to ensure you are comfortable with the risks.
 
+---
+
 ## Features
+
+### Web Application
 
 - **OIDC authentication** — works with Authentik, Keycloak, Google, or any compliant provider; no passwords stored
 - **Three scheduling modes** — vote (2–5 proposed slots with player voting), direct (auto-confirmed), tentative (pending GM confirmation)
 - **Voting grid** — yes/maybe/no availability per slot, scored and highlighted in real time
 - **Vote auto-close** — automatically confirm the top-voted slot after a configurable number of hours
 - **Customizable reminders** — up to three reminders per campaign with configurable offsets (minutes, hours, or days before the session)
-- **Discord notifications** — confirmation + timed reminders via per-campaign or global webhook; Discord bot integration for reaction-based voting (v2)
+- **Discord notifications** — confirmation + timed reminders via per-campaign or global webhook; Discord bot integration for reaction-based voting
 - **Calendar exports** — `.ics` download, Apple Calendar (`webcal://`), and Google Calendar deep-links on confirmed sessions
 - **Session notes** — per-user private notes and GM public notes per session; public notes appear in all players' campaign journals
 - **Campaign journal** — aggregated view of all sessions with notes, ordered chronologically
 - **Attendance tracking** — GM marks who attended on completed sessions
 - **Campaign milestones** — GM-managed milestone log (level-ups, major events) with optional session links and dates
+- **Campaign wiki** — GM-editable lore entries (locations, factions, NPCs, items, events, other) filterable by type
 - **Session transcripts** — recording URL, transcript, and AI-generated summary surfaced in session detail (populated by the Discord bot)
+- **Campaign analytics** — player attendance rates, session frequency, vote participation rates
 - **Invite-code gating** — optional `INVITE_CODE` env var controls who can register
 - **User profiles** — display name override and timezone selector
 - **Character names** — per-campaign character name set by each player
@@ -28,6 +34,15 @@ This project has been created with the assistance of Claude Code, which is an AI
 - **Dark / light theme toggle** — dark by default, preference stored in the browser
 - **Next-session countdown** — days/hours/minutes until the next confirmed session on each campaign card
 
+### Discord Bot
+
+- **Rich notifications** — interactive Discord embeds with per-slot emoji reactions for vote-mode sessions
+- **Reaction voting** — emoji reactions on scheduling notifications record availability votes against linked accounts
+- **Attendance RSVP** — ✅/❌ reactions on confirmed-session embeds write to the attendance table
+- **Account linking** — `/link` / `/unlink` slash commands connect Discord identities to Quest Board accounts
+- **Session commands** — `/next`, `/recap`, `/note`, `/ask` for quick access to session info from Discord
+- **Voice recording** — `/record start|stop` captures session audio, transcribes with Whisper, summarises with an LLM, and uploads to Quest Board
+
 ---
 
 ## Prerequisites
@@ -35,13 +50,13 @@ This project has been created with the assistance of Claude Code, which is an AI
 - [Docker](https://docs.docker.com/get-docker/) 24+
 - [Docker Compose](https://docs.docker.com/compose/) v2 plugin
 - An OIDC provider (Authentik, Keycloak, Google, etc.) with a configured application
-- (Optional) A Discord webhook URL or Discord bot for notifications
+- A Discord application with a bot token (see [Discord Bot Setup](#discord-bot-setup))
 
 ---
 
 ## Quick Start (Development)
 
-> **Going straight to production?** The Development and Production sections below are independent — you do not need to run the development stack first.
+> **Going straight to production?** See [Production Deployment](#production-deployment) — you do not need to run the development stack first.
 
 ### 1. Clone and configure
 
@@ -63,6 +78,8 @@ Edit `.env` — the minimum required fields are:
 | `OIDC_CLIENT_SECRET` | Client secret from your OIDC provider |
 | `OIDC_REDIRECT_URI` | Must be `http://localhost:8000/auth/callback` in dev |
 | `APP_URL` | Frontend URL — `http://localhost:5173` in dev |
+| `DISCORD_BOT_TOKEN` | From Discord Developer Portal (see below) |
+| `BOT_API_KEY` | Run `openssl rand -hex 32` — must be the same value in `.env` for both webapp and bot |
 
 ### 2. Start the stack
 
@@ -74,6 +91,7 @@ Services (default ports — override in `.env` if needed):
 - **Frontend** → http://localhost:`$FRONTEND_PORT` (default 5173)
 - **Backend API** → http://localhost:`$BACKEND_PORT` (default 8000)
 - **API docs** → http://localhost:`$BACKEND_PORT`/docs
+- **Bot HTTP server** → http://localhost:`$HTTP_PORT` (default 8080)
 
 ### 3. Run database migrations
 
@@ -89,6 +107,14 @@ Navigate to http://localhost:5173 and click **Sign in with SSO**. If `INVITE_COD
 
 The first user to register is automatically granted admin access.
 
+### 5. Connect the bot
+
+In Quest Board's admin panel (**Admin → Bot Settings**):
+- Set **Bot URL** to `http://bot:8080` (internal Docker network address)
+- Generate a **Bot API Key** — this must match `BOT_API_KEY` in `.env`
+
+In each campaign's settings, enter the Discord **Server ID** (Guild ID) and **Notification Channel ID**.
+
 ---
 
 ## Production Deployment
@@ -101,12 +127,14 @@ cd quest-board
 cp .env.example .env
 ```
 
-Edit `.env` with real secrets and your public domain. Key changes from the development defaults:
+Edit `.env` with real secrets and your public domain. Key changes from development defaults:
 
 - Set `APP_URL` to your public URL (e.g. `https://questboard.example.com`)
+- Set `QUESTBOARD_PUBLIC_URL` to your public URL (used in Discord linking DMs)
 - Set `OIDC_REDIRECT_URI` to `https://questboard.example.com/auth/callback`
-- Use strong, unique values for `SECRET_KEY`, `POSTGRES_PASSWORD`, and `POSTGRES_MIGRATE_PASSWORD`
+- Use strong, unique values for `SECRET_KEY`, `POSTGRES_PASSWORD`, `POSTGRES_MIGRATE_PASSWORD`, and `BOT_API_KEY`
 - Update `DATABASE_URL` and `DATABASE_MIGRATE_URL` to match
+- Remove the dev port lines (`BACKEND_PORT`, `FRONTEND_PORT`) or leave them — they're unused in production
 
 ### 2. Start with production overrides
 
@@ -114,7 +142,7 @@ Edit `.env` with real secrets and your public domain. Key changes from the devel
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 ```
 
-This uses the production Docker targets (pre-built assets, no bind mounts, `restart: unless-stopped`).
+This uses the production Dockerfile targets (pre-built assets, no bind mounts, `restart: unless-stopped`).
 
 ### 3. Run migrations
 
@@ -124,38 +152,50 @@ docker compose exec backend alembic upgrade head
 
 ### 4. Reverse proxy
 
-TLS termination is handled externally. Point your reverse proxy (Caddy, Nginx, Traefik) at the single frontend container port (`HTTP_PORT`, default **80**). The Nginx container in production mode serves the React single-page application (SPA) and automatically proxies all `/api/*` and `/auth/*` traffic to the backend internally — your reverse proxy only needs to talk to one port.
+TLS termination is handled externally. Point your reverse proxy (Caddy, Nginx, Traefik) at the single frontend container port (`HTTP_PORT`, default **80**). The Nginx container serves the React SPA and proxies all `/api/*` and `/auth/*` traffic to the backend internally — your reverse proxy only needs to talk to one port.
 
-### 5. Done — verify
+### 5. Configure the bot in the admin panel
 
-Navigate to your public URL and sign in. If `INVITE_CODE` is set, the first user must supply it during registration.
+Navigate to your public URL, sign in, then go to **Admin → Bot Settings**:
+- Set **Bot URL** to `http://bot:8080` (internal network — not exposed publicly)
+- The Bot API Key should already match `BOT_API_KEY` in your `.env`
 
 ---
 
 ## Environment Variables
 
-See `.env.example` for the full list with descriptions. Key variables:
+See `.env.example` for the full annotated list. Key variables:
 
 | Variable | Required | Default | Description |
 |---|---|---|---|
 | `BACKEND_PORT` | No | `8000` | **Dev only** — host port for the FastAPI API |
 | `FRONTEND_PORT` | No | `5173` | **Dev only** — host port for the Vite dev server |
-| `HTTP_PORT` | No | `80` | **Prod only** — host port for the Nginx frontend |
+| `HTTP_PORT` | No | `8080` | Bot HTTP server port; **prod** frontend uses `80` (see prod override) |
 | `APP_URL` | Yes | — | Frontend origin URL (no trailing slash) |
 | `SECRET_KEY` | Yes | — | Random hex string; `openssl rand -hex 32` |
 | `INVITE_CODE` | No | `""` | If set, required to register new accounts |
 | `DATABASE_URL` | Yes | — | `postgresql+asyncpg://user:pass@host/db` |
 | `DATABASE_MIGRATE_URL` | Yes | — | `postgresql+asyncpg://migrate_user:pass@host/db` |
-| `REDIS_URL` | No | `redis://redis:6379/0` | Redis for sessions and task broker |
+| `REDIS_URL` | No | `redis://redis:6379/0` | Redis for sessions, bot state, and task broker |
 | `OIDC_DISCOVERY_URL` | Yes | — | Provider's discovery document URL |
 | `OIDC_CLIENT_ID` | Yes | — | OIDC client ID |
 | `OIDC_CLIENT_SECRET` | Yes | — | OIDC client secret |
 | `OIDC_REDIRECT_URI` | Yes | — | Must match redirect URI in your provider |
 | `DEFAULT_DISCORD_WEBHOOK_URL` | No | `""` | Fallback webhook if campaign has none |
-| `QUESTBOARD_BOT_URL` | No | `""` | URL of the Discord bot server (e.g. `http://questboard-bot:8080`); enables bot notifications |
-| `BOT_API_KEY` | No | `""` | Shared secret for Quest Board → bot calls; must match the bot's `BOT_API_KEY` |
+| `QUESTBOARD_BOT_URL` | No | `http://bot:8080` | URL of the bot HTTP server; enables bot notifications |
+| `BOT_API_KEY` | Yes (with bot) | `""` | Shared secret for webapp ↔ bot calls; same value used by both |
 | `CELERY_BROKER_URL` | No | `redis://redis:6379/1` | Celery message broker |
 | `CELERY_RESULT_BACKEND` | No | `redis://redis:6379/2` | Celery result storage |
+| `DISCORD_BOT_TOKEN` | Yes (with bot) | — | From Discord Developer Portal → Bot → Token |
+| `QUESTBOARD_PUBLIC_URL` | No | — | Public URL for `/link` DM links (usually same as `APP_URL`) |
+| `WHISPER_MODE` | No | `local` | `local` (whisper container) or `api` (OpenAI) |
+| `WHISPER_API_URL` | No | `http://whisper:9000` | Local Whisper endpoint |
+| `OPENAI_API_KEY` | No | `""` | Required if `WHISPER_MODE=api` |
+| `SUMMARISER_MODE` | No | `ollama` | `ollama` or `api` (Anthropic/OpenAI) |
+| `OLLAMA_URL` | No | `http://ollama:11434` | Local Ollama endpoint |
+| `OLLAMA_MODEL` | No | `llama3` | Ollama model name |
+| `ANTHROPIC_API_KEY` | No | `""` | Required if `SUMMARISER_MODE=api` (Anthropic) |
+| `MAX_RECORDING_HOURS` | No | `6` | Auto-stop after this many hours of recording |
 
 ---
 
@@ -174,31 +214,99 @@ Any compliant OIDC provider works. Use the provider's `.well-known/openid-config
 
 ---
 
-## Discord Notifications
+## Discord Bot Setup
 
-### Webhook (no bot required)
+### Discord Developer Portal
 
-1. In your Discord server, go to **Channel Settings → Integrations → Webhooks**
+1. Go to [discord.com/developers/applications](https://discord.com/developers/applications) → **New Application**
+2. Name it (e.g. "Quest Board Bot") and click **Create**
+3. **Bot** tab:
+   - Click **Add Bot** → **Yes, do it!**
+   - Under **Privileged Gateway Intents**, enable:
+     - ✅ **Message Content Intent** (required for message content access)
+   - Click **Reset Token** → copy the token to `DISCORD_BOT_TOKEN` in `.env`
+4. **OAuth2 → URL Generator**:
+   - Scopes: `bot` + `applications.commands`
+   - Bot permissions: **Read Messages/View Channels**, **Send Messages**, **Send Messages in Threads**, **Embed Links**, **Read Message History**, **Add Reactions**, **Connect**, **Use Voice Activity**
+   - Copy the generated URL and open it in a browser to invite the bot to your server
+
+### Quest Board Admin Configuration
+
+After starting the stack, configure the bot in Quest Board's admin panel:
+
+1. **Admin → Bot Settings**:
+   - The **Bot API Key** shown here must match `BOT_API_KEY` in `.env`
+   - Set **Bot URL** to `http://bot:8080` (the internal Docker network address)
+   - Optionally configure Whisper and LLM endpoints (overrides `.env` values)
+
+2. **Campaign Settings** (per campaign):
+   - **Guild ID** — your Discord server's ID (right-click server icon → Copy Server ID; requires Developer Mode in Discord Settings → Advanced)
+   - **Notification Channel ID** — the text channel where session embeds appear (right-click channel → Copy Channel ID)
+
+### Account Linking
+
+Players connect their Discord identity to Quest Board so that reactions are recorded as votes:
+
+1. Run `/link` in any server channel where the bot is present
+2. Click the link in the DM the bot sends (expires in 10 minutes)
+3. Log in to Quest Board if prompted, then confirm
+4. The bot sends a confirmation DM — reactions now count as votes
+
+### Reaction Voting
+
+Once linked, players vote on proposed session times by reacting to the session embed with the regional indicator emojis (🇦, 🇧, 🇨 …). Adding a reaction records a **yes** vote; removing it records a **no** vote.
+
+### Attendance RSVP
+
+When a session is confirmed, the bot posts a confirmation embed with ✅ and ❌ reactions. Players react to indicate whether they'll attend.
+
+### Session Commands
+
+| Command | Description |
+|---|---|
+| `/next` | Show the next confirmed session with a countdown |
+| `/recap <session_id>` | Show the stored summary and GM notes for a session |
+| `/note <text>` | Add a private note to the next (or a specified) session |
+| `/ask <question>` | Ask a natural-language question about campaign history |
+
+`/note` and `/ask` require a linked account. The `session_id` is the UUID shown in the Quest Board session URL.
+
+### Recording a Session
+
+Only the GM needs to run these commands:
+
+```
+/record start <session_id>   — join your voice channel and begin recording
+/record stop                 — stop, transcribe, summarise, and upload
+```
+
+The bot auto-stops after `MAX_RECORDING_HOURS` (default: 6) if `/record stop` is not run manually.
+
+**Whisper model trade-offs** (set via `ASR_MODEL` in the whisper service environment):
+
+| Model | Speed | Accuracy | RAM |
+|---|---|---|---|
+| `base` | Fastest | Good for clear audio | ~1 GB |
+| `small` | Moderate | Better with accents | ~2 GB |
+| `medium` | Slow | Most accurate | ~5 GB |
+
+**Ollama model recommendations** (set via `OLLAMA_MODEL` in `.env`):
+
+| Model | Notes |
+|---|---|
+| `llama3` | Good general-purpose default |
+| `mistral` | Fast, good for shorter sessions |
+| `mixtral` | Higher quality, needs 16 GB+ VRAM |
+
+---
+
+## Discord Webhook (no bot required)
+
+For notifications without the bot:
+
+1. In Discord, go to **Channel Settings → Integrations → Webhooks**
 2. Create a new webhook and copy the URL
 3. Set it as `DEFAULT_DISCORD_WEBHOOK_URL` in `.env` for a global fallback, or paste it into a campaign's settings for per-campaign routing
-
-Reminder timing is configurable per campaign (up to 3 reminders with value + unit). Defaults:
-- Session confirmed → immediate notification
-- 7 days before the session
-- 24 hours before the session
-- 1 hour before the session
-
-### Discord Bot (optional, v2)
-
-The Discord bot enables reaction-based voting, automatic attendance tracking, and session recording/transcription. To connect a bot:
-
-1. Deploy the [questboard-bot](https://github.com/10thTARDIS/questboard-bot) service
-2. Set `QUESTBOARD_BOT_URL` to the bot's HTTP server URL
-3. Generate a shared `BOT_API_KEY` (`openssl rand -hex 32`) and set it in both `.env` files
-4. In the admin panel (**Admin → Bot Settings**), paste the Discord bot token and optionally configure Whisper/LLM endpoints for session transcription
-5. Generate a Bot API Key in the admin panel — this is the key the bot uses to call Quest Board's `/api/bot/` endpoints
-6. In each campaign's settings, enter the Discord **Server ID** (Guild ID) and **Notification Channel ID** to enable bot notifications for that campaign
-7. Players link their Discord account in **Profile → Connected Accounts** so the bot can match Discord reactions to Questboard users
 
 ---
 
@@ -207,32 +315,22 @@ The Discord bot enables reaction-based voting, automatic attendance tracking, an
 ### Development
 
 ```bash
-# 1. Pull the latest code
 git pull
-
-# 2. Rebuild images to pick up any dependency changes
 docker compose up --build -d
-
-# 3. Apply any new database migrations
 docker compose exec backend alembic upgrade head
 ```
 
 ### Production
 
 ```bash
-# 1. Pull the latest code
 git pull
-
-# 2. Rebuild and restart all services with the new images
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
-
-# 3. Apply any new database migrations
 docker compose exec backend alembic upgrade head
 ```
 
-> **Note:** `alembic upgrade head` is safe to run even when there are no new migrations — it will report "Already at head" and exit cleanly. Running it after every update is a good habit.
+> `alembic upgrade head` is safe to run even when there are no new migrations — it reports "Already at head" and exits cleanly.
 
-> **Note:** Active user sessions are stored in Redis and survive container restarts. Users will not be logged out by an update unless Redis data is cleared.
+> Active user sessions are stored in Redis and survive container restarts. Users will not be logged out by an update unless Redis data is cleared.
 
 ---
 
@@ -241,14 +339,8 @@ docker compose exec backend alembic upgrade head
 ### Backend
 
 ```bash
-# Install dev dependencies
-pip install -r backend/requirements-dev.txt
-
 # Run linter
-ruff check backend/
-
-# Run formatter
-black backend/
+docker compose exec backend ruff check webapp/backend/
 
 # Generate a new migration after model changes
 docker compose exec backend alembic revision --autogenerate -m "describe change"
@@ -260,10 +352,26 @@ docker compose exec backend alembic upgrade head
 ### Frontend
 
 ```bash
-cd frontend
+cd webapp/frontend
 npm install
 npm run dev      # Vite dev server on :5173
 npm run build    # Production build
+```
+
+### Bot
+
+```bash
+cd bot
+pip install -r requirements.txt -r requirements-dev.txt
+
+# Re-pin dependencies after editing requirements.in
+pip-compile requirements.in --output-file requirements.txt
+
+# Manual security audit
+pip-audit -r requirements.txt
+
+# Run tests
+pytest
 ```
 
 ---
@@ -277,23 +385,54 @@ npm run build    # Production build
 - Security headers on every response: `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Content-Security-Policy`
 - App database user has DML-only privileges; Alembic uses a separate DDL-privileged user
 - All containers run as non-root users
+- `BOT_API_KEY` and `DISCORD_BOT_TOKEN` are never logged
 
 ---
 
 ## Dependency Auditing
 
-Run `pip-audit` to check for known vulnerabilities in Python dependencies:
-
 ```bash
 pip install pip-audit
-pip-audit -r backend/requirements.txt
+
+# Backend
+pip-audit -r webapp/backend/requirements.txt
+
+# Bot
+pip-audit -r bot/requirements.txt
 ```
 
-To run automatically before every commit, install [pre-commit](https://pre-commit.com/) and the hooks:
+To run automatically before every commit:
 
 ```bash
 pip install pre-commit
 pre-commit install
 ```
 
-The `.pre-commit-config.yaml` in the repo root runs `pip-audit` on every commit.
+The `.pre-commit-config.yaml` in the repo root runs `pip-audit` on both requirement files on every commit.
+
+---
+
+## Troubleshooting
+
+**Bot connects but no notifications appear**
+- Confirm **Bot URL** is set in Quest Board Admin → Bot Settings and points to `http://bot:8080`
+- Confirm the campaign has `Guild ID` and `Notification Channel ID` set
+- Check `BOT_API_KEY` in `.env` matches the key in Quest Board Admin → Bot Settings
+- Check `docker compose logs bot` for any `401 Unauthorized` or connection errors
+
+**Reactions aren't being recorded as votes**
+- The user must run `/link` first — the bot will DM them a prompt if they react unlinked
+- Confirm `REDIS_URL` is set if you want vote mappings to survive bot restarts
+
+**`/record start` says "You need to be in a voice channel"**
+- The GM running the command must already be connected to a voice channel in the server
+
+**Whisper transcription times out or returns empty**
+- Check `docker compose logs` on the whisper service — the container may still be loading the model
+- Try a smaller `ASR_MODEL` (e.g. `base`) if RAM is limited
+
+**`/next`, `/recap`, or `/note` returns "Could not reach Quest Board"**
+- These commands require Quest Board backend endpoints added in v0.9.0 — check `docker compose logs backend`
+
+**`/ask` returns "No session recordings found"**
+- `/ask` searches sessions that have a stored summary; summaries are only created when a session is recorded and the transcript uploaded

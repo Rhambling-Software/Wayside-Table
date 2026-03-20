@@ -19,7 +19,7 @@ from datetime import timezone
 
 import httpx
 
-from bot.api_client import SessionHistoryItem
+from questboard_bot.api_client import SessionHistoryItem
 
 log = logging.getLogger(__name__)
 

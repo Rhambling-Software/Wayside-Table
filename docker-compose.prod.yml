@@ -1,34 +1,46 @@
+# Quest Board — production overrides
+#
+# Switches all services to production Dockerfile targets (pre-built assets,
+# no bind mounts, restart: unless-stopped).
+#
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+
 services:
+
   db:
     restart: unless-stopped
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
-    # Remove dev bind mount of init SQL in favour of baked-in volume only
+      - ./webapp/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
 
   redis:
     restart: unless-stopped
 
   backend:
     build:
-      context: ./backend
-      target: production
-    volumes: []  # No bind mounts in production
+      context: .
+      dockerfile: Dockerfile
+      target: backend-prod
+    volumes: []   # No bind mounts in production
     restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
 
   worker:
     build:
-      context: ./backend
-      target: production
-    volumes: []
+      context: .
+      dockerfile: Dockerfile
+      target: backend-prod
+    volumes:
+      - audio_temp:/tmp/questboard-audio   # reads MP3s written by the bot
     restart: unless-stopped
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
 
   beat:
     build:
-      context: ./backend
-      target: production
+      context: .
+      dockerfile: Dockerfile
+      target: backend-prod
     volumes: []
     restart: unless-stopped
     # --schedule writes to /tmp so the non-root container user has write access
@@ -36,11 +48,20 @@ services:
 
   frontend:
     build:
-      context: ./frontend
-      target: production
+      context: .
+      dockerfile: Dockerfile
+      target: frontend-prod
     volumes: []
     ports:
       - "${HTTP_PORT:-80}:80"
     restart: unless-stopped
-    # Override the dev command from docker-compose.yml; the nginx image has no npm
     command: ["nginx", "-g", "daemon off;"]
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: bot-prod
+    volumes:
+      - audio_temp:/tmp/questboard-audio   # writes MP3s; worker reads them
+    restart: unless-stopped

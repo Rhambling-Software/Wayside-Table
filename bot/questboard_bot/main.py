@@ -16,17 +16,17 @@ import aiohttp.web as web
 import discord
 from discord.ext import commands
 
-from bot.api_client import QuestBoardClient
-from bot.config import Settings
+from questboard_bot.api_client import QuestBoardClient
+from questboard_bot.config import Settings
 
 log = logging.getLogger(__name__)
 
 _COGS = [
-    "bot.cogs.notifications",
-    "bot.cogs.linking",
-    "bot.cogs.voting",
-    "bot.cogs.recording",
-    "bot.cogs.sessions",
+    "questboard_bot.cogs.notifications",
+    "questboard_bot.cogs.linking",
+    "questboard_bot.cogs.voting",
+    "questboard_bot.cogs.recording",
+    "questboard_bot.cogs.sessions",
 ]
 
 

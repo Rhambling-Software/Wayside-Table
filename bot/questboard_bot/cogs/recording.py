@@ -30,8 +30,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.services import summarisation, transcription
-from bot.utils.audio import mix_to_mp3
+from questboard_bot.services import summarisation, transcription
+from questboard_bot.utils.audio import mix_to_mp3
 
 log = logging.getLogger(__name__)
 

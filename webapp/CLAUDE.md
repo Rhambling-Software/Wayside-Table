@@ -27,7 +27,7 @@ TLS is terminated externally. Do **not** add TLS/cert logic to this project.
 ## Repository layout
 
 ```
-backend/
+webapp/backend/
   app/
     auth/           # OIDC flow, Redis sessions, auth dependencies
     middleware/     # Security headers
@@ -44,18 +44,18 @@ backend/
     versions/       # Migration files (never edit existing ones)
   requirements.txt
   requirements-dev.txt
-  Dockerfile        # Multi-stage: development / production
+  # No per-component Dockerfile — see root Dockerfile (backend-dev / backend-prod targets)
 
-frontend/
+webapp/frontend/
   src/
     api/            # Fetch wrappers (one file per resource)
     components/     # Shared UI components
     hooks/          # useAuth, useTheme
     pages/          # One file per route
   nginx.conf        # Production: serves SPA + proxies /api and /auth
-  Dockerfile        # Multi-stage: development / builder / production (nginx)
+  # No per-component Dockerfile — see root Dockerfile (frontend-dev / frontend-prod targets)
 
-postgres/
+webapp/postgres/
   init.sql          # Creates questboard_migrate DDL user
 ```
 
@@ -64,7 +64,7 @@ postgres/
 ## Running locally
 
 ```bash
-cp .env.example .env   # fill in required values (see below)
+cp .env.example .env   # .env.example is at the monorepo root
 docker compose up --build
 docker compose exec backend alembic upgrade head
 ```

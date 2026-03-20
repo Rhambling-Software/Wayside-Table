@@ -4,8 +4,8 @@
 # It is NOT loaded when production uses explicit -f flags:
 #   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
-# Keeping port bindings here (rather than docker-compose.yml) prevents the
-# backend port from being inherited — and conflicting — in production.
+# Keeping port bindings here (rather than docker-compose.yml) prevents dev
+# ports from being inherited — and conflicting — in production.
 
 services:
   backend:
@@ -15,3 +15,7 @@ services:
   frontend:
     ports:
       - "${FRONTEND_PORT:-5173}:5173"
+
+  bot:
+    ports:
+      - "${HTTP_PORT:-8080}:${HTTP_PORT:-8080}"

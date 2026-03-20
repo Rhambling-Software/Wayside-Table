@@ -22,7 +22,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.services import qa
+from questboard_bot.services import qa
 
 log = logging.getLogger(__name__)
 
