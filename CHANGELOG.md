@@ -51,12 +51,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   analytics including campaign name; new `/analytics/share/:token` frontend route
   renders a standalone no-auth page (migration `f4a5b6c7d8e9`)
 
+- **[bot+webapp] Attributed transcripts** — each Discord user's audio is now captured,
+  converted to 16 kHz mono WAV (Whisper's native rate) using FFmpeg, and stored in a
+  per-session directory (`{audio_temp}/{session_id}/{user_id}.wav`) alongside a
+  `speakers.json` mapping Discord user IDs to display names; the backend transcribes
+  all tracks in parallel via Whisper `verbose_json` output, merges segments by timestamp
+  into a `[HH:MM:SS] Speaker: text` attributed transcript, then summarises; on retry the
+  directory is re-scanned automatically; cleanup task updated to `shutil.rmtree` for
+  directory paths (backward compatible with legacy MP3 paths)
+
 ### Recording pipeline refactor
 
 - **Audio upload via shared volume** — bot no longer calls Whisper or LLMs directly;
-  it mixes audio to MP3, writes it to the shared `audio_temp` volume, and POSTs the
-  file path to `POST /api/bot/sessions/{id}/audio`; all transcription and summarisation
-  now happen on the backend via a Celery task
+  it writes per-speaker WAVs to the shared `audio_temp` volume and POSTs the session
+  directory path to `POST /api/bot/sessions/{id}/audio`; all transcription and
+  summarisation now happen on the backend via a Celery task
 - **`process_audio` Celery task** — reads the MP3 from `audio_temp`, transcribes with
   remote Whisper, summarises with configured LLM (Anthropic/OpenAI/Ollama auto-detected
   from endpoint URL), saves transcript + summary to the session, and fires a
