@@ -30,6 +30,7 @@ async def create_milestone(
     description: str | None,
     session_id: uuid.UUID | None,
     milestone_date: datetime | None,
+    icon: str | None = None,
 ) -> Milestone:
     milestone = Milestone(
         campaign_id=campaign_id,
@@ -38,6 +39,7 @@ async def create_milestone(
         description=description,
         session_id=session_id,
         milestone_date=milestone_date,
+        icon=icon,
     )
     db.add(milestone)
     await db.commit()

@@ -96,6 +96,7 @@ class MilestoneCreate(BaseModel):
     description: str | None = None
     session_id: uuid.UUID | None = None
     milestone_date: datetime | None = None
+    icon: str | None = None
 
 
 class MilestoneUpdate(BaseModel):
@@ -103,6 +104,7 @@ class MilestoneUpdate(BaseModel):
     description: str | None = None
     session_id: uuid.UUID | None = None
     milestone_date: datetime | None = None
+    icon: str | None = None
 
 
 class MilestoneResponse(BaseModel):
@@ -114,6 +116,7 @@ class MilestoneResponse(BaseModel):
     created_by: uuid.UUID | None
     created_at: datetime
     milestone_date: datetime | None
+    icon: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -375,6 +378,7 @@ async def create_milestone(
         description=data.description,
         session_id=data.session_id,
         milestone_date=data.milestone_date,
+        icon=data.icon,
     )
     return MilestoneResponse.model_validate(milestone)
 

@@ -62,8 +62,6 @@ becomes a low-complexity improvement.
 
 ---
 
----
-
 ### Lore Entry Version History
 
 **Priority: 3**
@@ -118,29 +116,6 @@ Matrix parity. Matrix voice recording is a long-term research item.
 
 ## UX / Frontend
 
-### Milestone Graphical Indicators
-
-**Priority: 3**
-
-**Description:**
-Each milestone on the campaign timeline should display a small icon that
-visually communicates its nature (e.g. a sword for combat, a map pin for
-location change, a star for level-up, a skull for character death). Currently
-milestones use a plain dot on the timeline.
-
-**How to implement:**
-1. Add an optional `icon` field (Text, nullable) to `milestones` — stores a
-   short key like `"levelup"`, `"location"`, `"death"`, `"item"`, `"event"`.
-2. Add a new Alembic migration for the column.
-3. In the milestone create/edit form, add an icon picker (a row of small
-   buttons with the icon rendered in each).
-4. In the timeline, replace the plain dot with the selected icon rendered as
-   an SVG or emoji inside the circle node.
-5. Fall back to the current plain dot when `icon` is null.
-
-**Dependencies:** None — purely additive.
-
----
 
 ### Copy Cancelled Session to Existing Session
 

@@ -75,6 +75,18 @@ const LORE_TYPE_COLOURS = {
 };
 const BLANK_LORE = { entry_type: "location", title: "", body: "" };
 
+const MILESTONE_ICONS = [
+  { key: "star",      emoji: "⭐", label: "Achievement" },
+  { key: "skull",     emoji: "💀", label: "Death" },
+  { key: "pin",       emoji: "📍", label: "Location" },
+  { key: "sword",     emoji: "⚔️", label: "Combat" },
+  { key: "scroll",    emoji: "📜", label: "Story" },
+  { key: "crown",     emoji: "👑", label: "Power" },
+  { key: "lightning", emoji: "⚡", label: "Event" },
+  { key: "dice",      emoji: "🎲", label: "Twist" },
+];
+const MILESTONE_ICON_MAP = Object.fromEntries(MILESTONE_ICONS.map((i) => [i.key, i.emoji]));
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function minutesToReminder(minutes) {
@@ -180,7 +192,7 @@ export default function CampaignDetail() {
 
   // ── Milestones ─────────────────────────────────────────────────────────────
   const [showNewMilestone, setShowNewMilestone] = useState(false);
-  const [milestoneForm, setMilestoneForm]       = useState({ title: "", description: "", session_id: "", milestone_date: "" });
+  const [milestoneForm, setMilestoneForm]       = useState({ title: "", description: "", session_id: "", milestone_date: "", icon: "" });
   const [editingMilestone, setEditingMilestone] = useState(null);
   const [editMilestoneForm, setEditMilestoneForm] = useState({});
   const [milestoneError, setMilestoneError]     = useState(null);
@@ -369,9 +381,10 @@ export default function CampaignDetail() {
         milestone_date: milestoneForm.milestone_date
           ? new Date(milestoneForm.milestone_date).toISOString()
           : null,
+        icon: milestoneForm.icon || null,
       });
       setMilestones((prev) => [...prev, created]);
-      setMilestoneForm({ title: "", description: "", session_id: "", milestone_date: "" });
+      setMilestoneForm({ title: "", description: "", session_id: "", milestone_date: "", icon: "" });
       setShowNewMilestone(false);
     } catch (e) {
       setMilestoneError(e.message);
@@ -392,6 +405,7 @@ export default function CampaignDetail() {
         milestone_date: editMilestoneForm.milestone_date
           ? new Date(editMilestoneForm.milestone_date).toISOString()
           : null,
+        icon: editMilestoneForm.icon || null,
       });
       setMilestones((prev) => prev.map((m) => m.id === milestoneId ? updated : m));
       setEditingMilestone(null);
@@ -1405,8 +1419,31 @@ export default function CampaignDetail() {
                     />
                   </div>
                 </div>
+                <div>
+                  <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Icon (optional)</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setMilestoneForm((f) => ({ ...f, icon: "" }))}
+                      className={`rounded-lg border px-2 py-1 text-xs transition ${!milestoneForm.icon ? "border-indigo-600 bg-indigo-600 text-white" : "border-gray-300 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500"}`}
+                    >
+                      None
+                    </button>
+                    {MILESTONE_ICONS.map((ic) => (
+                      <button
+                        key={ic.key}
+                        type="button"
+                        title={ic.label}
+                        onClick={() => setMilestoneForm((f) => ({ ...f, icon: ic.key }))}
+                        className={`rounded-lg border px-2 py-1 text-sm transition ${milestoneForm.icon === ic.key ? "border-indigo-600 bg-indigo-600" : "border-gray-300 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500"}`}
+                      >
+                        {ic.emoji}
+                      </button>
+                    ))}
+                  </div>
+                </div>
                 <div className="flex gap-2 justify-end">
-                  <button type="button" onClick={() => { setShowNewMilestone(false); setMilestoneForm({ title: "", description: "", session_id: "", milestone_date: "" }); }} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition">Cancel</button>
+                  <button type="button" onClick={() => { setShowNewMilestone(false); setMilestoneForm({ title: "", description: "", session_id: "", milestone_date: "", icon: "" }); }} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition">Cancel</button>
                   <button type="submit" disabled={savingMilestone} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">
                     {savingMilestone ? "Adding…" : "Add"}
                   </button>
@@ -1463,6 +1500,26 @@ export default function CampaignDetail() {
                             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-2 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           />
                         </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setEditMilestoneForm((f) => ({ ...f, icon: "" }))}
+                            className={`rounded-lg border px-2 py-0.5 text-xs transition ${!editMilestoneForm.icon ? "border-indigo-600 bg-indigo-600 text-white" : "border-gray-300 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500"}`}
+                          >
+                            None
+                          </button>
+                          {MILESTONE_ICONS.map((ic) => (
+                            <button
+                              key={ic.key}
+                              type="button"
+                              title={ic.label}
+                              onClick={() => setEditMilestoneForm((f) => ({ ...f, icon: ic.key }))}
+                              className={`rounded-lg border px-2 py-0.5 text-sm transition ${editMilestoneForm.icon === ic.key ? "border-indigo-600 bg-indigo-600" : "border-gray-300 dark:border-gray-700 hover:border-gray-400 dark:hover:border-gray-500"}`}
+                            >
+                              {ic.emoji}
+                            </button>
+                          ))}
+                        </div>
                         <div className="flex gap-2 justify-end">
                           <button type="button" onClick={() => setEditingMilestone(null)} className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition">Cancel</button>
                           <button type="submit" disabled={savingMilestone} className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">
@@ -1473,8 +1530,8 @@ export default function CampaignDetail() {
                     ) : (
                       <div key={m.id} className="relative flex gap-3 pb-5 group">
                         {/* Timeline node */}
-                        <div className="relative z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 text-xs text-gray-500">
-                          ◆
+                        <div className={`relative z-10 mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 bg-white dark:bg-gray-950 ${m.icon ? "border-indigo-500 dark:border-indigo-600 text-base" : "border-gray-300 dark:border-gray-700 text-xs text-gray-500"}`}>
+                          {m.icon ? MILESTONE_ICON_MAP[m.icon] ?? "◆" : "◆"}
                         </div>
                         {/* Content */}
                         <div className="flex-1 min-w-0 pt-0.5">
@@ -1505,6 +1562,7 @@ export default function CampaignDetail() {
                                     description: m.description ?? "",
                                     session_id: m.session_id ?? "",
                                     milestone_date: m.milestone_date ? new Date(m.milestone_date).toISOString().slice(0, 10) : "",
+                                    icon: m.icon ?? "",
                                   });
                                 }}
                                 className="text-xs text-indigo-400 hover:text-indigo-300 transition"
