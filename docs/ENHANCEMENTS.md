@@ -95,28 +95,6 @@ Matrix parity. Matrix voice recording is a long-term research item.
 ## UX / Frontend
 
 
-### Copy Cancelled Session to Existing Session
-
-**Priority: 3**
-
-**Description:**
-When a session is cancelled, its title, description, and notes may still be
-useful. The "Reuse as new session" button (already implemented in v0.3.2)
-handles the create-new case. This enhancement adds the ability to copy the
-cancelled session's GM public notes to an existing session instead.
-
-**How to implement:**
-1. In the cancelled session row on CampaignDetail, add a "Merge notes into…"
-   dropdown (sessions excluding cancelled/the current one).
-2. On confirm, `PATCH /api/sessions/{target_id}/notes/gm` appending the
-   cancelled session's GM public note to the target's (or replacing if blank).
-3. Alternatively: show a modal with a text area pre-filled with the cancelled
-   session's content, let the GM edit, then POST to the target session's notes.
-
-**Dependencies:** None — uses existing session notes endpoints.
-
----
-
 ## Admin / Operations
 
 

@@ -32,7 +32,7 @@ import {
   updateMember,
   updateMilestone,
 } from "../api/campaigns.js";
-import { createSession, fetchSessions } from "../api/sessions.js";
+import { createSession, fetchMyNotes, fetchSessions, upsertMyNote } from "../api/sessions.js";
 import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 
@@ -182,6 +182,14 @@ export default function CampaignDetail() {
   const [charSheetNotesInput, setCharSheetNotesInput] = useState("");
   const [savingCharName, setSavingCharName]         = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // ── Merge cancelled session notes ──────────────────────────────────────────
+  const [mergeSource, setMergeSource]       = useState(null);  // cancelled session obj
+  const [mergeContent, setMergeContent]     = useState("");    // editable note text
+  const [mergeTargetId, setMergeTargetId]   = useState("");    // target session id
+  const [mergeLoading, setMergeLoading]     = useState(false);
+  const [mergeSaving, setMergeSaving]       = useState(false);
+  const [mergeError, setMergeError]         = useState(null);
 
   // ── Sessions ───────────────────────────────────────────────────────────────
   const [showNewSession, setShowNewSession] = useState(false);
@@ -476,6 +484,38 @@ export default function CampaignDetail() {
     setShowNewSession(true);
     setSessionTab("upcoming");
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleOpenMergeNotes = async (cancelledSession) => {
+    setMergeSource(cancelledSession);
+    setMergeTargetId("");
+    setMergeContent("");
+    setMergeError(null);
+    setMergeLoading(true);
+    try {
+      const notes = await fetchMyNotes(cancelledSession.id);
+      const pub = notes.find((n) => n.visibility === "public");
+      setMergeContent(pub?.content ?? "");
+    } catch {
+      setMergeContent("");
+    } finally {
+      setMergeLoading(false);
+    }
+  };
+
+  const handleMergeNotes = async (e) => {
+    e.preventDefault();
+    if (!mergeTargetId || !mergeContent.trim()) return;
+    setMergeSaving(true);
+    setMergeError(null);
+    try {
+      await upsertMyNote(mergeTargetId, mergeContent.trim(), "public");
+      setMergeSource(null);
+    } catch (err) {
+      setMergeError(err.message);
+    } finally {
+      setMergeSaving(false);
+    }
   };
 
   // ── Lore handlers ──────────────────────────────────────────────────────────
@@ -1140,13 +1180,22 @@ export default function CampaignDetail() {
                             </span>
                           </Link>
                           {sessionTab === "cancelled" && isGm && (
-                            <button
-                              onClick={() => reuseAsNewSession(s)}
-                              title="Pre-fill a new session with this session's title and description"
-                              className="shrink-0 rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition"
-                            >
-                              Reuse
-                            </button>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                onClick={() => reuseAsNewSession(s)}
+                                title="Pre-fill a new session with this session's title and description"
+                                className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition"
+                              >
+                                Reuse
+                              </button>
+                              <button
+                                onClick={() => handleOpenMergeNotes(s)}
+                                title="Copy GM notes from this cancelled session into another session"
+                                className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition"
+                              >
+                                Merge notes
+                              </button>
+                            </div>
                           )}
                         </li>
                       ))}
@@ -1652,6 +1701,78 @@ export default function CampaignDetail() {
 
         </div>
       </main>
+
+      {/* ── Merge notes modal ────────────────────────────────────────────────── */}
+      {mergeSource && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-semibold mb-1">Merge notes into another session</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-500">
+                Copy the GM public note from <span className="font-medium text-gray-700 dark:text-gray-300">{mergeSource.title || "Untitled Session"}</span> into a different session. Edit the text below before saving.
+              </p>
+            </div>
+
+            {mergeLoading ? (
+              <p className="text-sm text-gray-500">Loading note…</p>
+            ) : (
+              <form onSubmit={handleMergeNotes} className="space-y-4">
+                <div>
+                  <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Target session</label>
+                  <select
+                    value={mergeTargetId}
+                    onChange={(e) => setMergeTargetId(e.target.value)}
+                    required
+                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">— Select a session —</option>
+                    {[...upcomingSessions, ...completedSessions].map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title || "Untitled Session"} ({s.status})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Note content</label>
+                  <textarea
+                    value={mergeContent}
+                    onChange={(e) => setMergeContent(e.target.value)}
+                    rows={6}
+                    placeholder="No GM public note on this cancelled session."
+                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+                  />
+                  <p className="text-xs text-gray-500 dark:text-gray-600 mt-1">
+                    This will replace the target session's GM public note. Edit freely before saving.
+                  </p>
+                </div>
+
+                {mergeError && (
+                  <p className="text-sm text-red-400">{mergeError}</p>
+                )}
+
+                <div className="flex justify-end gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setMergeSource(null)}
+                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={mergeSaving || !mergeTargetId || !mergeContent.trim()}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                  >
+                    {mergeSaving ? "Saving…" : "Save to session"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

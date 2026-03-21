@@ -35,6 +35,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stored in `app_settings`; run history stored in new `backup_logs` table
   (migration `e3f4a5b6c7d8`)
 
+- **[webapp] Copy cancelled session notes** — "Merge notes" button on every
+  cancelled session row (GM only, alongside the existing "Reuse" button); opens
+  a modal pre-filled with the cancelled session's GM public note (fetched on
+  demand); GM selects any non-cancelled session as the target, edits the text
+  freely, and saves; writes the result as the target session's GM public note
+  via the existing `PUT /api/sessions/{id}/my-note` endpoint; no backend
+  changes required
+
 - **[webapp] Shareable campaign analytics link** — GMs can generate a public
   share token for the analytics page (`POST /api/campaigns/{id}/analytics/share-token`);
   anyone with the link can view session stats and member attendance without
