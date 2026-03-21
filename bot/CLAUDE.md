@@ -20,9 +20,8 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
 ## Stack
 
 - Python 3.12
-- **py-cord 2.6.1** — fork of discord.py with better voice sink support.
-  The package is `py-cord`; imports still use `import discord`. Do not confuse
-  with `discord.py` — they diverged and are not interchangeable.
+- **discord.py 2.7.1** — the standard Discord Python library. Uses `discord.sinks.WaveSink`
+  for per-speaker voice recording. Import as `import discord`.
 - aiohttp — HTTP server for incoming calls from Quest Board
 - httpx — async HTTP client for outgoing Quest Board API calls
 - Pydantic Settings v2 — configuration
@@ -92,7 +91,7 @@ Never log this value — use a placeholder string in any log lines that referenc
 
 ## What NOT to do
 
-- Do not import from `discord.py` — the installed package is `py-cord`
+- Do not add py-cord as a dependency — the installed package is `discord.py`
 - Do not add business logic that belongs in the backend
 - Do not store transcripts or summaries persistently on the bot
 - Do not add per-session individual consent flows — group consent is pre-agreed;

@@ -11,7 +11,7 @@ questboard/
 │   ├── backend/             FastAPI app, Celery tasks, Alembic migrations
 │   ├── frontend/            React SPA (Vite, Tailwind)
 │   └── postgres/            PostgreSQL init scripts
-├── bot/                     Discord bot (Python 3.12, py-cord)
+├── bot/                     Discord bot (Python 3.12, discord.py)
 │   └── questboard_bot/      Python package (cogs/, services/, utils/)
 ├── docs/                    Architecture, API, and improvement docs
 ├── Dockerfile               Unified multi-stage (backend-dev/prod, frontend-dev/prod, bot-dev/prod)
