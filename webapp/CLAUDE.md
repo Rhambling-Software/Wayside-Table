@@ -106,13 +106,15 @@ docker compose exec backend alembic upgrade head
 ### Current migration chain (in order)
 
 1. `e3a8f2c1d9b4` — initial schema
-2. `b3c4d5e6f7a8` — v1 completion and v2 groundwork
-3. `c5d6e7f8a9b0` — vote notifications and autocomplete
-4. `d6e7f8a9b0c1` — session notes per-visibility
-5. `e7f8a9b0c1d2` — milestones
-6. `f8a9b0c1d2e3` — bot campaign fields
-7. `930af97f5798` — lore entries
+2. `a1b2c3d4e5f6` — feature columns (user profile fields, campaign timezone/reminders, session_notes table)
+3. `b3c4d5e6f7a8` — v1 completion and v2 groundwork
+4. `c5d6e7f8a9b0` — vote notifications and autocomplete
+5. `d6e7f8a9b0c1` — session notes per-visibility
+6. `e7f8a9b0c1d2` — milestones
+7. `f8a9b0c1d2e3` — bot campaign fields
 8. `98520cae8a4b` — character sheets and recap email
+9. `930af97f5798` — lore entries
+10. `a4b5c6d7e8f9` — audio pipeline (audio columns on sessions, transcript_feedback table)
 
 ---
 

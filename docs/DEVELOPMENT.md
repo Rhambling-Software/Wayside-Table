@@ -14,10 +14,11 @@ This guide covers everything you need to get a local development environment run
 6. [Project Structure](#project-structure)
 7. [Backend Conventions](#backend-conventions)
 8. [Frontend Conventions](#frontend-conventions)
-9. [Testing](#testing)
-10. [Pre-commit Hooks](#pre-commit-hooks)
-11. [Adding a New Feature — End-to-End Walkthrough](#adding-a-new-feature--end-to-end-walkthrough)
-12. [Troubleshooting](#troubleshooting)
+9. [Bot Conventions](#bot-conventions)
+10. [Testing](#testing)
+11. [Pre-commit Hooks](#pre-commit-hooks)
+12. [Adding a New Feature — End-to-End Walkthrough](#adding-a-new-feature--end-to-end-walkthrough)
+13. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -37,7 +38,7 @@ This guide covers everything you need to get a local development environment run
 
 ```bash
 # 1. Clone the repository
-git clone https://github.com/10thTARDIS/Questboard quest-board
+git clone <your-repo-url> quest-board
 cd quest-board
 
 # 2. Copy and edit the environment file
@@ -70,6 +71,7 @@ docker compose up -d
 # View logs for a specific service
 docker compose logs -f backend
 docker compose logs -f worker
+docker compose logs -f bot
 
 # Stop all services
 docker compose down
@@ -82,7 +84,11 @@ docker compose up --build
 
 - **Backend** — Uvicorn runs with `--reload`, so Python file changes are picked up automatically.
 - **Frontend** — Vite's HMR updates the browser instantly on `.jsx`/`.css` changes.
-- **Celery worker** — Does **not** hot-reload. Restart after task code changes:
+- **Bot** — Does **not** hot-reload. Restart after code changes:
+  ```bash
+  docker compose restart bot
+  ```
+- **Celery worker/beat** — Does **not** hot-reload. Restart after task code changes:
   ```bash
   docker compose restart worker beat
   ```
@@ -91,7 +97,7 @@ docker compose up --build
 
 ## Environment Variables
 
-Copy `.env.example` to `.env` and fill in the values. The complete reference is in `README.md`, but the most important settings are:
+Copy `.env.example` to `.env` and fill in the values. The complete reference is in `.env.example`, but the most important settings are:
 
 | Variable | Description |
 |----------|-------------|
@@ -99,12 +105,18 @@ Copy `.env.example` to `.env` and fill in the values. The complete reference is 
 | `SECRET_KEY` | Random secret — generate with `openssl rand -hex 32` |
 | `INVITE_CODE` | Optional registration gate. Leave blank for open registration |
 | `DATABASE_URL` | asyncpg connection string for FastAPI |
-| `DATABASE_MIGRATE_URL` | psycopg2 connection string for Alembic |
+| `DATABASE_MIGRATE_URL` | asyncpg connection string for Alembic (uses the privileged migrate user) |
 | `OIDC_DISCOVERY_URL` | URL of the OIDC provider's `.well-known/openid-configuration` |
 | `OIDC_CLIENT_ID` | OAuth 2.0 client ID |
 | `OIDC_CLIENT_SECRET` | OAuth 2.0 client secret |
 | `OIDC_REDIRECT_URI` | Must match the callback URL registered with the provider: `{APP_URL}/auth/callback` |
 | `DEFAULT_DISCORD_WEBHOOK_URL` | Optional fallback webhook for campaigns without their own |
+| `QUESTBOARD_API_URL` | URL the bot uses to call the webapp API (e.g. `http://backend:8000` in Docker) |
+| `QUESTBOARD_BOT_URL` | URL the webapp uses to call the bot (e.g. `http://bot:8080` in Docker) |
+| `BOT_API_KEY` | Shared secret for webapp ↔ bot calls. Must be identical on both sides |
+
+> **Note:** Whisper/LLM configuration (URLs, API keys, model names) is managed through the
+> **Admin → Bot Settings** panel at runtime, not via environment variables.
 
 ---
 
@@ -139,58 +151,63 @@ docker compose exec backend alembic revision --autogenerate -m "add xyz column"
 ## Project Structure
 
 ```
-QuestBoard - Scheduling Tool/
-├── .env.example              # Environment variable template
+quest-board/
+├── .env.example              # Environment variable template (webapp + bot combined)
 ├── .pre-commit-config.yaml   # Pre-commit hooks (ruff, pip-audit)
-├── docker-compose.yml        # Development services
+├── docker-compose.yml        # Development stack
 ├── docker-compose.prod.yml   # Production overrides
-├── ARCHITECTURE.md           # System architecture documentation
-├── README.md                 # Quick-start and operations guide
+├── docker-compose.override.yml  # Dev port bindings (auto-loaded in dev)
+├── Dockerfile                # Unified multi-stage (backend/frontend/bot × dev/prod)
 ├── docs/
 │   ├── API.md                # API endpoint reference
 │   └── DEVELOPMENT.md        # This file
 │
-├── backend/
-│   ├── Dockerfile            # Development + production stages
-│   ├── alembic.ini
-│   ├── requirements.txt      # Production dependencies
-│   ├── requirements-dev.txt  # + pytest, ruff, etc.
-│   ├── alembic/
-│   │   └── versions/         # Migration scripts
-│   └── app/
-│       ├── main.py           # FastAPI app factory, middleware, routers
-│       ├── config.py         # Pydantic settings (reads .env)
-│       ├── database.py       # SQLAlchemy engine + session factory
-│       ├── limiter.py        # slowapi rate limiter instance
-│       ├── auth/
-│       │   ├── dependencies.py   # FastAPI Depends() auth/authz helpers
-│       │   ├── oidc.py           # OIDC discovery, PKCE, token exchange
-│       │   └── session.py        # Redis session management
-│       ├── middleware/
-│       │   └── security.py       # Security headers middleware
-│       ├── models/               # SQLAlchemy ORM models
-│       ├── routers/              # FastAPI route handlers
-│       ├── schemas/              # Pydantic input/output schemas
-│       ├── services/             # Business logic (no HTTP concerns)
-│       ├── notifications/
-│       │   ├── protocol.py       # NotificationBackend Protocol
-│       │   └── discord.py        # Discord webhook implementation
-│       └── tasks/
-│           ├── celery_app.py     # Celery app instance
-│           └── reminder_tasks.py # Reminder Celery tasks
+├── webapp/
+│   ├── backend/              # FastAPI application + Celery tasks
+│   │   ├── alembic.ini
+│   │   ├── requirements.txt
+│   │   ├── requirements-dev.txt
+│   │   ├── pytest.ini
+│   │   ├── alembic/
+│   │   │   └── versions/     # Migration scripts
+│   │   └── app/
+│   │       ├── main.py       # FastAPI app factory, middleware, routers
+│   │       ├── config.py     # Pydantic settings (reads .env)
+│   │       ├── database.py   # SQLAlchemy engine + session factory
+│   │       ├── auth/         # OIDC flow, Redis sessions, auth dependencies
+│   │       ├── middleware/   # Security headers middleware
+│   │       ├── models/       # SQLAlchemy ORM models (one file per table)
+│   │       ├── routers/      # FastAPI route handlers (one file per resource)
+│   │       ├── schemas/      # Pydantic request/response models
+│   │       ├── services/     # Business logic (no HTTP concerns)
+│   │       ├── notifications/ # Discord webhook + email backends
+│   │       └── tasks/        # Celery app + reminder/audio tasks
+│   │
+│   ├── frontend/             # React SPA
+│   │   ├── nginx.conf        # Production: serves SPA + proxies /api and /auth
+│   │   ├── vite.config.js
+│   │   └── src/
+│   │       ├── main.jsx      # React entry point
+│   │       ├── App.jsx       # Router + AuthProvider setup
+│   │       ├── api/          # Fetch wrappers (one file per resource)
+│   │       ├── components/   # Shared components (AuthGuard, VotingGrid, etc.)
+│   │       ├── hooks/        # useAuth, useTheme context hooks
+│   │       └── pages/        # Full-page route components
+│   │
+│   └── postgres/
+│       └── init.sh           # Creates questboard_migrate DDL user
 │
-└── frontend/
-    ├── Dockerfile
-    ├── nginx.conf            # SPA routing + security headers
-    ├── vite.config.js
-    ├── tailwind.config.js
-    └── src/
-        ├── main.jsx          # React entry point, wraps App in ErrorBoundary
-        ├── App.jsx           # Router + AuthProvider setup
-        ├── api/              # Fetch wrappers for each resource
-        ├── components/       # Reusable components (AuthGuard, VotingGrid, ErrorBoundary)
-        ├── hooks/            # useAuth context hook
-        └── pages/            # Full-page route components
+└── bot/                      # Discord bot (py-cord 2.x)
+    ├── pytest.ini
+    ├── requirements.txt
+    ├── requirements-dev.txt
+    └── questboard_bot/
+        ├── main.py           # Entry point: Discord client + aiohttp HTTP server
+        ├── config.py         # Pydantic Settings (reads .env)
+        ├── api_client.py     # Typed async httpx wrapper for all Quest Board endpoints
+        ├── cogs/             # Discord cogs (notifications, voting, linking, recording, sessions)
+        └── utils/
+            └── audio.py      # FFmpeg WAV→MP3 mixer
 ```
 
 ---
@@ -217,7 +234,7 @@ The `get_db` dependency (in `database.py`) provides a session per request, commi
 ### Adding a new model
 
 1. Create `app/models/your_model.py` with the SQLAlchemy class.
-2. Import it in `alembic/env.py` (or ensure it is imported transitively via `app.database.Base`).
+2. Import it in `app/models/__init__.py` so Alembic autogenerate picks it up.
 3. Generate a migration: `alembic revision --autogenerate -m "add your_model table"`.
 4. Review and apply: `alembic upgrade head`.
 
@@ -244,39 +261,64 @@ There is no global state library. State is managed with React's `useState` and `
 
 Each resource has a dedicated file in `src/api/`:
 
-- `auth.js` — `/api/me`, `PATCH /api/me`
-- `campaigns.js` — campaign CRUD, members, invite codes, milestones, notes
-- `sessions.js` — sessions, time slots, votes, attendance, calendar
-- `users.js` — platform links (`/api/me/platform-links`)
+- `auth.js` — `/api/me`, `PATCH /api/me`, admin user management
+- `campaigns.js` — campaign CRUD, members, invite codes, milestones, lore entries
+- `sessions.js` — sessions, time slots, votes, attendance, notes, audio pipeline
+- `users.js` — platform links, bot settings (admin)
 
 All files use a private `request()` helper that:
 - Sends credentials (the cookie) with every request
 - Throws an `Error` with the backend's `detail` message on non-OK responses
 - Returns `null` for `204 No Content`
 
-### Adding a new API call
+### Route structure
 
-Add a named export to the relevant `src/api/*.js` file. Follow the existing pattern of thin one-liner exports that call `request()`.
+```
+/login                        → Login.jsx           (public)
+/auth-error                   → AuthError.jsx       (public)
+/dashboard                    → Dashboard.jsx       (protected)
+/profile                      → Profile.jsx         (protected)
+/admin                        → Admin.jsx           (protected, admin only)
+/campaigns/:id                → CampaignDetail.jsx  (protected)
+/campaigns/:id/notes          → CampaignNotes.jsx   (protected)
+/campaigns/:id/analytics      → CampaignAnalytics.jsx (protected)
+/campaigns/:id/lore           → CampaignLore.jsx    (protected)
+/sessions/:id                 → SessionDetail.jsx   (protected)
+*                             → redirect to /dashboard
+```
+
+All protected routes are wrapped in `<AuthGuard>` which redirects unauthenticated users to `/login`.
 
 ### Styling
 
 Tailwind CSS (v3) with JIT mode. All classes are applied directly in JSX — no separate CSS files except `index.css` which imports Tailwind's base layers.
 
-### Route structure
+---
 
-```
-/login               → Login.jsx          (public)
-/dashboard           → Dashboard.jsx      (protected)
-/profile             → Profile.jsx        (protected)
-/admin               → Admin.jsx          (protected, admin only)
-/campaigns/:id       → CampaignDetail.jsx (protected)
-/campaigns/:id/notes      → CampaignNotes.jsx      (protected)
-/campaigns/:id/analytics  → CampaignAnalytics.jsx  (protected)
-/sessions/:id        → SessionDetail.jsx  (protected)
-*                    → redirect to /dashboard
-```
+## Bot Conventions
 
-All protected routes are wrapped in `<AuthGuard>` which redirects unauthenticated users to `/login`.
+The bot is a thin Discord I/O layer. All business logic, transcription, and summarisation live in the backend. The bot owns Discord in/out and audio capture only.
+
+### Key patterns
+
+- Full async/await — no blocking I/O on the event loop.
+- All outbound API calls go through `api_client.py` (`QuestBoardClient`).
+- Inbound calls from Quest Board arrive via the aiohttp HTTP server (`main.py`) and are dispatched as bot events (e.g. `bot.dispatch("bot_notify", payload)`).
+- Slash command responses: ephemeral for private/error messages, public for shared embeds.
+- One active voice recording per guild — enforced via `_active` dict in `RecordingCog`.
+- Redis is optional — all cogs fall back to in-memory state if `REDIS_URL` is blank.
+
+### Adding a new slash command
+
+1. Add the handler to the appropriate cog in `cogs/` (or create a new cog).
+2. Decorate with `@app_commands.command()` and `@app_commands.describe()`.
+3. Register the cog in `main.py`.
+
+### Adding a new notification event
+
+1. Add a handler method `_handle_<event_type>` in `cogs/notifications.py`.
+2. Add the event type key to the `_HANDLERS` dispatch dict in `NotificationsCog`.
+3. Add a corresponding Celery task in `webapp/backend/app/tasks/reminder_tasks.py` that calls `POST <bot_url>/notify` with the new `event_type`.
 
 ---
 
@@ -284,25 +326,43 @@ All protected routes are wrapped in `<AuthGuard>` which redirects unauthenticate
 
 ### Backend
 
+The backend test suite uses `pytest-asyncio` with a real PostgreSQL database (asyncpg). Tests run inside per-test transactions that are rolled back on teardown — no data persists between tests.
+
 ```bash
-# Run all tests
+# Run all backend tests (inside the container)
 docker compose exec backend pytest
 
+# Or run directly against the test database
+cd webapp/backend
+TEST_DATABASE_URL=postgresql+asyncpg://<user>:<pass>@<host>:<port>/<db> pytest
+
 # Run with coverage
-docker compose exec backend pytest --cov=app --cov-report=term-missing
+pytest --cov=app --cov-report=term-missing
 
 # Run a specific test file
-docker compose exec backend pytest tests/test_campaigns.py -v
+pytest tests/test_campaigns.py -v
 ```
 
-Test files live in `backend/tests/`. The project uses `pytest` with `httpx.AsyncClient` for integration tests.
+> **Important:** The backend tests require a live PostgreSQL instance. `TEST_DATABASE_URL` must be
+> set if the default `postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test`
+> doesn't match your setup.
+
+### Bot
+
+The bot test suite is pure unit tests — no Discord gateway, no real HTTP connections. All Discord objects and the Quest Board API client are mocked.
+
+```bash
+# Run all bot tests (inside the container)
+docker compose exec bot pytest
+
+# Or run directly
+cd bot
+pytest
+```
 
 ### Frontend
 
-```bash
-# Run tests (inside the frontend container or locally with Node)
-docker compose exec frontend npm test
-```
+The frontend currently has no automated test suite. Manual testing via the Vite dev server is the primary approach.
 
 ---
 
@@ -316,7 +376,6 @@ pre-commit run --all-files
 
 # Run a specific hook
 pre-commit run ruff --all-files
-pre-commit run pip-audit --all-files
 ```
 
 Configured hooks (see `.pre-commit-config.yaml`):
@@ -325,7 +384,7 @@ Configured hooks (see `.pre-commit-config.yaml`):
 |------|---------------|
 | `ruff` | Python linting (PEP 8, import sorting, common errors) |
 | `ruff-format` | Python code formatting |
-| `pip-audit` | Known vulnerabilities in `backend/requirements.txt` |
+| `pip-audit` | Known vulnerabilities in `requirements.txt` |
 
 ---
 
@@ -335,7 +394,7 @@ This example adds a `color` field to campaigns.
 
 ### 1. Database migration
 
-Add the column to the model (`app/models/campaign.py`):
+Add the column to the model (`webapp/backend/app/models/campaign.py`):
 ```python
 color: Mapped[str | None] = mapped_column(Text, nullable=True)
 ```
@@ -348,7 +407,7 @@ docker compose exec backend alembic upgrade head
 
 ### 2. Schema
 
-Add `color` to `CampaignCreate`, `CampaignUpdate`, and `CampaignResponse` in `app/schemas/campaign.py`.
+Add `color` to `CampaignCreate`, `CampaignUpdate`, and `CampaignResponse` in `webapp/backend/app/schemas/campaign.py`.
 
 ### 3. Service
 
@@ -384,7 +443,7 @@ Run `alembic upgrade head`. If the migration history is corrupt, check `alembic 
 
 ### OIDC "Invalid or expired state parameter"
 
-The PKCE state token has a 10-minute TTL. If the user takes longer than 10 minutes on the provider's login page, the callback will fail. This is expected behaviour. The user should click "Sign in" again.
+The PKCE state token has a 10-minute TTL. If the user takes longer than 10 minutes on the provider's login page, the callback will fail. This is expected behaviour — click "Sign in" again.
 
 ### Discord webhook not sending
 
@@ -392,3 +451,10 @@ The PKCE state token has a 10-minute TTL. If the user takes longer than 10 minut
 2. Check the Celery worker logs for HTTP errors.
 3. Confirm the worker is connected to the correct Redis broker.
 4. Ensure the campaign has a webhook configured, or `DEFAULT_DISCORD_WEBHOOK_URL` is set.
+
+### Bot not receiving notifications
+
+1. Check `QUESTBOARD_BOT_URL` is set correctly (e.g. `http://bot:8080` in Docker Compose).
+2. Check `BOT_API_KEY` matches on both the webapp and bot sides.
+3. Check bot logs: `docker compose logs bot`.
+4. Use **Admin → Bot Settings → Send Test Message** to verify connectivity.
