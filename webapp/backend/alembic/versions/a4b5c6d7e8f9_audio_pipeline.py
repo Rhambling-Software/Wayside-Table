@@ -73,55 +73,31 @@ def upgrade() -> None:
         EXCEPTION WHEN duplicate_object THEN NULL;
         END $$
     """)
-    op.create_table(
-        "transcript_feedback",
-        sa.Column(
-            "id", UUID(as_uuid=True), primary_key=True, server_default=sa.text("gen_random_uuid()")
-        ),
-        sa.Column(
-            "session_id",
-            UUID(as_uuid=True),
-            sa.ForeignKey("sessions.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-        sa.Column(
-            "user_id",
-            UUID(as_uuid=True),
-            sa.ForeignKey("users.id", ondelete="CASCADE"),
-            nullable=False,
-        ),
-        sa.Column(
-            "rating",
-            sa.Enum(name="transcriptrating", create_type=False),
-            nullable=False,
-        ),
-        sa.Column(
-            "created_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.UniqueConstraint(
-            "session_id", "user_id", name="uq_transcript_feedback_session_user"
-        ),
-    )
-    op.create_index(
-        "ix_transcript_feedback_session_id", "transcript_feedback", ["session_id"]
-    )
-    op.create_index(
-        "ix_transcript_feedback_user_id", "transcript_feedback", ["user_id"]
-    )
+    # Use raw SQL to avoid SQLAlchemy's _on_table_create event firing a spurious
+    # CREATE TYPE even when create_type=False is set (SQLAlchemy 2.x bug).
+    op.execute("""
+        CREATE TABLE IF NOT EXISTS transcript_feedback (
+            id          UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+            session_id  UUID        NOT NULL REFERENCES sessions(id)  ON DELETE CASCADE,
+            user_id     UUID        NOT NULL REFERENCES users(id)     ON DELETE CASCADE,
+            rating      transcriptrating NOT NULL,
+            created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            CONSTRAINT uq_transcript_feedback_session_user UNIQUE (session_id, user_id)
+        )
+    """)
+    op.execute("CREATE INDEX IF NOT EXISTS ix_transcript_feedback_session_id ON transcript_feedback (session_id)")
+    op.execute("CREATE INDEX IF NOT EXISTS ix_transcript_feedback_user_id   ON transcript_feedback (user_id)")
 
 
 def downgrade() -> None:
-    op.drop_index("ix_transcript_feedback_user_id", table_name="transcript_feedback")
-    op.drop_index("ix_transcript_feedback_session_id", table_name="transcript_feedback")
+    op.execute("DROP INDEX IF EXISTS ix_transcript_feedback_user_id")
+    op.execute("DROP INDEX IF EXISTS ix_transcript_feedback_session_id")
     op.drop_table("transcript_feedback")
-    _transcript_rating_enum.drop(op.get_bind(), checkfirst=True)
+    op.execute("DROP TYPE IF EXISTS transcriptrating")
 
     op.drop_column("sessions", "audio_trashed_by_id")
     op.drop_column("sessions", "audio_trashed_at")
     op.drop_column("sessions", "audio_processing_error")
     op.drop_column("sessions", "audio_processing_status")
     op.drop_column("sessions", "audio_file_path")
-    _audio_status_enum.drop(op.get_bind(), checkfirst=True)
+    op.execute("DROP TYPE IF EXISTS audioprocessingstatus")
