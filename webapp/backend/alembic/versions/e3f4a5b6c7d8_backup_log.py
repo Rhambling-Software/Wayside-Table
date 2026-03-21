@@ -23,32 +23,19 @@ def upgrade() -> None:
         EXCEPTION WHEN duplicate_object THEN NULL;
         END $$
     """)
-    op.create_table(
-        "backup_logs",
-        sa.Column(
-            "id",
-            sa.UUID(as_uuid=True),
-            server_default=sa.text("gen_random_uuid()"),
-            nullable=False,
-        ),
-        sa.Column(
-            "started_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
-            nullable=False,
-        ),
-        sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
-        sa.Column(
-            "status",
-            sa.Enum(name="backupstatus", create_type=False),
-            server_default=sa.text("'pending'"),
-            nullable=False,
-        ),
-        sa.Column("size_bytes", sa.BigInteger(), nullable=True),
-        sa.Column("destination", sa.Text(), nullable=True),
-        sa.Column("error_message", sa.Text(), nullable=True),
-        sa.PrimaryKeyConstraint("id"),
-    )
+    # Use raw SQL to avoid SQLAlchemy's _on_table_create event firing a spurious
+    # CREATE TYPE even when create_type=False is set (SQLAlchemy 2.x bug).
+    op.execute("""
+        CREATE TABLE IF NOT EXISTS backup_logs (
+            id           UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+            started_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+            completed_at TIMESTAMPTZ,
+            status       backupstatus NOT NULL DEFAULT 'pending',
+            size_bytes   BIGINT,
+            destination  TEXT,
+            error_message TEXT
+        )
+    """)
 
 
 def downgrade() -> None:
