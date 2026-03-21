@@ -1,7 +1,7 @@
 """Tests for admin-only endpoints (users, settings, recordings)."""
 
 import uuid
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
@@ -145,11 +145,14 @@ async def test_admin_bot_ping_with_url(
     db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
     await db.flush()
 
-    with patch("httpx.AsyncClient.get", new_callable=AsyncMock) as mock_get:
-        mock_response = AsyncMock()
-        mock_response.status_code = 200
-        mock_get.return_value = mock_response
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
 
+    with patch("httpx.AsyncClient", return_value=mock_instance):
         resp = await admin_client.get("/api/admin/settings/bot/ping")
 
     assert resp.status_code == 200
@@ -164,7 +167,12 @@ async def test_admin_bot_ping_connect_error(
     db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
     await db.flush()
 
-    with patch("httpx.AsyncClient.get", side_effect=httpx.ConnectError("refused")):
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(side_effect=httpx.ConnectError("refused"))
+
+    with patch("httpx.AsyncClient", return_value=mock_instance):
         resp = await admin_client.get("/api/admin/settings/bot/ping")
 
     assert resp.status_code == 200
@@ -191,11 +199,14 @@ async def test_admin_test_notify_bot_success(
     db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
     await db.flush()
 
-    with patch("httpx.AsyncClient.post", new_callable=AsyncMock) as mock_post:
-        mock_response = AsyncMock()
-        mock_response.status_code = 200
-        mock_post.return_value = mock_response
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.post = AsyncMock(return_value=mock_response)
 
+    with patch("httpx.AsyncClient", return_value=mock_instance):
         resp = await admin_client.post(
             "/api/admin/settings/bot/test-notify",
             json={"guild_id": "g1", "channel_id": "c1"},
@@ -324,21 +335,21 @@ async def test_admin_retry_audio(
 async def test_admin_get_audio_retention_default(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/settings/audio-retention")
     assert resp.status_code == 200
-    assert resp.json()["audio_trash_retention_days"] == 7  # default
+    assert resp.json()["days"] == 7  # default
 
 
 async def test_admin_set_audio_retention(admin_client: AsyncClient):
     resp = await admin_client.put(
         "/api/admin/settings/audio-retention",
-        json={"audio_trash_retention_days": 14},
+        json={"days": 14},
     )
     assert resp.status_code == 200
-    assert resp.json()["audio_trash_retention_days"] == 14
+    assert resp.json()["days"] == 14
 
 
 async def test_admin_set_audio_retention_non_admin_forbidden(gm_client: AsyncClient):
     resp = await gm_client.put(
         "/api/admin/settings/audio-retention",
-        json={"audio_trash_retention_days": 14},
+        json={"days": 14},
     )
     assert resp.status_code == 403

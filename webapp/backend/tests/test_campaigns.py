@@ -133,14 +133,12 @@ async def test_join_campaign_by_invite_code(
     player_client: AsyncClient,
     campaign: Campaign,
     db: AsyncSession,
-    gm_client: AsyncClient,
 ):
-    # Generate invite code first
-    regen = await gm_client.post(f"/api/campaigns/{campaign.id}/invite/regenerate")
-    assert regen.status_code == 200
-    invite_code = regen.json()["invite_code"]
+    # Set invite code directly to avoid multi-client auth override conflict
+    campaign.invite_code = "TESTJOIN8"
+    await db.flush()
 
-    resp = await player_client.post("/api/campaigns/join", json={"invite_code": invite_code})
+    resp = await player_client.post("/api/campaigns/join", json={"invite_code": "TESTJOIN8"})
     assert resp.status_code == 200
     assert resp.json()["id"] == str(campaign.id)
 
@@ -265,12 +263,17 @@ async def test_create_lore_invalid_type(gm_client: AsyncClient, campaign: Campai
 
 
 async def test_list_lore_entries(
-    gm_client: AsyncClient, campaign_with_player: Campaign, player_client: AsyncClient
+    campaign_with_player: Campaign, player_client: AsyncClient, db: AsyncSession
 ):
-    await gm_client.post(
-        f"/api/campaigns/{campaign_with_player.id}/lore",
-        json={"entry_type": "npc", "title": "Elara", "body": "An elf."},
-    )
+    from app.models.lore_entry import LoreEntry, LoreType
+    db.add(LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.npc,
+        title="Elara",
+        body="An elf.",
+    ))
+    await db.flush()
+
     resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore")
     assert resp.status_code == 200
     assert len(resp.json()) == 1

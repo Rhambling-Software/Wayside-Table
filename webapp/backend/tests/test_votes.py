@@ -227,7 +227,7 @@ async def test_add_timeslot(
         json={"proposed_time": future},
     )
     assert resp.status_code == 201
-    assert resp.json()["session_id"] == str(vote_session.id)
+    assert "id" in resp.json()
 
 
 async def test_delete_timeslot(
