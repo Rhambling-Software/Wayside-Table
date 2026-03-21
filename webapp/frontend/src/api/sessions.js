@@ -147,3 +147,20 @@ export const setAudioRetention = (days) =>
     method: "PUT",
     body: JSON.stringify({ days }),
   });
+
+// ── Admin backup ─────────────────────────────────────────────────────────────
+
+export const fetchBackupConfig = () =>
+  request("/api/admin/backup/config");
+
+export const saveBackupConfig = (data) =>
+  request("/api/admin/backup/config", {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+
+export const fetchBackupLogs = () =>
+  request("/api/admin/backup/logs");
+
+export const triggerBackup = () =>
+  request("/api/admin/backup/run", { method: "POST" });

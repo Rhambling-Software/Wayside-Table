@@ -212,3 +212,98 @@ async def set_audio_retention(
     days = max(1, data.days)
     await set_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": days})
     return {"days": days}
+
+
+# ── Database backup ────────────────────────────────────────────────────────────
+
+class BackupConfigRequest(BaseModel):
+    enabled: bool
+    destination_path: str
+    retention_count: int
+
+
+class BackupLogItem(BaseModel):
+    id: uuid.UUID
+    started_at: datetime
+    completed_at: datetime | None
+    status: str
+    size_bytes: int | None
+    destination: str | None
+    error_message: str | None
+
+    model_config = {"from_attributes": True}
+
+
+@router.get("/admin/backup/config", status_code=status.HTTP_200_OK)
+async def get_backup_config_endpoint(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return the current database backup configuration."""
+    from app.services.settings_service import get_backup_config
+
+    config = await get_backup_config(db)
+    return {
+        "enabled": config.enabled,
+        "destination_path": config.destination_path,
+        "retention_count": config.retention_count,
+    }
+
+
+@router.put("/admin/backup/config", status_code=status.HTTP_200_OK)
+async def set_backup_config_endpoint(
+    data: BackupConfigRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Update the database backup configuration."""
+    from app.services.settings_service import KEY_BACKUP_CONFIG, set_setting
+
+    await set_setting(db, KEY_BACKUP_CONFIG, {
+        "enabled": data.enabled,
+        "destination_path": data.destination_path,
+        "retention_count": max(1, data.retention_count),
+    })
+    return {
+        "enabled": data.enabled,
+        "destination_path": data.destination_path,
+        "retention_count": max(1, data.retention_count),
+    }
+
+
+@router.get("/admin/backup/logs", response_model=list[BackupLogItem])
+async def list_backup_logs(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[BackupLogItem]:
+    """Return the 20 most recent backup log entries, newest first."""
+    from sqlalchemy import desc
+
+    from app.models.backup_log import BackupLog
+
+    rows = await db.execute(
+        select(BackupLog).order_by(desc(BackupLog.started_at)).limit(20)
+    )
+    return [
+        BackupLogItem(
+            id=r.id,
+            started_at=r.started_at,
+            completed_at=r.completed_at,
+            status=r.status.value,
+            size_bytes=r.size_bytes,
+            destination=r.destination,
+            error_message=r.error_message,
+        )
+        for r in rows.scalars()
+    ]
+
+
+@router.post("/admin/backup/run", status_code=status.HTTP_202_ACCEPTED)
+async def trigger_backup(
+    _: User = Depends(require_admin),
+) -> dict:
+    """Immediately queue a backup run, bypassing the schedule check."""
+    from app.tasks.reminder_tasks import run_scheduled_backup
+
+    run_scheduled_backup.delay(force=True)
+    return {"detail": "Backup queued."}

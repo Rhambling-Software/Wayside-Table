@@ -843,3 +843,82 @@ def send_session_cancelled(
         resp.raise_for_status()
     except Exception as exc:
         raise self.retry(exc=exc)
+
+
+# ── Scheduled database backup ──────────────────────────────────────────────────
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.run_scheduled_backup",
+)
+def run_scheduled_backup(force: bool = False) -> None:
+    """Run a pg_dump backup if backups are enabled in admin settings.
+
+    Runs daily via Celery Beat.  Reads configuration from app_settings
+    (key: backup_config).  Does nothing if backups are disabled unless
+    force=True (used by the admin "Run now" button).
+    """
+    import asyncio
+    asyncio.run(_run_backup_async(force=force))
+
+
+async def _run_backup_async(*, force: bool = False) -> None:
+    import logging
+    import subprocess
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    from app.database import AsyncSessionLocal
+    from app.models.backup_log import BackupLog, BackupStatus
+    from app.services.settings_service import get_backup_config
+
+    logger = logging.getLogger(__name__)
+
+    async with AsyncSessionLocal() as db:
+        config = await get_backup_config(db)
+        if not config.enabled and not force:
+            return
+
+        log = BackupLog()
+        db.add(log)
+        await db.flush()
+
+        try:
+            dest_dir = Path(config.destination_path)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+
+            timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+            filename = f"questboard_{timestamp}.dump"
+            dest_path = dest_dir / filename
+
+            from app.config import settings
+            db_url = settings.database_url.replace("+asyncpg", "")
+
+            result = subprocess.run(
+                ["pg_dump", "--format=custom", f"--file={dest_path}", db_url],
+                capture_output=True,
+                timeout=300,
+            )
+
+            if result.returncode != 0:
+                raise RuntimeError(result.stderr.decode() or "pg_dump exited non-zero")
+
+            size = dest_path.stat().st_size
+
+            # Enforce retention: keep only the N most recent backups
+            existing = sorted(dest_dir.glob("questboard_*.dump"))
+            for old in existing[: max(0, len(existing) - config.retention_count)]:
+                old.unlink(missing_ok=True)
+
+            log.status = BackupStatus.success
+            log.completed_at = datetime.now(timezone.utc)
+            log.size_bytes = size
+            log.destination = str(dest_path)
+
+        except Exception as exc:
+            logger.error("run_scheduled_backup failed: %s", exc)
+            log.status = BackupStatus.failed
+            log.completed_at = datetime.now(timezone.utc)
+            log.error_message = str(exc)
+
+        await db.commit()
+        logger.info("run_scheduled_backup: status=%s", log.status.value)

@@ -15,6 +15,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.database import get_db
+from app.models.campaign import Campaign
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignCreate,
@@ -343,6 +344,47 @@ async def get_analytics(
             for m in data.members
         ],
     )
+
+
+# ── Analytics share token ──────────────────────────────────────────────────────
+
+@router.post("/{campaign_id}/analytics/share-token", status_code=status.HTTP_200_OK)
+async def generate_share_token(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Generate (or regenerate) a public analytics share token for this campaign.
+
+    Only the GM can create or rotate the token.  Returns the token and the
+    full public share URL so the frontend can display it immediately.
+    """
+    import secrets
+    from app.config import settings
+
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+
+    campaign.analytics_share_token = secrets.token_urlsafe(24)
+    await db.commit()
+    share_url = f"{settings.app_url}/analytics/share/{campaign.analytics_share_token}"
+    return {"share_token": campaign.analytics_share_token, "share_url": share_url}
+
+
+@router.delete("/{campaign_id}/analytics/share-token", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_share_token(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Revoke the public analytics share token — the link immediately stops working."""
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+
+    campaign.analytics_share_token = None
+    await db.commit()
 
 
 # ── Milestones ─────────────────────────────────────────────────────────────────

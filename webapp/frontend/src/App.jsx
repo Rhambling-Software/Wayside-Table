@@ -12,6 +12,7 @@ import Admin from "./pages/Admin.jsx";
 import CampaignNotes from "./pages/CampaignNotes.jsx";
 import CampaignAnalytics from "./pages/CampaignAnalytics.jsx";
 import CampaignLore from "./pages/CampaignLore.jsx";
+import PublicAnalytics from "./pages/PublicAnalytics.jsx";
 
 export default function App() {
   return (
@@ -22,6 +23,7 @@ export default function App() {
           {/* Public */}
           <Route path="/login" element={<Login />} />
           <Route path="/auth-error" element={<AuthError />} />
+          <Route path="/analytics/share/:token" element={<PublicAnalytics />} />
 
           {/* Protected */}
           <Route

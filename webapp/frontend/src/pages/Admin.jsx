@@ -19,10 +19,14 @@ import {
   fetchAdminRecordings,
   fetchAdminUserDetail,
   fetchAudioRetention,
+  fetchBackupConfig,
+  fetchBackupLogs,
   fetchNotificationSettings,
+  saveBackupConfig,
   saveNotificationSettings,
   sendTestEmail,
   setAudioRetention,
+  triggerBackup,
 } from "../api/sessions.js";
 import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify } from "../api/users.js";
 
@@ -852,6 +856,213 @@ function RecordingsSection() {
 }
 
 
+// ── Backup section ─────────────────────────────────────────────────────────────
+
+const BACKUP_STATUS_LABELS = {
+  pending: { label: "Pending",  cls: "bg-yellow-900/50 text-yellow-300" },
+  success: { label: "Success",  cls: "bg-green-900/50 text-green-300" },
+  failed:  { label: "Failed",   cls: "bg-red-900/50 text-red-300" },
+};
+
+function fmtBytes(bytes) {
+  if (bytes == null) return "—";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function BackupSection() {
+  const [config, setConfig] = useState(null);
+  const [logs, setLogs] = useState(null);
+  const [form, setForm] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(null);
+
+  const load = () => {
+    setLoading(true);
+    Promise.all([fetchBackupConfig(), fetchBackupLogs()])
+      .then(([cfg, lg]) => {
+        setConfig(cfg);
+        setForm({ ...cfg, retention_count: String(cfg.retention_count) });
+        setLogs(lg);
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(load, []);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const updated = await saveBackupConfig({
+        enabled: form.enabled,
+        destination_path: form.destination_path,
+        retention_count: parseInt(form.retention_count, 10) || 5,
+      });
+      setConfig(updated);
+      setSuccess("Backup settings saved.");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRunNow = async () => {
+    if (!confirm("Run a backup now?")) return;
+    setRunning(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await triggerBackup();
+      setSuccess("Backup queued — check the log below in a moment.");
+      setTimeout(() => {
+        fetchBackupLogs().then(setLogs).catch(() => {});
+      }, 3000);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  if (loading) return <p className="text-sm text-gray-500">Loading backup settings…</p>;
+
+  return (
+    <div className="space-y-6">
+      {error && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+      {success && (
+        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+          {success}
+        </p>
+      )}
+
+      {/* Config form */}
+      {form && (
+        <form onSubmit={handleSave} className="space-y-4">
+          <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
+            Database Backup
+          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-500">
+            Runs a <code className="font-mono">pg_dump</code> to the destination path daily. The
+            Celery worker must have write access to that path.
+          </p>
+
+          <label className="flex items-center gap-3 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.enabled}
+              onChange={(e) => setForm((f) => ({ ...f, enabled: e.target.checked }))}
+              className="w-4 h-4 rounded accent-indigo-500"
+            />
+            <span className="text-sm text-gray-700 dark:text-gray-300">Enable scheduled backups</span>
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div className="col-span-2">
+              <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                Destination path (inside the worker container)
+              </label>
+              <input
+                type="text"
+                value={form.destination_path}
+                onChange={(e) => setForm((f) => ({ ...f, destination_path: e.target.value }))}
+                placeholder="/app/backups"
+                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                Retention (number of backups to keep)
+              </label>
+              <input
+                type="number"
+                min="1"
+                value={form.retention_count}
+                onChange={(e) => setForm((f) => ({ ...f, retention_count: e.target.value }))}
+                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={handleRunNow}
+              disabled={running}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 transition"
+            >
+              {running ? "Queuing…" : "Run backup now"}
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+            >
+              {saving ? "Saving…" : "Save Settings"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Log table */}
+      <div>
+        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-3">
+          Recent Backup Runs ({logs?.length ?? 0})
+        </p>
+        {!logs || logs.length === 0 ? (
+          <p className="text-sm text-gray-500 dark:text-gray-600">No backup runs recorded yet.</p>
+        ) : (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
+            <table className="w-full text-xs">
+              <thead>
+                <tr className="border-b border-gray-200 dark:border-gray-800 text-left text-gray-600 dark:text-gray-400">
+                  <th className="px-4 py-3 font-medium">Started</th>
+                  <th className="px-4 py-3 font-medium">Status</th>
+                  <th className="px-4 py-3 font-medium">Size</th>
+                  <th className="px-4 py-3 font-medium">Destination</th>
+                </tr>
+              </thead>
+              <tbody>
+                {logs.map((log) => {
+                  const st = BACKUP_STATUS_LABELS[log.status] ?? { label: log.status, cls: "bg-gray-800 text-gray-400" };
+                  return (
+                    <tr key={log.id} className="border-b border-gray-200/50 dark:border-gray-800/50">
+                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{fmt(log.started_at)}</td>
+                      <td className="px-4 py-3">
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>
+                          {st.label}
+                        </span>
+                        {log.error_message && (
+                          <div className="text-red-400 mt-0.5">{log.error_message}</div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-gray-500">{fmtBytes(log.size_bytes)}</td>
+                      <td className="px-4 py-3 text-gray-500 font-mono break-all">{log.destination || "—"}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+
 // ── Main Admin page ────────────────────────────────────────────────────────────
 
 export default function Admin() {
@@ -863,7 +1074,7 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings"
+  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup"
 
   // Redirect non-admins
   useEffect(() => {
@@ -910,7 +1121,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -1030,6 +1241,13 @@ export default function Admin() {
         {activeTab === "recordings" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <RecordingsSection />
+          </div>
+        )}
+
+        {/* Backup tab */}
+        {activeTab === "backup" && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <BackupSection />
           </div>
         )}
       </main>

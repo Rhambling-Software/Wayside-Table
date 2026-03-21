@@ -10,6 +10,39 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Enhancements
+
+- **[webapp] Milestone graphical indicators** — each milestone on the campaign
+  timeline can now display an emoji icon (⭐ Achievement, 💀 Death, 📍 Location,
+  ⚔️ Combat, 📜 Story, 👑 Power, ⚡ Event, 🎲 Twist); icon picker added to both
+  create and edit forms; icon nodes render larger and styled differently from
+  plain diamond nodes; `icon` nullable Text column added to `milestones`
+  (migration `c1d2e3f4a5b6`)
+
+- **[webapp] Lore entry version history** — every content edit to a lore entry
+  (title, body, or type) now snapshots the pre-edit state to a new
+  `lore_entry_versions` table before applying the change; GMs and players can
+  expand a "History" panel on any entry to see all previous versions with author
+  and timestamp; clicking a version restores it via the existing update endpoint
+  (no extra endpoint needed); `edited_by` FK records who made each change
+  (migration `d2e3f4a5b6c7`)
+
+- **[webapp] Automated database backup** — optional scheduled `pg_dump` backup
+  for self-hosters; configured in Admin → Backup tab (enable/disable, destination
+  path inside the worker container, retention count); Celery Beat runs daily and
+  no-ops when disabled; admins can trigger an immediate backup from the UI; run
+  history (status, size, destination, error) shown in a log table; backup config
+  stored in `app_settings`; run history stored in new `backup_logs` table
+  (migration `e3f4a5b6c7d8`)
+
+- **[webapp] Shareable campaign analytics link** — GMs can generate a public
+  share token for the analytics page (`POST /api/campaigns/{id}/analytics/share-token`);
+  anyone with the link can view session stats and member attendance without
+  logging in; token can be rotated or revoked at any time from the analytics page
+  header; public endpoint at `GET /public/analytics/{token}` returns full
+  analytics including campaign name; new `/analytics/share/:token` frontend route
+  renders a standalone no-auth page (migration `f4a5b6c7d8e9`)
+
 ### Recording pipeline refactor
 
 - **Audio upload via shared volume** — bot no longer calls Whisper or LLMs directly;

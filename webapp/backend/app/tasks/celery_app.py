@@ -38,5 +38,9 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.cleanup_trashed_audio",
             "schedule": 86400.0,  # every 24 hours
         },
+        "run-scheduled-backup": {
+            "task": "app.tasks.reminder_tasks.run_scheduled_backup",
+            "schedule": 86400.0,  # every 24 hours (no-ops if disabled in settings)
+        },
     },
 )

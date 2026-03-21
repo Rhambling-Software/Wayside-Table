@@ -117,51 +117,8 @@ cancelled session's GM public notes to an existing session instead.
 
 ---
 
-### Shareable Campaign Analytics Link
-
-**Priority: 3**
-
-**Description:**
-Allow GMs to generate a public share link for the analytics page so players
-can view stats without logging in (e.g. to share with prospective members).
-
-**How to implement:**
-1. Add a `analytics_share_token` column (nullable Text, unique) to `campaigns`.
-2. Add a GM action in CampaignDetail to generate/revoke the token
-   (`POST /api/campaigns/{id}/analytics/share-token`).
-3. Add a public endpoint `GET /public/campaigns/{share_token}/analytics` that
-   returns the same aggregated data without auth, using the token as a lookup key.
-4. Display the share URL in the analytics page header for GMs.
-
----
-
 ## Admin / Operations
 
-
-### Automated Database Backup Integration
-
-**Priority: 2**
-
-**Description:**
-Provide an optional built-in backup mechanism so self-hosters don't need to
-configure external tooling. A scheduled Celery Beat task could dump the
-database to a configurable destination (local file, S3-compatible object
-storage, SFTP).
-
-**How to implement:**
-1. Add backup configuration to Admin → Settings: destination type (local/S3),
-   credentials, schedule (cron string), retention count.
-2. Add a Celery Beat periodic task that runs `pg_dump` in a subprocess and
-   uploads the result.
-3. Store backup run history (timestamp, size, status) in a new `backup_log` table
-   so admins can see the last-successful backup at a glance.
-4. Add a "Run backup now" button in the admin panel.
-
-**Dependencies:** Celery Beat is already running. Requires the Postgres
-container to have `pg_dump` available, or use SQLAlchemy serialization as a
-lighter alternative.
-
----
 
 ### Email Digest / Weekly Summary
 

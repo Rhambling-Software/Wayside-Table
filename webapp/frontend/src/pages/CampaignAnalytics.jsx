@@ -5,7 +5,8 @@
 
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { fetchCampaign, fetchCampaignAnalytics } from "../api/campaigns.js";
+import { fetchCampaign, fetchCampaignAnalytics, generateAnalyticsShareToken, revokeAnalyticsShareToken } from "../api/campaigns.js";
+import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 
 function pct(rate) {
@@ -25,21 +26,60 @@ function StatCard({ label, value, sub }) {
 
 export default function CampaignAnalytics() {
   const { id: campaignId } = useParams();
+  const { user } = useAuth();
 
   const [campaign, setCampaign] = useState(null);
   const [analytics, setAnalytics] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [shareToken, setShareToken] = useState(null);
+  const [shareWorking, setShareWorking] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     Promise.all([fetchCampaign(campaignId), fetchCampaignAnalytics(campaignId)])
       .then(([c, a]) => {
         setCampaign(c);
         setAnalytics(a);
+        setShareToken(c.analytics_share_token ?? null);
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [campaignId]);
+
+  const isGm = analytics?.members?.some(
+    (m) => m.user_id === user?.id && m.role === "gm"
+  ) ?? false;
+  const shareUrl = shareToken ? `${window.location.origin}/analytics/share/${shareToken}` : null;
+
+  const handleGenerate = async () => {
+    setShareWorking(true);
+    try {
+      const result = await generateAnalyticsShareToken(campaignId);
+      setShareToken(result.share_token);
+    } finally {
+      setShareWorking(false);
+    }
+  };
+
+  const handleRevoke = async () => {
+    if (!confirm("Revoke the share link? Anyone with the current link will immediately lose access.")) return;
+    setShareWorking(true);
+    try {
+      await revokeAnalyticsShareToken(campaignId);
+      setShareToken(null);
+    } finally {
+      setShareWorking(false);
+    }
+  };
+
+  const handleCopy = () => {
+    if (!shareUrl) return;
+    navigator.clipboard.writeText(shareUrl).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
 
   if (loading) {
     return (
@@ -73,6 +113,60 @@ export default function CampaignAnalytics() {
       </header>
 
       <main className="mx-auto max-w-3xl px-6 py-8 space-y-8">
+
+        {/* Share link panel — GMs only */}
+        {isGm && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide mb-1">
+                  Public share link
+                </p>
+                {shareUrl ? (
+                  <p className="text-sm text-gray-700 dark:text-gray-300 font-mono truncate">{shareUrl}</p>
+                ) : (
+                  <p className="text-sm text-gray-500 dark:text-gray-600">No link generated — anyone with the link can view these stats without logging in.</p>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {shareUrl ? (
+                  <>
+                    <button
+                      onClick={handleCopy}
+                      disabled={shareWorking}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                    >
+                      {copied ? "Copied!" : "Copy"}
+                    </button>
+                    <button
+                      onClick={handleGenerate}
+                      disabled={shareWorking}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                      title="Generate a new link (old link stops working)"
+                    >
+                      Rotate
+                    </button>
+                    <button
+                      onClick={handleRevoke}
+                      disabled={shareWorking}
+                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-red-400 hover:text-red-300 transition"
+                    >
+                      Revoke
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    onClick={handleGenerate}
+                    disabled={shareWorking}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                  >
+                    {shareWorking ? "Generating…" : "Generate link"}
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Session overview */}
         <section>

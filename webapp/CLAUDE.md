@@ -118,6 +118,8 @@ docker compose exec backend alembic upgrade head
 11. `b0c1d2e3f4a5` — bot lore proposals (proposed_by_bot, bot_proposed_at on lore_entries)
 12. `c1d2e3f4a5b6` — milestone icon (icon nullable Text on milestones)
 13. `d2e3f4a5b6c7` — lore entry versions (lore_entry_versions table)
+14. `e3f4a5b6c7d8` — backup log (backup_logs table, backupstatus enum)
+15. `f4a5b6c7d8e9` — analytics share token (analytics_share_token nullable Text on campaigns)
 
 ---
 

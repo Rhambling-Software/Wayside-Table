@@ -95,6 +95,22 @@ export const deleteMilestone = (campaignId, milestoneId) =>
 export const fetchCampaignAnalytics = (campaignId) =>
   request(`${BASE}/${campaignId}/analytics`);
 
+export const generateAnalyticsShareToken = (campaignId) =>
+  request(`${BASE}/${campaignId}/analytics/share-token`, { method: "POST" });
+
+export const revokeAnalyticsShareToken = (campaignId) =>
+  request(`${BASE}/${campaignId}/analytics/share-token`, { method: "DELETE" });
+
+export const fetchPublicAnalytics = (shareToken) =>
+  fetch(`/public/analytics/${shareToken}`, { headers: { "Content-Type": "application/json" } })
+    .then(async (r) => {
+      if (!r.ok) {
+        const body = await r.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Request failed: ${r.status}`);
+      }
+      return r.json();
+    });
+
 // ── Lore entries ───────────────────────────────────────────────────────────────
 
 export const fetchLoreEntries = (campaignId) =>

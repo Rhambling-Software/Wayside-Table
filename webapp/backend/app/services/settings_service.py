@@ -23,8 +23,11 @@ KEY_LLM = "llm_config"
 KEY_BOT_API_KEY = "bot_api_key"
 KEY_BOT_URL = "bot_url"
 KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
+KEY_BACKUP_CONFIG = "backup_config"
 
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
+_DEFAULT_BACKUP_DESTINATION = "/app/backups"
+_DEFAULT_BACKUP_RETENTION_COUNT = 5
 
 
 # ── Generic get/set ────────────────────────────────────────────────────────────
@@ -158,6 +161,29 @@ async def get_audio_trash_retention_days(db: AsyncSession) -> int:
     if value and isinstance(value.get("days"), int):
         return max(1, value["days"])
     return _DEFAULT_AUDIO_TRASH_RETENTION_DAYS
+
+
+@dataclass
+class BackupConfig:
+    enabled: bool
+    destination_path: str
+    retention_count: int
+
+
+async def get_backup_config(db: AsyncSession) -> BackupConfig:
+    """Return the database backup configuration, with defaults if not set."""
+    value = await get_setting(db, KEY_BACKUP_CONFIG)
+    if not value:
+        return BackupConfig(
+            enabled=False,
+            destination_path=_DEFAULT_BACKUP_DESTINATION,
+            retention_count=_DEFAULT_BACKUP_RETENTION_COUNT,
+        )
+    return BackupConfig(
+        enabled=bool(value.get("enabled", False)),
+        destination_path=value.get("destination_path", _DEFAULT_BACKUP_DESTINATION),
+        retention_count=int(value.get("retention_count", _DEFAULT_BACKUP_RETENTION_COUNT)),
+    )
 
 
 async def get_discord_webhook_fallback(db: AsyncSession) -> str | None:

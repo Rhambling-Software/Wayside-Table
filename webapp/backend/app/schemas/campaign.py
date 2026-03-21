@@ -124,6 +124,7 @@ class CampaignResponse(BaseModel):
     vote_notification_mode: str | None
     vote_auto_close_hours: int | None
     recap_email_enabled: bool
+    analytics_share_token: str | None
     created_at: datetime
 
     model_config = {"from_attributes": True}
