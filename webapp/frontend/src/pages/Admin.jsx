@@ -28,7 +28,7 @@ import {
   setAudioRetention,
   triggerBackup,
 } from "../api/sessions.js";
-import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify } from "../api/users.js";
+import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
 
 function fmt(iso) {
   if (!iso) return "Never";
@@ -297,6 +297,10 @@ function BotSettings() {
   const [testChannelId, setTestChannelId] = useState("");
   const [testNotifyStatus, setTestNotifyStatus] = useState(null); // null | {ok, error?}
   const [testNotifying, setTestNotifying] = useState(false);
+  const [testLlmStatus, setTestLlmStatus] = useState(null); // null | {ok, response?, elapsed_ms?, error?}
+  const [testingLlm, setTestingLlm] = useState(false);
+  const [testWhisperStatus, setTestWhisperStatus] = useState(null); // null | {ok, transcript?, elapsed_ms?, error?}
+  const [testingWhisper, setTestingWhisper] = useState(false);
 
   const [form, setForm] = useState({
     bot_token: "",
@@ -587,6 +591,33 @@ function BotSettings() {
             />
           </div>
         </div>
+        {settings?.whisper_configured && (
+          <div className="flex items-center gap-3 pt-1">
+            <button
+              type="button"
+              disabled={testingWhisper}
+              onClick={async () => {
+                setTestingWhisper(true);
+                setTestWhisperStatus(null);
+                try { setTestWhisperStatus(await testWhisper()); }
+                finally { setTestingWhisper(false); }
+              }}
+              className="rounded-lg bg-gray-200 dark:bg-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 transition"
+            >
+              {testingWhisper ? "Testing…" : "Test connection"}
+            </button>
+            {testWhisperStatus && !testingWhisper && (
+              testWhisperStatus.ok ? (
+                <span className="text-xs text-green-400">
+                  ✓ Reachable — {testWhisperStatus.elapsed_ms} ms
+                  {testWhisperStatus.transcript && <span className="text-gray-400"> · transcript: "{testWhisperStatus.transcript}"</span>}
+                </span>
+              ) : (
+                <span className="text-xs text-red-400">✗ {testWhisperStatus.error}</span>
+              )
+            )}
+          </div>
+        )}
       </div>
 
       {/* LLM */}
@@ -633,6 +664,33 @@ function BotSettings() {
             />
           </div>
         </div>
+        {settings?.llm_configured && (
+          <div className="flex items-center gap-3 pt-1">
+            <button
+              type="button"
+              disabled={testingLlm}
+              onClick={async () => {
+                setTestingLlm(true);
+                setTestLlmStatus(null);
+                try { setTestLlmStatus(await testLlm()); }
+                finally { setTestingLlm(false); }
+              }}
+              className="rounded-lg bg-gray-200 dark:bg-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 transition"
+            >
+              {testingLlm ? "Testing…" : "Test connection"}
+            </button>
+            {testLlmStatus && !testingLlm && (
+              testLlmStatus.ok ? (
+                <span className="text-xs text-green-400">
+                  ✓ Reachable — {testLlmStatus.elapsed_ms} ms
+                  {testLlmStatus.response && <span className="text-gray-400"> · replied: "{testLlmStatus.response}"</span>}
+                </span>
+              ) : (
+                <span className="text-xs text-red-400">✗ {testLlmStatus.error}</span>
+              )
+            )}
+          </div>
+        )}
       </div>
 
       <div className="flex justify-end">

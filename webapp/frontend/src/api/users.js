@@ -55,3 +55,9 @@ export const sendTestNotify = (guildId, channelId) =>
     method: "POST",
     body: JSON.stringify({ guild_id: guildId, channel_id: channelId }),
   });
+
+export const testLlm = () =>
+  request("/api/admin/settings/llm/test", { method: "POST" });
+
+export const testWhisper = () =>
+  request("/api/admin/settings/whisper/test", { method: "POST" });

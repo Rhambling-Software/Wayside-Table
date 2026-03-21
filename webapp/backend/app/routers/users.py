@@ -494,3 +494,82 @@ async def admin_bot_test_notify(
         return {"ok": False, "error": "Bot did not respond within 10 s"}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
+
+@router.post("/admin/settings/llm/test", response_model=dict)
+async def admin_test_llm(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Send a minimal prompt to the configured LLM and return the response (admin only)."""
+    import time
+    from app.services.audio_service import test_llm
+
+    llm = await settings_service.get_llm_config(db)
+    if not llm:
+        return {"ok": False, "error": "LLM endpoint not configured"}
+
+    start = time.monotonic()
+    try:
+        response = await test_llm(llm.endpoint_url, llm.api_key, llm.model)
+        elapsed_ms = int((time.monotonic() - start) * 1000)
+        return {"ok": True, "response": response, "elapsed_ms": elapsed_ms}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+@router.post("/admin/settings/whisper/test", response_model=dict)
+async def admin_test_whisper(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Send a 1-second silent WAV to the configured Whisper endpoint (admin only).
+
+    A successful response (even an empty transcript) confirms the service is
+    reachable and accepting audio.  The generated WAV is never written to disk.
+    """
+    import io
+    import struct
+    import time
+    import wave
+
+    import httpx
+
+    whisper = await settings_service.get_whisper_config(db)
+    if not whisper:
+        return {"ok": False, "error": "Whisper endpoint not configured"}
+
+    # Generate a 1-second silent 16 kHz mono WAV in memory.
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(struct.pack("<" + "h" * 16000, *([0] * 16000)))
+    buf.seek(0)
+
+    url = f"{whisper.endpoint_url.rstrip('/')}/asr"
+    params = {"encode": "true", "task": "transcribe", "output": "txt"}
+    headers = {}
+    if whisper.api_key:
+        headers["Authorization"] = f"Bearer {whisper.api_key}"
+
+    start = time.monotonic()
+    try:
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.post(
+                url,
+                params=params,
+                headers=headers,
+                files={"audio_file": ("test.wav", buf, "audio/wav")},
+            )
+        elapsed_ms = int((time.monotonic() - start) * 1000)
+        if resp.status_code != 200:
+            return {"ok": False, "error": f"Whisper returned HTTP {resp.status_code}: {resp.text[:200]}"}
+        transcript = resp.text.strip()
+        return {"ok": True, "transcript": transcript, "elapsed_ms": elapsed_ms}
+    except httpx.ConnectError:
+        return {"ok": False, "error": "Could not reach Whisper — check Endpoint URL"}
+    except httpx.TimeoutException:
+        return {"ok": False, "error": "Whisper did not respond within 30 s"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}

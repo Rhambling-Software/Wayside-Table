@@ -367,3 +367,73 @@ async def _qa_openai(
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
     return choices[0]["message"]["content"].strip()
+
+
+# ── Connection tests ───────────────────────────────────────────────────────────
+
+
+async def test_llm(endpoint_url: str, api_key: str = "", model: str = "") -> str:
+    """Send a minimal prompt to the LLM and return the response text.
+
+    Uses the same provider detection logic as summarise().
+    Raises RuntimeError on failure.
+    """
+    prompt = "Reply with the single word: OK"
+    if "anthropic.com" in endpoint_url:
+        return await _test_llm_anthropic(prompt, endpoint_url, api_key, model)
+    elif "openai.com" in endpoint_url:
+        return await _test_llm_openai(prompt, endpoint_url, api_key, model)
+    else:
+        return await _test_llm_ollama(prompt, endpoint_url, model)
+
+
+async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
+    url = f"{base_url.rstrip('/')}/api/generate"
+    body = {"model": model or "llama3", "prompt": prompt, "stream": False}
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.post(url, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
+    return resp.json().get("response", "").strip()
+
+
+async def _test_llm_anthropic(
+    prompt: str, endpoint_url: str, api_key: str, model: str
+) -> str:
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    body = {
+        "model": model or "claude-haiku-4-5-20251001",
+        "max_tokens": 16,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.post(endpoint_url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
+    content = resp.json().get("content", [])
+    return "".join(
+        block.get("text", "") for block in content if block.get("type") == "text"
+    ).strip()
+
+
+async def _test_llm_openai(
+    prompt: str, endpoint_url: str, api_key: str, model: str
+) -> str:
+    headers = {"Authorization": f"Bearer {api_key}"}
+    body = {
+        "model": model or "gpt-4o-mini",
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": 16,
+    }
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.post(endpoint_url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
+    choices = resp.json().get("choices", [])
+    if not choices:
+        raise RuntimeError("OpenAI returned no choices")
+    return choices[0]["message"]["content"].strip()
