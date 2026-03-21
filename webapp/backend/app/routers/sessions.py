@@ -7,6 +7,7 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -385,3 +386,41 @@ async def download_ics(
         media_type="text/calendar",
         headers={"Content-Disposition": f'attachment; filename="{safe_title}.ics"'},
     )
+
+
+# ── Recording dashboard live status proxy ──────────────────────────────────────
+
+
+@router.get("/sessions/{session_id}/record/live")
+async def session_record_live(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Proxy the bot's live recording state for this session's guild.
+
+    Returns ``{"active": false}`` when the bot is unreachable or no recording
+    is in progress.  Only accessible by GMs of the campaign.
+    """
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    bot_url = await get_bot_url(db)
+    bot_key = await get_bot_api_key(db) or ""
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if not campaign or not campaign.guild_id or not bot_url:
+        return {"active": False}
+
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(
+                f"{bot_url.rstrip('/')}/record/status",
+                params={"guild_id": campaign.guild_id},
+                headers={"X-Bot-Key": bot_key},
+            )
+        if resp.status_code == 200:
+            return resp.json()
+    except Exception:
+        pass
+
+    return {"active": False}

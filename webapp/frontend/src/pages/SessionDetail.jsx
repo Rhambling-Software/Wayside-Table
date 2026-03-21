@@ -85,7 +85,9 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [actionError, setActionError] = useState(null);
 
   const status = session.audio_processing_status;
-  if (!status && !session.summary && !session.transcript) return null;
+  const hasAudioData = status || session.summary || session.transcript;
+  const showForGm = isGm && (session.status === "confirmed" || session.status === "completed");
+  if (!hasAudioData && !showForGm) return null;
 
   const statusMeta = AUDIO_STATUS_LABELS[status] ?? null;
 
@@ -124,6 +126,14 @@ function AudioStatusSection({ session, isGm, onAction }) {
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Recording & Transcript</h3>
         <div className="flex items-center gap-2 flex-wrap">
+          {isGm && (
+            <Link
+              to={`/sessions/${session.id}/recording`}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+            >
+              Dashboard →
+            </Link>
+          )}
           {statusMeta && (
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusMeta.cls}`}>
               {statusMeta.label}

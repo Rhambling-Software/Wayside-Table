@@ -11,6 +11,7 @@ import asyncio
 import logging
 import secrets
 import shutil
+import time
 from pathlib import Path
 
 import aiohttp.web as web
@@ -104,8 +105,57 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
         bot.dispatch("bot_notify", payload)
         return web.json_response({"detail": "ok"})
 
+    async def record_status(request: web.Request) -> web.Response:
+        """Return the active recording state for a guild (GM dashboard polling)."""
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        guild_id_str = request.rel_url.query.get("guild_id", "")
+        if not guild_id_str:
+            return web.json_response({"detail": "guild_id is required"}, status=400)
+
+        try:
+            guild_id = int(guild_id_str)
+        except ValueError:
+            return web.json_response({"detail": "Invalid guild_id"}, status=400)
+
+        recording_cog = bot.get_cog("Recording")
+        if recording_cog is None or guild_id not in recording_cog._active:
+            return web.json_response({"active": False})
+
+        rec = recording_cog._active[guild_id]
+        elapsed = int(time.monotonic() - rec.started_at)
+
+        # 48 kHz stereo s16le = 48000 * 2 channels * 2 bytes = 192000 bytes/sec
+        _BYTES_PER_SECOND = 192_000
+
+        speakers = []
+        for user_id, buf in rec.sink.audio_data.items():
+            # user_id is an int (Discord snowflake) — keys come from PerUserPCMSink._buffers
+            seconds_captured = buf.tell() // _BYTES_PER_SECOND
+            try:
+                discord_user = bot.get_user(user_id)
+                display_name = discord_user.display_name if discord_user else str(user_id)
+            except Exception:
+                display_name = str(user_id)
+            speakers.append({
+                "display_name": display_name,
+                "seconds_captured": seconds_captured,
+            })
+
+        return web.json_response({
+            "active": True,
+            "session_id": str(rec.session_id),
+            "session_title": rec.session_title,
+            "elapsed_seconds": elapsed,
+            "speakers": speakers,
+        })
+
     app.router.add_get("/health", health)
     app.router.add_post("/notify", notify)
+    app.router.add_get("/record/status", record_status)
 
     return app
 

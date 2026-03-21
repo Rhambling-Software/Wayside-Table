@@ -1,0 +1,281 @@
+/**
+ * RecordingDashboard — live recording monitor and audio processing status for GMs.
+ *
+ * Polls GET /api/sessions/:id/record/live every 2 seconds to show:
+ *   - Whether a voice recording is currently active
+ *   - Elapsed recording time and per-speaker audio captured
+ *   - Audio processing status (processing / ready / failed / approved)
+ *   - Approve / Retry transcript actions
+ */
+
+import { useEffect, useRef, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import NavBar from "../components/NavBar.jsx";
+import {
+  approveAudio,
+  fetchRecordingLive,
+  fetchSession,
+  retryAudio,
+} from "../api/sessions.js";
+
+function fmtDuration(totalSeconds) {
+  const h = Math.floor(totalSeconds / 3600);
+  const m = Math.floor((totalSeconds % 3600) / 60);
+  const s = totalSeconds % 60;
+  const mm = String(m).padStart(2, "0");
+  const ss = String(s).padStart(2, "0");
+  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+const AUDIO_STATUS = {
+  processing: { label: "Processing…",         cls: "bg-yellow-900/50 text-yellow-300" },
+  ready:      { label: "Ready for review",     cls: "bg-blue-900/50 text-blue-300"   },
+  failed:     { label: "Processing failed",    cls: "bg-red-900/50 text-red-300"     },
+  trashed:    { label: "Approved (in trash)",  cls: "bg-gray-800 text-gray-400"      },
+  approved:   { label: "Approved",             cls: "bg-green-900/50 text-green-300" },
+};
+
+export default function RecordingDashboard() {
+  const { id } = useParams();
+
+  const [session, setSession]         = useState(null);
+  const [live, setLive]               = useState(null);
+  const [loading, setLoading]         = useState(true);
+  const [pageError, setPageError]     = useState(null);
+  const [actionBusy, setActionBusy]   = useState(null); // "approve" | "retry"
+  const [actionError, setActionError] = useState(null);
+
+  const pollRef = useRef(null);
+
+  // Load session once on mount
+  useEffect(() => {
+    fetchSession(id)
+      .then(setSession)
+      .catch((e) => setPageError(e.message))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  // Poll live recording status every 2 s
+  useEffect(() => {
+    const poll = () =>
+      fetchRecordingLive(id)
+        .then(setLive)
+        .catch(() => setLive({ active: false }));
+
+    poll();
+    pollRef.current = setInterval(poll, 2000);
+    return () => clearInterval(pollRef.current);
+  }, [id]);
+
+  const refreshSession = () => fetchSession(id).then(setSession).catch(() => {});
+
+  const handleApprove = async () => {
+    if (!confirm("Approve the transcript? The audio file will be moved to trash.")) return;
+    setActionBusy("approve");
+    setActionError(null);
+    try {
+      await approveAudio(id);
+      await refreshSession();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleRetry = async () => {
+    setActionBusy("retry");
+    setActionError(null);
+    try {
+      await retryAudio(id);
+      await refreshSession();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-white dark:bg-gray-950">
+        <p className="text-gray-500">Loading…</p>
+      </div>
+    );
+  }
+
+  if (pageError || !session) {
+    return (
+      <div className="flex h-screen flex-col items-center justify-center bg-white dark:bg-gray-950 gap-4">
+        <p className="text-red-400">{pageError ?? "Session not found."}</p>
+        <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">
+          Back to dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  const audioStatus = session.audio_processing_status;
+  const statusMeta  = AUDIO_STATUS[audioStatus] ?? null;
+  const isLive      = live?.active === true;
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Link
+            to={`/sessions/${id}`}
+            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm"
+          >
+            ← Session
+          </Link>
+          <span className="text-gray-400 dark:text-gray-700">/</span>
+          <span className="font-semibold">Recording Dashboard</span>
+        </div>
+        <NavBar />
+      </header>
+
+      <main className="mx-auto max-w-2xl px-6 py-8 space-y-6">
+        {/* Session title */}
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          {session.title ?? "Untitled Session"}
+        </p>
+
+        {/* ── Live status panel ─────────────────────────────────────── */}
+        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
+          <div className="flex items-center gap-3">
+            {isLive ? (
+              <span className="relative flex h-3 w-3">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-3 w-3 bg-red-500" />
+              </span>
+            ) : (
+              <span className="h-3 w-3 rounded-full bg-gray-600" />
+            )}
+            <h3 className="text-sm font-medium text-gray-900 dark:text-white">
+              {isLive ? "Recording in progress" : "No active recording"}
+            </h3>
+          </div>
+
+          {isLive && (
+            <>
+              <div className="flex items-center gap-4">
+                <div>
+                  <p className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-0.5">Elapsed</p>
+                  <p className="text-2xl font-mono font-semibold tabular-nums">
+                    {fmtDuration(live.elapsed_seconds)}
+                  </p>
+                </div>
+                {live.session_title && live.session_title !== "Unknown Session" && (
+                  <div>
+                    <p className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-0.5">Session</p>
+                    <p className="text-sm">{live.session_title}</p>
+                  </div>
+                )}
+              </div>
+
+              {live.speakers && live.speakers.length > 0 && (
+                <div>
+                  <p className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-2">
+                    Speakers ({live.speakers.length})
+                  </p>
+                  <ul className="space-y-2">
+                    {live.speakers.map((s, i) => (
+                      <li key={i} className="flex items-center justify-between">
+                        <span className="text-sm">{s.display_name}</span>
+                        <span className="text-xs font-mono text-gray-500 dark:text-gray-400">
+                          {fmtDuration(s.seconds_captured)} captured
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {live.speakers && live.speakers.length === 0 && (
+                <p className="text-sm text-gray-500 dark:text-gray-600">
+                  No audio captured yet — waiting for speakers.
+                </p>
+              )}
+            </>
+          )}
+
+          {!isLive && !audioStatus && (
+            <p className="text-sm text-gray-500 dark:text-gray-600">
+              Use <code className="text-xs bg-gray-200 dark:bg-gray-800 px-1 rounded">/record start</code> in Discord to begin a session recording.
+            </p>
+          )}
+        </section>
+
+        {/* ── Processing status panel ───────────────────────────────── */}
+        {(audioStatus || session.summary || session.transcript) && (
+          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">
+                Transcript &amp; Summary
+              </h3>
+              {statusMeta && (
+                <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusMeta.cls}`}>
+                  {statusMeta.label}
+                </span>
+              )}
+            </div>
+
+            {actionError && (
+              <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+                {actionError}
+              </p>
+            )}
+
+            {audioStatus === "failed" && session.audio_processing_error && (
+              <p className="text-xs text-red-400 bg-red-900/20 rounded-lg px-3 py-2">
+                Error: {session.audio_processing_error}
+              </p>
+            )}
+
+            {audioStatus === "processing" && (
+              <p className="text-sm text-gray-500 dark:text-gray-400">
+                Transcription and summarisation are running. This page will update automatically.
+              </p>
+            )}
+
+            {/* GM actions */}
+            <div className="flex gap-2 flex-wrap">
+              {audioStatus === "ready" && (
+                <button
+                  onClick={handleApprove}
+                  disabled={actionBusy === "approve"}
+                  className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-medium hover:bg-green-600 disabled:opacity-50 transition"
+                >
+                  {actionBusy === "approve" ? "Approving…" : "Approve transcript"}
+                </button>
+              )}
+              {audioStatus === "failed" && (
+                <button
+                  onClick={handleRetry}
+                  disabled={actionBusy === "retry"}
+                  className="rounded-lg bg-yellow-700 px-3 py-1.5 text-xs font-medium hover:bg-yellow-600 disabled:opacity-50 transition"
+                >
+                  {actionBusy === "retry" ? "Queuing…" : "Retry processing"}
+                </button>
+              )}
+            </div>
+
+            {session.summary && (
+              <div>
+                <p className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-2">
+                  Session Summary
+                </p>
+                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">
+                  {session.summary}
+                </p>
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}

@@ -7,6 +7,7 @@ import AuthError from "./pages/AuthError.jsx";
 import Dashboard from "./pages/Dashboard.jsx";
 import CampaignDetail from "./pages/CampaignDetail.jsx";
 import SessionDetail from "./pages/SessionDetail.jsx";
+import RecordingDashboard from "./pages/RecordingDashboard.jsx";
 import Profile from "./pages/Profile.jsx";
 import Admin from "./pages/Admin.jsx";
 import CampaignNotes from "./pages/CampaignNotes.jsx";
@@ -47,6 +48,14 @@ export default function App() {
             element={
               <AuthGuard>
                 <SessionDetail />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/sessions/:id/recording"
+            element={
+              <AuthGuard>
+                <RecordingDashboard />
               </AuthGuard>
             }
           />
