@@ -50,7 +50,7 @@ class Settings(BaseSettings):
     # configured will route notifications to the bot instead of the webhook.
     questboard_bot_url: str = ""
     # Shared secret sent as X-Bot-Key in outbound calls from Quest Board to the bot.
-    # Must match BOT_API_KEY in the bot's .env.
+    # In a co-hosted deployment both sides read this from the same .env file.
     bot_api_key: str = ""
 
     # ── Celery ─────────────────────────────────────────────────────────────────

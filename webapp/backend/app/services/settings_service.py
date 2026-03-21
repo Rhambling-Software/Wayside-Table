@@ -132,11 +132,16 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
 
 
 async def get_bot_api_key(db: AsyncSession) -> str | None:
-    """Return the bot API key, or None if not set."""
+    """Return the bot API key.
+
+    Checks the database first (set via Admin → Bot Settings).
+    Falls back to the BOT_API_KEY environment variable so a co-hosted
+    deployment only needs the key set once in .env.
+    """
     value = await get_setting(db, KEY_BOT_API_KEY)
-    if not value or not value.get("key"):
-        return None
-    return value["key"]
+    if value and value.get("key"):
+        return value["key"]
+    return os.environ.get("BOT_API_KEY") or None
 
 
 async def get_bot_url(db: AsyncSession) -> str:

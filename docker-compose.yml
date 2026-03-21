@@ -123,7 +123,8 @@ services:
       redis:
         condition: service_healthy
     # Internal only — Quest Board calls the bot on this port.
-    # Set Bot URL to http://bot:${HTTP_PORT:-8080} in Quest Board Admin → Bot Settings.
+    # The bot URL and API key are read from QUESTBOARD_BOT_URL and BOT_API_KEY
+    # in .env — no Admin panel configuration needed for a co-hosted deployment.
     expose:
       - "${HTTP_PORT:-8080}"
     healthcheck:
