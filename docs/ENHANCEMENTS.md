@@ -39,6 +39,49 @@ must be network-accessible from the Quest Board server.
 
 ## Bot Features
 
+### Attendance Summary in Session-Completed Notifications
+
+**Priority: 2**
+
+**Description:**
+When a session completes, the bot posts a grey "Session Complete" embed, but it
+contains no information beyond the session title and a prompt to run `/record`.
+The attendance data is already stored in `session_attendance` at this point
+(populated from vote reactions during the session). Including a brief "who was
+there" summary in the embed makes it immediately useful as a session record and
+prompts absentees to update their attendance if it was recorded incorrectly.
+
+**How to implement:**
+
+1. **Backend** (`tasks/reminder_tasks.py` — `send_session_completed` task):
+   Query `session_attendance` for the session before building the notify payload.
+   For each record, resolve the member's Discord `user_id` via `platform_links`
+   (platform = "discord"). Add two lists to `extra`:
+   ```python
+   extra={
+       "title": ...,
+       "campaign_name": ...,
+       "attended": [{"display_name": "Alice"}, ...],
+       "absent":   [{"display_name": "Bob"}, ...],
+   }
+   ```
+   Members with no `platform_link` entry appear by display name only (no
+   Discord mention possible). Members with no attendance record at all are
+   omitted rather than guessed.
+
+2. **Bot** (`cogs/notifications.py` — `_handle_session_completed`):
+   Read `attended` and `absent` from `extra`. If both lists are non-empty,
+   add two inline embed fields: "Present" (green-ish checkmark list) and
+   "Absent" (grey list). If the lists are empty or missing (e.g. no
+   votes were cast), omit the fields gracefully — the embed degrades to its
+   current form.
+
+**No migration required.** `session_attendance` is already populated.
+
+**Dependencies:** Sessions cog must be stable in production.
+
+---
+
 ### Redis Pub/Sub for Questboard → Bot Notifications
 
 **Priority: 3**
@@ -93,6 +136,85 @@ Matrix parity. Matrix voice recording is a long-term research item.
 ---
 
 ## UX / Frontend
+
+### Lore Entry Full-Text Search
+
+**Priority: 2**
+
+**Description:**
+The campaign wiki supports filtering by entry type (location, faction, NPC,
+etc.) but has no text search. As a wiki grows to dozens of entries, finding a
+specific NPC or location by scrolling becomes impractical. A search box that
+filters by title and body content would make the wiki genuinely useful as a
+reference during play.
+
+**How to implement:**
+
+1. **Backend** (`routers/campaigns.py` — `GET /{campaign_id}/lore`):
+   Add an optional `?search=<term>` query parameter. When present, add a
+   `WHERE (title ILIKE :q OR body ILIKE :q)` clause to the existing query
+   (where `:q` is `f"%{term}%"`). The type filter and search compose with
+   `AND`. No migration needed — `ILIKE` on existing `Text` columns.
+
+2. **Frontend** (`pages/CampaignLore.jsx`):
+   Add a search input above the type-filter chips. Debounce input by ~300 ms
+   before re-fetching. Clear the search when a type filter is applied (or
+   combine them — both can be active simultaneously). Show a "No results for
+   '…'" empty state when the list is empty with an active search term.
+
+**No migration required.** Pure query-layer change.
+
+---
+
+### Campaign Data Export
+
+**Priority: 3**
+
+**Description:**
+There is no way to get campaign data out of Quest Board in a portable format.
+GMs running a long campaign accumulate session summaries, transcripts, GM
+notes, wiki entries, and milestones that are valuable beyond the app — for
+archiving a completed campaign, sharing a writeup, or migrating away. A
+single-click zip export gives GMs ownership of their content.
+
+**How to implement:**
+
+1. **Backend** — new endpoint `GET /api/campaigns/{id}/export`
+   (requires GM role; uses `require_gm` dependency):
+   - Builds a zip archive in memory using Python's `zipfile` module (no temp
+     files on disk).
+   - Streams the zip as a `StreamingResponse` with
+     `Content-Disposition: attachment; filename="<campaign-name>-export.zip"`.
+   - Archive layout:
+     ```
+     sessions/
+       YYYY-MM-DD_<title>.md   # one file per non-cancelled session
+     wiki/
+       <type>_<title>.md       # one file per lore entry (current version only)
+     milestones.md             # chronological list with dates and descriptions
+     members.md                # member roster with roles and character names
+     README.md                 # campaign name, game system, export date
+     ```
+   - Each session markdown file includes: confirmed date, title, summary,
+     full transcript (if present), and public GM note. Private notes are
+     excluded (they belong to individual users, not the campaign export).
+   - Lore entry files include: type, title, body, and last-edited timestamp.
+     Version history is excluded from the export (current state only).
+   - No new Celery task needed — the export is synchronous and bounded by
+     the number of sessions/entries (not expected to be large enough to
+     warrant async processing).
+
+2. **Frontend** (`pages/CampaignDetail.jsx`):
+   Add an "Export campaign" button in the campaign settings section or the
+   campaign header (GM only). On click, trigger the download via
+   `window.location.href` or a hidden `<a>` element pointing to the export
+   endpoint. No new page or modal needed.
+
+**No migration required.** Pure read path — all data is already in the DB.
+
+**Dependencies:** None. Can be built independently.
+
+---
 
 ### Real-Time Recording Dashboard
 
