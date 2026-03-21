@@ -12,6 +12,7 @@ import {
   fetchMembers,
   fetchLoreEntries,
   fetchLoreProposals,
+  fetchLoreVersions,
   createLoreEntry,
   updateLoreEntry,
   deleteLoreEntry,
@@ -78,6 +79,11 @@ export default function CampaignLore() {
 
   // expanded entries
   const [expandedIds, setExpandedIds] = useState(new Set());
+
+  // version history
+  const [versionsEntryId, setVersionsEntryId] = useState(null);
+  const [versions, setVersions] = useState([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
 
   useEffect(() => {
     Promise.all([
@@ -206,6 +212,43 @@ export default function CampaignLore() {
     try {
       await deleteLoreEntry(campaignId, id);
       setProposals((prev) => prev.filter((p) => p.id !== id));
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleToggleVersions(entryId) {
+    if (versionsEntryId === entryId) {
+      setVersionsEntryId(null);
+      setVersions([]);
+      return;
+    }
+    setVersionsEntryId(entryId);
+    setVersionsLoading(true);
+    try {
+      const v = await fetchLoreVersions(campaignId, entryId);
+      setVersions(v);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setVersionsLoading(false);
+    }
+  }
+
+  async function handleRestoreVersion(entryId, version) {
+    if (!confirm(`Restore to version from ${new Date(version.created_at).toLocaleString()}?`)) return;
+    try {
+      const updated = await updateLoreEntry(campaignId, entryId, {
+        entry_type: version.entry_type,
+        title: version.title,
+        body: version.body,
+      });
+      setEntries((prev) =>
+        prev.map((e) => (e.id === entryId ? updated : e))
+          .sort((a, b) => a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title))
+      );
+      setVersionsEntryId(null);
+      setVersions([]);
     } catch (err) {
       alert(err.message);
     }
@@ -468,20 +511,55 @@ export default function CampaignLore() {
                       <div className="border-t border-gray-200 dark:border-gray-800 px-5 pb-5 pt-4">
                         <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
                         {isGm && (
-                          <div className="flex gap-3 mt-4">
-                            <button
-                              onClick={() => startEdit(entry)}
-                              className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              onClick={() => handleDelete(entry.id)}
-                              className="text-xs text-red-500 hover:text-red-400 transition"
-                            >
-                              Delete
-                            </button>
-                          </div>
+                          <>
+                            <div className="flex gap-3 mt-4">
+                              <button
+                                onClick={() => startEdit(entry)}
+                                className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                              >
+                                Edit
+                              </button>
+                              <button
+                                onClick={() => handleToggleVersions(entry.id)}
+                                className="text-xs text-gray-500 hover:text-gray-300 transition"
+                              >
+                                {versionsEntryId === entry.id ? "Hide history" : "History"}
+                              </button>
+                              <button
+                                onClick={() => handleDelete(entry.id)}
+                                className="text-xs text-red-500 hover:text-red-400 transition"
+                              >
+                                Delete
+                              </button>
+                            </div>
+                            {versionsEntryId === entry.id && (
+                              <div className="mt-3 border-t border-gray-200 dark:border-gray-800 pt-3">
+                                {versionsLoading ? (
+                                  <p className="text-xs text-gray-500">Loading…</p>
+                                ) : versions.length === 0 ? (
+                                  <p className="text-xs text-gray-500">No edit history yet.</p>
+                                ) : (
+                                  <div className="space-y-2">
+                                    <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Edit history</p>
+                                    {versions.map((v) => (
+                                      <div key={v.id} className="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
+                                        <div className="flex items-center justify-between mb-1">
+                                          <span className="text-xs text-gray-500">{new Date(v.created_at).toLocaleString()}</span>
+                                          <button
+                                            onClick={() => handleRestoreVersion(entry.id, v)}
+                                            className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                                          >
+                                            Restore
+                                          </button>
+                                        </div>
+                                        <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-3 whitespace-pre-wrap">{v.body}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                     )}

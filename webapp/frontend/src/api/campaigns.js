@@ -120,3 +120,6 @@ export const fetchLoreProposals = (campaignId) =>
 
 export const approveLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/approve`, { method: "POST" });
+
+export const fetchLoreVersions = (campaignId, entryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/versions`);

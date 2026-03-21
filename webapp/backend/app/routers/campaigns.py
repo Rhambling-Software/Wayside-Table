@@ -489,12 +489,44 @@ async def list_lore_proposals(
     return [LoreEntryResponse.model_validate(e) for e in entries]
 
 
+@router.get("/{campaign_id}/lore/{entry_id}/versions")
+async def list_lore_versions(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list:
+    """Return edit history for a lore entry (GM only), newest first."""
+    from app.models.lore_entry import LoreEntry
+    from sqlalchemy import select as sel
+    entry = await db.scalar(
+        sel(LoreEntry).where(
+            LoreEntry.id == entry_id,
+            LoreEntry.campaign_id == campaign_id,
+        )
+    )
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+    versions = await lore_service.list_lore_versions(db, entry_id)
+    return [
+        {
+            "id": str(v.id),
+            "entry_type": v.entry_type,
+            "title": v.title,
+            "body": v.body,
+            "edited_by": str(v.edited_by) if v.edited_by else None,
+            "created_at": v.created_at.isoformat(),
+        }
+        for v in versions
+    ]
+
+
 @router.patch("/{campaign_id}/lore/{entry_id}", response_model=LoreEntryResponse)
 async def update_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     data: LoreEntryUpdate,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> LoreEntryResponse:
     """Update a lore entry (GM only)."""
@@ -519,7 +551,7 @@ async def update_lore_entry(
             )
     if not updates:
         return LoreEntryResponse.model_validate(entry)
-    updated = await lore_service.update_lore_entry(db, entry, updates)
+    updated = await lore_service.update_lore_entry(db, entry, updates, editor_id=current_user.id)
     return LoreEntryResponse.model_validate(updated)
 
 

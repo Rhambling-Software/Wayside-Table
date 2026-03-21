@@ -62,28 +62,6 @@ becomes a low-complexity improvement.
 
 ---
 
-### Lore Entry Version History
-
-**Priority: 3**
-
-**Description:**
-Every time a GM saves an edit to a lore entry, the previous version is
-stored so GMs can compare and revert. Especially useful when the bot
-proposes an update to an existing entry that the GM partially accepts.
-
-**How to implement:**
-1. Add a `lore_entry_versions` table: `id`, `lore_entry_id` (FK),
-   `body` (Text), `edited_by` (FK → users), `created_at`.
-2. In the lore update endpoint, write the *current* body to
-   `lore_entry_versions` before applying the new value.
-3. Add `GET /api/campaigns/{id}/lore/{entry_id}/versions` returning the
-   version list.
-4. Add a "Version history" panel on the lore entry detail page with a
-   "Restore this version" button that POSTs the old body back.
-
-**Dependencies:** Core lore system (v0.3.2).
-
----
 
 ### Matrix/Element Bot Parity
 

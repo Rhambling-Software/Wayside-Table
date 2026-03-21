@@ -94,12 +94,47 @@ async def approve_lore_proposal(db: AsyncSession, entry: LoreEntry) -> LoreEntry
     return entry
 
 
+async def list_lore_versions(
+    db: AsyncSession, entry_id: uuid.UUID
+) -> list:
+    """Return version snapshots for a lore entry, newest first."""
+    from app.models.lore_entry_version import LoreEntryVersion
+    result = await db.execute(
+        select(LoreEntryVersion)
+        .where(LoreEntryVersion.lore_entry_id == entry_id)
+        .order_by(LoreEntryVersion.created_at.desc())
+    )
+    return list(result.scalars().all())
+
+
 async def update_lore_entry(
     db: AsyncSession,
     entry: LoreEntry,
     updates: dict,
+    editor_id: uuid.UUID | None = None,
 ) -> LoreEntry:
-    """Apply a partial update.  Only keys in `updates` are written."""
+    """Snapshot current content, then apply a partial update.
+
+    A version is written whenever body, title, or entry_type changes.
+    Only keys present in `updates` are written.
+    """
+    from app.models.lore_entry_version import LoreEntryVersion
+
+    snapshot_fields = {"body", "title", "entry_type"}
+    if any(k in updates for k in snapshot_fields):
+        entry_type_str = (
+            entry.entry_type.value
+            if hasattr(entry.entry_type, "value")
+            else str(entry.entry_type)
+        )
+        db.add(LoreEntryVersion(
+            lore_entry_id=entry.id,
+            entry_type=entry_type_str,
+            title=entry.title,
+            body=entry.body,
+            edited_by=editor_id,
+        ))
+
     for key, value in updates.items():
         setattr(entry, key, value)
     await db.commit()

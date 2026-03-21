@@ -16,3 +16,4 @@ from app.models.app_setting import AppSetting as AppSetting  # noqa: F401
 from app.models.milestone import Milestone as Milestone  # noqa: F401
 from app.models.transcript_feedback import TranscriptFeedback as TranscriptFeedback  # noqa: F401
 from app.models.lore_entry import LoreEntry as LoreEntry  # noqa: F401
+from app.models.lore_entry_version import LoreEntryVersion as LoreEntryVersion  # noqa: F401
