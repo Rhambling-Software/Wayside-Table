@@ -94,6 +94,83 @@ Matrix parity. Matrix voice recording is a long-term research item.
 
 ## UX / Frontend
 
+### Real-Time Recording Dashboard
+
+**Priority: 2**
+
+**Description:**
+GMs have no visibility into the recording pipeline from the web UI. There is
+no way to see which speakers are being captured during an active recording, or
+to monitor processing progress without refreshing the session page and reading
+a status badge. A dedicated recording page would surface live capture status
+during recording and give the GM a single place to act on transcripts (approve,
+retry, view party feedback) once processing completes.
+
+**How to implement:**
+
+The feature has two distinct phases with different data sources:
+
+**Phase 1 — Active recording (bot owns this state)**
+
+1. Add `GET /record/status` to the bot's aiohttp HTTP server (`main.py`).
+   - Accepts `?guild_id=<id>` query parameter.
+   - Returns JSON from `RecordingCog._active[guild_id]`:
+     ```json
+     {
+       "active": true,
+       "session_id": "...",
+       "elapsed_seconds": 123,
+       "speakers": [
+         {"user_id": "123", "display_name": "Alice", "seconds_captured": 118}
+       ],
+       "uncaptured_members": ["Bob"]
+     }
+     ```
+   - `seconds_captured` is derived from `buf.tell() / (SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH)`.
+   - `uncaptured_members` = voice channel members whose `user_id` is not yet in `sink.audio_data`.
+   - Returns `{"active": false}` when no recording is in progress for that guild.
+   - Requires `X-Bot-Key` header (same auth as `/notify`).
+
+2. Add backend proxy endpoint `GET /api/bot/guilds/{guild_id}/record/live`
+   (`webapp/backend/app/routers/bot.py`, requires `get_current_user` + GM check).
+   - Forwards to `{bot_url}/record/status?guild_id={guild_id}` with `X-Bot-Key`.
+   - Returns the bot's JSON unchanged, or `{"active": false}` if the bot is unreachable.
+
+**Phase 2 — Processing status (backend owns this)**
+
+No new backend work needed — `audio_processing_status`, `audio_processing_error`,
+`audio_trashed_at`, and `transcript_feedback_counts` are already on `SessionResponse`.
+
+**Frontend — `/campaigns/:id/sessions/:id/recording` page**
+
+- Linked from the SessionDetail page when `audio_processing_status` is set or a
+  recording is active for the campaign's guild.
+- Polls `GET /api/bot/guilds/{guild_id}/record/live` every 2 seconds while
+  `active: true`; stops polling once the recording stops.
+- Active recording panel: session title, live elapsed timer, per-speaker tiles
+  (name + seconds captured), ⚠️ callout listing uncaptured channel members,
+  Stop Recording button (calls `/record stop` slash command — or a new
+  `POST /api/bot/guilds/{guild_id}/record/stop` proxy if a button is preferred
+  over a slash command).
+- Processing status panel: status badge with contextual content per state:
+  - `processing` — spinner + "Transcribing…" + elapsed time since upload
+  - `ready` — party feedback tally (👍/⚠️/❌), transcript preview (GM only),
+    **Approve** and **Retry** buttons
+  - `failed` — verbatim error message + **Retry** button
+  - `trashed` — "Audio deletes in X days" countdown
+  - `approved` — "Transcript archived"
+- Transitions automatically from Phase 1 to Phase 2 when polling returns
+  `active: false` and the session has an `audio_processing_status`.
+
+**Optional deferred improvements**
+- SSE instead of polling for processing status — backend emits an event when
+  the Celery task completes.
+- Word count estimate shown before approval so the GM can gauge transcript quality.
+
+**Dependencies:** Recording pipeline (`discord-ext-voice-recv`) must be working
+in production before this is worth building.
+
+---
 
 ## Admin / Operations
 

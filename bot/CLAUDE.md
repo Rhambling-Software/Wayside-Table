@@ -20,8 +20,10 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
 ## Stack
 
 - Python 3.12
-- **discord.py 2.7.1** — the standard Discord Python library. Uses `discord.sinks.WaveSink`
-  for per-speaker voice recording. Import as `import discord`.
+- **discord.py 2.7.1** — the standard Discord Python library. Import as `import discord`.
+- **discord-ext-voice-recv 0.5.2a179** — voice receiving extension for discord.py.
+  Provides `VoiceRecvClient` and `AudioSink`. Used for per-speaker PCM capture in
+  `recording.py` via the custom `PerUserPCMSink` class.
 - aiohttp — HTTP server for incoming calls from Quest Board
 - httpx — async HTTP client for outgoing Quest Board API calls
 - Pydantic Settings v2 — configuration
@@ -57,21 +59,25 @@ The bot exposes an aiohttp server (default port 8080) for calls from Quest Board
 |--------|------|---------|
 | GET | `/health` | Liveness check |
 | POST | `/notify` | Session event notifications from Celery tasks |
-| POST | `/record/start` | Quest Board instructs bot to join voice and begin recording |
-| POST | `/record/stop` | Quest Board instructs bot to stop recording and upload audio |
+| GET | `/record/status` | Active recording state for a guild (to-be-implemented; see `docs/ENHANCEMENTS.md`) |
 
-All write endpoints validate `X-Bot-Key` header with `secrets.compare_digest`.
+All non-GET endpoints validate `X-Bot-Key` header with `secrets.compare_digest`.
+The planned `/record/status` endpoint will also require `X-Bot-Key`.
 
 ## Recording pipeline
 
-bot records → mixes WAV→MP3 → writes MP3 to shared `audio_temp` volume →
-POSTs file path to `POST /api/bot/sessions/{id}/audio` on backend →
+bot joins voice with `VoiceRecvClient` →
+`PerUserPCMSink` accumulates 48 kHz stereo s16le PCM per user in memory →
+on stop: PCM flushed to per-user WAV files via Python `wave` module →
+FFmpeg resamples each WAV to 16 kHz mono (`utils/audio.py`) →
+bot writes WAVs + `speakers.json` to `{audio_temp}/{session_id}/` on shared volume →
+bot POSTs session directory path to `POST /api/bot/sessions/{id}/audio` →
 backend Celery task runs Whisper + summarisation →
 backend calls `POST <bot_url>/notify` with `event_type: "session_summarised"` →
 bot posts summary embed with 👍/⚠️/❌ feedback reactions
 
 Transcription, summarisation, and Q&A all live in `webapp/backend/app/services/audio_service.py`.
-The bot owns only FFmpeg mixing (`utils/audio.py`) and Discord I/O.
+The bot owns only Discord voice capture (`cogs/recording.py`) and FFmpeg resampling (`utils/audio.py`).
 Whisper/LLM configuration lives in the Quest Board admin panel (Admin → Bot Settings).
 
 ## Bot → backend authentication
