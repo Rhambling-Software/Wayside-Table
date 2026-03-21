@@ -5,19 +5,25 @@ Flow:
   2. Bot joins the GM's current voice channel, starts a WaveSink per user.
   3. An auto-stop is scheduled for MAX_RECORDING_HOURS.
   4. GM runs /record stop (or auto-stop fires).
-  5. Bot leaves voice, mixes WAV files to a mono MP3 (utils/audio.py).
-  6. Raw WAV files are deleted.
-  7. MP3 is left on the shared audio_temp volume (backend manages its lifecycle).
-  8. Bot notifies the backend via POST /api/bot/sessions/{id}/audio with the file path.
-  9. Backend Celery task handles transcription, summarisation, and notification.
+  5. Bot leaves voice.
+  6. Each user's raw WAV is converted to a 16 kHz mono WAV in
+     {audio_temp_dir}/{session_id}/{discord_user_id}.wav (utils/audio.py).
+  7. A speakers.json is written to the session directory mapping
+     discord_user_id → display_name for backend speaker attribution.
+  8. Bot notifies the backend via POST /api/bot/sessions/{id}/audio
+     with the session directory path.
+  9. Backend Celery task reads the WAVs, transcribes each speaker in
+     parallel via Whisper, merges an attributed transcript, and
+     summarises with the configured LLM.
 
 Only one recording can be active per guild at a time.
 
 Nothing from the recording is ever written to logs — only metadata:
-session_id, duration in seconds, file sizes.
+session_id, duration in seconds, file sizes, speaker count.
 """
 
 import asyncio
+import json
 import logging
 import time
 import uuid
@@ -27,7 +33,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from questboard_bot.utils.audio import mix_to_mp3
+from questboard_bot.utils.audio import convert_to_whisper_wav
 
 log = logging.getLogger(__name__)
 
@@ -252,51 +258,76 @@ class RecordingCog(commands.Cog, name="Recording"):
         channel: discord.abc.Messageable,
         duration_s: int,
     ) -> None:
-        """Mix WAV files → MP3 → notify backend to transcribe and summarise."""
-        wav_files: list[Path] = []
-        mp3_path: Path | None = None
+        """Convert per-user WAVs → 16 kHz WAVs → notify backend to transcribe."""
+        raw_wav_files: list[Path] = []
+        session_dir: Path | None = None
 
         try:
-            # ── Collect WAV files from the sink ───────────────────────────────
-            for user_id, audio in rec.sink.audio_data.items():
-                wav_path = rec.audio_dir / f"{rec.session_id}_{user_id}.wav"
-                with wav_path.open("wb") as fh:
-                    fh.write(audio.file.getbuffer())
-                wav_files.append(wav_path)
-                log.debug("Wrote WAV for user %s: %s", user_id, wav_path.name)
-
-            if not wav_files:
+            if not rec.sink.audio_data:
                 await channel.send(
                     "⚠️ No audio was captured. The recording may have been too short "
                     "or the bot had no voice data to process."
                 )
                 return
 
-            # ── Mix to MP3 ────────────────────────────────────────────────────
-            mp3_path = rec.audio_dir / f"{rec.session_id}.mp3"
-            await mix_to_mp3(wav_files, mp3_path)
-            mp3_size = mp3_path.stat().st_size
+            # ── Create per-session directory ──────────────────────────────────
+            session_dir = rec.audio_dir / str(rec.session_id)
+            session_dir.mkdir(parents=True, exist_ok=True)
+            session_dir.chmod(0o700)
 
-            # Delete raw WAV files immediately after mixing.
-            for p in wav_files:
-                p.unlink(missing_ok=True)
-            wav_files.clear()
+            # ── Convert each user's audio to 16 kHz mono WAV ─────────────────
+            speakers: dict[str, str] = {}   # discord_user_id → display_name
+            total_size = 0
+
+            for user_id, audio in rec.sink.audio_data.items():
+                user_id_str = str(user_id)
+
+                # Write raw WAV from sink buffer to a temp file.
+                raw_wav = rec.audio_dir / f"{rec.session_id}_{user_id_str}_raw.wav"
+                with raw_wav.open("wb") as fh:
+                    fh.write(audio.file.getbuffer())
+                raw_wav_files.append(raw_wav)
+
+                # Convert to Whisper-compatible 16 kHz mono WAV.
+                out_wav = session_dir / f"{user_id_str}.wav"
+                await convert_to_whisper_wav(raw_wav, out_wav)
+                total_size += out_wav.stat().st_size
+
+                # Delete raw WAV immediately after conversion.
+                raw_wav.unlink(missing_ok=True)
+                raw_wav_files.remove(raw_wav)
+
+                # Resolve display name from the Discord cache (best-effort).
+                try:
+                    discord_user = self.bot.get_user(int(user_id_str))
+                    display_name = discord_user.display_name if discord_user else user_id_str
+                except (ValueError, TypeError):
+                    display_name = user_id_str
+                speakers[user_id_str] = display_name
+                log.debug(
+                    "Converted audio for user %s (%s bytes)",
+                    user_id_str, out_wav.stat().st_size,
+                )
+
+            # ── Write speakers.json for backend attribution ───────────────────
+            speakers_file = session_dir / "speakers.json"
+            speakers_file.write_text(json.dumps(speakers, ensure_ascii=False))
 
             log.info(
-                "Audio mixed: session=%s duration=%ds size=%d bytes",
-                rec.session_id, duration_s, mp3_size,
+                "Audio prepared: session=%s speakers=%d duration=%ds total_bytes=%d",
+                rec.session_id, len(speakers), duration_s, total_size,
             )
 
-            # ── Notify backend (MP3 stays on volume — backend manages lifecycle) ──
+            # ── Notify backend (session dir stays on volume) ──────────────────
             try:
-                await self.bot.api.post_audio_file(
+                await self.bot.api.post_audio_tracks(
                     session_id=rec.session_id,
-                    file_path=str(mp3_path),
+                    session_dir=str(session_dir),
                     guild_id=rec.guild_id,
                     channel_id=rec.channel_id,
                     duration_seconds=duration_s,
                 )
-                log.info("Audio path submitted for session %s.", rec.session_id)
+                log.info("Audio tracks submitted for session %s.", rec.session_id)
             except Exception as exc:
                 log.error(
                     "Failed to notify backend for session %s: %s", rec.session_id, exc
@@ -322,8 +353,8 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
 
         finally:
-            # Clean up any remaining WAV files (MP3 is kept for backend processing).
-            for p in wav_files:
+            # Clean up any leftover raw WAV files.
+            for p in raw_wav_files:
                 p.unlink(missing_ok=True)
 
 

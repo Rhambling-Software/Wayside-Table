@@ -89,7 +89,7 @@ def mock_api():
     api.delete_platform_link = AsyncMock(return_value=True)
     api.post_linking_token = AsyncMock(return_value={})
     api.post_session_note = AsyncMock(return_value={})
-    api.post_audio_file = AsyncMock(return_value={})
+    api.post_audio_tracks = AsyncMock(return_value={})
     api.ask_question = AsyncMock(return_value={"answer": "", "sessions_searched": 0})
     api.close = AsyncMock()
     return api

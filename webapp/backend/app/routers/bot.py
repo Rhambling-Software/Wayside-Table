@@ -575,7 +575,7 @@ async def bot_create_note(
 # ── Audio upload ───────────────────────────────────────────────────────────────
 
 class AudioUploadRequest(BaseModel):
-    audio_file_path: str
+    session_dir: str    # path to per-session directory on the shared audio_temp volume
     guild_id: str
     channel_id: str
     duration_seconds: int = 0
@@ -588,10 +588,12 @@ async def bot_upload_audio(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Accept an MP3 path from the bot and queue the transcription/summarisation task.
+    """Accept a per-session audio directory path and queue transcription.
 
-    The bot writes the MP3 to the shared audio_temp volume, then calls this
-    endpoint with the file path.  The Celery worker reads and processes the file.
+    The bot writes per-speaker 16 kHz WAV files and a speakers.json to
+    *session_dir* on the shared audio_temp volume, then calls this endpoint.
+    The Celery worker transcribes each speaker, merges an attributed transcript,
+    and summarises.
     """
     from app.config import settings
     from pathlib import Path
@@ -603,19 +605,19 @@ async def bot_upload_audio(
     # Basic path traversal guard at intake — the Celery task re-validates.
     allowed_root = Path(settings.audio_temp_dir).resolve()
     try:
-        mp3_path = Path(data.audio_file_path).resolve()
+        session_dir = Path(data.session_dir).resolve()
     except Exception:
         raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid audio_file_path"
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid session_dir"
         )
-    if not str(mp3_path).startswith(str(allowed_root)):
+    if not str(session_dir).startswith(str(allowed_root)):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="audio_file_path must be within the audio_temp_dir",
+            detail="session_dir must be within the audio_temp_dir",
         )
 
     from app.models.session import AudioProcessingStatus
-    session.audio_file_path = str(mp3_path)
+    session.audio_file_path = str(session_dir)
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_error = None
     await db.commit()
@@ -623,7 +625,7 @@ async def bot_upload_audio(
     from app.tasks.reminder_tasks import process_audio
     process_audio.delay(
         str(session_id),
-        str(mp3_path),
+        str(session_dir),
         data.guild_id,
         data.channel_id,
         data.duration_seconds,

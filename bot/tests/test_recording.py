@@ -203,7 +203,7 @@ async def test_process_success(cog, bot, channel, tmp_path):
     fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
 
     sink = MagicMock()
-    sink.audio_data = {"user-1": fake_audio}
+    sink.audio_data = {"123456": fake_audio}
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -219,16 +219,17 @@ async def test_process_success(cog, bot, channel, tmp_path):
         started_at=0.0,
     )
 
-    async def fake_mix(wav_files, output_path):
-        output_path.write_bytes(b"fake mp3")
+    async def fake_convert(input_path, output_path):
+        output_path.write_bytes(b"fake 16khz wav")
 
-    with patch("questboard_bot.cogs.recording.mix_to_mp3", side_effect=fake_mix):
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
         await cog._process(rec, channel, 120)
 
-    bot.api.post_audio_file.assert_called_once()
-    call_kwargs = bot.api.post_audio_file.call_args.kwargs
+    bot.api.post_audio_tracks.assert_called_once()
+    call_kwargs = bot.api.post_audio_tracks.call_args.kwargs
     assert call_kwargs["session_id"] == SESSION_UUID
     assert call_kwargs["duration_seconds"] == 120
+    assert str(SESSION_UUID) in call_kwargs["session_dir"]
 
     # Success embed posted.
     channel.send.assert_called_once()
@@ -243,7 +244,7 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
 
     sink = MagicMock()
-    sink.audio_data = {"user-1": fake_audio}
+    sink.audio_data = {"123456": fake_audio}
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -259,25 +260,25 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
         started_at=0.0,
     )
 
-    async def fake_mix(wav_files, output_path):
-        output_path.write_bytes(b"fake mp3")
+    async def fake_convert(input_path, output_path):
+        output_path.write_bytes(b"fake 16khz wav")
 
-    bot.api.post_audio_file.side_effect = Exception("backend unreachable")
+    bot.api.post_audio_tracks.side_effect = Exception("backend unreachable")
 
-    with patch("questboard_bot.cogs.recording.mix_to_mp3", side_effect=fake_mix):
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
         await cog._process(rec, channel, 60)
 
     channel.send.assert_called_once()
     assert "could not be submitted" in channel.send.call_args.args[0].lower()
 
 
-async def test_process_cleans_up_wav_files(cog, bot, channel, tmp_path):
+async def test_process_cleans_up_raw_wav_files(cog, bot, channel, tmp_path):
     fake_audio = MagicMock()
     fake_audio.file = io.BytesIO(b"fake wav data")
     fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
 
     sink = MagicMock()
-    sink.audio_data = {"user-1": fake_audio}
+    sink.audio_data = {"123456": fake_audio}
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -293,15 +294,19 @@ async def test_process_cleans_up_wav_files(cog, bot, channel, tmp_path):
         started_at=0.0,
     )
 
-    async def fake_mix(wav_files, output_path):
-        output_path.write_bytes(b"fake mp3")
+    async def fake_convert(input_path, output_path):
+        output_path.write_bytes(b"fake 16khz wav")
 
-    with patch("questboard_bot.cogs.recording.mix_to_mp3", side_effect=fake_mix):
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
         await cog._process(rec, channel, 60)
 
-    # WAV files should be deleted; MP3 should remain.
-    remaining = list(tmp_path.iterdir())
-    assert all(f.suffix == ".mp3" for f in remaining)
+    # Raw _raw.wav files should be deleted; session subdir with converted WAVs remains.
+    top_level = list(tmp_path.iterdir())
+    assert not any(f.name.endswith("_raw.wav") for f in top_level), "Raw WAVs not cleaned up"
+    assert len(top_level) == 1
+    session_subdir = top_level[0]
+    assert session_subdir.is_dir()
+    assert session_subdir.name == str(SESSION_UUID)
 
 
 # ── _auto_stop ────────────────────────────────────────────────────────────────

@@ -199,23 +199,27 @@ class QuestBoardClient:
         resp.raise_for_status()
         return resp.json()
 
-    async def post_audio_file(
+    async def post_audio_tracks(
         self,
         session_id: uuid.UUID,
-        file_path: str,
+        session_dir: str,
         guild_id: str,
         channel_id: str,
         duration_seconds: int = 0,
     ) -> dict:
-        """Notify the backend that an MP3 has been written to the shared volume.
+        """Notify the backend that per-speaker WAVs have been written to the shared volume.
 
-        The backend queues a Celery task to transcribe, summarise, and save the
-        result.  The MP3 must already be on the shared audio_temp volume.
+        *session_dir* is the path to the per-session directory on the shared
+        audio_temp volume.  It contains one 16 kHz mono WAV per Discord user
+        and a speakers.json mapping user IDs to display names.
+
+        The backend Celery task reads the WAVs, transcribes each speaker in
+        parallel, merges an attributed transcript, and summarises.
         """
         resp = await self._http.post(
             f"/api/bot/sessions/{session_id}/audio",
             json={
-                "audio_file_path": file_path,
+                "session_dir": session_dir,
                 "guild_id": guild_id,
                 "channel_id": channel_id,
                 "duration_seconds": duration_seconds,

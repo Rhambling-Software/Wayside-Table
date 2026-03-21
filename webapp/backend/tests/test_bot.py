@@ -371,7 +371,7 @@ async def test_bot_upload_audio(
     resp = await bot_client.post(
         f"/api/bot/sessions/{s.id}/audio",
         json={
-            "audio_file_path": "/tmp/questboard-audio-test/recording.mp3",
+            "session_dir": f"/tmp/questboard-audio-test/{s.id}",
             "guild_id": "g1",
             "channel_id": "c1",
             "duration_seconds": 3600,
@@ -403,7 +403,7 @@ async def test_bot_upload_audio_path_traversal_rejected(
     resp = await bot_client.post(
         f"/api/bot/sessions/{s.id}/audio",
         json={
-            "audio_file_path": "/etc/passwd",
+            "session_dir": "/etc/passwd",
             "guild_id": "g1",
             "channel_id": "c1",
         },

@@ -232,18 +232,19 @@ async def test_post_linking_token(client, http):
     assert result == {"ok": True}
 
 
-# ── post_audio_file ───────────────────────────────────────────────────────────
+# ── post_audio_tracks ─────────────────────────────────────────────────────────
 
 
-async def test_post_audio_file(client, http):
+async def test_post_audio_tracks(client, http):
     http.post.return_value = _mock_resp(200, {"queued": True})
-    result = await client.post_audio_file(
-        SESSION_UUID, "/audio/session.mp3", "guild-1", "chan-1", 120
+    session_dir = f"/audio/{SESSION_UUID}"
+    result = await client.post_audio_tracks(
+        SESSION_UUID, session_dir, "guild-1", "chan-1", 120
     )
     http.post.assert_called_once_with(
         f"/api/bot/sessions/{SESSION_UUID}/audio",
         json={
-            "audio_file_path": "/audio/session.mp3",
+            "session_dir": session_dir,
             "guild_id": "guild-1",
             "channel_id": "chan-1",
             "duration_seconds": 120,

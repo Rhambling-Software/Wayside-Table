@@ -580,21 +580,29 @@ def send_session_proposed(
 def process_audio(
     self,
     session_id_str: str,
-    audio_file_path: str,
+    audio_dir_path: str,
     guild_id: str,
     channel_id: str,
     duration_seconds: int,
 ) -> None:
-    """Transcribe and summarise an MP3 uploaded by the Discord bot.
+    """Transcribe and summarise per-speaker WAVs uploaded by the Discord bot.
 
-    The MP3 is read from the shared audio_temp volume.  On success the
-    transcript and summary are saved to the session and a session_summarised
-    notify is sent to the bot.  On failure the error is stored and the bot
-    is also notified so it can post a failure embed in the right channel.
+    *audio_dir_path* points to the per-session directory on the shared
+    audio_temp volume.  The directory contains one 16 kHz mono WAV per
+    Discord user and a speakers.json mapping user IDs to display names.
 
-    The MP3 is NEVER deleted here — it stays until a GM approves it.
+    Each WAV is transcribed independently via Whisper (verbose_json), then
+    all segments are merged into a single attributed transcript sorted by
+    timestamp before summarisation.
+
+    On success the transcript and summary are saved to the session and a
+    session_summarised notify is sent to the bot.  On failure the error is
+    stored and the bot is notified so it can post a failure embed.
+
+    The session directory is NEVER deleted here — it stays until a GM approves it.
     """
     import asyncio
+    import json as _json
     import logging
     from pathlib import Path
 
@@ -607,18 +615,40 @@ def process_audio(
         from app.database import AsyncSessionLocal
         from app.models.campaign import Campaign
         from app.models.session import AudioProcessingStatus, Session
-        from app.services.audio_service import summarise, transcribe
+        from app.services.audio_service import (
+            merge_attributed_transcript,
+            summarise,
+            transcribe_track,
+        )
         from app.services.settings_service import get_llm_config, get_whisper_config
 
         # ── Path traversal guard ──────────────────────────────────────────────
         allowed_root = Path(settings.audio_temp_dir).resolve()
-        mp3_path = Path(audio_file_path).resolve()
-        if not str(mp3_path).startswith(str(allowed_root)):
+        session_dir = Path(audio_dir_path).resolve()
+        if not str(session_dir).startswith(str(allowed_root)):
             raise ValueError(
-                f"audio_file_path '{audio_file_path}' is outside AUDIO_TEMP_DIR"
+                f"audio_dir_path '{audio_dir_path}' is outside AUDIO_TEMP_DIR"
             )
-        if not mp3_path.exists():
-            raise FileNotFoundError(f"Audio file not found: {mp3_path}")
+        if not session_dir.exists():
+            raise FileNotFoundError(f"Audio directory not found: {session_dir}")
+
+        # ── Discover WAV tracks and speaker names ─────────────────────────────
+        wav_files = sorted(session_dir.glob("*.wav"))
+        if not wav_files:
+            raise FileNotFoundError(
+                f"No WAV files found in session directory: {session_dir}"
+            )
+
+        speakers_file = session_dir / "speakers.json"
+        if speakers_file.exists():
+            speakers: dict[str, str] = _json.loads(speakers_file.read_text())
+        else:
+            speakers = {}
+
+        tracks = [
+            (wav, speakers.get(wav.stem, wav.stem))
+            for wav in wav_files
+        ]
 
         async with AsyncSessionLocal() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
@@ -643,9 +673,19 @@ def process_audio(
                 )
 
             try:
-                transcript = await transcribe(
-                    mp3_path, whisper_cfg.endpoint_url, whisper_cfg.api_key
+                # Transcribe all tracks in parallel.
+                segment_lists = await asyncio.gather(
+                    *[
+                        transcribe_track(
+                            wav, display_name,
+                            whisper_cfg.endpoint_url, whisper_cfg.api_key,
+                        )
+                        for wav, display_name in tracks
+                    ]
                 )
+                all_segments = [seg for segs in segment_lists for seg in segs]
+
+                transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
                     raise RuntimeError(
                         "Transcript was empty — audio may have contained no speech."
@@ -688,7 +728,8 @@ def process_audio(
                     },
                 )
                 logger.info(
-                    "process_audio success: session=%s words=%d", session_id_str, word_count
+                    "process_audio success: session=%s words=%d speakers=%d",
+                    session_id_str, word_count, len(tracks),
                 )
 
             except Exception as exc:
@@ -782,9 +823,13 @@ async def _cleanup_trashed_audio_async() -> None:
 
         for session in sessions:
             if session.audio_file_path:
-                mp3 = Path(session.audio_file_path)
+                audio_path = Path(session.audio_file_path)
                 try:
-                    mp3.unlink(missing_ok=True)
+                    if audio_path.is_dir():
+                        import shutil
+                        shutil.rmtree(audio_path, ignore_errors=False)
+                    else:
+                        audio_path.unlink(missing_ok=True)
                     logger.info(
                         "Deleted trashed audio: session=%s path=%s",
                         session.id, session.audio_file_path,

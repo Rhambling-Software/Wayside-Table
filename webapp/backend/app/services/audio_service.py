@@ -81,6 +81,94 @@ async def transcribe(mp3_path: Path, endpoint_url: str, api_key: str = "") -> st
     return transcript
 
 
+async def transcribe_track(
+    wav_path: Path,
+    display_name: str,
+    endpoint_url: str,
+    api_key: str = "",
+) -> list[dict]:
+    """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
+
+    Uses Whisper's ``verbose_json`` output format to get per-segment timestamps.
+    Each returned segment dict has ``"start"`` (float seconds), ``"end"`` (float
+    seconds), ``"text"`` (str), and ``"speaker"`` (display_name).
+
+    Raises RuntimeError on Whisper errors or empty audio.
+    """
+    url = f"{endpoint_url.rstrip('/')}/asr"
+    params = {"encode": "true", "task": "transcribe", "output": "verbose_json"}
+    headers = {}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    log.info("Transcribing track for %r via %s", display_name, endpoint_url)
+
+    async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
+        with wav_path.open("rb") as fh:
+            resp = await client.post(
+                url,
+                params=params,
+                headers=headers,
+                files={"audio_file": (wav_path.name, fh, "audio/wav")},
+            )
+
+    if resp.status_code != 200:
+        raise RuntimeError(
+            f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
+        )
+
+    data = resp.json()
+    raw_segments = data.get("segments", [])
+    segments = [
+        {
+            "start": seg["start"],
+            "end": seg["end"],
+            "text": seg["text"].strip(),
+            "speaker": display_name,
+        }
+        for seg in raw_segments
+        if seg.get("text", "").strip()
+    ]
+
+    log.info(
+        "Track transcription complete: speaker=%r segments=%d",
+        display_name, len(segments),
+    )
+    return segments
+
+
+def merge_attributed_transcript(all_segments: list[dict]) -> str:
+    """Merge per-speaker segment lists into a single attributed transcript.
+
+    Segments are sorted by start time.  Output format::
+
+        [00:00:12] Alice: Hello everyone.
+        [00:00:15] Bob: Good to see you all.
+
+    *all_segments* is a flat list of segment dicts, each with ``"start"``,
+    ``"end"``, ``"text"``, and ``"speaker"`` keys.
+
+    Returns an empty string if *all_segments* is empty.
+    """
+    if not all_segments:
+        return ""
+
+    sorted_segments = sorted(all_segments, key=lambda s: s["start"])
+    lines = [
+        f"[{_format_timestamp(seg['start'])}] {seg['speaker']}: {seg['text']}"
+        for seg in sorted_segments
+    ]
+    return "\n".join(lines)
+
+
+def _format_timestamp(seconds: float) -> str:
+    """Format *seconds* as HH:MM:SS."""
+    total = int(seconds)
+    h, remainder = divmod(total, 3600)
+    m, s = divmod(remainder, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
 # ── Summarisation ─────────────────────────────────────────────────────────────
 
 
