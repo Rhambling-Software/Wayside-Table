@@ -24,18 +24,20 @@ branch_labels = None
 depends_on = None
 
 def upgrade() -> None:
-    # Use raw DDL for enum creation so IF NOT EXISTS is honoured even when the
-    # type was pre-created by an older version of the codebase.  SQLAlchemy's
-    # sa.Enum(create_type=False) does not reliably suppress the _on_table_create
-    # event in all SQLAlchemy 2.x patch releases, so we manage these types
-    # explicitly and use sa.Enum(name=..., create_type=False) without values in
-    # the column definitions so SQLAlchemy never auto-emits CREATE TYPE.
+    # PostgreSQL has no CREATE TYPE IF NOT EXISTS.  Use a DO block that catches
+    # duplicate_object so the migration is idempotent even when the type was
+    # pre-created by an older version of the codebase.  sa.Enum(create_type=False)
+    # without value literals is used in column definitions so SQLAlchemy never
+    # auto-emits its own CREATE TYPE DDL.
 
     # ── sessions: audio pipeline columns ──────────────────────────────────────
-    op.execute(
-        "CREATE TYPE IF NOT EXISTS audioprocessingstatus "
-        "AS ENUM ('processing', 'ready', 'failed', 'trashed', 'approved')"
-    )
+    op.execute("""
+        DO $$ BEGIN
+            CREATE TYPE audioprocessingstatus
+                AS ENUM ('processing', 'ready', 'failed', 'trashed', 'approved');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$
+    """)
     op.add_column("sessions", sa.Column("audio_file_path", sa.Text(), nullable=True))
     op.add_column(
         "sessions",
@@ -65,10 +67,12 @@ def upgrade() -> None:
     )
 
     # ── transcript_feedback: new table ────────────────────────────────────────
-    op.execute(
-        "CREATE TYPE IF NOT EXISTS transcriptrating "
-        "AS ENUM ('accurate', 'issues', 'wrong')"
-    )
+    op.execute("""
+        DO $$ BEGIN
+            CREATE TYPE transcriptrating AS ENUM ('accurate', 'issues', 'wrong');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$
+    """)
     op.create_table(
         "transcript_feedback",
         sa.Column(

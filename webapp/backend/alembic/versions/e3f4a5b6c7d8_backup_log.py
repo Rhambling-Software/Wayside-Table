@@ -17,9 +17,12 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.execute(
-        "CREATE TYPE IF NOT EXISTS backupstatus AS ENUM ('pending', 'success', 'failed')"
-    )
+    op.execute("""
+        DO $$ BEGIN
+            CREATE TYPE backupstatus AS ENUM ('pending', 'success', 'failed');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$
+    """)
     op.create_table(
         "backup_logs",
         sa.Column(
