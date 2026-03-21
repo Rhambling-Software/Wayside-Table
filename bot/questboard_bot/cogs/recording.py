@@ -2,11 +2,13 @@
 
 Flow:
   1. GM runs /record start <session_id> in a text channel.
-  2. Bot joins the GM's current voice channel, starts a WaveSink per user.
+  2. Bot joins the GM's current voice channel and starts a PerUserPCMSink
+     via discord-ext-voice-recv (VoiceRecvClient).
   3. An auto-stop is scheduled for MAX_RECORDING_HOURS.
   4. GM runs /record stop (or auto-stop fires).
-  5. Bot leaves voice.
-  6. Each user's raw WAV is converted to a 16 kHz mono WAV in
+  5. Bot stops listening and leaves voice.
+  6. Each user's accumulated 48 kHz stereo PCM is written to a WAV file,
+     then resampled to 16 kHz mono WAV in
      {audio_temp_dir}/{session_id}/{discord_user_id}.wav (utils/audio.py).
   7. A speakers.json is written to the session directory mapping
      discord_user_id → display_name for backend speaker attribution.
@@ -23,26 +25,76 @@ session_id, duration in seconds, file sizes, speaker count.
 """
 
 import asyncio
+import io
 import json
 import logging
 import time
 import uuid
+import wave
 from pathlib import Path
 
 import discord
 from discord import app_commands
 from discord.ext import commands
-
-try:
-    import discord.sinks as _discord_sinks  # only available in py-cord; absent in discord.py
-    _SINKS_AVAILABLE = True
-except ModuleNotFoundError:
-    _discord_sinks = None  # type: ignore[assignment]
-    _SINKS_AVAILABLE = False
+from discord.ext import voice_recv
 
 from questboard_bot.utils.audio import convert_to_whisper_wav
 
 log = logging.getLogger(__name__)
+
+
+# ── Per-user audio sink ────────────────────────────────────────────────────────
+
+
+class PerUserPCMSink(voice_recv.AudioSink):
+    """Accumulates 48 kHz stereo s16le PCM per Discord user in memory.
+
+    discord-ext-voice-recv delivers decoded PCM packets via write() as audio
+    arrives.  We buffer each user's contribution in a BytesIO so that after
+    stop_listening() the recording cog can flush everything to WAV files.
+
+    Discord voice audio is always 48 kHz, 2-channel, signed 16-bit LE PCM.
+    """
+
+    SAMPLE_RATE = 48_000
+    CHANNELS = 2
+    SAMPLE_WIDTH = 2  # bytes per sample (s16)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._buffers: dict[int, io.BytesIO] = {}
+
+    # ── AudioSink interface ────────────────────────────────────────────────
+
+    def wants_opus(self) -> bool:
+        """Request decoded PCM rather than raw Opus packets."""
+        return False
+
+    def write(
+        self,
+        user: discord.Member | discord.User | None,
+        data: voice_recv.VoiceData,
+    ) -> None:
+        if user is None or data.pcm is None:
+            return
+        if user.id not in self._buffers:
+            self._buffers[user.id] = io.BytesIO()
+        self._buffers[user.id].write(data.pcm)
+
+    def cleanup(self) -> None:
+        for buf in self._buffers.values():
+            buf.close()
+        self._buffers.clear()
+
+    # ── Accessor ───────────────────────────────────────────────────────────
+
+    @property
+    def audio_data(self) -> dict[int, io.BytesIO]:
+        """Dict of user_id → BytesIO containing raw PCM for that user."""
+        return dict(self._buffers)
+
+
+# ── Cog ───────────────────────────────────────────────────────────────────────
 
 
 class RecordingCog(commands.Cog, name="Recording"):
@@ -124,9 +176,9 @@ class RecordingCog(commands.Cog, name="Recording"):
 
             await interaction.response.defer()
 
-            # Join the voice channel.
+            # Join the voice channel using VoiceRecvClient for audio receiving.
             try:
-                vc = await voice_channel.connect()
+                vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
             except discord.ClientException as exc:
                 await interaction.followup.send(
                     f"Could not join voice channel: {exc}", ephemeral=True
@@ -140,22 +192,13 @@ class RecordingCog(commands.Cog, name="Recording"):
                 )
                 return
 
-            # Set up the sink and start recording.
+            # Set up the sink and start listening.
             audio_dir = Path(self.bot.settings.audio_temp_dir)
             audio_dir.mkdir(parents=True, exist_ok=True)
             audio_dir.chmod(0o700)
 
-            if not _SINKS_AVAILABLE:
-                await interaction.followup.send(
-                    "⚠️ Voice recording is not available — `discord.sinks` is not installed. "
-                    "This feature requires py-cord; see the bot documentation.",
-                    ephemeral=True,
-                )
-                await vc.disconnect(force=True)
-                return
-
-            sink = _discord_sinks.WaveSink()
-            vc.start_recording(sink, self._on_recording_done, interaction.channel)
+            sink = PerUserPCMSink()
+            vc.listen(sink)
 
             rec = _RecordingSession(
                 session_id=session_uuid,
@@ -227,7 +270,7 @@ class RecordingCog(commands.Cog, name="Recording"):
     async def _stop_recording(
         self, guild_id: int, channel: discord.abc.Messageable
     ) -> None:
-        """Disconnect from voice and hand off to the processing pipeline."""
+        """Stop listening and hand off to the processing pipeline."""
         rec = self._active.pop(guild_id, None)
         if rec is None:
             return
@@ -238,7 +281,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         duration_s = int(time.monotonic() - rec.started_at)
 
         try:
-            rec.voice_client.stop_recording()
+            rec.voice_client.stop_listening()
         except Exception as exc:
             log.warning("Error stopping recording sink: %s", exc)
 
@@ -256,25 +299,13 @@ class RecordingCog(commands.Cog, name="Recording"):
             name=f"process-{rec.session_id}",
         )
 
-    async def _on_recording_done(
-        self,
-        sink,
-        channel: discord.abc.Messageable,
-        *args,
-    ) -> None:
-        """Callback fired by discord.py after stop_recording() flushes the sink.
-
-        Not used directly — we pass `channel` as an extra arg but handle
-        everything in _process via the _RecordingSession object.
-        """
-
     async def _process(
         self,
         rec: "_RecordingSession",
         channel: discord.abc.Messageable,
         duration_s: int,
     ) -> None:
-        """Convert per-user WAVs → 16 kHz WAVs → notify backend to transcribe."""
+        """Convert per-user PCM buffers → 16 kHz WAVs → notify backend to transcribe."""
         raw_wav_files: list[Path] = []
         session_dir: Path | None = None
 
@@ -291,20 +322,24 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_dir.mkdir(parents=True, exist_ok=True)
             session_dir.chmod(0o700)
 
-            # ── Convert each user's audio to 16 kHz mono WAV ─────────────────
+            # ── Write each user's PCM buffer as a WAV file, then resample ─────
             speakers: dict[str, str] = {}   # discord_user_id → display_name
             total_size = 0
 
-            for user_id, audio in rec.sink.audio_data.items():
+            for user_id, buf in rec.sink.audio_data.items():
                 user_id_str = str(user_id)
 
-                # Write raw WAV from sink buffer to a temp file.
+                # Write raw PCM to a WAV container so FFmpeg can read it.
                 raw_wav = rec.audio_dir / f"{rec.session_id}_{user_id_str}_raw.wav"
-                with raw_wav.open("wb") as fh:
-                    fh.write(audio.file.getbuffer())
+                pcm_bytes = buf.getvalue()
+                with wave.open(str(raw_wav), "wb") as wf:
+                    wf.setnchannels(PerUserPCMSink.CHANNELS)
+                    wf.setsampwidth(PerUserPCMSink.SAMPLE_WIDTH)
+                    wf.setframerate(PerUserPCMSink.SAMPLE_RATE)
+                    wf.writeframes(pcm_bytes)
                 raw_wav_files.append(raw_wav)
 
-                # Convert to Whisper-compatible 16 kHz mono WAV.
+                # Resample to Whisper-compatible 16 kHz mono WAV.
                 out_wav = session_dir / f"{user_id_str}.wav"
                 await convert_to_whisper_wav(raw_wav, out_wav)
                 total_size += out_wav.stat().st_size
@@ -395,8 +430,8 @@ class _RecordingSession:
         game_system: str | None,
         guild_id: str,
         channel_id: str,
-        voice_client: discord.VoiceClient,
-        sink,
+        voice_client: voice_recv.VoiceRecvClient,
+        sink: PerUserPCMSink,
         text_channel,
         audio_dir: Path,
         started_at: float,

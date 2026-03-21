@@ -2,6 +2,7 @@
 # pip-compile requirements.in --output-file requirements.txt
 
 discord.py[voice]>=2.6.0
+discord-ext-voice-recv>=0.5.0
 httpx>=0.27.0
 pydantic-settings>=2.3.0
 aiohttp>=3.10.0

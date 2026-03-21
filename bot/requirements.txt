@@ -19,6 +19,8 @@ cffi==1.17.1
     # via pynacl
 discord.py[voice]==2.7.1
     # via requirements.in
+discord-ext-voice-recv==0.5.2a179
+    # via requirements.in
 frozenlist==1.4.1
     # via aiohttp, aiosignal
 h11==0.14.0
