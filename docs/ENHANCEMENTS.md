@@ -233,6 +233,54 @@ single-click zip export gives GMs ownership of their content.
 
 ---
 
+### `/ask` Campaign Lore Context
+
+**Priority: 2**
+
+**Description:**
+The `/ask` command answers questions using session summaries only. The campaign
+wiki (lore entries — NPCs, locations, factions, items, events) is a separate
+knowledge base that `/ask` currently ignores. Adding lore entries as a second
+context source lets players ask questions like "What do we know about the Crimson
+Accord?" or "Where is the Sunken Vault?" and get answers drawn from wiki entries
+as well as session recaps.
+
+**How to implement:**
+
+1. **Backend** (`routers/bot.py` — `POST /bot/guilds/{guild_id}/sessions/ask`):
+   - After fetching session summaries, also fetch lore entries for the campaign:
+     ```python
+     lore = await db.execute(
+         select(LoreEntry)
+         .join(Campaign, Campaign.id == LoreEntry.campaign_id)
+         .where(Campaign.guild_id == guild_id, LoreEntry.body != None)
+     )
+     ```
+   - Build a separate context block with lore entries (type, title, body).
+   - Pass both to `answer_question()` as additional context, or extend its
+     signature to accept a `lore_entries: list[dict]` argument.
+   - Add `lore_entries_searched: int` to the response JSON alongside
+     `sessions_searched`.
+
+2. **`audio_service.py`** — update `answer_question()` and its prompt:
+   - Accept an optional `lore_entries: list[dict]` parameter (each has `type`,
+     `title`, `body`).
+   - When present, append a "Campaign Wiki" section after session summaries in
+     the context block.
+   - Update `_QA_SYSTEM_PROMPT` to mention both sources.
+
+3. **Bot** (`cogs/sessions.py` — `/ask`):
+   - Update the footer to show both counts:
+     `"Answer drawn from {n} session summary/ies and {m} wiki entry/ies"`
+   - Handle the case where `lore_entries_searched` is absent (old backend) for
+     backward compatibility.
+
+**No migration required.** `lore_entries` table already exists.
+
+**Dependencies:** `/ask` must be working in production (requires LLM configured).
+
+---
+
 ## Admin / Operations
 
 

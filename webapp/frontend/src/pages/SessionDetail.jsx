@@ -296,6 +296,15 @@ export default function SessionDetail() {
       .finally(() => setLoading(false));
   }, [id]);
 
+  // Auto-refresh session every 5 s while the audio pipeline is processing
+  useEffect(() => {
+    if (session?.audio_processing_status !== "processing") return;
+    const interval = setInterval(() => {
+      fetchSession(id).then(setSession).catch(() => {});
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [id, session?.audio_processing_status]);
+
   const handleConfirm = async (slotId = null) => {
     // slotId is null for tentative sessions; for vote-mode the GM passes the winning slot.
     setActionError(null);

@@ -438,11 +438,14 @@ def send_session_completed(
     notification_channel_id: str,
     bot_url: str = "",
     bot_key: str = "",
+    attended: list[str] | None = None,
+    absent: list[str] | None = None,
 ) -> None:
     """Notify the bot when a session auto-completes (transitions confirmed → completed).
 
     The bot uses this to prompt the GM to start a recording or post a
     "session complete" embed, and to check whether a transcript is still needed.
+    attended and absent are display-name lists derived from session_attendance rows.
     """
     if not guild_id or not bot_url:
         return
@@ -456,7 +459,12 @@ def send_session_completed(
                 "campaign_id": campaign_id,
                 "guild_id": guild_id,
                 "channel_id": notification_channel_id,
-                "extra": {"title": session_title, "campaign_name": campaign_name},
+                "extra": {
+                    "title": session_title,
+                    "campaign_name": campaign_name,
+                    "attended": attended or [],
+                    "absent": absent or [],
+                },
             },
             headers={"X-Bot-Key": bot_key},
             timeout=10,
@@ -489,6 +497,8 @@ async def _auto_complete_sessions_async() -> None:
     from app.database import AsyncSessionLocal
     from app.models.campaign import Campaign
     from app.models.session import Session, SessionStatus
+    from app.models.session_attendance import SessionAttendance
+    from app.models.user import User
     from app.services.settings_service import get_bot_api_key, get_bot_url
 
     now = datetime.now(timezone.utc)
@@ -515,6 +525,21 @@ async def _auto_complete_sessions_async() -> None:
         for session in sessions:
             campaign = await db.get(Campaign, session.campaign_id)
             if campaign and campaign.guild_id and bot_url:
+                # Build attended / absent name lists from session_attendance records.
+                att_rows = (await db.execute(
+                    select(SessionAttendance, User)
+                    .join(User, User.id == SessionAttendance.user_id)
+                    .where(SessionAttendance.session_id == session.id)
+                )).all()
+                attended_names = [
+                    (u.display_name_override or u.display_name)
+                    for sa, u in att_rows if sa.attended
+                ]
+                absent_names = [
+                    (u.display_name_override or u.display_name)
+                    for sa, u in att_rows if not sa.attended
+                ]
+
                 send_session_completed.delay(
                     session_id=str(session.id),
                     campaign_id=str(campaign.id),
@@ -524,6 +549,8 @@ async def _auto_complete_sessions_async() -> None:
                     notification_channel_id=campaign.notification_channel_id or "",
                     bot_url=bot_url,
                     bot_key=bot_key,
+                    attended=attended_names,
+                    absent=absent_names,
                 )
 
 

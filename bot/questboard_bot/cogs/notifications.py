@@ -26,7 +26,8 @@ extra fields by event_type:
     session_reminder    — confirmed_time: ISO-8601 str, hours_until: float,
                           title: str, campaign_name: str
     session_cancelled   — title: str, campaign_name: str
-    session_completed   — title: str, campaign_name: str
+    session_completed   — title: str, campaign_name: str,
+                          attended: list[str], absent: list[str]
     session_summarised  — title: str, campaign_name: str, summary: str
     vote_update         — (no extra fields required; bot fetches from API)
 """
@@ -353,12 +354,30 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         """Post a session_completed embed; prompt GM to record if no summary exists."""
         title = extra.get("title") or "Untitled Session"
         campaign_name = extra.get("campaign_name") or "Quest Board"
+        attended: list[str] = extra.get("attended") or []
+        absent: list[str] = extra.get("absent") or []
 
         embed = discord.Embed(
             title=f"🎲 Session Complete — {title}",
             color=_COLOR_COMPLETED,
         )
         embed.set_footer(text=campaign_name)
+
+        # Attendance summary (only shown when attendance was recorded via reactions).
+        if attended:
+            names = attended[:10]
+            overflow = len(attended) - len(names)
+            value = "\n".join(f"✅ {n}" for n in names)
+            if overflow:
+                value += f"\n*…and {overflow} more*"
+            embed.add_field(name=f"Present ({len(attended)})", value=value, inline=True)
+        if absent:
+            names = absent[:10]
+            overflow = len(absent) - len(names)
+            value = "\n".join(f"❌ {n}" for n in names)
+            if overflow:
+                value += f"\n*…and {overflow} more*"
+            embed.add_field(name=f"Absent ({len(absent)})", value=value, inline=True)
 
         # Check whether a summary already exists; if not, nudge the GM.
         try:
