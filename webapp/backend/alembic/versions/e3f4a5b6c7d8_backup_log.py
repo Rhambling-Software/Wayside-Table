@@ -17,7 +17,9 @@ depends_on: Union[str, Sequence[str], None] = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE TYPE backupstatus AS ENUM ('pending', 'success', 'failed')")
+    op.execute(
+        "CREATE TYPE IF NOT EXISTS backupstatus AS ENUM ('pending', 'success', 'failed')"
+    )
     op.create_table(
         "backup_logs",
         sa.Column(
@@ -35,7 +37,7 @@ def upgrade() -> None:
         sa.Column("completed_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column(
             "status",
-            sa.Enum("pending", "success", "failed", name="backupstatus"),
+            sa.Enum(name="backupstatus", create_type=False),
             server_default=sa.text("'pending'"),
             nullable=False,
         ),
