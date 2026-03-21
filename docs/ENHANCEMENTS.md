@@ -62,32 +62,6 @@ becomes a low-complexity improvement.
 
 ---
 
-### Bot-Proposed Lore Entries
-
-**Priority: 2**
-
-**Description:**
-After a session transcript is uploaded (v0.2.x bot), the bot passes the
-summary to an LLM which proposes new lore entries or expansions to existing
-ones. The GM sees a "pending proposals" queue on the Wiki page and can
-approve, edit, or discard each one before it becomes canonical.
-
-**How to implement:**
-1. Add a `proposed_by_bot` boolean and `bot_proposed_at` timestamp to
-   `lore_entries` (from v0.3.2). Proposed entries are hidden from players
-   until approved.
-2. Extend `POST /bot/sessions/{id}/transcript` to accept an optional
-   `lore_proposals` list: `[{type, title, body, linked_session_id?}]`.
-   Create `lore_entries` rows with `proposed_by_bot=true` for each.
-3. Add `POST /api/campaigns/{id}/lore/{entry_id}/approve` and
-   `DELETE /api/campaigns/{id}/lore/{entry_id}` (already exists) for the
-   GM review flow.
-4. Surface a "Pending Bot Proposals" count badge on the Wiki nav link in
-   CampaignDetail when `proposed_by_bot` entries exist.
-
-**Dependencies:** Core lore system (v0.3.2); Discord bot transcript upload
-(v0.2.x) must be stable first.
-
 ---
 
 ### Lore Entry Version History
@@ -210,35 +184,6 @@ can view stats without logging in (e.g. to share with prospective members).
 
 ## Admin / Operations
 
-### Discord Test Message Button
-
-**Priority: 2**
-
-**Description:**
-When an admin or GM configures a Discord guild and notification channel on a
-campaign (or in Admin → Bot Settings), there is no way to verify the connection
-is working without waiting for a real session event. A "Send test message" button
-would fire a test embed immediately so they can confirm the bot is reachable and
-posting to the right channel.
-
-**How to implement:**
-1. Add a `POST /api/bot/test-notify` endpoint (bot-auth required) to the backend.
-   It accepts `{guild_id, channel_id}` and calls `POST <bot_url>/notify` with
-   `event_type: "test"`, the provided IDs, and a minimal payload.
-2. In the bot's `notifications.py` dispatcher, handle `event_type: "test"` by
-   posting a simple embed: "✅ Quest Board is connected to this channel."
-3. Surface the button in two places:
-   - **Campaign Settings page** — next to the Guild ID / Channel ID fields;
-     only visible to GMs when both fields are filled in.
-   - **Admin → Bot Settings page** — a global test using the default
-     `notification_channel_id` from the admin config, if set.
-4. The backend endpoint should return the bot's HTTP response status so the
-   frontend can show a clear success or error message inline.
-
-**Dependencies:** Bot must be running and reachable via `QUESTBOARD_BOT_URL`.
-No new DB columns required.
-
----
 
 ### Automated Database Backup Integration
 

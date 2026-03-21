@@ -83,6 +83,8 @@ class LoreEntryResponse(BaseModel):
     created_by: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
+    proposed_by_bot: bool = False
+    bot_proposed_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
@@ -472,6 +474,17 @@ async def create_lore_entry(
     return LoreEntryResponse.model_validate(entry)
 
 
+@router.get("/{campaign_id}/lore/proposals", response_model=list[LoreEntryResponse])
+async def list_lore_proposals(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[LoreEntryResponse]:
+    """Return pending bot-proposed lore entries (GM only)."""
+    entries = await lore_service.list_bot_proposals(db, campaign_id)
+    return [LoreEntryResponse.model_validate(e) for e in entries]
+
+
 @router.patch("/{campaign_id}/lore/{entry_id}", response_model=LoreEntryResponse)
 async def update_lore_entry(
     campaign_id: uuid.UUID,
@@ -528,3 +541,26 @@ async def delete_lore_entry(
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
     await lore_service.delete_lore_entry(db, entry)
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/approve", response_model=LoreEntryResponse)
+async def approve_lore_entry(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreEntryResponse:
+    """Approve a bot-proposed lore entry, making it visible to all members (GM only)."""
+    from app.models.lore_entry import LoreEntry
+    from sqlalchemy import select as sel
+    entry = await db.scalar(
+        sel(LoreEntry).where(
+            LoreEntry.id == entry_id,
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.proposed_by_bot == True,  # noqa: E712
+        )
+    )
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found")
+    approved = await lore_service.approve_lore_proposal(db, entry)
+    return LoreEntryResponse.model_validate(approved)

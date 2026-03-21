@@ -11,9 +11,11 @@ import {
   fetchCampaign,
   fetchMembers,
   fetchLoreEntries,
+  fetchLoreProposals,
   createLoreEntry,
   updateLoreEntry,
   deleteLoreEntry,
+  approveLoreEntry,
 } from "../api/campaigns.js";
 
 const LORE_TYPES = ["location", "faction", "npc", "item", "event", "other"];
@@ -54,6 +56,7 @@ export default function CampaignLore() {
 
   const [campaign, setCampaign] = useState(null);
   const [entries, setEntries] = useState([]);
+  const [proposals, setProposals] = useState([]);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -92,6 +95,11 @@ export default function CampaignLore() {
   }, [campaignId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  useEffect(() => {
+    if (!isGm) return;
+    fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
+  }, [campaignId, isGm]);
 
   const filtered =
     activeType === "all" ? entries : entries.filter((e) => e.entry_type === activeType);
@@ -174,6 +182,30 @@ export default function CampaignLore() {
       await deleteLoreEntry(campaignId, id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
       if (editingId === id) setEditingId(null);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleApproveProposal(proposal) {
+    try {
+      const approved = await approveLoreEntry(campaignId, proposal.id);
+      setProposals((prev) => prev.filter((p) => p.id !== proposal.id));
+      setEntries((prev) =>
+        [...prev, approved].sort((a, b) =>
+          a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
+        )
+      );
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleDiscardProposal(id) {
+    if (!confirm("Discard this proposal? This cannot be undone.")) return;
+    try {
+      await deleteLoreEntry(campaignId, id);
+      setProposals((prev) => prev.filter((p) => p.id !== id));
     } catch (err) {
       alert(err.message);
     }
@@ -282,6 +314,46 @@ export default function CampaignLore() {
                 </button>
               </div>
             </form>
+          </div>
+        )}
+
+        {/* Bot proposals queue (GM only) */}
+        {isGm && proposals.length > 0 && (
+          <div className="rounded-xl border border-amber-700 bg-amber-950/30 p-5">
+            <h2 className="font-semibold mb-1 text-amber-300">
+              Bot Proposals
+              <span className="ml-2 rounded-full bg-amber-600 px-2 py-0.5 text-xs text-white">
+                {proposals.length}
+              </span>
+            </h2>
+            <p className="text-xs text-amber-500 mb-4">
+              Lore entries suggested by the AI after a session transcript was processed. Approve to add to the wiki, or discard to remove.
+            </p>
+            <div className="space-y-3">
+              {proposals.map((p) => (
+                <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900 p-4">
+                  <div className="flex items-center gap-2 mb-2">
+                    <TypeBadge type={p.entry_type} />
+                    <span className="font-medium text-sm">{p.title}</span>
+                  </div>
+                  <p className="text-sm text-gray-300 whitespace-pre-wrap mb-3">{p.body}</p>
+                  <div className="flex gap-3">
+                    <button
+                      onClick={() => handleApproveProposal(p)}
+                      className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs font-medium transition"
+                    >
+                      Approve
+                    </button>
+                    <button
+                      onClick={() => handleDiscardProposal(p.id)}
+                      className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-3 py-1.5 text-xs font-medium transition"
+                    >
+                      Discard
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 

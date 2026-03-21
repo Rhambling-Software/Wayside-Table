@@ -114,3 +114,9 @@ export const updateLoreEntry = (campaignId, entryId, data) =>
 
 export const deleteLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}`, { method: "DELETE" });
+
+export const fetchLoreProposals = (campaignId) =>
+  request(`${BASE}/${campaignId}/lore/proposals`);
+
+export const approveLoreEntry = (campaignId, entryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/approve`, { method: "POST" });

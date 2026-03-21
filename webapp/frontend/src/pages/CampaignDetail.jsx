@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
+  approveLoreEntry,
   createMilestone,
   createLoreEntry,
   deleteCampaign,
@@ -19,6 +20,7 @@ import {
   fetchCampaign,
   fetchCampaignNotes,
   fetchLoreEntries,
+  fetchLoreProposals,
   fetchMembers,
   fetchMilestones,
   leaveCampaign,
@@ -193,6 +195,7 @@ export default function CampaignDetail() {
   const [loreEditForm, setLoreEditForm]       = useState({});
   const [loreEditError, setLoreEditError]     = useState(null);
   const [savingLore, setSavingLore]           = useState(false);
+  const [loreProposals, setLoreProposals]     = useState([]);
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -232,6 +235,11 @@ export default function CampaignDetail() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    if (!isGm) return;
+    fetchLoreProposals(id).then(setLoreProposals).catch(() => {});
+  }, [id, isGm]);
 
   // ── Campaign handlers ──────────────────────────────────────────────────────
   const handleSave = async (e) => {
@@ -505,6 +513,30 @@ export default function CampaignDetail() {
       await deleteLoreEntry(id, entryId);
       setLoreEntries((prev) => prev.filter((e) => e.id !== entryId));
       if (editingLoreId === entryId) setEditingLoreId(null);
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
+  const handleApproveProposal = async (proposal) => {
+    try {
+      const approved = await approveLoreEntry(id, proposal.id);
+      setLoreProposals((prev) => prev.filter((p) => p.id !== proposal.id));
+      setLoreEntries((prev) =>
+        [...prev, approved].sort((a, b) =>
+          a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
+        )
+      );
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
+  const handleDiscardProposal = async (proposalId) => {
+    if (!confirm("Discard this proposal? This cannot be undone.")) return;
+    try {
+      await deleteLoreEntry(id, proposalId);
+      setLoreProposals((prev) => prev.filter((p) => p.id !== proposalId));
     } catch (err) {
       setActionError(err.message);
     }
@@ -1078,6 +1110,11 @@ export default function CampaignDetail() {
                   </TabBtn>
                   <TabBtn active={contentTab === "wiki"} onClick={() => setContentTab("wiki")}>
                     Wiki
+                    {isGm && loreProposals.length > 0 && (
+                      <span className="ml-1.5 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
+                        {loreProposals.length}
+                      </span>
+                    )}
                   </TabBtn>
                 </div>
                 {contentTab === "wiki" && isGm && (
@@ -1133,6 +1170,43 @@ export default function CampaignDetail() {
                 {/* ── Wiki tab ── */}
                 {contentTab === "wiki" && (
                   <div className="space-y-4">
+                    {/* Bot proposals queue */}
+                    {isGm && loreProposals.length > 0 && (
+                      <div className="rounded-xl border border-amber-700 bg-amber-950/30 p-4">
+                        <p className="text-xs font-semibold text-amber-300 mb-3">
+                          Bot Proposals
+                          <span className="ml-2 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white">
+                            {loreProposals.length}
+                          </span>
+                        </p>
+                        <div className="space-y-2">
+                          {loreProposals.map((p) => (
+                            <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900/60 p-3">
+                              <div className="flex items-center gap-2 mb-1">
+                                <LoreTypeBadge type={p.entry_type} />
+                                <span className="text-sm font-medium">{p.title}</span>
+                              </div>
+                              <p className="text-xs text-gray-400 whitespace-pre-wrap mb-2 line-clamp-3">{p.body}</p>
+                              <div className="flex gap-2">
+                                <button
+                                  onClick={() => handleApproveProposal(p)}
+                                  className="rounded bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-xs font-medium transition"
+                                >
+                                  Approve
+                                </button>
+                                <button
+                                  onClick={() => handleDiscardProposal(p.id)}
+                                  className="rounded border border-red-800 text-red-400 hover:bg-red-950 px-2.5 py-1 text-xs font-medium transition"
+                                >
+                                  Discard
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
                     {/* Create form */}
                     {isGm && showCreateLore && (
                       <form onSubmit={handleCreateLore} className="rounded-xl border border-indigo-800 bg-gray-200/40 dark:bg-gray-800/50 p-4 space-y-3">

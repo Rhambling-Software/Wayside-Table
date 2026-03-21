@@ -727,6 +727,46 @@ async def bot_delete_transcript_feedback(
     return {"detail": "feedback removed"}
 
 
+# ── Bot-proposed lore entries ─────────────────────────────────────────────────
+
+class BotLoreProposal(BaseModel):
+    entry_type: str
+    title: str
+    body: str
+    linked_session_id: uuid.UUID | None = None
+
+
+@router.post("/bot/sessions/{session_id}/lore-proposals", status_code=status.HTTP_201_CREATED)
+async def bot_create_lore_proposals(
+    session_id: uuid.UUID,
+    proposals: list[BotLoreProposal],
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Create bot-proposed lore entries from a session transcript analysis."""
+    from app.models.lore_entry import LoreType
+    from app.services import lore_service
+
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+
+    for p in proposals:
+        try:
+            LoreType(p.entry_type)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid entry_type '{p.entry_type}'. Must be one of: {[t.value for t in LoreType]}",
+            )
+
+    proposal_dicts = [p.model_dump() for p in proposals]
+    created = await lore_service.create_bot_lore_proposals(
+        db, session.campaign_id, session_id, proposal_dicts
+    )
+    return {"detail": f"{len(created)} proposal(s) created", "count": len(created)}
+
+
 # ── /ask endpoint ─────────────────────────────────────────────────────────────
 
 class AskRequest(BaseModel):

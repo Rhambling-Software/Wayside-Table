@@ -1,6 +1,7 @@
 """Campaign lore entry business logic."""
 
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,11 +10,27 @@ from app.models.lore_entry import LoreEntry, LoreType
 
 
 async def list_lore_entries(db: AsyncSession, campaign_id: uuid.UUID) -> list[LoreEntry]:
-    """Return all lore entries for a campaign, ordered by type then title."""
+    """Return approved (non-proposed) lore entries for a campaign, ordered by type then title."""
     result = await db.execute(
         select(LoreEntry)
-        .where(LoreEntry.campaign_id == campaign_id)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.proposed_by_bot == False,  # noqa: E712
+        )
         .order_by(LoreEntry.entry_type, LoreEntry.title)
+    )
+    return list(result.scalars().all())
+
+
+async def list_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> list[LoreEntry]:
+    """Return pending bot-proposed lore entries for a campaign (GM view only)."""
+    result = await db.execute(
+        select(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.proposed_by_bot == True,  # noqa: E712
+        )
+        .order_by(LoreEntry.bot_proposed_at, LoreEntry.title)
     )
     return list(result.scalars().all())
 
@@ -36,6 +53,42 @@ async def create_lore_entry(
         linked_session_id=linked_session_id,
     )
     db.add(entry)
+    await db.commit()
+    await db.refresh(entry)
+    return entry
+
+
+async def create_bot_lore_proposals(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    session_id: uuid.UUID,
+    proposals: list[dict],
+) -> list[LoreEntry]:
+    """Create lore entries proposed by the bot (pending GM approval)."""
+    now = datetime.now(timezone.utc)
+    entries = []
+    for p in proposals:
+        entry = LoreEntry(
+            campaign_id=campaign_id,
+            entry_type=LoreType(p["entry_type"]),
+            title=p["title"],
+            body=p["body"],
+            linked_session_id=p.get("linked_session_id") or session_id,
+            proposed_by_bot=True,
+            bot_proposed_at=now,
+        )
+        db.add(entry)
+        entries.append(entry)
+    await db.commit()
+    for e in entries:
+        await db.refresh(e)
+    return entries
+
+
+async def approve_lore_proposal(db: AsyncSession, entry: LoreEntry) -> LoreEntry:
+    """Approve a bot-proposed lore entry, making it visible to all members."""
+    entry.proposed_by_bot = False
+    entry.bot_proposed_at = None
     await db.commit()
     await db.refresh(entry)
     return entry

@@ -115,6 +115,7 @@ docker compose exec backend alembic upgrade head
 8. `98520cae8a4b` — character sheets and recap email
 9. `930af97f5798` — lore entries
 10. `a4b5c6d7e8f9` — audio pipeline (audio columns on sessions, transcript_feedback table)
+11. `b0c1d2e3f4a5` — bot lore proposals (proposed_by_bot, bot_proposed_at on lore_entries)
 
 ---
 
