@@ -30,9 +30,15 @@ import uuid
 from pathlib import Path
 
 import discord
-import discord.sinks
 from discord import app_commands
 from discord.ext import commands
+
+try:
+    import discord.sinks as _discord_sinks  # only available in py-cord; absent in discord.py
+    _SINKS_AVAILABLE = True
+except ModuleNotFoundError:
+    _discord_sinks = None  # type: ignore[assignment]
+    _SINKS_AVAILABLE = False
 
 from questboard_bot.utils.audio import convert_to_whisper_wav
 
@@ -139,7 +145,16 @@ class RecordingCog(commands.Cog, name="Recording"):
             audio_dir.mkdir(parents=True, exist_ok=True)
             audio_dir.chmod(0o700)
 
-            sink = discord.sinks.WaveSink()
+            if not _SINKS_AVAILABLE:
+                await interaction.followup.send(
+                    "⚠️ Voice recording is not available — `discord.sinks` is not installed. "
+                    "This feature requires py-cord; see the bot documentation.",
+                    ephemeral=True,
+                )
+                await vc.disconnect(force=True)
+                return
+
+            sink = _discord_sinks.WaveSink()
             vc.start_recording(sink, self._on_recording_done, interaction.channel)
 
             rec = _RecordingSession(
@@ -243,7 +258,7 @@ class RecordingCog(commands.Cog, name="Recording"):
 
     async def _on_recording_done(
         self,
-        sink: discord.sinks.WaveSink,
+        sink,
         channel: discord.abc.Messageable,
         *args,
     ) -> None:
@@ -381,7 +396,7 @@ class _RecordingSession:
         guild_id: str,
         channel_id: str,
         voice_client: discord.VoiceClient,
-        sink: discord.sinks.WaveSink,
+        sink,
         text_channel,
         audio_dir: Path,
         started_at: float,

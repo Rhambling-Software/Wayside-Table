@@ -43,7 +43,10 @@ class QuestBoardBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         for cog in _COGS:
-            await self.load_extension(cog)
+            try:
+                await self.load_extension(cog)
+            except Exception as exc:
+                log.error("Failed to load cog %s: %s", cog, exc)
         await self.tree.sync()
         log.info("Cogs loaded and slash commands synced.")
 
