@@ -1,10 +1,11 @@
-"""Sessions cog — /next, /recap, /note, /ask slash commands.
+"""Sessions cog — /next, /recap, /history, /note, /ask slash commands.
 
 Provides players and GMs with quick access to session information and campaign
 memory from within Discord:
 
   /next          — upcoming confirmed session with countdown
   /recap <id>    — summary and GM notes for a specific session
+  /history       — list of recent completed sessions with their IDs
   /note <text>   — append a private note to the next (or a specified) session
   /ask <question>— answer a question using campaign session history
 
@@ -156,7 +157,74 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 inline=False,
             )
 
+        if session.feedback_counts is not None:
+            fc = session.feedback_counts
+            total = fc.accurate + fc.issues + fc.wrong
+            if total > 0:
+                embed.add_field(
+                    name="Party feedback",
+                    value=f"👍 {fc.accurate}  ⚠️ {fc.issues}  ❌ {fc.wrong}",
+                    inline=False,
+                )
+
         embed.set_footer(text=session.campaign_name)
+        await interaction.followup.send(embed=embed)
+
+    # ── /history ──────────────────────────────────────────────────────────────
+
+    @app_commands.command(
+        name="history",
+        description="List recent completed sessions with their IDs.",
+    )
+    async def history(self, interaction: discord.Interaction) -> None:
+        """Post a compact list of the last 10 completed sessions."""
+        if interaction.guild is None:
+            await interaction.response.send_message(
+                "This command must be used in a server.", ephemeral=True
+            )
+            return
+
+        await interaction.response.defer()
+
+        guild_id = str(interaction.guild.id)
+        try:
+            sessions = await self.bot.api.get_session_list(guild_id, limit=10)
+        except Exception as exc:
+            log.warning("Failed to fetch session list for guild %s: %s", guild_id, exc)
+            await interaction.followup.send(
+                "Could not fetch session history from Quest Board. "
+                "Please try again shortly.",
+                ephemeral=True,
+            )
+            return
+
+        if not sessions:
+            await interaction.followup.send(
+                "No completed sessions found for this server yet.",
+                ephemeral=True,
+            )
+            return
+
+        embed = discord.Embed(
+            title="📋 Recent Sessions",
+            color=_COLOR_NOTE,
+        )
+
+        lines = []
+        for s in sessions:
+            title = s.title or "Untitled Session"
+            if s.confirmed_time:
+                dt = s.confirmed_time
+                if dt.tzinfo is None:
+                    dt = dt.replace(tzinfo=timezone.utc)
+                date_str = f"<t:{int(dt.timestamp())}:d>"
+            else:
+                date_str = "unknown date"
+            summary_marker = " ✦" if s.has_summary else ""
+            lines.append(f"**{title}**{summary_marker} — {date_str}\n`{s.session_id}`")
+
+        embed.description = "\n\n".join(lines)
+        embed.set_footer(text="Use /recap <id> to view a session's summary  •  ✦ = has summary")
         await interaction.followup.send(embed=embed)
 
     # ── /note ─────────────────────────────────────────────────────────────────

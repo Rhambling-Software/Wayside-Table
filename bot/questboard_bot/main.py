@@ -10,6 +10,7 @@ Starts two concurrent services:
 import asyncio
 import logging
 import secrets
+import shutil
 from pathlib import Path
 
 import aiohttp.web as web
@@ -113,7 +114,16 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 
 
 def _cleanup_audio_temp(audio_temp_dir: str) -> None:
-    """Delete orphaned WAV files left by a previous crashed run.
+    """Delete orphaned audio files left by a previous crashed run.
+
+    The new recording architecture writes per-speaker WAVs into per-session
+    subdirectories ({audio_temp}/{session_id}/*.wav) alongside a speakers.json.
+    If the bot crashed mid-recording these directories are left behind and
+    should be removed on startup — the backend never received the upload so
+    there is nothing to preserve.
+
+    Raw intermediate WAVs ({audio_temp}/{session_id}_*_raw.wav) from an
+    incomplete conversion are also removed.
 
     MP3 files are intentionally left in place — their lifecycle is managed
     by the backend (cleanup_trashed_audio Celery Beat task).
@@ -121,12 +131,26 @@ def _cleanup_audio_temp(audio_temp_dir: str) -> None:
     p = Path(audio_temp_dir)
     if not p.exists():
         return
-    removed = 0
-    for f in p.glob("*.wav"):
+
+    removed_files = 0
+    removed_dirs = 0
+
+    # Orphaned raw intermediate WAVs in the root temp dir.
+    for f in p.glob("*_raw.wav"):
         f.unlink(missing_ok=True)
-        removed += 1
-    if removed:
-        log.info("Cleaned up %d orphaned WAV file(s) from %s", removed, audio_temp_dir)
+        removed_files += 1
+
+    # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
+    for d in p.iterdir():
+        if d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
+            removed_dirs += 1
+
+    if removed_files or removed_dirs:
+        log.info(
+            "Cleaned up %d orphaned WAV file(s) and %d session dir(s) from %s",
+            removed_files, removed_dirs, audio_temp_dir,
+        )
 
 
 # ── Entrypoint ─────────────────────────────────────────────────────────────────

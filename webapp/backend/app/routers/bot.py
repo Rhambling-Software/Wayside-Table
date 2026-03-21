@@ -451,6 +451,51 @@ class SessionHistoryItem(BaseModel):
     summary: str
 
 
+class SessionListItem(BaseModel):
+    """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/list."""
+
+    session_id: uuid.UUID
+    title: str | None
+    confirmed_time: datetime | None
+    has_summary: bool
+
+
+@router.get(
+    "/bot/guilds/{guild_id}/sessions/list",
+    response_model=list[SessionListItem],
+)
+async def bot_guild_session_list(
+    guild_id: str,
+    limit: int = 10,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> list[SessionListItem]:
+    """Return recent completed sessions for the guild (for /history command).
+
+    Unlike /sessions/history, this includes sessions without summaries.
+    """
+    limit = min(limit, 20)
+    rows = await db.execute(
+        select(Session)
+        .join(Campaign, Campaign.id == Session.campaign_id)
+        .where(
+            Campaign.guild_id == guild_id,
+            Session.status == SessionStatus.completed,
+        )
+        .order_by(Session.confirmed_time.desc())
+        .limit(limit)
+    )
+    return [
+        SessionListItem(
+            session_id=s.id,
+            title=s.title,
+            confirmed_time=s.confirmed_time,
+            has_summary=bool(s.summary),
+        )
+        for s in rows.scalars().all()
+    ]
+
+
 @router.get(
     "/bot/guilds/{guild_id}/sessions/history",
     response_model=list[SessionHistoryItem],
@@ -487,6 +532,12 @@ async def bot_guild_session_history(
 
 # ── Session summary + notes ────────────────────────────────────────────────────
 
+class FeedbackCounts(BaseModel):
+    accurate: int = 0
+    issues: int = 0
+    wrong: int = 0
+
+
 class SessionSummaryResponse(BaseModel):
     session_id: uuid.UUID
     campaign_name: str
@@ -494,6 +545,7 @@ class SessionSummaryResponse(BaseModel):
     confirmed_time: datetime | None
     summary: str | None
     session_notes: str | None
+    feedback_counts: FeedbackCounts | None = None
 
 
 @router.get("/bot/sessions/{session_id}/summary", response_model=SessionSummaryResponse)
@@ -502,11 +554,29 @@ async def bot_session_summary(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> SessionSummaryResponse:
-    """Return a session's stored summary and GM notes (for /recap command)."""
-    session = await db.get(Session, session_id)
+    """Return a session's stored summary, GM notes, and feedback tally (for /recap command)."""
+    from sqlalchemy.orm import selectinload
+
+    from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+
+    result = await db.execute(
+        select(Session)
+        .options(selectinload(Session.transcript_feedback))
+        .where(Session.id == session_id)
+    )
+    session = result.scalar_one_or_none()
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
     campaign = await db.get(Campaign, session.campaign_id)
+
+    feedback_counts: FeedbackCounts | None = None
+    if session.transcript_feedback:
+        feedback_counts = FeedbackCounts(
+            accurate=sum(1 for f in session.transcript_feedback if f.rating == TranscriptRating.accurate),
+            issues=sum(1 for f in session.transcript_feedback if f.rating == TranscriptRating.issues),
+            wrong=sum(1 for f in session.transcript_feedback if f.rating == TranscriptRating.wrong),
+        )
+
     return SessionSummaryResponse(
         session_id=session.id,
         campaign_name=campaign.name if campaign else "",
@@ -514,6 +584,7 @@ async def bot_session_summary(
         confirmed_time=session.confirmed_time,
         summary=session.summary,
         session_notes=session.session_notes,
+        feedback_counts=feedback_counts,
     )
 
 

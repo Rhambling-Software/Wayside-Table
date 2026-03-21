@@ -1,11 +1,12 @@
 """Audio processing service — transcription and summarisation.
 
-Called by the process_audio Celery task after the bot uploads an MP3 to
-the shared audio_temp volume.
+Called by the process_audio Celery task after the bot writes per-speaker 16 kHz
+mono WAV files to a session directory on the shared audio_temp volume and POSTs
+the directory path to POST /api/bot/sessions/{id}/audio.
 
 Transcription:
   Whisper config is read from app_settings (key: whisper_config).
-  endpoint_url: POST {url}/asr?encode=true&task=transcribe&output=txt
+  endpoint_url: POST {url}/asr?encode=true&task=transcribe&output=verbose_json
   api_key: Bearer token if set (e.g. OpenAI Whisper API).
 
 Summarisation:

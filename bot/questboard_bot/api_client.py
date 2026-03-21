@@ -74,6 +74,12 @@ class NextSessionResponse(BaseModel):
     confirmed_time: datetime
 
 
+class FeedbackCounts(BaseModel):
+    accurate: int = 0
+    issues: int = 0
+    wrong: int = 0
+
+
 class SessionSummaryResponse(BaseModel):
     """Returned by GET /api/bot/sessions/{session_id}/summary (added in v0.9.0)."""
 
@@ -83,6 +89,16 @@ class SessionSummaryResponse(BaseModel):
     confirmed_time: datetime | None
     summary: str | None
     session_notes: str | None
+    feedback_counts: FeedbackCounts | None = None
+
+
+class SessionListItem(BaseModel):
+    """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/list."""
+
+    session_id: uuid.UUID
+    title: str | None
+    confirmed_time: datetime | None
+    has_summary: bool
 
 
 class SessionHistoryItem(BaseModel):
@@ -337,6 +353,17 @@ class QuestBoardClient:
         return resp.json()
 
     # ── Endpoints added in Quest Board v0.10.0 ────────────────────────────────
+
+    async def get_session_list(
+        self, guild_id: str, limit: int = 10
+    ) -> list[SessionListItem]:
+        """Return the most recent completed sessions for the guild (all, not just summarised)."""
+        resp = await self._http.get(
+            f"/api/bot/guilds/{guild_id}/sessions/list",
+            params={"limit": limit},
+        )
+        resp.raise_for_status()
+        return [SessionListItem.model_validate(item) for item in resp.json()]
 
     async def get_session_history(
         self, guild_id: str, limit: int = 10
