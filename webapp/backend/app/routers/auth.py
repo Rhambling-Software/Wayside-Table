@@ -24,7 +24,6 @@ from app.auth.session import (
     delete_session,
     store_pkce_state,
 )
-from app.auth.dependencies import get_current_user
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
@@ -53,11 +52,13 @@ def _error_redirect(message: str) -> RedirectResponse:
 async def login(
     request: Request,
     invite_code: str | None = Query(default=None, description="Required if INVITE_CODE is set"),
+    next: str | None = Query(default=None, description="Path to redirect to after login"),
 ) -> RedirectResponse:
     """Initiate the OIDC authorization flow with PKCE.
 
-    Stores (state → code_verifier + invite_code) in Redis for 10 minutes,
-    then redirects the browser to the provider's authorization endpoint.
+    Stores (state → code_verifier + invite_code + next_url) in Redis for
+    10 minutes, then redirects the browser to the provider's authorization
+    endpoint.  next must begin with /auth/ to prevent open redirects.
     """
     try:
         discovery = await fetch_oidc_discovery()
@@ -67,10 +68,13 @@ async def login(
             "Check OIDC_DISCOVERY_URL and try again."
         )
 
+    # Validate next to prevent open redirect — only /auth/* paths are accepted.
+    safe_next = next if (next and next.startswith("/auth/")) else ""
+
     code_verifier, code_challenge = generate_pkce_pair()
     state = generate_state()
 
-    await store_pkce_state(state, code_verifier, invite_code or "")
+    await store_pkce_state(state, code_verifier, invite_code or "", next_url=safe_next)
     auth_url = build_authorization_url(discovery, state, code_challenge)
     return RedirectResponse(url=auth_url, status_code=302)
 
@@ -98,6 +102,7 @@ async def callback(
 
     code_verifier: str = pkce_data["code_verifier"]
     invite_code: str = pkce_data.get("invite_code", "")
+    next_url: str = pkce_data.get("next_url", "")
 
     # ── 2. Exchange code for tokens ────────────────────────────────────────────
     discovery = await fetch_oidc_discovery()
@@ -178,10 +183,10 @@ async def callback(
     # ── 5. Create server-side session and set cookie ───────────────────────────
     session_id = await create_session(str(user.id))
 
-    # Redirect to the frontend dashboard.
-    # APP_URL must point to the frontend origin (e.g. https://questboard.example.com
-    # in production, or http://localhost:5173 when running the Vite dev server).
-    response = RedirectResponse(url=f"{settings.app_url}/dashboard", status_code=302)
+    # Redirect to next_url if set (must start with /auth/ — validated at login time),
+    # otherwise fall back to the frontend dashboard.
+    redirect_target = next_url if next_url else f"{settings.app_url}/dashboard"
+    response = RedirectResponse(url=redirect_target, status_code=302)
     response.set_cookie(
         key=_COOKIE_NAME,
         value=session_id,
@@ -211,16 +216,38 @@ async def logout(
 async def discord_link(
     request: Request,
     token: str = Query(...),
-    current_user: User = Depends(get_current_user),
+    qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
     db: AsyncSession = Depends(get_db),
 ) -> RedirectResponse:
     """Consume a bot-generated Discord linking token and create a platform_link record.
 
-    The user must already be logged in (OIDC session cookie required).
+    If the user is not logged in they are redirected to /auth/login with a
+    next= param so they land back here after authenticating.
     On success, redirects to /profile?linked=discord.
     """
-    from app.auth.session import consume_discord_link_token, store_discord_link_done
+    from app.auth.session import (
+        consume_discord_link_token,
+        get_session,
+        store_discord_link_done,
+    )
     from app.models.platform_link import PlatformLink, PlatformType
+
+    # Resolve current user without raising 401 — redirect to login instead.
+    current_user: User | None = None
+    if qb_session:
+        user_id = await get_session(qb_session)
+        if user_id:
+            result = await db.execute(
+                select(User).where(User.id == uuid.UUID(user_id))
+            )
+            current_user = result.scalar_one_or_none()
+
+    if current_user is None:
+        next_path = f"/auth/link?token={quote(token)}"
+        return RedirectResponse(
+            url=f"/auth/login?next={quote(next_path)}",
+            status_code=302,
+        )
 
     # 1. Consume the token (GETDEL — single use, 10-minute TTL set by bot)
     discord_user_id = await consume_discord_link_token(token)

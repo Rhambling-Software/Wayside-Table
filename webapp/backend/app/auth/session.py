@@ -61,9 +61,14 @@ async def store_pkce_state(
     state: str,
     code_verifier: str,
     invite_code: str = "",
+    next_url: str = "",
 ) -> None:
-    """Store PKCE (state → code_verifier + invite_code) with a 10-minute TTL."""
-    payload = json.dumps({"code_verifier": code_verifier, "invite_code": invite_code})
+    """Store PKCE (state → code_verifier + invite_code + next_url) with a 10-minute TTL."""
+    payload = json.dumps({
+        "code_verifier": code_verifier,
+        "invite_code": invite_code,
+        "next_url": next_url,
+    })
     async with _redis() as r:
         await r.setex(f"{_STATE_PREFIX}{state}", _PKCE_TTL, payload)
 
