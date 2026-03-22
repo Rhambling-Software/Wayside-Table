@@ -197,7 +197,7 @@ quest-board/
 │   └── postgres/
 │       └── init.sh           # Creates questboard_migrate DDL user
 │
-└── bot/                      # Discord bot (py-cord 2.x)
+└── bot/                      # Discord bot (discord.py 2.x)
     ├── pytest.ini
     ├── requirements.txt
     ├── requirements-dev.txt
@@ -284,6 +284,7 @@ All files use a private `request()` helper that:
 /campaigns/:id/analytics      → CampaignAnalytics.jsx (protected)
 /campaigns/:id/lore           → CampaignLore.jsx    (protected)
 /sessions/:id                 → SessionDetail.jsx   (protected)
+/sessions/:id/recording       → RecordingDashboard.jsx (protected, GM only)
 *                             → redirect to /dashboard
 ```
 

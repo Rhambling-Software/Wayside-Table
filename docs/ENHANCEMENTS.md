@@ -39,9 +39,9 @@ must be network-accessible from the Quest Board server.
 
 ## Bot Features
 
-### Attendance Summary in Session-Completed Notifications
+### Attendance Summary in Session-Completed Notifications ✅ Implemented
 
-**Priority: 2**
+**Implemented in v0.11.0.**
 
 **Description:**
 When a session completes, the bot posts a grey "Session Complete" embed, but it
@@ -137,9 +137,9 @@ Matrix parity. Matrix voice recording is a long-term research item.
 
 ## UX / Frontend
 
-### Lore Entry Full-Text Search
+### Lore Entry Full-Text Search ✅ Implemented
 
-**Priority: 2**
+**Implemented in v0.11.0.**
 
 **Description:**
 The campaign wiki supports filtering by entry type (location, faction, NPC,
@@ -166,9 +166,9 @@ reference during play.
 
 ---
 
-### Campaign Data Export
+### Campaign Data Export ✅ Implemented
 
-**Priority: 3**
+**Implemented in v0.11.0.**
 
 **Description:**
 There is no way to get campaign data out of Quest Board in a portable format.
@@ -218,24 +218,26 @@ single-click zip export gives GMs ownership of their content.
 
 ### Real-Time Recording Dashboard ✅ Implemented
 
-**Implemented in commit `299595a`.**
+**Implemented across v0.10.x and v0.11.0.**
 
 **What was built:**
-- `GET /record/status` added to bot's aiohttp server (`main.py`) — X-Bot-Key auth, `?guild_id=` param, returns elapsed seconds and per-speaker seconds captured from `PerUserPCMSink` buffers. Returns `{"active": false}` when idle.
-- `GET /api/sessions/{session_id}/record/live` added to backend sessions router — GM-only auth via `get_session_for_gm`, proxies to bot using `get_bot_url`/`get_bot_api_key` from settings, gracefully returns `{"active": false}` if bot is unreachable or campaign has no guild.
-- `RecordingDashboard.jsx` page at `/sessions/:id/recording` — polls every 2s, shows pulsing live indicator, elapsed timer, per-speaker audio captured, processing status badge, and Approve/Retry actions.
-- "Dashboard →" link added to the Recording & Transcript section in `SessionDetail.jsx` (GM only). Section now also renders for GMs on confirmed/completed sessions before any audio exists.
+- `GET /record/status` — bot aiohttp endpoint; returns elapsed seconds and per-speaker audio captured. Returns `{"active": false}` when idle.
+- `POST /record/start` / `POST /record/stop` — bot aiohttp endpoints; start/stop a recording without a Discord interaction. Bot joins the most-populated non-AFK voice channel in the guild automatically.
+- `GET /api/sessions/{id}/record/live` — backend proxy to bot's status endpoint (GM only).
+- `POST /api/sessions/{id}/record/start` / `/record/stop` — backend endpoints that forward start/stop requests to the bot with the session ID pre-filled (GM only).
+- `RecordingDashboard.jsx` at `/sessions/:id/recording` — polls every 2s; shows pulsing live indicator, elapsed timer, per-speaker audio captured, processing status badge, Approve/Retry actions, and **Start/Stop Recording** buttons.
+- Recording & Transcript panel moved to top of `SessionDetail.jsx`.
+- "Dashboard →" link in the panel (GM only).
 
 **Not implemented from original spec (deferred):**
 - `uncaptured_members` list (voice channel members with no audio yet)
-- Stop Recording button from web UI (use `/record stop` slash command)
 - SSE instead of polling
 
 ---
 
-### `/ask` Campaign Lore Context
+### `/ask` Campaign Lore Context ✅ Implemented
 
-**Priority: 2**
+**Implemented in v0.11.0.**
 
 **Description:**
 The `/ask` command answers questions using session summaries only. The campaign
