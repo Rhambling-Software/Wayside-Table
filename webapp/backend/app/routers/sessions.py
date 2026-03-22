@@ -424,3 +424,99 @@ async def session_record_live(
         pass
 
     return {"active": False}
+
+
+@router.post("/sessions/{session_id}/record/start", status_code=status.HTTP_200_OK)
+async def session_record_start(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Tell the bot to start recording the session's voice channel (GM only).
+
+    The bot finds the most-populated voice channel in the guild and joins it.
+    Returns ``{"started": true, "voice_channel": "..."}`` on success.
+    """
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    bot_url = await get_bot_url(db)
+    bot_key = await get_bot_api_key(db) or ""
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if not campaign or not campaign.guild_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This campaign is not connected to a Discord server.",
+        )
+    if not bot_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Bot URL is not configured.",
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{bot_url.rstrip('/')}/record/start",
+                json={
+                    "session_id": str(session_id),
+                    "guild_id": campaign.guild_id,
+                    "channel_id": campaign.notification_channel_id or "0",
+                },
+                headers={"X-Bot-Key": bot_key},
+            )
+        if resp.status_code == 200:
+            return resp.json()
+        detail = resp.json().get("detail", "Bot returned an error.")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not reach the bot: {exc}",
+        ) from exc
+
+
+@router.post("/sessions/{session_id}/record/stop", status_code=status.HTTP_200_OK)
+async def session_record_stop(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Tell the bot to stop the active recording (GM only)."""
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    bot_url = await get_bot_url(db)
+    bot_key = await get_bot_api_key(db) or ""
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if not campaign or not campaign.guild_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This campaign is not connected to a Discord server.",
+        )
+    if not bot_url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Bot URL is not configured.",
+        )
+
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.post(
+                f"{bot_url.rstrip('/')}/record/stop",
+                json={"guild_id": campaign.guild_id},
+                headers={"X-Bot-Key": bot_key},
+            )
+        if resp.status_code == 200:
+            return resp.json()
+        detail = resp.json().get("detail", "Bot returned an error.")
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=detail)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not reach the bot: {exc}",
+        ) from exc

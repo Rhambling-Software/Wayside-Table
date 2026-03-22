@@ -12,6 +12,7 @@ import logging
 import secrets
 import shutil
 import time
+import uuid
 from pathlib import Path
 
 import aiohttp.web as web
@@ -153,9 +154,77 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
             "speakers": speakers,
         })
 
+    async def record_start(request: web.Request) -> web.Response:
+        """Start a recording from the webapp for a specific session."""
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"detail": "Invalid JSON"}, status=400)
+
+        session_id_str = body.get("session_id", "")
+        guild_id_str = body.get("guild_id", "")
+        channel_id_str = body.get("channel_id", "")
+
+        try:
+            session_id = uuid.UUID(session_id_str)
+            guild_id = int(guild_id_str)
+            channel_id = int(channel_id_str)
+        except (ValueError, TypeError):
+            return web.json_response({"detail": "Invalid session_id, guild_id, or channel_id"}, status=400)
+
+        recording_cog = bot.get_cog("Recording")
+        if recording_cog is None:
+            return web.json_response({"detail": "Recording cog not loaded"}, status=503)
+
+        try:
+            result = await recording_cog.start_from_api(session_id, guild_id, channel_id)
+            return web.json_response({"started": True, **result})
+        except RuntimeError as exc:
+            return web.json_response({"detail": str(exc)}, status=409)
+        except Exception as exc:
+            log.exception("Unexpected error starting recording via API: %s", exc)
+            return web.json_response({"detail": "Internal error starting recording"}, status=500)
+
+    async def record_stop(request: web.Request) -> web.Response:
+        """Stop the active recording for a guild."""
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"detail": "Invalid JSON"}, status=400)
+
+        try:
+            guild_id = int(body.get("guild_id", ""))
+        except (ValueError, TypeError):
+            return web.json_response({"detail": "Invalid guild_id"}, status=400)
+
+        recording_cog = bot.get_cog("Recording")
+        if recording_cog is None:
+            return web.json_response({"detail": "Recording cog not loaded"}, status=503)
+
+        try:
+            await recording_cog.stop_from_api(guild_id)
+            return web.json_response({"stopped": True})
+        except RuntimeError as exc:
+            return web.json_response({"detail": str(exc)}, status=409)
+        except Exception as exc:
+            log.exception("Unexpected error stopping recording via API: %s", exc)
+            return web.json_response({"detail": "Internal error stopping recording"}, status=500)
+
     app.router.add_get("/health", health)
     app.router.add_post("/notify", notify)
     app.router.add_get("/record/status", record_status)
+    app.router.add_post("/record/start", record_start)
+    app.router.add_post("/record/stop", record_stop)
 
     return app
 

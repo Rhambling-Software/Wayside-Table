@@ -114,6 +114,12 @@ export const retryAudio = (sessionId) =>
 export const fetchRecordingLive = (sessionId) =>
   request(`/api/sessions/${sessionId}/record/live`);
 
+export const startRecording = (sessionId) =>
+  request(`/api/sessions/${sessionId}/record/start`, { method: "POST" });
+
+export const stopRecording = (sessionId) =>
+  request(`/api/sessions/${sessionId}/record/stop`, { method: "POST" });
+
 // ── Admin ───────────────────────────────────────────────────────────────────────
 
 export const fetchAdminUserDetail = (userId) =>

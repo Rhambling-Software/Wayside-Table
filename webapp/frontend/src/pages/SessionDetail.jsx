@@ -452,6 +452,13 @@ export default function SessionDetail() {
           </p>
         )}
 
+        {/* Audio status, summary, and transcript — shown first so GM sees recording controls immediately */}
+        <AudioStatusSection
+          session={session}
+          isGm={isGm}
+          onAction={() => fetchSession(id).then(setSession)}
+        />
+
         {/* Session header card */}
         <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
           {editingSession ? (
@@ -832,12 +839,6 @@ export default function SessionDetail() {
           </section>
         )}
 
-        {/* Audio status, summary, and transcript */}
-        <AudioStatusSection
-          session={session}
-          isGm={isGm}
-          onAction={() => fetchSession(id).then(setSession)}
-        />
       </main>
     </div>
   );

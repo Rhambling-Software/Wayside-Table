@@ -235,6 +235,112 @@ class RecordingCog(commands.Cog, name="Recording"):
         finally:
             self._starting.discard(guild.id)
 
+    # ── API-triggered start/stop (called from the webapp via aiohttp handler) ───
+
+    async def start_from_api(
+        self,
+        session_id: uuid.UUID,
+        guild_id: int,
+        text_channel_id: int,
+    ) -> dict:
+        """Start a recording triggered by the webapp (no Discord interaction).
+
+        Finds the most-populated non-AFK voice channel in the guild and joins
+        it.  The text channel (notification_channel_id) is used for announcements.
+        Returns a dict with ``voice_channel`` name on success, raises RuntimeError
+        on failure.
+        """
+        guild = self.bot.get_guild(guild_id)
+        if guild is None:
+            raise RuntimeError("Bot is not in this server.")
+
+        if guild.id in self._active or guild.id in self._starting:
+            raise RuntimeError("A recording is already in progress for this server.")
+
+        self._starting.add(guild.id)
+        try:
+            text_channel = guild.get_channel(text_channel_id)
+
+            # Pick the most-populated non-AFK voice channel.
+            afk_id = guild.afk_channel.id if guild.afk_channel else None
+            candidates = [
+                ch for ch in guild.voice_channels
+                if ch.id != afk_id and len(ch.members) > 0
+            ]
+            if not candidates:
+                raise RuntimeError(
+                    "No one is in a voice channel. Join a voice channel first, "
+                    "then start the recording."
+                )
+            voice_channel = max(candidates, key=lambda ch: len(ch.members))
+
+            try:
+                vc = await voice_channel.connect(cls=voice_recv.VoiceRecvClient)
+            except discord.ClientException as exc:
+                raise RuntimeError(f"Could not join voice channel: {exc}") from exc
+
+            session_title = "Unknown Session"
+            campaign_name = "Quest Board"
+            game_system: str | None = None
+            try:
+                timeslots = await self.bot.api.get_session_timeslots(session_id)
+                session_title = timeslots.title or session_title
+                campaign_name = timeslots.campaign_name or campaign_name
+                game_system = timeslots.game_system
+            except Exception as exc:
+                log.warning("Could not fetch session metadata for %s: %s", session_id, exc)
+
+            audio_dir = Path(self.bot.settings.audio_temp_dir)
+            audio_dir.mkdir(parents=True, exist_ok=True)
+
+            sink = PerUserPCMSink()
+            vc.listen(sink)
+
+            rec = _RecordingSession(
+                session_id=session_id,
+                session_title=session_title,
+                campaign_name=campaign_name,
+                game_system=game_system,
+                guild_id=str(guild.id),
+                channel_id=str(text_channel_id),
+                voice_client=vc,
+                sink=sink,
+                text_channel=text_channel,
+                audio_dir=audio_dir,
+                started_at=time.monotonic(),
+            )
+            self._active[guild.id] = rec
+
+            max_seconds = self.bot.settings.max_recording_hours * 3600
+            rec.auto_stop_handle = asyncio.get_event_loop().call_later(
+                max_seconds,
+                lambda: asyncio.create_task(
+                    self._auto_stop(guild.id, text_channel),
+                    name=f"auto-stop-{guild.id}",
+                ),
+            )
+
+            if text_channel:
+                await text_channel.send(
+                    embed=_recording_started_embed(session_title, campaign_name, voice_channel.name)
+                )
+
+            log.info(
+                "Recording started via API: session=%s guild=%s voice_channel=%s",
+                session_id, guild_id, voice_channel.name,
+            )
+            return {"voice_channel": voice_channel.name}
+        finally:
+            self._starting.discard(guild.id)
+
+    async def stop_from_api(self, guild_id: int) -> None:
+        """Stop an active recording triggered by the webapp."""
+        if guild_id not in self._active:
+            raise RuntimeError("No recording is currently active in this server.")
+        rec = self._active[guild_id]
+        text_channel = rec.text_channel
+        await self._stop_recording(guild_id, text_channel)
+
     @record.command(name="stop", description="Stop recording and process the transcript.")
     async def record_stop(self, interaction: discord.Interaction) -> None:
         """Stop the active recording and kick off the processing pipeline."""

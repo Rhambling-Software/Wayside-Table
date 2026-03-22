@@ -16,6 +16,8 @@ import {
   fetchRecordingLive,
   fetchSession,
   retryAudio,
+  startRecording,
+  stopRecording,
 } from "../api/sessions.js";
 
 function fmtDuration(totalSeconds) {
@@ -42,7 +44,7 @@ export default function RecordingDashboard() {
   const [live, setLive]               = useState(null);
   const [loading, setLoading]         = useState(true);
   const [pageError, setPageError]     = useState(null);
-  const [actionBusy, setActionBusy]   = useState(null); // "approve" | "retry"
+  const [actionBusy, setActionBusy]   = useState(null); // "approve" | "retry" | "start" | "stop"
   const [actionError, setActionError] = useState(null);
 
   const pollRef = useRef(null);
@@ -68,6 +70,30 @@ export default function RecordingDashboard() {
   }, [id]);
 
   const refreshSession = () => fetchSession(id).then(setSession).catch(() => {});
+
+  const handleStart = async () => {
+    setActionBusy("start");
+    setActionError(null);
+    try {
+      await startRecording(id);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setActionBusy(null);
+    }
+  };
+
+  const handleStop = async () => {
+    setActionBusy("stop");
+    setActionError(null);
+    try {
+      await stopRecording(id);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setActionBusy(null);
+    }
+  };
 
   const handleApprove = async () => {
     if (!confirm("Approve the transcript? The audio file will be moved to trash.")) return;
@@ -202,9 +228,36 @@ export default function RecordingDashboard() {
             </>
           )}
 
+          {actionError && (
+            <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+              {actionError}
+            </p>
+          )}
+
+          <div className="flex gap-2 flex-wrap">
+            {!isLive && (
+              <button
+                onClick={handleStart}
+                disabled={!!actionBusy}
+                className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium hover:bg-red-600 disabled:opacity-50 transition"
+              >
+                {actionBusy === "start" ? "Starting…" : "▶ Start Recording"}
+              </button>
+            )}
+            {isLive && (
+              <button
+                onClick={handleStop}
+                disabled={!!actionBusy}
+                className="rounded-lg bg-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-600 disabled:opacity-50 transition"
+              >
+                {actionBusy === "stop" ? "Stopping…" : "⏹ Stop Recording"}
+              </button>
+            )}
+          </div>
+
           {!isLive && !audioStatus && (
-            <p className="text-sm text-gray-500 dark:text-gray-600">
-              Use <code className="text-xs bg-gray-200 dark:bg-gray-800 px-1 rounded">/record start</code> in Discord to begin a session recording.
+            <p className="text-xs text-gray-500 dark:text-gray-600">
+              Join a voice channel in Discord first, then click Start Recording.
             </p>
           )}
         </section>
