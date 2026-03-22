@@ -9,16 +9,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.lore_entry import LoreEntry, LoreType
 
 
-async def list_lore_entries(db: AsyncSession, campaign_id: uuid.UUID) -> list[LoreEntry]:
-    """Return approved (non-proposed) lore entries for a campaign, ordered by type then title."""
-    result = await db.execute(
+async def list_lore_entries(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    search: str | None = None,
+) -> list[LoreEntry]:
+    """Return approved (non-proposed) lore entries for a campaign, ordered by type then title.
+
+    When *search* is provided, only entries whose title or body contain the term
+    (case-insensitive) are returned.
+    """
+    from sqlalchemy import or_
+
+    q = (
         select(LoreEntry)
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == False,  # noqa: E712
         )
-        .order_by(LoreEntry.entry_type, LoreEntry.title)
     )
+    if search:
+        term = f"%{search}%"
+        q = q.where(or_(LoreEntry.title.ilike(term), LoreEntry.body.ilike(term)))
+    q = q.order_by(LoreEntry.entry_type, LoreEntry.title)
+    result = await db.execute(q)
     return list(result.scalars().all())
 
 

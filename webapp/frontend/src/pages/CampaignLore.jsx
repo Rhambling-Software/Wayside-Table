@@ -64,6 +64,7 @@ export default function CampaignLore() {
 
   // filter
   const [activeType, setActiveType] = useState("all");
+  const [searchTerm, setSearchTerm] = useState("");
 
   // create form
   const [showCreate, setShowCreate] = useState(false);
@@ -107,8 +108,14 @@ export default function CampaignLore() {
     fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
   }, [campaignId, isGm]);
 
-  const filtered =
-    activeType === "all" ? entries : entries.filter((e) => e.entry_type === activeType);
+  const searchLower = searchTerm.toLowerCase();
+  const filtered = entries.filter(
+    (e) =>
+      (activeType === "all" || e.entry_type === activeType) &&
+      (!searchLower ||
+        e.title.toLowerCase().includes(searchLower) ||
+        (e.body ?? "").toLowerCase().includes(searchLower))
+  );
 
   function toggleExpand(id) {
     setExpandedIds((prev) => {
@@ -400,6 +407,17 @@ export default function CampaignLore() {
           </div>
         )}
 
+        {/* Search */}
+        <div className="relative">
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search titles and content…"
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+
         {/* Type filter */}
         <div className="flex flex-wrap gap-2">
           {["all", ...LORE_TYPES].map((t) => (
@@ -429,6 +447,8 @@ export default function CampaignLore() {
               ? isGm
                 ? "No lore entries yet. Use \"+ New entry\" to add the first one."
                 : "No lore entries yet."
+              : searchLower
+              ? `No entries match "${searchTerm}".`
               : "No entries in this category."}
           </p>
         ) : (

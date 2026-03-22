@@ -6,7 +6,7 @@ parameterised paths (/{campaign_id}) so FastAPI matches them first.
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -480,11 +480,15 @@ async def delete_milestone(
 @router.get("/{campaign_id}/lore", response_model=list[LoreEntryResponse])
 async def list_lore_entries(
     campaign_id: uuid.UUID,
+    search: str | None = Query(default=None, max_length=200),
     _: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[LoreEntryResponse]:
-    """Return all lore entries for a campaign (any member)."""
-    entries = await lore_service.list_lore_entries(db, campaign_id)
+    """Return lore entries for a campaign (any member).
+
+    Optional ?search= filters by title or body content (case-insensitive).
+    """
+    entries = await lore_service.list_lore_entries(db, campaign_id, search=search)
     return [LoreEntryResponse.model_validate(e) for e in entries]
 
 
