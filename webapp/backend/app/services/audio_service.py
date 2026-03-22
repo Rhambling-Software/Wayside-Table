@@ -40,9 +40,9 @@ _SUMMARISE_SYSTEM_PROMPT = (
 
 _QA_SYSTEM_PROMPT = (
     "You are a knowledgeable campaign historian for a tabletop RPG group. "
-    "Answer questions using only the session summaries provided. "
-    "If the answer cannot be found in the summaries, say so clearly. "
-    "Be concise and cite which sessions are relevant where possible."
+    "Answer questions using only the session summaries and campaign wiki entries provided. "
+    "If the answer cannot be found in either source, say so clearly. "
+    "Be concise and cite which sessions or wiki entries are relevant where possible."
 )
 
 
@@ -277,10 +277,12 @@ async def answer_question(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    lore_entries: list[dict] | None = None,
 ) -> str:
-    """Answer *question* using *session_summaries* as context.
+    """Answer *question* using session summaries and optionally lore entries as context.
 
     Each item in session_summaries must have "title" and "summary" keys.
+    Each item in lore_entries must have "type", "title", and "body" keys.
     Raises RuntimeError on LLM failure.
     """
     context_lines = []
@@ -289,14 +291,20 @@ async def answer_question(
         context_lines.append(f"--- {title} ---\n{s['summary']}")
     context = "\n\n".join(context_lines)
 
-    prompt = (
-        f"Campaign: {campaign_name}\n\n"
-        f"Session summaries:\n{context}\n\n"
-        f"Question: {question}\n\nAnswer:"
-    )
+    prompt_parts = [f"Campaign: {campaign_name}\n\nSession summaries:\n{context}"]
+
+    if lore_entries:
+        lore_lines = []
+        for e in lore_entries:
+            lore_lines.append(f"[{e['type'].upper()}] {e['title']}\n{e['body']}")
+        prompt_parts.append("Campaign wiki:\n" + "\n\n".join(lore_lines))
+
+    prompt_parts.append(f"Question: {question}\n\nAnswer:")
+    prompt = "\n\n".join(prompt_parts)
 
     log.info(
-        "Answering question for %r using %d sessions", campaign_name, len(session_summaries)
+        "Answering question for %r using %d sessions and %d lore entries",
+        campaign_name, len(session_summaries), len(lore_entries) if lore_entries else 0,
     )
 
     if "anthropic.com" in endpoint_url:

@@ -368,6 +368,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         answer: str = result.get("answer", "")
         sessions_searched: int = result.get("sessions_searched", 0)
+        lore_entries_searched: int = result.get("lore_entries_searched", 0)
 
         if not answer.strip():
             await interaction.followup.send(
@@ -383,10 +384,17 @@ class SessionsCog(commands.Cog, name="Sessions"):
             description=answer[:4000],
             color=_COLOR_QA,
         )
-        embed.set_footer(
-            text=f"Answer drawn from {sessions_searched} session "
-                 f"{'summary' if sessions_searched == 1 else 'summaries'}"
+        session_part = (
+            f"{sessions_searched} session "
+            f"{'summary' if sessions_searched == 1 else 'summaries'}"
         )
+        lore_part = (
+            f" and {lore_entries_searched} wiki "
+            f"{'entry' if lore_entries_searched == 1 else 'entries'}"
+            if lore_entries_searched
+            else ""
+        )
+        embed.set_footer(text=f"Answer drawn from {session_part}{lore_part}")
 
         await interaction.followup.send(embed=embed)
 

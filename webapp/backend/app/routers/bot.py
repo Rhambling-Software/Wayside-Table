@@ -849,6 +849,7 @@ class AskRequest(BaseModel):
 class AskResponse(BaseModel):
     answer: str
     sessions_searched: int
+    lore_entries_searched: int = 0
 
 
 @router.post(
@@ -865,6 +866,7 @@ async def bot_ask_question(
     from sqlalchemy import select
 
     from app.models.campaign import Campaign
+    from app.models.lore_entry import LoreEntry
     from app.models.session import Session, SessionStatus
     from app.services.audio_service import answer_question
     from app.services.settings_service import get_llm_config
@@ -896,10 +898,26 @@ async def bot_ask_question(
         )
 
     session_objs, campaign_objs = zip(*results)
-    campaign_name = campaign_objs[0].name
+    campaign = campaign_objs[0]
+    campaign_name = campaign.name
     summaries = [
         {"title": s.title or "Untitled Session", "summary": s.summary}
         for s in session_objs
+    ]
+
+    # Fetch lore entries for additional context.
+    lore_rows = await db.execute(
+        select(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign.id,
+            LoreEntry.proposed_by_bot == False,  # noqa: E712
+            LoreEntry.body.isnot(None),
+        )
+        .order_by(LoreEntry.entry_type, LoreEntry.title)
+    )
+    lore_entries = [
+        {"type": e.entry_type, "title": e.title, "body": e.body}
+        for e in lore_rows.scalars().all()
     ]
 
     try:
@@ -910,6 +928,7 @@ async def bot_ask_question(
             llm_cfg.endpoint_url,
             llm_cfg.api_key,
             llm_cfg.model,
+            lore_entries=lore_entries or None,
         )
     except Exception as exc:
         raise HTTPException(
@@ -917,4 +936,8 @@ async def bot_ask_question(
             detail=f"LLM error: {exc}",
         )
 
-    return AskResponse(answer=answer, sessions_searched=len(summaries))
+    return AskResponse(
+        answer=answer,
+        sessions_searched=len(summaries),
+        lore_entries_searched=len(lore_entries),
+    )
