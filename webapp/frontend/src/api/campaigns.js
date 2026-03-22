@@ -139,3 +139,28 @@ export const approveLoreEntry = (campaignId, entryId) =>
 
 export const fetchLoreVersions = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/versions`);
+
+// ── Export ─────────────────────────────────────────────────────────────────────
+
+/**
+ * Download a campaign data export as a zip file.
+ * Triggers a browser download rather than returning parsed JSON.
+ */
+export async function exportCampaign(campaignId, campaignName) {
+  const response = await fetch(`${BASE}/${campaignId}/export`, {
+    credentials: "include",
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Export failed: ${response.status}`);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `${campaignName.replace(/[^\w\s\-]/g, "").trim().replace(/\s+/g, "_") || "campaign"}_export.zip`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

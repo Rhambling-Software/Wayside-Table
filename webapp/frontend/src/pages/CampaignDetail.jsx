@@ -17,6 +17,7 @@ import {
   deleteCampaign,
   deleteLoreEntry,
   deleteMilestone,
+  exportCampaign,
   fetchCampaign,
   fetchCampaignNotes,
   fetchLoreEntries,
@@ -174,6 +175,7 @@ export default function CampaignDetail() {
   const [saving, setSaving]     = useState(false);
   const [testNotifyStatus, setTestNotifyStatus] = useState(null);
   const [testNotifying, setTestNotifying]       = useState(false);
+  const [exportingCampaign, setExportingCampaign] = useState(false);
 
   // ── Member / character ─────────────────────────────────────────────────────
   const [editingCharName, setEditingCharName]       = useState(false);
@@ -340,6 +342,17 @@ export default function CampaignDetail() {
       navigate("/dashboard");
     } catch (e) {
       setActionError(e.message);
+    }
+  };
+
+  const handleExport = async () => {
+    setExportingCampaign(true);
+    try {
+      await exportCampaign(id, campaign.name);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setExportingCampaign(false);
     }
   };
 
@@ -725,6 +738,13 @@ export default function CampaignDetail() {
                             className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
                           >
                             Edit
+                          </button>
+                          <button
+                            onClick={handleExport}
+                            disabled={exportingCampaign}
+                            className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition disabled:opacity-50"
+                          >
+                            {exportingCampaign ? "Exporting…" : "Export"}
                           </button>
                           <button
                             onClick={handleDelete}

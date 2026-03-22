@@ -4,9 +4,13 @@ Route ordering matters: literal paths (/join, /me) must come before
 parameterised paths (/{campaign_id}) so FastAPI matches them first.
 """
 
+import io
+import re
 import uuid
+import zipfile
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -646,3 +650,186 @@ async def approve_lore_entry(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found")
     approved = await lore_service.approve_lore_proposal(db, entry)
     return LoreEntryResponse.model_validate(approved)
+
+
+# ── Campaign export ─────────────────────────────────────────────────────────────
+
+def _safe_filename(text: str, max_len: int = 60) -> str:
+    """Sanitise a string for use as a filename component."""
+    text = re.sub(r"[^\w\s\-]", "", text, flags=re.UNICODE).strip()
+    text = re.sub(r"[\s]+", "_", text)
+    return text[:max_len] or "untitled"
+
+
+@router.get("/{campaign_id}/export")
+async def export_campaign(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """Download a zip archive of all campaign data (GM only)."""
+    from sqlalchemy import select as sel
+    from app.models.campaign import Campaign, CampaignMember
+    from app.models.session import Session, SessionStatus
+    from app.models.session_note import SessionNote, NoteVisibility
+    from app.models.milestone import Milestone
+    from app.models.lore_entry import LoreEntry
+    from app.models.user import User as UserModel
+
+    campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
+    if campaign is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+
+    # Fetch all data in parallel-friendly sequential queries.
+    sessions = list(
+        (
+            await db.execute(
+                sel(Session)
+                .where(
+                    Session.campaign_id == campaign_id,
+                    Session.status != SessionStatus.cancelled,
+                )
+                .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
+            )
+        ).scalars().all()
+    )
+
+    session_ids = [s.id for s in sessions]
+
+    # Public notes keyed by session_id.
+    public_notes: dict[uuid.UUID, list[SessionNote]] = {}
+    if session_ids:
+        note_rows = list(
+            (
+                await db.execute(
+                    sel(SessionNote).where(
+                        SessionNote.session_id.in_(session_ids),
+                        SessionNote.visibility == NoteVisibility.public,
+                    )
+                )
+            ).scalars().all()
+        )
+        for note in note_rows:
+            public_notes.setdefault(note.session_id, []).append(note)
+
+    milestones = list(
+        (
+            await db.execute(
+                sel(Milestone)
+                .where(Milestone.campaign_id == campaign_id)
+                .order_by(Milestone.milestone_date.nulls_last(), Milestone.created_at)
+            )
+        ).scalars().all()
+    )
+
+    lore_entries = list(
+        (
+            await db.execute(
+                sel(LoreEntry)
+                .where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.proposed_by_bot == False,  # noqa: E712
+                )
+                .order_by(LoreEntry.entry_type, LoreEntry.title)
+            )
+        ).scalars().all()
+    )
+
+    members_rows = list(
+        (
+            await db.execute(
+                sel(CampaignMember, UserModel)
+                .join(UserModel, UserModel.id == CampaignMember.user_id)
+                .where(CampaignMember.campaign_id == campaign_id)
+                .order_by(CampaignMember.role, UserModel.display_name)
+            )
+        ).all()
+    )
+
+    # ── Build zip in memory ───────────────────────────────────────────────────
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+
+        # README.md
+        readme_lines = [
+            f"# {campaign.name}",
+            "",
+        ]
+        if campaign.game_system:
+            readme_lines.append(f"**System:** {campaign.game_system}  ")
+        if campaign.description:
+            readme_lines += ["", campaign.description, ""]
+        readme_lines += [
+            "",
+            f"Exported from Quest Board — {len(sessions)} session(s), "
+            f"{len(lore_entries)} wiki entry/entries, {len(milestones)} milestone(s).",
+        ]
+        zf.writestr("README.md", "\n".join(readme_lines))
+
+        # sessions/<date>_<title>.md
+        for s in sessions:
+            date_prefix = (
+                s.confirmed_time.strftime("%Y-%m-%d") if s.confirmed_time else "undated"
+            )
+            fname = f"sessions/{date_prefix}_{_safe_filename(s.title or 'untitled')}.md"
+
+            lines = [f"# {s.title or 'Untitled Session'}"]
+            if s.confirmed_time:
+                lines.append(f"\n**Date:** {s.confirmed_time.strftime('%Y-%m-%d %H:%M UTC')}")
+            lines.append(f"**Status:** {s.status.value}")
+            if s.summary:
+                lines += ["", "## Summary", "", s.summary]
+            if s.transcript:
+                lines += ["", "## Transcript", "", s.transcript]
+            notes_for_session = public_notes.get(s.id, [])
+            if notes_for_session:
+                lines += ["", "## GM Notes", ""]
+                for note in notes_for_session:
+                    lines.append(f"- {note.content}")
+            zf.writestr(fname, "\n".join(lines))
+
+        # wiki/<type>_<title>.md
+        for entry in lore_entries:
+            fname = f"wiki/{entry.entry_type}_{_safe_filename(entry.title)}.md"
+            lines = [
+                f"# {entry.title}",
+                f"\n**Type:** {entry.entry_type}",
+                "",
+                entry.body or "",
+            ]
+            zf.writestr(fname, "\n".join(lines))
+
+        # milestones.md
+        if milestones:
+            lines = ["# Milestones", ""]
+            for m in milestones:
+                icon = f"{m.icon} " if m.icon else ""
+                date_str = ""
+                if m.milestone_date:
+                    date_str = f" — {m.milestone_date.strftime('%Y-%m-%d')}"
+                lines.append(f"## {icon}{m.title}{date_str}")
+                if m.description:
+                    lines += ["", m.description]
+                lines.append("")
+            zf.writestr("milestones.md", "\n".join(lines))
+
+        # members.md
+        if members_rows:
+            lines = ["# Campaign Members", ""]
+            for member, user_obj in members_rows:
+                display_name = user_obj.effective_display_name
+                role_label = "GM" if member.role == "gm" else "Player"
+                char_info = f" — *{member.character_name}*" if member.character_name else ""
+                lines.append(f"- **{display_name}** ({role_label}){char_info}")
+                if member.character_sheet_url:
+                    lines.append(f"  - Sheet: {member.character_sheet_url}")
+            zf.writestr("members.md", "\n".join(lines))
+
+    buf.seek(0)
+    safe_name = _safe_filename(campaign.name)
+    filename = f"{safe_name}_export.zip"
+    return StreamingResponse(
+        buf,
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
