@@ -690,16 +690,15 @@ def process_audio(
             whisper_cfg = await get_whisper_config(db)
             llm_cfg = await get_llm_config(db)
 
-            if whisper_cfg is None:
-                raise RuntimeError(
-                    "Whisper endpoint not configured. Set it in Admin → Bot Settings."
-                )
-            if llm_cfg is None:
-                raise RuntimeError(
-                    "LLM endpoint not configured. Set it in Admin → Bot Settings."
-                )
-
             try:
+                if whisper_cfg is None:
+                    raise RuntimeError(
+                        "Whisper endpoint not configured. Set it in Admin → Bot Settings."
+                    )
+                if llm_cfg is None:
+                    raise RuntimeError(
+                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
+                    )
                 # Transcribe all tracks in parallel.
                 segment_lists = await asyncio.gather(
                     *[
