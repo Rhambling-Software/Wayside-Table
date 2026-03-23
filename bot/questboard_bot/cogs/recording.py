@@ -49,9 +49,10 @@ log = logging.getLogger(__name__)
 class PerUserPCMSink(voice_recv.AudioSink):
     """Accumulates 48 kHz stereo s16le PCM per Discord user in memory.
 
-    discord-ext-voice-recv delivers decoded PCM packets via write() as audio
-    arrives.  We buffer each user's contribution in a BytesIO so that after
-    stop_listening() the recording cog can flush everything to WAV files.
+    Requests raw Opus packets (wants_opus=True) so the library's PacketRouter
+    skips its internal libopus decode step.  We decode per-packet ourselves
+    and silently skip any corrupted frames, which prevents a single bad packet
+    from crashing the router thread and killing the entire recording.
 
     Discord voice audio is always 48 kHz, 2-channel, signed 16-bit LE PCM.
     """
@@ -63,28 +64,39 @@ class PerUserPCMSink(voice_recv.AudioSink):
     def __init__(self) -> None:
         super().__init__()
         self._buffers: dict[int, io.BytesIO] = {}
+        self._decoders: dict[int, discord.opus.Decoder] = {}
 
     # ── AudioSink interface ────────────────────────────────────────────────
 
     def wants_opus(self) -> bool:
-        """Request decoded PCM rather than raw Opus packets."""
-        return False
+        """Receive raw Opus; we decode per-packet to handle corrupted frames."""
+        return True
 
     def write(
         self,
         user: discord.Member | discord.User | None,
         data: voice_recv.VoiceData,
     ) -> None:
-        if user is None or data.pcm is None:
+        if user is None:
             return
+        opus_bytes = data.opus
+        if not opus_bytes:
+            return
+        if user.id not in self._decoders:
+            self._decoders[user.id] = discord.opus.Decoder()
         if user.id not in self._buffers:
             self._buffers[user.id] = io.BytesIO()
-        self._buffers[user.id].write(data.pcm)
+        try:
+            pcm = self._decoders[user.id].decode(opus_bytes, fec=False)
+            self._buffers[user.id].write(pcm)
+        except discord.opus.OpusError as exc:
+            log.debug("Skipping corrupted Opus packet from user %s: %s", user.id, exc)
 
     def cleanup(self) -> None:
         for buf in self._buffers.values():
             buf.close()
         self._buffers.clear()
+        self._decoders.clear()
 
     # ── Accessor ───────────────────────────────────────────────────────────
 
