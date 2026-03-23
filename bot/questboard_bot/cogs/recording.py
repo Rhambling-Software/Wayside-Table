@@ -93,9 +93,10 @@ class PerUserPCMSink(voice_recv.AudioSink):
             log.debug("Skipping corrupted Opus packet from user %s: %s", user.id, exc)
 
     def cleanup(self) -> None:
-        for buf in self._buffers.values():
-            buf.close()
-        self._buffers.clear()
+        # Called by the library during stop_listening(). Decoders are released
+        # immediately, but _buffers are intentionally preserved here — _process()
+        # reads them after stop_listening() returns.  The BytesIO objects are
+        # in-memory and will be garbage-collected with the _RecordingSession.
         self._decoders.clear()
 
     # ── Accessor ───────────────────────────────────────────────────────────
