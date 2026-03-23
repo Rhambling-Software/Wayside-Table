@@ -494,7 +494,7 @@ async def _auto_complete_sessions_async() -> None:
 
     from sqlalchemy import select
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.models.campaign import Campaign
     from app.models.session import Session, SessionStatus
     from app.models.session_attendance import SessionAttendance
@@ -502,7 +502,7 @@ async def _auto_complete_sessions_async() -> None:
     from app.services.settings_service import get_bot_api_key, get_bot_url
 
     now = datetime.now(timezone.utc)
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         result = await db.execute(
             select(Session).where(
                 Session.status == SessionStatus.confirmed,
@@ -639,7 +639,7 @@ def process_audio(
         import uuid as _uuid
 
         from app.config import settings
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.campaign import Campaign
         from app.models.session import AudioProcessingStatus, Session
         from app.services.audio_service import (
@@ -677,7 +677,7 @@ def process_audio(
             for wav in wav_files
         ]
 
-        async with AsyncSessionLocal() as db:
+        async with task_session() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
             if session is None:
                 logger.warning("process_audio: session %s not found", session_id_str)
