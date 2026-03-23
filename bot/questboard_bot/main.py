@@ -42,6 +42,7 @@ class QuestBoardBot(commands.Bot):
 
         intents = discord.Intents.default()
         intents.message_content = True  # Privileged — enable in Developer Portal
+        intents.members = True          # Privileged — required for voice-recv SSRC → user resolution
         super().__init__(command_prefix="!", intents=intents)
 
     async def setup_hook(self) -> None:
