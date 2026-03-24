@@ -14,7 +14,8 @@ Summarisation:
   provider is detected from endpoint_url:
     contains "anthropic.com" → Anthropic Messages API
     contains "openai.com"    → OpenAI Chat Completions API
-    anything else            → Ollama /api/generate
+    contains ":11434" or "ollama" → Ollama /api/generate
+    anything else            → llama.cpp (OpenAI-compatible /v1/chat/completions)
 
 Neither the transcript nor the summary is ever written to logs.
 Only metadata (char counts, word count, session_id) appears in log lines.
@@ -44,6 +45,14 @@ _QA_SYSTEM_PROMPT = (
     "If the answer cannot be found in either source, say so clearly. "
     "Be concise and cite which sessions or wiki entries are relevant where possible."
 )
+
+
+def _is_ollama_url(url: str) -> bool:
+    """Return True if *url* looks like an Ollama endpoint.
+
+    Ollama's default port is 11434 and its hostname often contains 'ollama'.
+    """
+    return ":11434" in url or "ollama" in url.lower()
 
 
 # ── Transcription ─────────────────────────────────────────────────────────────
@@ -199,8 +208,10 @@ async def summarise(
         summary = await _summarise_anthropic(prompt, endpoint_url, api_key, model)
     elif "openai.com" in endpoint_url:
         summary = await _summarise_openai(prompt, endpoint_url, api_key, model)
-    else:
+    elif _is_ollama_url(endpoint_url):
         summary = await _summarise_ollama(prompt, endpoint_url, model)
+    else:
+        summary = await _summarise_llamacpp(prompt, endpoint_url, api_key, model)
 
     log.info("Summary complete: %d chars", len(summary))
     return summary
@@ -219,6 +230,30 @@ async def _summarise_ollama(prompt: str, base_url: str, model: str) -> str:
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     return resp.json().get("response", "").strip()
+
+
+async def _summarise_llamacpp(
+    prompt: str, base_url: str, api_key: str, model: str
+) -> str:
+    url = f"{base_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    body = {
+        "messages": [
+            {"role": "system", "content": _SUMMARISE_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": 1024,
+    }
+    if model:
+        body["model"] = model
+    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+        resp = await client.post(url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
+    choices = resp.json().get("choices", [])
+    if not choices:
+        raise RuntimeError("llama.cpp returned no choices")
+    return choices[0]["message"]["content"].strip()
 
 
 async def _summarise_anthropic(
@@ -311,8 +346,10 @@ async def answer_question(
         answer = await _qa_anthropic(prompt, endpoint_url, api_key, model)
     elif "openai.com" in endpoint_url:
         answer = await _qa_openai(prompt, endpoint_url, api_key, model)
-    else:
+    elif _is_ollama_url(endpoint_url):
         answer = await _qa_ollama(prompt, endpoint_url, model)
+    else:
+        answer = await _qa_llamacpp(prompt, endpoint_url, api_key, model)
 
     return answer
 
@@ -330,6 +367,30 @@ async def _qa_ollama(prompt: str, base_url: str, model: str) -> str:
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     return resp.json().get("response", "").strip()
+
+
+async def _qa_llamacpp(
+    prompt: str, base_url: str, api_key: str, model: str
+) -> str:
+    url = f"{base_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    body = {
+        "messages": [
+            {"role": "system", "content": _QA_SYSTEM_PROMPT},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": 1024,
+    }
+    if model:
+        body["model"] = model
+    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+        resp = await client.post(url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
+    choices = resp.json().get("choices", [])
+    if not choices:
+        raise RuntimeError("llama.cpp returned no choices")
+    return choices[0]["message"]["content"].strip()
 
 
 async def _qa_anthropic(
@@ -392,8 +453,10 @@ async def test_llm(endpoint_url: str, api_key: str = "", model: str = "") -> str
         return await _test_llm_anthropic(prompt, endpoint_url, api_key, model)
     elif "openai.com" in endpoint_url:
         return await _test_llm_openai(prompt, endpoint_url, api_key, model)
-    else:
+    elif _is_ollama_url(endpoint_url):
         return await _test_llm_ollama(prompt, endpoint_url, model)
+    else:
+        return await _test_llm_llamacpp(prompt, endpoint_url, api_key, model)
 
 
 async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
@@ -404,6 +467,27 @@ async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     return resp.json().get("response", "").strip()
+
+
+async def _test_llm_llamacpp(
+    prompt: str, base_url: str, api_key: str, model: str
+) -> str:
+    url = f"{base_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    body = {
+        "messages": [{"role": "user", "content": prompt}],
+        "max_tokens": 16,
+    }
+    if model:
+        body["model"] = model
+    async with httpx.AsyncClient(timeout=30.0) as client:
+        resp = await client.post(url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
+    choices = resp.json().get("choices", [])
+    if not choices:
+        raise RuntimeError("llama.cpp returned no choices")
+    return choices[0]["message"]["content"].strip()
 
 
 async def _test_llm_anthropic(
