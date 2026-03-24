@@ -6,8 +6,12 @@ the directory path to POST /api/bot/sessions/{id}/audio.
 
 Transcription:
   Whisper config is read from app_settings (key: whisper_config).
-  endpoint_url: POST {url}/asr?encode=true&task=transcribe&output=verbose_json
-  api_key: Bearer token if set (e.g. OpenAI Whisper API).
+  Uses a custom WhisperX FastAPI server with these endpoints:
+    POST {url}/transcribe         — single file; form: audio (file), speaker (str)
+                                    returns {"segments": [{start, end, text, speaker}], "language"}
+    POST {url}/transcribe/session — multi-track; form: audio (multiple files),
+                                    speakers (JSON array of names), language (optional)
+                                    returns same shape, segments merged and sorted
 
 Summarisation:
   LLM config is read from app_settings (key: llm_config).
@@ -58,27 +62,25 @@ def _is_ollama_url(url: str) -> bool:
 # ── Transcription ─────────────────────────────────────────────────────────────
 
 
-async def transcribe(mp3_path: Path, endpoint_url: str, api_key: str = "") -> str:
-    """Return the transcript of *mp3_path* as a plain string.
+async def transcribe(wav_path: Path, endpoint_url: str, api_key: str = "") -> str:
+    """Return the transcript of *wav_path* as a plain string.
 
-    Sends a multipart POST to the Whisper ASR service.
+    Sends a multipart POST to POST {endpoint_url}/transcribe.
     Raises RuntimeError on any unrecoverable failure.
     """
-    url = f"{endpoint_url.rstrip('/')}/asr"
-    params = {"encode": "true", "task": "transcribe", "output": "txt"}
+    url = f"{endpoint_url.rstrip('/')}/transcribe"
     headers = {}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    log.info("Transcribing %s via %s", mp3_path.name, endpoint_url)
+    log.info("Transcribing %s via %s", wav_path.name, endpoint_url)
 
     async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
-        with mp3_path.open("rb") as fh:
+        with wav_path.open("rb") as fh:
             resp = await client.post(
                 url,
-                params=params,
                 headers=headers,
-                files={"audio_file": (mp3_path.name, fh, "audio/mpeg")},
+                files={"audio": (wav_path.name, fh, "audio/wav")},
             )
 
     if resp.status_code != 200:
@@ -86,9 +88,10 @@ async def transcribe(mp3_path: Path, endpoint_url: str, api_key: str = "") -> st
             f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
         )
 
-    transcript = resp.text.strip()
-    log.info("Transcription complete: %d chars", len(transcript))
-    return transcript
+    data = resp.json()
+    text = " ".join(s["text"].strip() for s in data.get("segments", []) if s.get("text", "").strip())
+    log.info("Transcription complete: %d chars", len(text))
+    return text
 
 
 async def transcribe_track(
@@ -99,14 +102,14 @@ async def transcribe_track(
 ) -> list[dict]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
 
-    Uses Whisper's ``verbose_json`` output format to get per-segment timestamps.
-    Each returned segment dict has ``"start"`` (float seconds), ``"end"`` (float
-    seconds), ``"text"`` (str), and ``"speaker"`` (display_name).
+    POSTs to ``{endpoint_url}/transcribe`` with the speaker name so the server
+    labels each segment.  Each returned segment dict has ``"start"`` (float
+    seconds), ``"end"`` (float seconds), ``"text"`` (str), and ``"speaker"``
+    (display_name).
 
     Raises RuntimeError on Whisper errors or empty audio.
     """
-    url = f"{endpoint_url.rstrip('/')}/asr"
-    params = {"encode": "true", "task": "transcribe", "output": "verbose_json"}
+    url = f"{endpoint_url.rstrip('/')}/transcribe"
     headers = {}
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -117,9 +120,9 @@ async def transcribe_track(
         with wav_path.open("rb") as fh:
             resp = await client.post(
                 url,
-                params=params,
                 headers=headers,
-                files={"audio_file": (wav_path.name, fh, "audio/wav")},
+                files={"audio": (wav_path.name, fh, "audio/wav")},
+                data={"speaker": display_name},
             )
 
     if resp.status_code != 200:
@@ -128,21 +131,91 @@ async def transcribe_track(
         )
 
     data = resp.json()
-    raw_segments = data.get("segments", [])
     segments = [
         {
             "start": seg["start"],
             "end": seg["end"],
             "text": seg["text"].strip(),
-            "speaker": display_name,
+            "speaker": seg.get("speaker") or display_name,
         }
-        for seg in raw_segments
+        for seg in data.get("segments", [])
         if seg.get("text", "").strip()
     ]
 
     log.info(
         "Track transcription complete: speaker=%r segments=%d",
         display_name, len(segments),
+    )
+    return segments
+
+
+async def transcribe_session(
+    tracks: list[tuple[Path, str]],
+    endpoint_url: str,
+    api_key: str = "",
+) -> list[dict]:
+    """Transcribe all per-speaker tracks in one request via ``/transcribe/session``.
+
+    *tracks* is a list of ``(wav_path, display_name)`` pairs.  The server
+    receives all WAV files alongside a JSON speaker-names array and returns
+    segments already merged and sorted chronologically.
+
+    Each returned segment dict has ``"start"``, ``"end"``, ``"text"``, and
+    ``"speaker"`` keys.
+
+    Raises RuntimeError on Whisper errors.
+    """
+    import json as _json
+
+    url = f"{endpoint_url.rstrip('/')}/transcribe/session"
+    headers = {}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
+
+    speaker_names = [display_name for _, display_name in tracks]
+    log.info(
+        "Transcribing session via %s: %d speaker(s)", endpoint_url, len(tracks)
+    )
+
+    file_handles = []
+    try:
+        files = []
+        for wav_path, _ in tracks:
+            fh = wav_path.open("rb")
+            file_handles.append(fh)
+            files.append(("audio", (wav_path.name, fh, "audio/wav")))
+
+        async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
+            resp = await client.post(
+                url,
+                headers=headers,
+                files=files,
+                data={"speakers": _json.dumps(speaker_names)},
+            )
+    finally:
+        for fh in file_handles:
+            fh.close()
+
+    if resp.status_code != 200:
+        raise RuntimeError(
+            f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
+        )
+
+    data = resp.json()
+    segments = [
+        {
+            "start": seg["start"],
+            "end": seg["end"],
+            "text": seg["text"].strip(),
+            "speaker": seg.get("speaker", "Unknown"),
+        }
+        for seg in data.get("segments", [])
+        if seg.get("text", "").strip()
+    ]
+
+    log.info(
+        "Session transcription complete: %d segments across %d speaker(s)",
+        len(segments), len(tracks),
     )
     return segments
 

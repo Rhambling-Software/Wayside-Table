@@ -547,8 +547,7 @@ async def admin_test_whisper(
         wf.writeframes(struct.pack("<" + "h" * 16000, *([0] * 16000)))
     buf.seek(0)
 
-    url = f"{whisper.endpoint_url.rstrip('/')}/asr"
-    params = {"encode": "true", "task": "transcribe", "output": "txt"}
+    url = f"{whisper.endpoint_url.rstrip('/')}/transcribe"
     headers = {}
     if whisper.api_key:
         headers["Authorization"] = f"Bearer {whisper.api_key}"
@@ -558,14 +557,16 @@ async def admin_test_whisper(
         async with httpx.AsyncClient(timeout=30.0) as client:
             resp = await client.post(
                 url,
-                params=params,
                 headers=headers,
-                files={"audio_file": ("test.wav", buf, "audio/wav")},
+                files={"audio": ("test.wav", buf, "audio/wav")},
             )
         elapsed_ms = int((time.monotonic() - start) * 1000)
         if resp.status_code != 200:
             return {"ok": False, "error": f"Whisper returned HTTP {resp.status_code}: {resp.text[:200]}"}
-        transcript = resp.text.strip()
+        data = resp.json()
+        transcript = " ".join(
+            s["text"].strip() for s in data.get("segments", []) if s.get("text", "").strip()
+        )
         return {"ok": True, "transcript": transcript, "elapsed_ms": elapsed_ms}
     except httpx.ConnectError:
         return {"ok": False, "error": "Could not reach Whisper — check Endpoint URL"}

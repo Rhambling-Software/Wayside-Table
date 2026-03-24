@@ -645,7 +645,7 @@ def process_audio(
         from app.services.audio_service import (
             merge_attributed_transcript,
             summarise,
-            transcribe_track,
+            transcribe_session,
         )
         from app.services.settings_service import get_llm_config, get_whisper_config
 
@@ -699,17 +699,12 @@ def process_audio(
                     raise RuntimeError(
                         "LLM endpoint not configured. Set it in Admin → Bot Settings."
                     )
-                # Transcribe all tracks in parallel.
-                segment_lists = await asyncio.gather(
-                    *[
-                        transcribe_track(
-                            wav, display_name,
-                            whisper_cfg.endpoint_url, whisper_cfg.api_key,
-                        )
-                        for wav, display_name in tracks
-                    ]
+                # Transcribe all tracks in one request via /transcribe/session.
+                all_segments = await transcribe_session(
+                    tracks,
+                    whisper_cfg.endpoint_url,
+                    whisper_cfg.api_key,
                 )
-                all_segments = [seg for segs in segment_lists for seg in segs]
 
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
