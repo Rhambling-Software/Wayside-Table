@@ -60,11 +60,20 @@ class PerUserPCMSink(voice_recv.AudioSink):
     SAMPLE_RATE = 48_000
     CHANNELS = 2
     SAMPLE_WIDTH = 2  # bytes per sample (s16)
+    SAMPLES_PER_FRAME = 960  # 20 ms at 48 kHz
+
+    # One 20 ms frame of stereo silence — used to replace Discord DTX packets.
+    _SILENCE_FRAME = bytes(SAMPLES_PER_FRAME * CHANNELS * SAMPLE_WIDTH)
+
+    # Discord sends this exact 3-byte payload as a DTX (silence/comfort-noise) packet.
+    _OPUS_DTX = b'\xf8\xff\xfe'
 
     def __init__(self) -> None:
         super().__init__()
         self._buffers: dict[int, io.BytesIO] = {}
         self._decoders: dict[int, discord.opus.Decoder] = {}
+        # per-user counters for diagnostics: [total, errors, silence, first_logged]
+        self._stats: dict[int, list] = {}
 
     # ── AudioSink interface ────────────────────────────────────────────────
 
@@ -82,21 +91,63 @@ class PerUserPCMSink(voice_recv.AudioSink):
         opus_bytes = data.opus
         if not opus_bytes:
             return
-        if user.id not in self._decoders:
-            self._decoders[user.id] = discord.opus.Decoder()
-        if user.id not in self._buffers:
-            self._buffers[user.id] = io.BytesIO()
+
+        uid = user.id
+        if uid not in self._decoders:
+            self._decoders[uid] = discord.opus.Decoder()
+            self._buffers[uid] = io.BytesIO()
+            self._stats[uid] = [0, 0, 0, False]  # total, errors, silence, first_logged
+
+        stats = self._stats[uid]
+        stats[0] += 1  # total
+
+        # Discord DTX silence packet — decode as one 20 ms frame of silence
+        # rather than calling the Opus decoder, which would produce a 120 ms
+        # frame (5760 samples) and stretch the audio timeline.
+        if opus_bytes == self._OPUS_DTX:
+            stats[2] += 1  # silence
+            self._buffers[uid].write(self._SILENCE_FRAME)
+            return
+
+        # Log the first two Opus packets per user so we can verify the bytes
+        # look like valid Opus (TOC byte + expected frame geometry).
+        if not stats[3]:
+            stats[3] = True
+            try:
+                frames = discord.opus.Decoder.packet_get_nb_frames(opus_bytes)
+                spf = discord.opus.Decoder.packet_get_samples_per_frame(opus_bytes)
+            except Exception:
+                frames = spf = -1
+            log.debug(
+                "First Opus packet user=%s len=%d toc=0x%02x frames=%d spf=%d hex=%s",
+                uid, len(opus_bytes), opus_bytes[0], frames, spf,
+                opus_bytes[:16].hex(),
+            )
+
         try:
-            pcm = self._decoders[user.id].decode(opus_bytes, fec=False)
-            self._buffers[user.id].write(pcm)
+            pcm = self._decoders[uid].decode(opus_bytes, fec=False)
+            if stats[0] <= 2:
+                log.debug(
+                    "Decoded PCM user=%s frame=%d len=%d hex=%s",
+                    uid, stats[0], len(pcm), pcm[:16].hex(),
+                )
+            self._buffers[uid].write(pcm)
         except discord.opus.OpusError as exc:
-            log.debug("Skipping corrupted Opus packet from user %s: %s", user.id, exc)
+            stats[1] += 1  # errors
+            log.debug("Skipping corrupted Opus packet from user %s: %s", uid, exc)
 
     def cleanup(self) -> None:
         # Called by the library during stop_listening(). Decoders are released
         # immediately, but _buffers are intentionally preserved here — _process()
         # reads them after stop_listening() returns.  The BytesIO objects are
         # in-memory and will be garbage-collected with the _RecordingSession.
+        for uid, stats in self._stats.items():
+            total, errors, silence, _ = stats
+            buf_bytes = len(self._buffers[uid].getvalue()) if uid in self._buffers else 0
+            log.info(
+                "Audio stats user=%s: total=%d errors=%d silence=%d buf_bytes=%d",
+                uid, total, errors, silence, buf_bytes,
+            )
         self._decoders.clear()
 
     # ── Accessor ───────────────────────────────────────────────────────────
