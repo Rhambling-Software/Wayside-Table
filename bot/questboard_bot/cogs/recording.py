@@ -135,22 +135,26 @@ class PerUserPCMSink(voice_recv.AudioSink):
             self._buffers[uid].write(pcm)
         except discord.opus.OpusError:
             # libopus leaves the decoder in an undefined state after any error,
-            # which causes ALL subsequent packets to also fail (cascade).
-            # Reset immediately so the next packet starts with a clean decoder.
+            # causing ALL subsequent packets to also fail (cascade).  Reset
+            # immediately so the next packet starts with a clean decoder.
             self._decoders[uid] = discord.opus.Decoder()
 
-            # Secondary attempt: strip 4 bytes in case an RTP extension header
-            # residue is sitting at the front of the payload (voice_recv bug for
-            # some packet types in aead_xchacha20_poly1305_rtpsize mode).
+            # Retry with 4, 8, or 12 bytes stripped.  voice_recv's
+            # aead_xchacha20_poly1305_rtpsize decrypt path leaves RTP extension
+            # values (length*4 bytes) at the front of decrypted_data instead of
+            # stripping them. Discord sends length=1 (4 B) and length=2 (8 B)
+            # extensions; we try all three offsets.
             stripped = False
-            if len(opus_bytes) > 4:
+            for strip in (4, 8, 12):
+                if len(opus_bytes) <= strip:
+                    break
                 try:
-                    pcm = self._decoders[uid].decode(opus_bytes[4:], fec=False)
+                    pcm = self._decoders[uid].decode(opus_bytes[strip:], fec=False)
                     self._buffers[uid].write(pcm)
                     stats[4] += 1  # stripped
                     stripped = True
+                    break
                 except discord.opus.OpusError:
-                    # Still bad — reset again so the next packet starts clean.
                     self._decoders[uid] = discord.opus.Decoder()
 
             if not stripped:
