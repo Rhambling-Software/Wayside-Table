@@ -49,10 +49,9 @@ log = logging.getLogger(__name__)
 class PerUserPCMSink(voice_recv.AudioSink):
     """Accumulates 48 kHz stereo s16le PCM per Discord user in memory.
 
-    Requests raw Opus packets (wants_opus=True) so the library's PacketRouter
-    skips its internal libopus decode step.  We decode per-packet ourselves
-    and silently skip any corrupted frames, which prevents a single bad packet
-    from crashing the router thread and killing the entire recording.
+    Requests decoded PCM (wants_opus=False) so the library's PacketDecoder
+    handles Opus decoding, DAVE inner decryption, jitter buffering, FEC, and
+    PLC.  We just accumulate the resulting PCM per user.
 
     Discord voice audio is always 48 kHz, 2-channel, signed 16-bit LE PCM.
     """
@@ -60,26 +59,17 @@ class PerUserPCMSink(voice_recv.AudioSink):
     SAMPLE_RATE = 48_000
     CHANNELS = 2
     SAMPLE_WIDTH = 2  # bytes per sample (s16)
-    SAMPLES_PER_FRAME = 960  # 20 ms at 48 kHz
-
-    # One 20 ms frame of stereo silence — used to replace Discord DTX packets.
-    _SILENCE_FRAME = bytes(SAMPLES_PER_FRAME * CHANNELS * SAMPLE_WIDTH)
-
-    # Discord sends this exact 3-byte payload as a DTX (silence/comfort-noise) packet.
-    _OPUS_DTX = b'\xf8\xff\xfe'
 
     def __init__(self) -> None:
         super().__init__()
         self._buffers: dict[int, io.BytesIO] = {}
-        self._decoders: dict[int, discord.opus.Decoder] = {}
-        # per-user counters for diagnostics: [total, errors, silence, first_logged, stripped]
-        self._stats: dict[int, list] = {}
+        self._frame_counts: dict[int, int] = {}
 
     # ── AudioSink interface ────────────────────────────────────────────────
 
     def wants_opus(self) -> bool:
-        """Receive raw Opus; we decode per-packet to handle corrupted frames."""
-        return True
+        """Request decoded PCM; library handles DAVE decryption and Opus decoding."""
+        return False
 
     def write(
         self,
@@ -88,110 +78,24 @@ class PerUserPCMSink(voice_recv.AudioSink):
     ) -> None:
         if user is None:
             return
-        opus_bytes = data.opus
-        if not opus_bytes:
+        pcm = data.pcm
+        if not pcm:
             return
 
         uid = user.id
-        if uid not in self._decoders:
-            self._decoders[uid] = discord.opus.Decoder()
+        if uid not in self._buffers:
             self._buffers[uid] = io.BytesIO()
-            self._stats[uid] = [0, 0, 0, False, 0]  # total, errors, silence, first_logged, stripped
-
-        stats = self._stats[uid]
-        stats[0] += 1  # total
-        # stats layout: [total, errors, silence, first_logged, stripped]
-
-        # Discord DTX silence packet — decode as one 20 ms frame of silence
-        # rather than calling the Opus decoder, which would produce a 120 ms
-        # frame (5760 samples) and stretch the audio timeline.
-        if opus_bytes == self._OPUS_DTX:
-            stats[2] += 1  # silence
-            self._buffers[uid].write(self._SILENCE_FRAME)
-            return
-
-        # Strip WebRTC one-byte extension header if present.
-        #
-        # Discord's aead_xchacha20_poly1305_rtpsize decryption in voice_recv
-        # strips extensions when packet.extended is correctly detected, but
-        # some Discord clients send a minimal 4-byte RTP extension header
-        # (2-byte profile + 2-byte length=0) with a non-0xBEDE profile ID
-        # that voice_recv does not recognise as an extension.  In that case
-        # packet.extended is False and the 4 bytes end up prepended to the
-        # Opus payload.
-        #
-        # Fast path: known 0xBEDE profile → strip header + data in one shot.
-        if len(opus_bytes) >= 4 and opus_bytes[:2] == b'\xbe\xde':
-            ext_len = int.from_bytes(opus_bytes[2:4], 'big')
-            strip = 4 + ext_len * 4
-            if len(opus_bytes) <= strip:
-                # Extension consumes the entire packet — nothing to decode.
-                stats[1] += 1
-                return
-            opus_bytes = opus_bytes[strip:]
-            stats[4] += 1  # stripped
-
-        # Log the first Opus packet per user so we can verify the bytes
-        # look like valid Opus (TOC byte + expected frame geometry).
-        if not stats[3]:
-            stats[3] = True
-            try:
-                frames = discord.opus.Decoder.packet_get_nb_frames(opus_bytes)
-                spf = discord.opus.Decoder.packet_get_samples_per_frame(opus_bytes)
-            except Exception:
-                frames = spf = -1
-            log.info(
-                "AUDIO_DIAG first_packet user=%s len=%d toc=0x%02x frames=%d spf=%d hex=%s",
-                uid, len(opus_bytes), opus_bytes[0], frames, spf,
-                opus_bytes[:16].hex(),
-            )
-
-        try:
-            pcm = self._decoders[uid].decode(opus_bytes, fec=False)
-            if stats[0] <= 2:
-                log.info(
-                    "AUDIO_DIAG decoded_pcm user=%s frame=%d pcm_len=%d hex=%s",
-                    uid, stats[0], len(pcm), pcm[:16].hex(),
-                )
-            self._buffers[uid].write(pcm)
-        except discord.opus.OpusError:
-            # Reset immediately — decoder state is undefined after an error.
-            self._decoders[uid] = discord.opus.Decoder()
-
-            # Fallback: try stripping a 4-byte non-0xBEDE extension prefix.
-            # Some Discord clients prepend a minimal 4-byte header (profile +
-            # length=0) that voice_recv leaves in place.  Verified empirically:
-            # stripped[4:] yields valid Opus TOC bytes for all observed cases.
-            if len(opus_bytes) > 4:
-                try:
-                    pcm = self._decoders[uid].decode(opus_bytes[4:], fec=False)
-                    self._buffers[uid].write(pcm)
-                    stats[4] += 1  # stripped (counted same slot as 0xBEDE strips)
-                    return  # Recovered — not an error
-                except discord.opus.OpusError:
-                    # Both raw and stripped failed — genuine corruption.
-                    self._decoders[uid] = discord.opus.Decoder()
-
-            stats[1] += 1
-            if stats[1] <= 3:
-                log.info(
-                    "AUDIO_DIAG error_packet user=%s error_count=%d len=%d toc=0x%02x hex=%s",
-                    uid, stats[1], len(opus_bytes),
-                    opus_bytes[0] if opus_bytes else 0,
-                    opus_bytes[:16].hex(),
-                )
+            self._frame_counts[uid] = 0
+        self._buffers[uid].write(pcm)
+        self._frame_counts[uid] += 1
 
     def cleanup(self) -> None:
-        # Called by the library during stop_listening(). Decoders are released
-        # immediately, but _buffers are intentionally preserved here — _process()
-        # reads them after stop_listening() returns.  The BytesIO objects are
-        # in-memory and will be garbage-collected with the _RecordingSession.
+        # Called by the library during stop_listening(). _buffers are intentionally
+        # preserved here — _process() reads them after stop_listening() returns.
         import struct as _struct
-        for uid, stats in self._stats.items():
-            total, errors, silence, _, stripped = stats
+        for uid, frames in self._frame_counts.items():
             buf = self._buffers.get(uid)
             buf_bytes = len(buf.getvalue()) if buf else 0
-            # Check peak amplitude of the first 0.5s (96000 bytes = 48k * 2ch * 2B * 0.5s)
             peak = 0
             if buf and buf_bytes > 0:
                 sample_data = buf.getvalue()[:96000]
@@ -199,10 +103,9 @@ class PerUserPCMSink(voice_recv.AudioSink):
                     shorts = _struct.unpack_from(f"<{len(sample_data)//2}h", sample_data)
                     peak = max(abs(s) for s in shorts)
             log.info(
-                "Audio stats user=%s: total=%d errors=%d silence=%d stripped=%d buf_bytes=%d peak_amplitude=%d",
-                uid, total, errors, silence, stripped, buf_bytes, peak,
+                "Audio stats user=%s: frames=%d buf_bytes=%d peak_amplitude=%d",
+                uid, frames, buf_bytes, peak,
             )
-        self._decoders.clear()
 
     # ── Accessor ───────────────────────────────────────────────────────────
 

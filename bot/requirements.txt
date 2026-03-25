@@ -19,8 +19,10 @@ cffi==1.17.1
     # via pynacl
 discord.py[voice]==2.7.1
     # via requirements.in
-discord-ext-voice-recv==0.5.2a179
-    # via requirements.in
+discord-ext-voice-recv @ git+https://github.com/vocolboy/discord-ext-voice-recv@main
+    # via requirements.in — PR #56 fix for DAVE double-decryption (discord-ext-voice-recv issue #53)
+davey>=0.1.4
+    # via discord-ext-voice-recv — DAVE E2EE inner decryption (required by PR #56)
 frozenlist==1.4.1
     # via aiohttp, aiosignal
 h11==0.14.0
