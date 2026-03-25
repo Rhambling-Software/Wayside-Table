@@ -110,6 +110,29 @@ class PerUserPCMSink(voice_recv.AudioSink):
             self._buffers[uid].write(self._SILENCE_FRAME)
             return
 
+        # Strip WebRTC one-byte extension header if present.
+        #
+        # Discord's aead_xchacha20_poly1305_rtpsize encryption leaves the
+        # WebRTC extension header (magic 0xBEDE + 2-byte length field +
+        # length*4 bytes of extension values) at the front of decrypted_data
+        # for some clients instead of stripping it.  We detect it by the
+        # well-known 0xBEDE magic and strip the exact right number of bytes
+        # so the decoder always sees clean Opus data.
+        #
+        # This must happen BEFORE the first decode attempt — the old fallback
+        # approach (try decoding, then strip 4/8/12 on failure) caused false
+        # successes where extension value bytes were misinterpreted as Opus
+        # TOC bytes, producing garbage PCM.
+        if len(opus_bytes) >= 4 and opus_bytes[:2] == b'\xbe\xde':
+            ext_len = int.from_bytes(opus_bytes[2:4], 'big')
+            strip = 4 + ext_len * 4
+            if len(opus_bytes) <= strip:
+                # Extension consumes the entire packet — nothing to decode.
+                stats[1] += 1
+                return
+            opus_bytes = opus_bytes[strip:]
+            stats[4] += 1  # stripped
+
         # Log the first Opus packet per user so we can verify the bytes
         # look like valid Opus (TOC byte + expected frame geometry).
         if not stats[3]:
@@ -134,38 +157,17 @@ class PerUserPCMSink(voice_recv.AudioSink):
                 )
             self._buffers[uid].write(pcm)
         except discord.opus.OpusError:
-            # libopus leaves the decoder in an undefined state after any error,
-            # causing ALL subsequent packets to also fail (cascade).  Reset
-            # immediately so the next packet starts with a clean decoder.
+            # Genuine corruption — reset the decoder so subsequent frames
+            # are not affected by the undefined post-error state.
             self._decoders[uid] = discord.opus.Decoder()
-
-            # Retry with 4, 8, or 12 bytes stripped.  voice_recv's
-            # aead_xchacha20_poly1305_rtpsize decrypt path leaves RTP extension
-            # values (length*4 bytes) at the front of decrypted_data instead of
-            # stripping them. Discord sends length=1 (4 B) and length=2 (8 B)
-            # extensions; we try all three offsets.
-            stripped = False
-            for strip in (4, 8, 12):
-                if len(opus_bytes) <= strip:
-                    break
-                try:
-                    pcm = self._decoders[uid].decode(opus_bytes[strip:], fec=False)
-                    self._buffers[uid].write(pcm)
-                    stats[4] += 1  # stripped
-                    stripped = True
-                    break
-                except discord.opus.OpusError:
-                    self._decoders[uid] = discord.opus.Decoder()
-
-            if not stripped:
-                stats[1] += 1  # errors
-                if stats[1] <= 3:
-                    log.info(
-                        "AUDIO_DIAG error_packet user=%s error_count=%d len=%d toc=0x%02x hex=%s",
-                        uid, stats[1], len(opus_bytes),
-                        opus_bytes[0] if opus_bytes else 0,
-                        opus_bytes[:16].hex(),
-                    )
+            stats[1] += 1
+            if stats[1] <= 3:
+                log.info(
+                    "AUDIO_DIAG error_packet user=%s error_count=%d len=%d toc=0x%02x hex=%s",
+                    uid, stats[1], len(opus_bytes),
+                    opus_bytes[0] if opus_bytes else 0,
+                    opus_bytes[:16].hex(),
+                )
 
     def cleanup(self) -> None:
         # Called by the library during stop_listening(). Decoders are released
