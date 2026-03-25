@@ -60,16 +60,23 @@ class PerUserPCMSink(voice_recv.AudioSink):
     CHANNELS = 2
     SAMPLE_WIDTH = 2  # bytes per sample (s16)
 
+    # Discord sends this exact 3-byte payload as a DTX (silence/comfort-noise) packet.
+    _OPUS_DTX = b'\xf8\xff\xfe'
+    # One 20 ms frame of silence (960 samples × 2 ch × 2 bytes).
+    _SILENCE_FRAME = bytes(960 * 2 * 2)
+
     def __init__(self) -> None:
         super().__init__()
         self._buffers: dict[int, io.BytesIO] = {}
-        self._frame_counts: dict[int, int] = {}
+        self._decoders: dict[int, discord.opus.Decoder] = {}
+        # [total, errors, first_logged]
+        self._stats: dict[int, list] = {}
 
     # ── AudioSink interface ────────────────────────────────────────────────
 
     def wants_opus(self) -> bool:
-        """Request decoded PCM; library handles DAVE decryption and Opus decoding."""
-        return False
+        """Receive raw Opus bytes; we decode ourselves to skip jitter-buffer PLC frames."""
+        return True
 
     def write(
         self,
@@ -78,22 +85,58 @@ class PerUserPCMSink(voice_recv.AudioSink):
     ) -> None:
         if user is None:
             return
-        pcm = data.pcm
-        if not pcm:
+        opus_bytes = data.opus
+        if not opus_bytes:
+            # FakePackets (jitter-buffer PLC) have no decrypted_data — skip them.
             return
 
         uid = user.id
-        if uid not in self._buffers:
+        if uid not in self._decoders:
+            self._decoders[uid] = discord.opus.Decoder()
             self._buffers[uid] = io.BytesIO()
-            self._frame_counts[uid] = 0
-        self._buffers[uid].write(pcm)
-        self._frame_counts[uid] += 1
+            self._stats[uid] = [0, 0, False]  # total, errors, first_logged
+
+        stats = self._stats[uid]
+        stats[0] += 1
+
+        # DTX silence packet — write one 20 ms silence frame to keep timeline.
+        if opus_bytes == self._OPUS_DTX:
+            self._buffers[uid].write(self._SILENCE_FRAME)
+            return
+
+        # Log the first packet to verify Opus TOC bytes.
+        if not stats[2]:
+            stats[2] = True
+            try:
+                frames = discord.opus.Decoder.packet_get_nb_frames(opus_bytes)
+                spf = discord.opus.Decoder.packet_get_samples_per_frame(opus_bytes)
+            except Exception:
+                frames = spf = -1
+            log.info(
+                "AUDIO_DIAG first_packet user=%s len=%d toc=0x%02x frames=%d spf=%d hex=%s",
+                uid, len(opus_bytes), opus_bytes[0], frames, spf,
+                opus_bytes[:16].hex(),
+            )
+
+        try:
+            pcm = self._decoders[uid].decode(opus_bytes, fec=False)
+            self._buffers[uid].write(pcm)
+        except discord.opus.OpusError:
+            self._decoders[uid] = discord.opus.Decoder()
+            stats[1] += 1
+            if stats[1] <= 3:
+                log.info(
+                    "AUDIO_DIAG error_packet user=%s error_count=%d len=%d toc=0x%02x hex=%s",
+                    uid, stats[1], len(opus_bytes),
+                    opus_bytes[0] if opus_bytes else 0,
+                    opus_bytes[:16].hex(),
+                )
 
     def cleanup(self) -> None:
-        # Called by the library during stop_listening(). _buffers are intentionally
-        # preserved here — _process() reads them after stop_listening() returns.
+        # _buffers are preserved here — _process() reads them after stop_listening().
         import struct as _struct
-        for uid, frames in self._frame_counts.items():
+        for uid, stats in self._stats.items():
+            total, errors, _ = stats
             buf = self._buffers.get(uid)
             buf_bytes = len(buf.getvalue()) if buf else 0
             peak = 0
@@ -103,9 +146,10 @@ class PerUserPCMSink(voice_recv.AudioSink):
                     shorts = _struct.unpack_from(f"<{len(sample_data)//2}h", sample_data)
                     peak = max(abs(s) for s in shorts)
             log.info(
-                "Audio stats user=%s: frames=%d buf_bytes=%d peak_amplitude=%d",
-                uid, frames, buf_bytes, peak,
+                "Audio stats user=%s: total=%d errors=%d buf_bytes=%d peak_amplitude=%d",
+                uid, total, errors, buf_bytes, peak,
             )
+        self._decoders.clear()
 
     # ── Accessor ───────────────────────────────────────────────────────────
 
