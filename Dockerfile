@@ -95,9 +95,9 @@ FROM python:3.12-slim AS bot-base
 
 RUN groupadd -r botuser && useradd -r -g botuser botuser
 
-# FFmpeg required for audio mixing (WAV → MP3).
+# FFmpeg required for audio mixing (WAV → MP3). git required for pip git+ deps.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg \
+    && apt-get install -y --no-install-recommends ffmpeg git \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
