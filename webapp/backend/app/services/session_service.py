@@ -10,6 +10,7 @@ from sqlalchemy.orm import selectinload
 from app.config import settings
 from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session_attendance import SessionAttendance
 from app.models.timeslot import TimeSlot
 from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
 from app.models.user import User
@@ -165,6 +166,7 @@ async def create_session(
         scheduling_mode=data.scheduling_mode,
         status=SessionStatus.confirmed if is_direct else SessionStatus.proposed,
         confirmed_time=data.proposed_times[0] if is_direct else None,
+        end_time=data.end_time,
         created_by=creator.id,
     )
     db.add(session)
@@ -273,6 +275,7 @@ async def build_session_response(
         scheduling_mode=session.scheduling_mode,
         status=session.status,
         confirmed_time=session.confirmed_time,
+        end_time=session.end_time,
         session_notes=session.session_notes,
         created_by=session.created_by,
         created_at=session.created_at,
@@ -381,6 +384,55 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
                 campaign.notification_channel_id or "",
                 bot_url,
                 bot_key,
+            )
+    await db.commit()
+    return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
+
+
+async def complete_session(
+    db: AsyncSession,
+    session: Session,
+) -> Session:
+    """Mark a confirmed or in_progress session as completed (GM-initiated).
+
+    Also fires the session_completed notification to the bot if applicable.
+    """
+    if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
+        raise ValueError(
+            f"Cannot complete a session with status '{session.status.value}'"
+        )
+    session.status = SessionStatus.completed
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign and campaign.guild_id:
+        bot_url = await settings_service.get_bot_url(db)
+        if bot_url:
+            bot_key = await settings_service.get_bot_api_key(db) or ""
+            from app.tasks.reminder_tasks import send_session_completed
+
+            att_rows = (await db.execute(
+                select(SessionAttendance, User)
+                .join(User, User.id == SessionAttendance.user_id)
+                .where(SessionAttendance.session_id == session.id)
+            )).all()
+            attended_names = [
+                (u.display_name_override or u.display_name)
+                for sa_row, u in att_rows if sa_row.attended
+            ]
+            absent_names = [
+                (u.display_name_override or u.display_name)
+                for sa_row, u in att_rows if not sa_row.attended
+            ]
+            send_session_completed.delay(
+                session_id=str(session.id),
+                campaign_id=str(campaign.id),
+                campaign_name=campaign.name,
+                session_title=session.title or "",
+                guild_id=campaign.guild_id,
+                notification_channel_id=campaign.notification_channel_id or "",
+                bot_url=bot_url,
+                bot_key=bot_key,
+                attended=attended_names,
+                absent=absent_names,
             )
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]

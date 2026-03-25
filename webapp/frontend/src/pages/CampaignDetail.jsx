@@ -35,7 +35,7 @@ import {
   updateMember,
   updateMilestone,
 } from "../api/campaigns.js";
-import { createSession, fetchMyNotes, fetchSessions, upsertMyNote } from "../api/sessions.js";
+import { completeSession, createSession, fetchMyNotes, fetchSessions, upsertMyNote } from "../api/sessions.js";
 import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 
@@ -49,10 +49,11 @@ const COMMON_TIMEZONES = [
 ];
 
 const STATUS_CLASSES = {
-  proposed:  "bg-blue-900/50 text-blue-300",
-  confirmed: "bg-green-900/50 text-green-300",
-  completed: "bg-gray-800 text-gray-400",
-  cancelled: "bg-red-900/40 text-red-400",
+  proposed:    "bg-blue-900/50 text-blue-300",
+  confirmed:   "bg-green-900/50 text-green-300",
+  in_progress: "bg-amber-900/50 text-amber-300",
+  completed:   "bg-gray-800 text-gray-400",
+  cancelled:   "bg-red-900/40 text-red-400",
 };
 
 const MODE_LABELS = {
@@ -531,6 +532,16 @@ export default function CampaignDetail() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
+  const handleEndSession = async (sessionId) => {
+    if (!confirm("Mark this session as completed?")) return;
+    try {
+      const updated = await completeSession(sessionId);
+      setSessions((prev) => prev.map((s) => s.id === updated.id ? updated : s));
+    } catch (e) {
+      setActionError(e.message);
+    }
+  };
+
   const handleOpenMergeNotes = async (cancelledSession) => {
     setMergeSource(cancelledSession);
     setMergeTargetId("");
@@ -708,7 +719,7 @@ export default function CampaignDetail() {
   }
 
   // ── Derived ────────────────────────────────────────────────────────────────
-  const upcomingSessions  = sessions.filter((s) => s.status === "proposed" || s.status === "confirmed");
+  const upcomingSessions  = sessions.filter((s) => s.status === "proposed" || s.status === "confirmed" || s.status === "in_progress");
   const completedSessions = sessions.filter((s) => s.status === "completed");
   const cancelledSessions = sessions.filter((s) => s.status === "cancelled");
   const filteredLore = loreTypeFilter === "all"
@@ -1280,9 +1291,18 @@ export default function CampaignDetail() {
                               )}
                             </div>
                             <span className={`ml-3 shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_CLASSES[s.status] ?? "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"}`}>
-                              {s.status}
+                              {s.status === "in_progress" ? "In Progress" : s.status}
                             </span>
                           </Link>
+                          {sessionTab === "upcoming" && isGm && s.status === "in_progress" && (
+                            <button
+                              onClick={() => handleEndSession(s.id)}
+                              title="Mark this session as completed"
+                              className="rounded-lg border border-amber-700 px-2.5 py-1.5 text-xs text-amber-400 hover:bg-amber-900/40 transition shrink-0"
+                            >
+                              End session
+                            </button>
+                          )}
                           {sessionTab === "cancelled" && isGm && (
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button

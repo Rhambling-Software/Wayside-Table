@@ -29,6 +29,7 @@ class SessionCreate(BaseModel):
     scheduling_mode: SchedulingMode
     # vote: 2–5 times  |  direct/tentative: exactly 1 time
     proposed_times: list[datetime]
+    end_time: datetime | None = None
 
     @model_validator(mode="after")
     def validate_proposed_times(self) -> "SessionCreate":
@@ -48,6 +49,7 @@ class SessionUpdate(BaseModel):
     title: str | None = None
     description: str | None = None
     session_notes: str | None = None  # GM adds post-session notes
+    end_time: datetime | None = None
     # For editing proposed times on a non-confirmed session (vote mode)
     proposed_times: list[datetime] | None = None
     # For rescheduling a confirmed session to a new time
@@ -69,6 +71,7 @@ class SessionListItem(BaseModel):
     scheduling_mode: SchedulingMode
     status: SessionStatus
     confirmed_time: datetime | None
+    end_time: datetime | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -90,6 +93,7 @@ class SessionResponse(BaseModel):
     scheduling_mode: SchedulingMode
     status: SessionStatus
     confirmed_time: datetime | None
+    end_time: datetime | None = None
     session_notes: str | None
     created_by: uuid.UUID
     created_at: datetime

@@ -139,6 +139,20 @@ async def confirm_session(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
+
+@router.post("/sessions/{session_id}/complete", response_model=SessionResponse)
+async def complete_session(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Mark a confirmed or in-progress session as completed (GM only)."""
+    try:
+        return await session_service.complete_session(db, session)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
 # ── Per-user session notes ─────────────────────────────────────────────────────
 
 @router.get("/sessions/{session_id}/my-notes", response_model=list[SessionNoteResponse])

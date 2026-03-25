@@ -478,11 +478,14 @@ def send_session_completed(
     name="app.tasks.reminder_tasks.auto_complete_sessions",
 )
 def auto_complete_sessions() -> None:
-    """Transition confirmed sessions to 'completed' once their time has passed.
+    """Advance session statuses based on the current time.
 
-    Runs on a schedule (every 5 minutes via Celery Beat).  Finds all sessions
-    with status=confirmed whose confirmed_time is in the past and marks them
-    completed so the GM no longer needs to do it manually.
+    Runs on a schedule (every 5 minutes via Celery Beat).
+
+    Transitions:
+    - confirmed  → in_progress  when confirmed_time has passed
+    - in_progress → completed   when end_time has passed, OR when
+                                confirmed_time + 8 h has passed (safety fallback)
     """
     import asyncio
 
@@ -490,9 +493,9 @@ def auto_complete_sessions() -> None:
 
 
 async def _auto_complete_sessions_async() -> None:
-    from datetime import datetime, timezone
+    from datetime import datetime, timedelta, timezone
 
-    from sqlalchemy import select
+    from sqlalchemy import or_, select
 
     from app.database import task_session
     from app.models.campaign import Campaign
@@ -503,29 +506,45 @@ async def _auto_complete_sessions_async() -> None:
 
     now = datetime.now(timezone.utc)
     async with task_session() as db:
-        result = await db.execute(
+        bot_url = await get_bot_url(db)
+        bot_key = await get_bot_api_key(db) or ""
+
+        # ── confirmed → in_progress ────────────────────────────────────────────
+        starting = (await db.execute(
             select(Session).where(
                 Session.status == SessionStatus.confirmed,
                 Session.confirmed_time < now,
             )
-        )
-        sessions = result.scalars().all()
-        if not sessions:
-            return
+        )).scalars().all()
 
-        bot_url = await get_bot_url(db)
-        bot_key = await get_bot_api_key(db) or ""
+        for session in starting:
+            session.status = SessionStatus.in_progress
 
-        for session in sessions:
+        # ── in_progress → completed ────────────────────────────────────────────
+        # A session completes when its explicit end_time has passed, or when 8 h
+        # have elapsed since the confirmed start time (safety fallback).
+        finishing = (await db.execute(
+            select(Session).where(
+                Session.status == SessionStatus.in_progress,
+                or_(
+                    Session.end_time < now,
+                    Session.confirmed_time < now - timedelta(hours=8),
+                ),
+            )
+        )).scalars().all()
+
+        for session in finishing:
             session.status = SessionStatus.completed
+
+        if not starting and not finishing:
+            return
 
         await db.commit()
 
-        # Notify the bot for each completed session (if bot-connected)
-        for session in sessions:
+        # Notify the bot for each newly completed session (if bot-connected)
+        for session in finishing:
             campaign = await db.get(Campaign, session.campaign_id)
             if campaign and campaign.guild_id and bot_url:
-                # Build attended / absent name lists from session_attendance records.
                 att_rows = (await db.execute(
                     select(SessionAttendance, User)
                     .join(User, User.id == SessionAttendance.user_id)

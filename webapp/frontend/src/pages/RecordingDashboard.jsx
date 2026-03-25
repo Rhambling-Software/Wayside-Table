@@ -13,9 +13,12 @@ import { Link, useParams } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
 import {
   approveAudio,
+  completeSession,
+  fetchAttendance,
   fetchRecordingLive,
   fetchSession,
   retryAudio,
+  setAttendance,
   startRecording,
   stopRecording,
 } from "../api/sessions.js";
@@ -46,13 +49,16 @@ export default function RecordingDashboard() {
   const [pageError, setPageError]     = useState(null);
   const [actionBusy, setActionBusy]   = useState(null); // "approve" | "retry" | "start" | "stop"
   const [actionError, setActionError] = useState(null);
+  const [endSessionOnStop, setEndSessionOnStop] = useState(false);
+  const [attendance, setAttendanceList] = useState([]);
+  const [attendanceBusy, setAttendanceBusy] = useState(null); // user_id being toggled
 
   const pollRef = useRef(null);
 
-  // Load session once on mount
+  // Load session and attendance once on mount
   useEffect(() => {
-    fetchSession(id)
-      .then(setSession)
+    Promise.all([fetchSession(id), fetchAttendance(id).catch(() => [])])
+      .then(([s, att]) => { setSession(s); setAttendanceList(att ?? []); })
       .catch((e) => setPageError(e.message))
       .finally(() => setLoading(false));
   }, [id]);
@@ -88,6 +94,10 @@ export default function RecordingDashboard() {
     setActionError(null);
     try {
       await stopRecording(id);
+      if (endSessionOnStop) {
+        const updated = await completeSession(id);
+        setSession(updated);
+      }
     } catch (e) {
       setActionError(e.message);
     } finally {
@@ -119,6 +129,20 @@ export default function RecordingDashboard() {
       setActionError(e.message);
     } finally {
       setActionBusy(null);
+    }
+  };
+
+  const handleToggleAttendance = async (userId, currentAttended) => {
+    setAttendanceBusy(userId);
+    try {
+      const updated = await setAttendance(id, userId, !currentAttended);
+      setAttendanceList((prev) =>
+        prev.map((a) => (a.user_id === userId ? { ...a, attended: updated.attended } : a))
+      );
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setAttendanceBusy(null);
     }
   };
 
@@ -234,25 +258,38 @@ export default function RecordingDashboard() {
             </p>
           )}
 
-          <div className="flex gap-2 flex-wrap">
-            {!isLive && (
-              <button
-                onClick={handleStart}
-                disabled={!!actionBusy}
-                className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium hover:bg-red-600 disabled:opacity-50 transition"
-              >
-                {actionBusy === "start" ? "Starting…" : "▶ Start Recording"}
-              </button>
-            )}
+          <div className="space-y-2">
             {isLive && (
-              <button
-                onClick={handleStop}
-                disabled={!!actionBusy}
-                className="rounded-lg bg-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-600 disabled:opacity-50 transition"
-              >
-                {actionBusy === "stop" ? "Stopping…" : "⏹ Stop Recording"}
-              </button>
+              <label className="flex items-center gap-2 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={endSessionOnStop}
+                  onChange={(e) => setEndSessionOnStop(e.target.checked)}
+                  className="rounded border-gray-600 bg-gray-800 text-amber-500 focus:ring-amber-500"
+                />
+                <span className="text-xs text-gray-400">End session when stopping recording</span>
+              </label>
             )}
+            <div className="flex gap-2 flex-wrap">
+              {!isLive && (
+                <button
+                  onClick={handleStart}
+                  disabled={!!actionBusy}
+                  className="rounded-lg bg-red-700 px-3 py-1.5 text-xs font-medium hover:bg-red-600 disabled:opacity-50 transition"
+                >
+                  {actionBusy === "start" ? "Starting…" : "▶ Start Recording"}
+                </button>
+              )}
+              {isLive && (
+                <button
+                  onClick={handleStop}
+                  disabled={!!actionBusy}
+                  className="rounded-lg bg-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-600 disabled:opacity-50 transition"
+                >
+                  {actionBusy === "stop" ? "Stopping…" : "⏹ Stop Recording"}
+                </button>
+              )}
+            </div>
           </div>
 
           {!isLive && !audioStatus && (
@@ -261,6 +298,36 @@ export default function RecordingDashboard() {
             </p>
           )}
         </section>
+
+        {/* ── Attendance roster ─────────────────────────────────────── */}
+        {attendance.length > 0 && (
+          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-3">
+            <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">
+              Attendance
+              <span className="ml-2 text-xs text-gray-500 dark:text-gray-600 font-normal">
+                {attendance.filter((a) => a.attended).length}/{attendance.length} confirmed
+              </span>
+            </h3>
+            <ul className="space-y-2">
+              {attendance.map((a) => (
+                <li key={a.user_id} className="flex items-center justify-between">
+                  <span className="text-sm text-gray-700 dark:text-gray-300">{a.display_name}</span>
+                  <button
+                    onClick={() => handleToggleAttendance(a.user_id, a.attended)}
+                    disabled={attendanceBusy === a.user_id}
+                    className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                      a.attended
+                        ? "bg-green-900/50 text-green-300 hover:bg-green-900"
+                        : "bg-gray-200 dark:bg-gray-800 text-gray-500 hover:bg-gray-700 hover:text-gray-300"
+                    }`}
+                  >
+                    {attendanceBusy === a.user_id ? "…" : a.attended ? "✓ Here" : "Absent"}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {/* ── Processing status panel ───────────────────────────────── */}
         {(audioStatus || session.summary || session.transcript) && (

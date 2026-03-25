@@ -810,8 +810,8 @@ export default function SessionDetail() {
           );
         })()}
 
-        {/* Attendance — completed sessions, GM view */}
-        {session.status === "completed" && isGm && (
+        {/* Attendance — confirmed / in-progress / completed sessions, GM view */}
+        {["confirmed", "in_progress", "completed"].includes(session.status) && isGm && (
           <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
             <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">Attendance</h3>
             {attendance.length === 0 ? (

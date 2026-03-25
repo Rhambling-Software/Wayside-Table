@@ -45,10 +45,11 @@ class SchedulingMode(str, enum.Enum):
 class SessionStatus(str, enum.Enum):
     """Current lifecycle state of a session."""
 
-    proposed = "proposed"     # Created but not yet confirmed
-    confirmed = "confirmed"   # Time is locked in; reminders are scheduled
-    completed = "completed"   # Session has taken place
-    cancelled = "cancelled"   # Session will not happen
+    proposed = "proposed"       # Created but not yet confirmed
+    confirmed = "confirmed"     # Time is locked in; reminders are scheduled
+    in_progress = "in_progress" # Session has started; not yet wrapped up
+    completed = "completed"     # Session has taken place
+    cancelled = "cancelled"     # Session will not happen
 
 
 class Session(Base):
@@ -76,6 +77,9 @@ class Session(Base):
         server_default=text("'proposed'"),
     )
     confirmed_time: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    end_time: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
     session_notes: Mapped[str | None] = mapped_column(Text, nullable=True)

@@ -56,6 +56,9 @@ export const confirmSession = (sessionId, timeSlotId = null) =>
     body: JSON.stringify({ time_slot_id: timeSlotId }),
   });
 
+export const completeSession = (sessionId) =>
+  request(`/api/sessions/${sessionId}/complete`, { method: "POST" });
+
 // ── Time slots ────────────────────────────────────────────────────────────────
 
 export const addTimeslot = (sessionId, proposedTime) =>
