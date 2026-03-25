@@ -202,6 +202,7 @@ async def transcribe_session(
         )
 
     data = resp.json()
+    log.info("WhisperX raw response keys=%s body_preview=%s", list(data.keys()) if isinstance(data, dict) else type(data).__name__, str(data)[:500])
     segments = [
         {
             "start": seg["start"],

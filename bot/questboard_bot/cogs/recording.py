@@ -172,12 +172,21 @@ class PerUserPCMSink(voice_recv.AudioSink):
         # immediately, but _buffers are intentionally preserved here — _process()
         # reads them after stop_listening() returns.  The BytesIO objects are
         # in-memory and will be garbage-collected with the _RecordingSession.
+        import struct as _struct
         for uid, stats in self._stats.items():
             total, errors, silence, _, stripped = stats
-            buf_bytes = len(self._buffers[uid].getvalue()) if uid in self._buffers else 0
+            buf = self._buffers.get(uid)
+            buf_bytes = len(buf.getvalue()) if buf else 0
+            # Check peak amplitude of the first 0.5s (96000 bytes = 48k * 2ch * 2B * 0.5s)
+            peak = 0
+            if buf and buf_bytes > 0:
+                sample_data = buf.getvalue()[:96000]
+                if len(sample_data) >= 2:
+                    shorts = _struct.unpack_from(f"<{len(sample_data)//2}h", sample_data)
+                    peak = max(abs(s) for s in shorts)
             log.info(
-                "Audio stats user=%s: total=%d errors=%d silence=%d stripped=%d buf_bytes=%d",
-                uid, total, errors, silence, stripped, buf_bytes,
+                "Audio stats user=%s: total=%d errors=%d silence=%d stripped=%d buf_bytes=%d peak_amplitude=%d",
+                uid, total, errors, silence, stripped, buf_bytes, peak,
             )
         self._decoders.clear()
 
@@ -556,9 +565,9 @@ class RecordingCog(commands.Cog, name="Recording"):
                 except (ValueError, TypeError):
                     display_name = user_id_str
                 speakers[user_id_str] = display_name
-                log.debug(
-                    "Converted audio for user %s (%s bytes)",
-                    user_id_str, out_wav.stat().st_size,
+                log.info(
+                    "Converted audio: user=%s pcm_bytes=%d wav_bytes=%d",
+                    user_id_str, len(pcm_bytes), out_wav.stat().st_size,
                 )
 
             # ── Write speakers.json for backend attribution ───────────────────
