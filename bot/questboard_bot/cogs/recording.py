@@ -112,17 +112,15 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
         # Strip WebRTC one-byte extension header if present.
         #
-        # Discord's aead_xchacha20_poly1305_rtpsize encryption leaves the
-        # WebRTC extension header (magic 0xBEDE + 2-byte length field +
-        # length*4 bytes of extension values) at the front of decrypted_data
-        # for some clients instead of stripping it.  We detect it by the
-        # well-known 0xBEDE magic and strip the exact right number of bytes
-        # so the decoder always sees clean Opus data.
+        # Discord's aead_xchacha20_poly1305_rtpsize decryption in voice_recv
+        # strips extensions when packet.extended is correctly detected, but
+        # some Discord clients send a minimal 4-byte RTP extension header
+        # (2-byte profile + 2-byte length=0) with a non-0xBEDE profile ID
+        # that voice_recv does not recognise as an extension.  In that case
+        # packet.extended is False and the 4 bytes end up prepended to the
+        # Opus payload.
         #
-        # This must happen BEFORE the first decode attempt — the old fallback
-        # approach (try decoding, then strip 4/8/12 on failure) caused false
-        # successes where extension value bytes were misinterpreted as Opus
-        # TOC bytes, producing garbage PCM.
+        # Fast path: known 0xBEDE profile → strip header + data in one shot.
         if len(opus_bytes) >= 4 and opus_bytes[:2] == b'\xbe\xde':
             ext_len = int.from_bytes(opus_bytes[2:4], 'big')
             strip = 4 + ext_len * 4
@@ -157,9 +155,23 @@ class PerUserPCMSink(voice_recv.AudioSink):
                 )
             self._buffers[uid].write(pcm)
         except discord.opus.OpusError:
-            # Genuine corruption — reset the decoder so subsequent frames
-            # are not affected by the undefined post-error state.
+            # Reset immediately — decoder state is undefined after an error.
             self._decoders[uid] = discord.opus.Decoder()
+
+            # Fallback: try stripping a 4-byte non-0xBEDE extension prefix.
+            # Some Discord clients prepend a minimal 4-byte header (profile +
+            # length=0) that voice_recv leaves in place.  Verified empirically:
+            # stripped[4:] yields valid Opus TOC bytes for all observed cases.
+            if len(opus_bytes) > 4:
+                try:
+                    pcm = self._decoders[uid].decode(opus_bytes[4:], fec=False)
+                    self._buffers[uid].write(pcm)
+                    stats[4] += 1  # stripped (counted same slot as 0xBEDE strips)
+                    return  # Recovered — not an error
+                except discord.opus.OpusError:
+                    # Both raw and stripped failed — genuine corruption.
+                    self._decoders[uid] = discord.opus.Decoder()
+
             stats[1] += 1
             if stats[1] <= 3:
                 log.info(
