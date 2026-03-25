@@ -97,6 +97,10 @@ class JoinRequest(BaseModel):
     invite_code: str
 
 
+class AddMemberRequest(BaseModel):
+    user_id: uuid.UUID
+
+
 # ── Output schemas ────────────────────────────────────────────────────────────
 
 class CampaignSummary(BaseModel):

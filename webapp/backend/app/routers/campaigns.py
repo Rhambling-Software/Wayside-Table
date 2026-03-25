@@ -25,6 +25,7 @@ from app.schemas.campaign import (
     CampaignCreate,
     CampaignResponse,
     CampaignSummary,
+    AddMemberRequest,
     CampaignUpdate,
     JoinRequest,
     MemberResponse,
@@ -231,6 +232,40 @@ async def leave_campaign(
         await campaign_service.leave_campaign(db, campaign_id, current_user.id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.get("/{campaign_id}/members/search", response_model=list[dict])
+async def search_non_members(
+    campaign_id: uuid.UUID,
+    q: str = Query(default="", min_length=1),
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Search for users not yet in this campaign (GM only). Used by the add-member UI."""
+    users = await campaign_service.search_non_members(db, campaign_id, q)
+    return [
+        {"user_id": str(u.id), "display_name": u.effective_display_name, "avatar_url": u.avatar_url}
+        for u in users
+    ]
+
+
+@router.post("/{campaign_id}/members", response_model=MemberResponse, status_code=201)
+async def add_member(
+    campaign_id: uuid.UUID,
+    body: AddMemberRequest,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> MemberResponse:
+    """Add a user directly to this campaign as a player (GM only)."""
+    try:
+        await campaign_service.add_member(db, campaign_id, body.user_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    members = await campaign_service.list_members(db, campaign_id)
+    for m in members:
+        if m.user_id == body.user_id:
+            return m
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found after add")
 
 
 @router.get("/{campaign_id}/members", response_model=list[MemberResponse])

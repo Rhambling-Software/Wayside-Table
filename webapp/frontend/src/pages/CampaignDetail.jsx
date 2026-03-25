@@ -11,6 +11,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
+  addMember,
+  searchNonMembers,
   approveLoreEntry,
   createMilestone,
   createLoreEntry,
@@ -151,6 +153,10 @@ export default function CampaignDetail() {
   // ── Core data ──────────────────────────────────────────────────────────────
   const [campaign, setCampaign]   = useState(null);
   const [members, setMembers]     = useState([]);
+  const [showAddMember, setShowAddMember] = useState(false);
+  const [addMemberQuery, setAddMemberQuery] = useState("");
+  const [addMemberResults, setAddMemberResults] = useState([]);
+  const [addMemberLoading, setAddMemberLoading] = useState(false);
   const [sessions, setSessions]   = useState([]);
   const [milestones, setMilestones] = useState([]);
   const [notes, setNotes]         = useState([]);
@@ -377,6 +383,32 @@ export default function CampaignDetail() {
     try {
       await removeMember(id, memberId);
       setMembers((prev) => prev.filter((m) => m.user_id !== memberId));
+    } catch (e) {
+      setActionError(e.message);
+    }
+  };
+
+  const handleAddMemberSearch = async (q) => {
+    setAddMemberQuery(q);
+    if (!q.trim()) { setAddMemberResults([]); return; }
+    setAddMemberLoading(true);
+    try {
+      const results = await searchNonMembers(id, q);
+      setAddMemberResults(results);
+    } catch {
+      setAddMemberResults([]);
+    } finally {
+      setAddMemberLoading(false);
+    }
+  };
+
+  const handleAddMember = async (userId, displayName) => {
+    try {
+      const newMember = await addMember(id, userId);
+      setMembers((prev) => [...prev, newMember]);
+      setShowAddMember(false);
+      setAddMemberQuery("");
+      setAddMemberResults([]);
     } catch (e) {
       setActionError(e.message);
     }
@@ -796,15 +828,67 @@ export default function CampaignDetail() {
                       <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
                         Members ({members.length})
                       </p>
-                      {!isGm && (
-                        <button
-                          onClick={handleLeaveCampaign}
-                          className="text-xs text-red-500 hover:text-red-400 transition"
-                        >
-                          Leave
-                        </button>
-                      )}
+                      <div className="flex items-center gap-2">
+                        {isGm && (
+                          <button
+                            onClick={() => { setShowAddMember((v) => !v); setAddMemberQuery(""); setAddMemberResults([]); }}
+                            className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                          >
+                            + Add
+                          </button>
+                        )}
+                        {!isGm && (
+                          <button
+                            onClick={handleLeaveCampaign}
+                            className="text-xs text-red-500 hover:text-red-400 transition"
+                          >
+                            Leave
+                          </button>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Add member search (GM only) */}
+                    {isGm && showAddMember && (
+                      <div className="mb-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          placeholder="Search by name…"
+                          value={addMemberQuery}
+                          onChange={(e) => handleAddMemberSearch(e.target.value)}
+                          className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                        />
+                        {addMemberLoading && (
+                          <p className="mt-1 text-xs text-gray-500">Searching…</p>
+                        )}
+                        {addMemberResults.length > 0 && (
+                          <ul className="mt-1 rounded border border-gray-200 dark:border-gray-700 divide-y divide-gray-100 dark:divide-gray-800">
+                            {addMemberResults.map((u) => (
+                              <li key={u.user_id}>
+                                <button
+                                  onClick={() => handleAddMember(u.user_id, u.display_name)}
+                                  className="w-full flex items-center gap-2 px-2 py-1.5 text-sm hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition text-left"
+                                >
+                                  {u.avatar_url ? (
+                                    <img src={u.avatar_url} alt="" className="h-5 w-5 rounded-full object-cover shrink-0" />
+                                  ) : (
+                                    <div className="h-5 w-5 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-xs shrink-0">
+                                      {u.display_name[0]?.toUpperCase()}
+                                    </div>
+                                  )}
+                                  {u.display_name}
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {!addMemberLoading && addMemberQuery.trim() && addMemberResults.length === 0 && (
+                          <p className="mt-1 text-xs text-gray-500">No users found.</p>
+                        )}
+                      </div>
+                    )}
+
                     <ul className="space-y-1">
                       {members.map((m) => (
                         <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">

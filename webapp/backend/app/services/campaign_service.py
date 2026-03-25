@@ -144,6 +144,59 @@ async def regenerate_invite_code(
     return campaign
 
 
+async def add_member(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> None:
+    """Add a user to a campaign as a player (GM-initiated).  Raises ValueError for invalid states."""
+    existing = await db.execute(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == user_id,
+        )
+    )
+    if existing.scalar_one_or_none() is not None:
+        raise ValueError("User is already a member of this campaign")
+
+    db.add(CampaignMember(
+        campaign_id=campaign_id,
+        user_id=user_id,
+        role=MemberRole.player,
+    ))
+    await db.commit()
+
+
+async def search_non_members(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    query: str,
+    limit: int = 10,
+) -> list[User]:
+    """Return users whose display name matches *query* and who are NOT already in the campaign."""
+    from sqlalchemy import not_, or_
+    pattern = f"%{query}%"
+    result = await db.execute(
+        select(User)
+        .where(
+            or_(
+                User.display_name_override.ilike(pattern),
+                User.display_name.ilike(pattern),
+            ),
+            not_(
+                User.id.in_(
+                    select(CampaignMember.user_id).where(
+                        CampaignMember.campaign_id == campaign_id
+                    )
+                )
+            ),
+        )
+        .order_by(User.display_name)
+        .limit(limit)
+    )
+    return list(result.scalars().all())
+
+
 async def list_members(
     db: AsyncSession,
     campaign_id: uuid.UUID,

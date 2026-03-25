@@ -54,6 +54,15 @@ export const regenerateInviteCode = (id) =>
 
 export const fetchMembers = (id) => request(`${BASE}/${id}/members`);
 
+export const searchNonMembers = (campaignId, q) =>
+  request(`${BASE}/${campaignId}/members/search?q=${encodeURIComponent(q)}`);
+
+export const addMember = (campaignId, userId) =>
+  request(`${BASE}/${campaignId}/members`, {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId }),
+  });
+
 export const updateMember = (campaignId, userId, data) =>
   request(`${BASE}/${campaignId}/members/${userId}`, {
     method: "PATCH",
