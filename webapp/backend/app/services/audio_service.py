@@ -287,6 +287,8 @@ async def summarise(
     else:
         summary = await _summarise_llamacpp(prompt, endpoint_url, api_key, model)
 
+    if not summary:
+        raise RuntimeError("LLM returned an empty summary — check the model and endpoint configuration.")
     log.info("Summary complete: %d chars", len(summary))
     return summary
 
@@ -324,10 +326,17 @@ async def _summarise_llamacpp(
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("llama.cpp returned no choices")
-    return choices[0]["message"]["content"].strip()
+    content = choices[0].get("message", {}).get("content") or ""
+    finish_reason = choices[0].get("finish_reason", "unknown")
+    log.info(
+        "llama.cpp response: finish_reason=%s content_len=%d",
+        finish_reason, len(content),
+    )
+    return content.strip()
 
 
 async def _summarise_anthropic(
