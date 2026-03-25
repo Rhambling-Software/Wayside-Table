@@ -109,7 +109,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
             self._buffers[uid].write(self._SILENCE_FRAME)
             return
 
-        # Log the first two Opus packets per user so we can verify the bytes
+        # Log the first Opus packet per user so we can verify the bytes
         # look like valid Opus (TOC byte + expected frame geometry).
         if not stats[3]:
             stats[3] = True
@@ -118,8 +118,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
                 spf = discord.opus.Decoder.packet_get_samples_per_frame(opus_bytes)
             except Exception:
                 frames = spf = -1
-            log.debug(
-                "First Opus packet user=%s len=%d toc=0x%02x frames=%d spf=%d hex=%s",
+            log.info(
+                "AUDIO_DIAG first_packet user=%s len=%d toc=0x%02x frames=%d spf=%d hex=%s",
                 uid, len(opus_bytes), opus_bytes[0], frames, spf,
                 opus_bytes[:16].hex(),
             )
@@ -127,14 +127,14 @@ class PerUserPCMSink(voice_recv.AudioSink):
         try:
             pcm = self._decoders[uid].decode(opus_bytes, fec=False)
             if stats[0] <= 2:
-                log.debug(
-                    "Decoded PCM user=%s frame=%d len=%d hex=%s",
+                log.info(
+                    "AUDIO_DIAG decoded_pcm user=%s frame=%d pcm_len=%d hex=%s",
                     uid, stats[0], len(pcm), pcm[:16].hex(),
                 )
             self._buffers[uid].write(pcm)
         except discord.opus.OpusError as exc:
             stats[1] += 1  # errors
-            log.debug("Skipping corrupted Opus packet from user %s: %s", uid, exc)
+            log.warning("Skipping corrupted Opus packet from user %s: %s", uid, exc)
 
     def cleanup(self) -> None:
         # Called by the library during stop_listening(). Decoders are released
