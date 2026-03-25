@@ -72,7 +72,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
         super().__init__()
         self._buffers: dict[int, io.BytesIO] = {}
         self._decoders: dict[int, discord.opus.Decoder] = {}
-        # per-user counters for diagnostics: [total, errors, silence, first_logged]
+        # per-user counters for diagnostics: [total, errors, silence, first_logged, stripped]
         self._stats: dict[int, list] = {}
 
     # ── AudioSink interface ────────────────────────────────────────────────
@@ -96,10 +96,11 @@ class PerUserPCMSink(voice_recv.AudioSink):
         if uid not in self._decoders:
             self._decoders[uid] = discord.opus.Decoder()
             self._buffers[uid] = io.BytesIO()
-            self._stats[uid] = [0, 0, 0, False]  # total, errors, silence, first_logged
+            self._stats[uid] = [0, 0, 0, False, 0]  # total, errors, silence, first_logged, stripped
 
         stats = self._stats[uid]
         stats[0] += 1  # total
+        # stats layout: [total, errors, silence, first_logged, stripped]
 
         # Discord DTX silence packet — decode as one 20 ms frame of silence
         # rather than calling the Opus decoder, which would produce a 120 ms
@@ -132,9 +133,35 @@ class PerUserPCMSink(voice_recv.AudioSink):
                     uid, stats[0], len(pcm), pcm[:16].hex(),
                 )
             self._buffers[uid].write(pcm)
-        except discord.opus.OpusError as exc:
-            stats[1] += 1  # errors
-            log.warning("Skipping corrupted Opus packet from user %s: %s", uid, exc)
+        except discord.opus.OpusError:
+            # libopus leaves the decoder in an undefined state after any error,
+            # which causes ALL subsequent packets to also fail (cascade).
+            # Reset immediately so the next packet starts with a clean decoder.
+            self._decoders[uid] = discord.opus.Decoder()
+
+            # Secondary attempt: strip 4 bytes in case an RTP extension header
+            # residue is sitting at the front of the payload (voice_recv bug for
+            # some packet types in aead_xchacha20_poly1305_rtpsize mode).
+            stripped = False
+            if len(opus_bytes) > 4:
+                try:
+                    pcm = self._decoders[uid].decode(opus_bytes[4:], fec=False)
+                    self._buffers[uid].write(pcm)
+                    stats[4] += 1  # stripped
+                    stripped = True
+                except discord.opus.OpusError:
+                    # Still bad — reset again so the next packet starts clean.
+                    self._decoders[uid] = discord.opus.Decoder()
+
+            if not stripped:
+                stats[1] += 1  # errors
+                if stats[1] <= 3:
+                    log.info(
+                        "AUDIO_DIAG error_packet user=%s error_count=%d len=%d toc=0x%02x hex=%s",
+                        uid, stats[1], len(opus_bytes),
+                        opus_bytes[0] if opus_bytes else 0,
+                        opus_bytes[:16].hex(),
+                    )
 
     def cleanup(self) -> None:
         # Called by the library during stop_listening(). Decoders are released
@@ -142,11 +169,11 @@ class PerUserPCMSink(voice_recv.AudioSink):
         # reads them after stop_listening() returns.  The BytesIO objects are
         # in-memory and will be garbage-collected with the _RecordingSession.
         for uid, stats in self._stats.items():
-            total, errors, silence, _ = stats
+            total, errors, silence, _, stripped = stats
             buf_bytes = len(self._buffers[uid].getvalue()) if uid in self._buffers else 0
             log.info(
-                "Audio stats user=%s: total=%d errors=%d silence=%d buf_bytes=%d",
-                uid, total, errors, silence, buf_bytes,
+                "Audio stats user=%s: total=%d errors=%d silence=%d stripped=%d buf_bytes=%d",
+                uid, total, errors, silence, stripped, buf_bytes,
             )
         self._decoders.clear()
 
