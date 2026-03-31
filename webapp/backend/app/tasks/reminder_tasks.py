@@ -81,7 +81,7 @@ def send_session_reminder(
                 webhook_url=webhook_url,
             )
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -150,7 +150,7 @@ def send_session_confirmed(
                 webhook_url=webhook_url,
             )
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -164,7 +164,7 @@ def send_test_email(self, to_address: str) -> None:
     try:
         email_backend.send_test(to_address=to_address)
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -277,7 +277,7 @@ def send_recap_email(self, session_id: str) -> None:
                 logger.warning("Recap email to %s failed: %s", to_email, exc)
 
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -348,7 +348,7 @@ def send_vote_notification(
         resp = httpx.post(webhook_url, json={"content": message}, timeout=10)
         resp.raise_for_status()
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -471,7 +471,7 @@ def send_session_completed(
         )
         resp.raise_for_status()
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -615,7 +615,7 @@ def send_session_proposed(
         )
         resp.raise_for_status()
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -927,7 +927,7 @@ def send_session_cancelled(
         )
         resp.raise_for_status()
     except Exception as exc:
-        raise self.retry(exc=exc)
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 # ── Scheduled database backup ──────────────────────────────────────────────────

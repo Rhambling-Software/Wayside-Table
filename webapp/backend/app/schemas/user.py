@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class UserResponse(BaseModel):
@@ -31,6 +31,6 @@ class UserResponse(BaseModel):
 class UserUpdate(BaseModel):
     """PATCH /api/me — all fields optional."""
 
-    display_name_override: str | None = None
-    timezone: str | None = None
+    display_name_override: str | None = Field(default=None, max_length=100)
+    timezone: str | None = Field(default=None, max_length=100)
     recap_email_opt_in: bool | None = None

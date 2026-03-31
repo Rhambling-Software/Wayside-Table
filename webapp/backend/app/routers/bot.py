@@ -9,7 +9,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -589,8 +589,8 @@ async def bot_session_summary(
 
 
 class BotNoteRequest(BaseModel):
-    discord_user_id: str
-    note: str
+    discord_user_id: str = Field(max_length=30)
+    note: str = Field(max_length=50000)
 
 
 @router.post("/bot/sessions/{session_id}/notes", status_code=status.HTTP_201_CREATED)
@@ -673,18 +673,19 @@ async def bot_upload_audio(
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
-    # Basic path traversal guard at intake — the Celery task re-validates.
+    # Path traversal guard at intake — the Celery task re-validates.
     allowed_root = Path(settings.audio_temp_dir).resolve()
     try:
         session_dir = Path(data.session_dir).resolve()
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid session_dir"
-        )
-    if not str(session_dir).startswith(str(allowed_root)):
+        session_dir.relative_to(allowed_root)  # raises ValueError if not under allowed_root
+    except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="session_dir must be within the audio_temp_dir",
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid session_dir"
         )
 
     from app.models.session import AudioProcessingStatus
@@ -803,9 +804,9 @@ async def bot_delete_transcript_feedback(
 # ── Bot-proposed lore entries ─────────────────────────────────────────────────
 
 class BotLoreProposal(BaseModel):
-    entry_type: str
-    title: str
-    body: str
+    entry_type: str = Field(max_length=50)
+    title: str = Field(max_length=200)
+    body: str = Field(max_length=100000)
     linked_session_id: uuid.UUID | None = None
 
 

@@ -13,9 +13,19 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./webapp/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
 
   redis:
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 128M
 
   backend:
     build:
@@ -25,6 +35,17 @@ services:
     volumes: []   # No bind mounts in production
     restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')\""]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
 
   worker:
     build:
@@ -35,6 +56,11 @@ services:
       - audio_temp:/tmp/questboard-audio   # reads MP3s written by the bot
     restart: unless-stopped
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
 
   beat:
     build:
@@ -46,6 +72,11 @@ services:
     restart: unless-stopped
     # --schedule writes to /tmp so the non-root container user has write access
     command: celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 128M
 
   frontend:
     build:
@@ -58,6 +89,11 @@ services:
       - "${FRONTEND_HTTP_PORT:-80}:80"
     restart: unless-stopped
     command: ["nginx", "-g", "daemon off;"]
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 64M
 
   bot:
     build:
@@ -67,3 +103,8 @@ services:
     volumes:
       - audio_temp:/tmp/questboard-audio   # writes MP3s; worker reads them
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M

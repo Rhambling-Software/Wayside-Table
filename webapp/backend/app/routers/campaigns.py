@@ -9,7 +9,7 @@ import re
 import uuid
 import zipfile
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,6 +19,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.database import get_db
+from app.limiter import limiter
 from app.models.campaign import Campaign
 from app.models.user import User
 from app.schemas.campaign import (
@@ -33,7 +34,7 @@ from app.schemas.campaign import (
 )
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from app.schemas.session import CampaignNoteEntry, SessionListItem
 from app.services import analytics_service, campaign_service, lore_service, milestone_service, session_note_service, session_service
 
@@ -66,16 +67,16 @@ class CampaignAnalyticsResponse(BaseModel):
 # ── Lore schemas (inline) ──────────────────────────────────────────────────────
 
 class LoreEntryCreate(BaseModel):
-    entry_type: str
-    title: str
-    body: str
+    entry_type: str = Field(max_length=50)
+    title: str = Field(max_length=200)
+    body: str = Field(max_length=100000)
     linked_session_id: uuid.UUID | None = None
 
 
 class LoreEntryUpdate(BaseModel):
-    entry_type: str | None = None
-    title: str | None = None
-    body: str | None = None
+    entry_type: str | None = Field(default=None, max_length=50)
+    title: str | None = Field(default=None, max_length=200)
+    body: str | None = Field(default=None, max_length=100000)
     linked_session_id: uuid.UUID | None = None
 
 
@@ -98,19 +99,19 @@ class LoreEntryResponse(BaseModel):
 # ── Milestone schemas (inline) ─────────────────────────────────────────────────
 
 class MilestoneCreate(BaseModel):
-    title: str
-    description: str | None = None
+    title: str = Field(max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
     session_id: uuid.UUID | None = None
     milestone_date: datetime | None = None
-    icon: str | None = None
+    icon: str | None = Field(default=None, max_length=100)
 
 
 class MilestoneUpdate(BaseModel):
-    title: str | None = None
-    description: str | None = None
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
     session_id: uuid.UUID | None = None
     milestone_date: datetime | None = None
-    icon: str | None = None
+    icon: str | None = Field(default=None, max_length=100)
 
 
 class MilestoneResponse(BaseModel):
@@ -141,7 +142,9 @@ async def list_campaigns(
 
 
 @router.post("", response_model=CampaignResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("20/hour")
 async def create_campaign(
+    request: Request,
     data: CampaignCreate,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -153,7 +156,9 @@ async def create_campaign(
 # ── Join (literal path — must precede /{campaign_id}) ─────────────────────────
 
 @router.post("/join", response_model=CampaignResponse)
+@limiter.limit("20/minute")
 async def join_campaign(
+    request: Request,
     body: JoinRequest,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),

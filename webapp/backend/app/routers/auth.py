@@ -1,6 +1,7 @@
 """OIDC authentication routes: /auth/login, /auth/callback, /auth/logout."""
 
 import hmac
+import logging
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -13,10 +14,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.oidc import (
     build_authorization_url,
     exchange_code_for_tokens,
+    fetch_jwks,
     fetch_oidc_discovery,
     fetch_userinfo,
     generate_pkce_pair,
     generate_state,
+    validate_id_token,
 )
 from app.auth.session import (
     consume_pkce_state,
@@ -29,7 +32,16 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models.user import User
 
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
+
+
+def _client_ip(request: Request) -> str:
+    """Return the real client IP, preferring X-Real-IP set by the reverse proxy."""
+    return request.headers.get("X-Real-IP") or (
+        request.client.host if request.client else "unknown"
+    )
 
 _COOKIE_NAME = "qb_session"
 _COOKIE_OPTS: dict = {
@@ -60,9 +72,11 @@ async def login(
     10 minutes, then redirects the browser to the provider's authorization
     endpoint.  next must begin with /auth/ to prevent open redirects.
     """
+    logger.info("login_initiated", extra={"ip": _client_ip(request)})
     try:
         discovery = await fetch_oidc_discovery()
     except Exception:
+        logger.warning("login_oidc_discovery_failed", extra={"ip": _client_ip(request)})
         return _error_redirect(
             "Could not reach the identity provider. "
             "Check OIDC_DISCOVERY_URL and try again."
@@ -96,6 +110,7 @@ async def callback(
     # ── 1. Validate & consume state (CSRF + replay protection) ────────────────
     pkce_data = await consume_pkce_state(state)
     if pkce_data is None:
+        logger.warning("auth_invalid_state", extra={"ip": _client_ip(request)})
         return _error_redirect(
             "The sign-in request expired or was already used. Please try again."
         )
@@ -109,10 +124,23 @@ async def callback(
     try:
         tokens = await exchange_code_for_tokens(discovery, code, code_verifier)
     except Exception:
+        logger.warning("auth_code_exchange_failed", extra={"ip": _client_ip(request)})
         return _error_redirect(
             "Failed to exchange the authorization code with your identity provider. "
             "Please try signing in again."
         )
+
+    # ── 2a. Validate the ID token signature and standard claims ───────────────
+    id_token = tokens.get("id_token")
+    if id_token:
+        try:
+            jwks = await fetch_jwks(discovery)
+            validate_id_token(id_token, discovery, jwks)
+        except Exception:
+            logger.warning("auth_id_token_invalid", extra={"ip": _client_ip(request)})
+            return _error_redirect(
+                "The identity provider returned an invalid token. Please try signing in again."
+            )
 
     # ── 3. Fetch user profile from provider ───────────────────────────────────
     try:
@@ -132,6 +160,7 @@ async def callback(
             select(User).where(User.oidc_sub == sub, User.oidc_issuer == issuer)
         )
         user = result.scalar_one_or_none()
+        is_new_user = user is None
 
         if user is None:
             # New user — check invite code gate
@@ -180,6 +209,11 @@ async def callback(
             "Please contact the administrator."
         )
 
+    logger.info(
+        "login_success",
+        extra={"user_id": str(user.id), "ip": _client_ip(request), "is_new_user": is_new_user},
+    )
+
     # ── 5. Create server-side session and set cookie ───────────────────────────
     session_id = await create_session(str(user.id))
 
@@ -205,6 +239,7 @@ async def logout(
     """Delete the server-side session and clear the cookie."""
     if qb_session:
         await delete_session(qb_session)
+    logger.info("logout", extra={"ip": _client_ip(request)})
 
     response = RedirectResponse(url=f"{settings.app_url}/login", status_code=302)
     response.delete_cookie(key=_COOKIE_NAME, samesite="lax", secure=True)

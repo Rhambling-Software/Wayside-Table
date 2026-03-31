@@ -8,7 +8,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +20,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.database import get_db
+from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.user import User
@@ -56,7 +57,9 @@ async def list_sessions(
     response_model=SessionResponse,
     status_code=status.HTTP_201_CREATED,
 )
+@limiter.limit("30/minute")
 async def create_session(
+    request: Request,
     campaign_id: uuid.UUID,
     data: SessionCreate,
     current_user: User = Depends(require_gm),

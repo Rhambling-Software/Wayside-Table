@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.campaign import MemberRole
 
@@ -32,13 +32,13 @@ def _validate_vote_notification_mode(v: str | None) -> str | None:
 
 
 class CampaignCreate(BaseModel):
-    name: str
-    game_system: str | None = None
-    description: str | None = None
-    discord_webhook_url: str | None = None
-    guild_id: str | None = None
-    notification_channel_id: str | None = None
-    timezone: str | None = None
+    name: str = Field(max_length=200)
+    game_system: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=5000)
+    discord_webhook_url: str | None = Field(default=None, max_length=500)
+    guild_id: str | None = Field(default=None, max_length=30)
+    notification_channel_id: str | None = Field(default=None, max_length=30)
+    timezone: str | None = Field(default=None, max_length=100)
     reminder_offsets_minutes: list[int] | None = None
     vote_notification_mode: str | None = None
     vote_auto_close_hours: int | None = None
@@ -63,13 +63,13 @@ class CampaignCreate(BaseModel):
 
 
 class CampaignUpdate(BaseModel):
-    name: str | None = None
-    game_system: str | None = None
-    description: str | None = None
-    discord_webhook_url: str | None = None
-    guild_id: str | None = None
-    notification_channel_id: str | None = None
-    timezone: str | None = None
+    name: str | None = Field(default=None, max_length=200)
+    game_system: str | None = Field(default=None, max_length=100)
+    description: str | None = Field(default=None, max_length=5000)
+    discord_webhook_url: str | None = Field(default=None, max_length=500)
+    guild_id: str | None = Field(default=None, max_length=30)
+    notification_channel_id: str | None = Field(default=None, max_length=30)
+    timezone: str | None = Field(default=None, max_length=100)
     reminder_offsets_minutes: list[int] | None = None
     vote_notification_mode: str | None = None
     vote_auto_close_hours: int | None = None
@@ -150,6 +150,6 @@ class MemberResponse(BaseModel):
 
 class MemberUpdate(BaseModel):
     """PATCH /{campaign_id}/members/{user_id} — members can update their character info."""
-    character_name: str | None = None
-    character_sheet_url: str | None = None
-    character_sheet_notes: str | None = None
+    character_name: str | None = Field(default=None, max_length=100)
+    character_sheet_url: str | None = Field(default=None, max_length=2048)
+    character_sheet_notes: str | None = Field(default=None, max_length=5000)

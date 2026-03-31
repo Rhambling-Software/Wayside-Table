@@ -1,19 +1,28 @@
 """OIDC discovery, PKCE pair generation, and token/userinfo exchange."""
 
+import logging
 import secrets
 import time
 from urllib.parse import urlencode
 
 import httpx
 from authlib.common.security import generate_token
+from authlib.jose import JsonWebKeySet, jwt as jose_jwt
+from authlib.jose.errors import JoseError
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 
 from app.config import settings
+
+logger = logging.getLogger(__name__)
 
 # ── Discovery document cache (TTL: 1 hour) ────────────────────────────────────
 _discovery_cache: dict | None = None
 _discovery_cache_ts: float = 0.0
 _DISCOVERY_CACHE_TTL = 3600
+
+# ── JWKS cache (TTL: 1 hour) ──────────────────────────────────────────────────
+_jwks_cache: dict | None = None
+_jwks_cache_ts: float = 0.0
 
 
 async def fetch_oidc_discovery() -> dict:
@@ -28,6 +37,46 @@ async def fetch_oidc_discovery() -> dict:
         _discovery_cache = response.json()
         _discovery_cache_ts = now
     return _discovery_cache
+
+
+# ── JWKS ──────────────────────────────────────────────────────────────────────
+
+async def fetch_jwks(discovery: dict) -> dict:
+    """Fetch (and cache) the provider's JSON Web Key Set."""
+    global _jwks_cache, _jwks_cache_ts
+    now = time.monotonic()
+    if _jwks_cache and (now - _jwks_cache_ts) < _DISCOVERY_CACHE_TTL:
+        return _jwks_cache
+    jwks_uri = discovery["jwks_uri"]
+    async with httpx.AsyncClient() as client:
+        response = await client.get(jwks_uri, timeout=10)
+        response.raise_for_status()
+        _jwks_cache = response.json()
+        _jwks_cache_ts = now
+    return _jwks_cache
+
+
+def validate_id_token(id_token: str, discovery: dict, jwks: dict) -> dict:
+    """Validate and decode an OIDC ID token.
+
+    Verifies the JWT signature against the provider's published keys and
+    validates the standard claims (iss, aud, exp).
+
+    Returns the verified claims dict on success.
+    Raises ValueError on any validation failure.
+    """
+    claims_options = {
+        "iss": {"essential": True, "value": discovery["issuer"]},
+        "aud": {"essential": True, "value": settings.oidc_client_id},
+    }
+    try:
+        key_set = JsonWebKeySet.import_key_set(jwks)
+        claims = jose_jwt.decode(id_token, key_set, claims_options=claims_options)
+        claims.validate()
+        return dict(claims)
+    except JoseError as exc:
+        logger.warning("id_token_validation_failed", extra={"reason": str(exc)})
+        raise ValueError(f"ID token validation failed: {exc}") from exc
 
 
 # ── PKCE ──────────────────────────────────────────────────────────────────────

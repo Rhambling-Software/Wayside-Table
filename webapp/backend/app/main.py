@@ -3,7 +3,7 @@
 Startup order matters:
   1. Rate-limiting exception handler is registered first.
   2. Middleware is applied in reverse registration order (outermost first):
-       request → SecurityHeaders → CORS → route handler → CORS → SecurityHeaders → response
+       request → SecurityHeaders → RequestID → CORS → route handler → CORS → RequestID → SecurityHeaders → response
      This means SecurityHeaders runs on both inbound and outbound paths,
      ensuring headers are always present even when CORS rejects the request.
   3. Routers are mounted with their URL prefixes.
@@ -11,6 +11,7 @@ Startup order matters:
 """
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -20,15 +21,42 @@ from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
 from app.limiter import limiter
+from app.logging_config import configure_logging
+from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.security import SecurityHeadersMiddleware
 from app.routers import admin, auth, bot, campaigns, public, sessions, timeslots, users, votes
 
 logger = logging.getLogger(__name__)
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Application lifespan: configure logging on startup, flush DB pool on shutdown."""
+    configure_logging()
+    logger.info("Quest Board starting up")
+
+    # Verify DB connectivity at startup so a misconfigured DATABASE_URL fails fast.
+    from sqlalchemy import text
+    from app.database import engine
+    try:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+        logger.info("Database connection verified")
+    except Exception:
+        logger.exception("Database connectivity check failed at startup")
+        raise
+
+    yield
+
+    logger.info("Quest Board shutting down")
+    await engine.dispose()
+
+
 app = FastAPI(
     title="Quest Board",
     description="Self-hosted TTRPG session scheduling tool.",
     version="0.10.0",
+    lifespan=lifespan,
 )
 
 # ── Rate limiting ───────────────────────────────────────────────────────────────
@@ -40,6 +68,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # FastAPI/Starlette applies middleware in reverse registration order, so the last
 # add_middleware() call here becomes the outermost (first to see requests).
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestIDMiddleware)
 app.add_middleware(
     CORSMiddleware,
     # Restrict to the exact frontend origin — wildcards would bypass cookie security.
@@ -71,7 +100,47 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     )
 
 
-# ── Health check ───────────────────────────────────────────────────────────────
+# ── Health / readiness ────────────────────────────────────────────────────────
 @app.get("/health", tags=["health"])
 async def health_check() -> dict:
+    """Liveness probe — always returns 200 if the process is running."""
+    return {"status": "ok"}
+
+
+@app.get("/ready", tags=["health"])
+async def readiness_check() -> dict:
+    """Readiness probe — verifies DB and Redis connectivity.
+
+    Returns 200 only when both dependencies are reachable.  Use this for
+    load-balancer / Docker healthchecks instead of /health.
+    """
+    import asyncio
+    from sqlalchemy import text
+    from app.database import engine
+    import redis.asyncio as aioredis
+
+    errors: dict[str, str] = {}
+
+    # Check database
+    try:
+        async with engine.connect() as conn:
+            await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=3.0)
+    except Exception as exc:
+        errors["db"] = str(exc)
+
+    # Check Redis
+    try:
+        r = aioredis.from_url(settings.redis_url, decode_responses=True)
+        await asyncio.wait_for(r.ping(), timeout=3.0)
+        await r.aclose()
+    except Exception as exc:
+        errors["redis"] = str(exc)
+
+    if errors:
+        logger.warning("Readiness check failed", extra={"errors": errors})
+        return JSONResponse(
+            status_code=503,
+            content={"status": "unavailable", "errors": errors},
+        )
+
     return {"status": "ok"}

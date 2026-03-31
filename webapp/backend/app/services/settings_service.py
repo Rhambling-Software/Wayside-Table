@@ -3,6 +3,10 @@
 Provides a generic key/value store (backed by the app_settings table) and
 typed helpers for specific settings like SMTP config and the global Discord
 webhook fallback URL.
+
+Sensitive keys (those containing passwords or API keys) are stored encrypted
+via app.crypto.  The encryption is transparent to callers — get_setting /
+set_setting handle it automatically for keys in _ENCRYPTED_KEYS.
 """
 
 import os
@@ -11,6 +15,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.crypto import decrypt_setting, encrypt_setting
 from app.models.app_setting import AppSetting
 
 # ── Setting keys ───────────────────────────────────────────────────────────────
@@ -25,6 +30,15 @@ KEY_BOT_URL = "bot_url"
 KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
 KEY_BACKUP_CONFIG = "backup_config"
 
+# Keys whose values contain secrets and must be stored encrypted at rest.
+_ENCRYPTED_KEYS = {
+    KEY_SMTP,          # contains smtp password
+    KEY_WHISPER,       # contains api_key
+    KEY_LLM,           # contains api_key
+    KEY_BOT_API_KEY,   # the bot authentication key
+    KEY_BOT_TOKEN,     # discord bot token
+}
+
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
@@ -33,27 +47,38 @@ _DEFAULT_BACKUP_RETENTION_COUNT = 5
 # ── Generic get/set ────────────────────────────────────────────────────────────
 
 async def get_setting(db: AsyncSession, key: str) -> dict | None:
-    """Return the raw JSON value for a key, or None if not set."""
+    """Return the decrypted JSON value for a key, or None if not set.
+
+    Sensitive keys (in _ENCRYPTED_KEYS) are decrypted transparently.
+    Plaintext rows written before encryption was introduced are returned as-is.
+    """
     result = await db.execute(
         select(AppSetting).where(AppSetting.key == key)
     )
     row = result.scalar_one_or_none()
-    return row.value if row else None
+    if row is None:
+        return None
+    value = row.value
+    if key in _ENCRYPTED_KEYS:
+        value = decrypt_setting(value)
+    return value
 
 
 async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSetting:
-    """Upsert a key/value setting."""
+    """Upsert a key/value setting, encrypting sensitive keys at rest."""
     from datetime import datetime, timezone
+
+    stored_value = encrypt_setting(value) if (key in _ENCRYPTED_KEYS and value is not None) else value
 
     result = await db.execute(
         select(AppSetting).where(AppSetting.key == key)
     )
     setting = result.scalar_one_or_none()
     if setting is None:
-        setting = AppSetting(key=key, value=value)
+        setting = AppSetting(key=key, value=stored_value)
         db.add(setting)
     else:
-        setting.value = value
+        setting.value = stored_value
         setting.updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(setting)

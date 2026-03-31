@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.session import AudioProcessingStatus, SchedulingMode, SessionStatus
 from app.models.session_note import NoteVisibility
@@ -24,8 +24,8 @@ class TimeSlotCreate(BaseModel):
 # ── Session input ─────────────────────────────────────────────────────────────
 
 class SessionCreate(BaseModel):
-    title: str | None = None
-    description: str | None = None
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
     scheduling_mode: SchedulingMode
     # vote: 2–5 times  |  direct/tentative: exactly 1 time
     proposed_times: list[datetime]
@@ -46,9 +46,9 @@ class SessionCreate(BaseModel):
 
 
 class SessionUpdate(BaseModel):
-    title: str | None = None
-    description: str | None = None
-    session_notes: str | None = None  # GM adds post-session notes
+    title: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    session_notes: str | None = Field(default=None, max_length=50000)  # GM adds post-session notes
     end_time: datetime | None = None
     # For editing proposed times on a non-confirmed session (vote mode)
     proposed_times: list[datetime] | None = None
@@ -114,7 +114,7 @@ class SessionResponse(BaseModel):
 # ── Session notes ──────────────────────────────────────────────────────────────
 
 class SessionNoteUpsert(BaseModel):
-    content: str
+    content: str = Field(max_length=50000)
     visibility: NoteVisibility = NoteVisibility.private
 
 

@@ -1,5 +1,6 @@
 """FastAPI dependency injectors for authentication and authorisation."""
 
+import logging
 import secrets
 import uuid
 
@@ -9,10 +10,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.session import get_session
 from app.database import get_db
+from app.logging_config import user_id_ctx
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.user import User
 from app.services import session_service
+
+logger = logging.getLogger(__name__)
 
 _COOKIE_NAME = "qb_session"
 
@@ -46,6 +50,8 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="User not found",
         )
+    # Inject user_id into log context so all downstream log records include it.
+    user_id_ctx.set(str(user.id))
     return user
 
 
@@ -141,6 +147,7 @@ async def require_bot_auth(
     from app.services.settings_service import get_bot_api_key
     stored = await get_bot_api_key(db)
     if not stored or not secrets.compare_digest(x_bot_key, stored):
+        logger.warning("bot_auth_failed", extra={"reason": "invalid_key"})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid bot API key",

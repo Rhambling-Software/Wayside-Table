@@ -26,3 +26,9 @@ pydantic-settings==2.13.1
 
 # ── Rate limiting ──────────────────────────────────────────────────────────────
 slowapi==0.1.9
+
+# ── Structured logging ─────────────────────────────────────────────────────────
+python-json-logger==3.3.0
+
+# ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
+cryptography==44.0.3

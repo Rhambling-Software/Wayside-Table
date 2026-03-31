@@ -2,13 +2,14 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, get_session_for_member
 from app.config import settings
 from app.database import get_db
+from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session, SchedulingMode, SessionStatus
 from app.models.timeslot import TimeSlot
@@ -37,7 +38,9 @@ async def list_votes(
     "/sessions/{session_id}/timeslots/{slot_id}/vote",
     response_model=VoteResponse,
 )
+@limiter.limit("60/minute")
 async def submit_vote(
+    request: Request,
     slot_id: uuid.UUID,
     body: VoteSubmit,
     session: Session = Depends(get_session_for_member),
