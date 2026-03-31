@@ -36,7 +36,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 from app.schemas.session import CampaignNoteEntry, SessionListItem
-from app.services import analytics_service, campaign_service, lore_service, milestone_service, session_note_service, session_service
+from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, session_note_service, session_service
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -324,6 +324,14 @@ async def remove_member(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await audit_service.log_event(
+        db,
+        event="campaign.member.removed",
+        description=f"Member {user_id} removed from campaign {campaign_id}",
+        actor_id=current_user.id,
+        context={"campaign_id": str(campaign_id), "removed_user_id": str(user_id)},
+    )
+    await db.commit()
 
 
 @router.get("/{campaign_id}/next-session", response_model=SessionListItem | None)

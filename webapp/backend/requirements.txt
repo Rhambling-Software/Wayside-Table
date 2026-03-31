@@ -32,3 +32,6 @@ python-json-logger==3.3.0
 
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
 cryptography==44.0.3
+
+# ── Observability ──────────────────────────────────────────────────────────────
+prometheus-client==0.21.1

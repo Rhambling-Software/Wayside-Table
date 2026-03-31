@@ -15,7 +15,7 @@ from app.limiter import limiter
 from app.models.platform_link import PlatformType
 from app.models.user import User
 from app.schemas.user import UserResponse, UserUpdate
-from app.services import admin_service, platform_link_service, settings_service, user_service
+from app.services import admin_service, audit_service, platform_link_service, settings_service, user_service
 
 
 # ── Admin response schemas (inline — small enough not to warrant a separate file)
@@ -199,7 +199,17 @@ async def admin_set_admin(
     target = result.scalar_one_or_none()
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    return await user_service.set_admin(db, target, is_admin)
+    updated = await user_service.set_admin(db, target, is_admin)
+    action = "granted" if is_admin else "revoked"
+    await audit_service.log_event(
+        db,
+        event=f"admin.role.{action}",
+        description=f"Admin {action} for user {target.effective_display_name} ({target.id})",
+        actor_id=current_user.id,
+        context={"target_user_id": str(user_id), "is_admin": is_admin},
+    )
+    await db.commit()
+    return updated
 
 
 @router.get("/admin/users/{user_id}/details", response_model=UserDetailResponse)
@@ -226,6 +236,41 @@ async def admin_get_user_detail(
             for c in detail.campaigns
         ],
     )
+
+
+# ── Audit log ──────────────────────────────────────────────────────────────────
+
+class AuditLogEntryResponse(BaseModel):
+    id: uuid.UUID
+    created_at: datetime
+    actor_id: uuid.UUID | None
+    event: str
+    description: str
+    context: dict | None
+
+    model_config = {"from_attributes": True}
+
+
+@router.get("/admin/audit-log", response_model=list[AuditLogEntryResponse])
+async def admin_get_audit_log(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    limit: int = 200,
+    event: str | None = None,
+    actor_id: uuid.UUID | None = None,
+) -> list[AuditLogEntryResponse]:
+    """Return recent audit log entries (admin only), newest first.
+
+    Optional filters:
+    - event: prefix-match on the event name (e.g. "admin.role")
+    - actor_id: filter by the user who performed the action
+    - limit: max entries to return (default 200, max 1000)
+    """
+    limit = min(limit, 1000)
+    entries = await audit_service.get_recent_events(
+        db, limit=limit, event_filter=event, actor_id=actor_id
+    )
+    return [AuditLogEntryResponse.model_validate(e) for e in entries]
 
 
 @router.get("/admin/settings/notifications", response_model=NotificationSettingsResponse)
@@ -273,7 +318,7 @@ async def admin_send_test_email(
 @router.put("/admin/settings/notifications", response_model=NotificationSettingsResponse)
 async def admin_set_notification_settings(
     data: NotificationSettingsRequest,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> NotificationSettingsResponse:
     """Update notification settings (admin only)."""
@@ -297,6 +342,14 @@ async def admin_set_notification_settings(
             settings_service.KEY_DISCORD_WEBHOOK,
             {"url": data.discord_webhook_url},
         )
+
+    await audit_service.log_event(
+        db,
+        event="admin.settings.notifications.updated",
+        description="Notification settings updated",
+        actor_id=current_user.id,
+    )
+    await db.commit()
 
     # Return fresh state
     smtp_cfg = await settings_service.get_smtp_config(db)
@@ -350,7 +403,7 @@ async def admin_get_bot_settings(
 @router.put("/admin/settings/bot", response_model=BotSettingsResponse)
 async def admin_set_bot_settings(
     data: BotSettingsRequest,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> BotSettingsResponse:
     """Update bot settings (admin only). Blank fields preserve existing values."""
@@ -387,6 +440,14 @@ async def admin_set_bot_settings(
         },
     )
 
+    await audit_service.log_event(
+        db,
+        event="admin.settings.bot.updated",
+        description="Bot integration settings updated",
+        actor_id=current_user.id,
+    )
+    await db.commit()
+
     bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
@@ -397,7 +458,7 @@ async def admin_set_bot_settings(
 
 @router.post("/admin/settings/bot/regenerate-key", response_model=dict)
 async def admin_regenerate_bot_api_key(
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Generate a new bot API key and return it once (admin only).
@@ -408,6 +469,13 @@ async def admin_regenerate_bot_api_key(
     import secrets
     new_key = secrets.token_hex(32)
     await settings_service.set_setting(db, settings_service.KEY_BOT_API_KEY, {"key": new_key})
+    await audit_service.log_event(
+        db,
+        event="admin.bot_key.regenerated",
+        description="Bot API key regenerated",
+        actor_id=current_user.id,
+    )
+    await db.commit()
     return {"api_key": new_key}
 
 

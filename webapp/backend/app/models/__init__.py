@@ -18,3 +18,4 @@ from app.models.transcript_feedback import TranscriptFeedback as TranscriptFeedb
 from app.models.lore_entry import LoreEntry as LoreEntry  # noqa: F401
 from app.models.lore_entry_version import LoreEntryVersion as LoreEntryVersion  # noqa: F401
 from app.models.backup_log import BackupLog as BackupLog  # noqa: F401
+from app.models.audit_log import AuditLog as AuditLog  # noqa: F401

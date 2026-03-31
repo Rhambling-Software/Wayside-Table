@@ -22,6 +22,7 @@ from slowapi.errors import RateLimitExceeded
 from app.config import settings
 from app.limiter import limiter
 from app.logging_config import configure_logging
+from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.security import SecurityHeadersMiddleware
 from app.routers import admin, auth, bot, campaigns, public, sessions, timeslots, users, votes
@@ -69,6 +70,7 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # add_middleware() call here becomes the outermost (first to see requests).
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestIDMiddleware)
+app.add_middleware(PrometheusMiddleware)
 app.add_middleware(
     CORSMiddleware,
     # Restrict to the exact frontend origin — wildcards would bypass cookie security.
@@ -88,6 +90,7 @@ app.include_router(votes.router, prefix="/api", tags=["votes"])
 app.include_router(bot.router, prefix="/api", tags=["bot"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(public.router, prefix="/public", tags=["public"])
+app.include_router(metrics_router, tags=["observability"])
 
 
 # ── Global exception handler ───────────────────────────────────────────────────
