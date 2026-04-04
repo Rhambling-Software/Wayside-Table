@@ -63,6 +63,7 @@ class Settings(BaseSettings):
 
     # ── Session ────────────────────────────────────────────────────────────────
     session_ttl_seconds: int = 8 * 3600  # 8 hours
+    metrics_token: str = ""
 
 
 @lru_cache

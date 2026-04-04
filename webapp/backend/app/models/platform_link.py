@@ -49,6 +49,11 @@ class PlatformLink(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "platform", name="uq_platform_links_user_platform"),
+        UniqueConstraint(
+            "platform",
+            "platform_user_id",
+            name="uq_platform_links_platform_user_id",
+        ),
     )
 
     # ── Relationships ──────────────────────────────────────────────────────────

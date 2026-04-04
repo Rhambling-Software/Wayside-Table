@@ -16,11 +16,16 @@
 FROM python:3.12-slim AS backend-base
 
 RUN groupadd -r appuser && useradd -r -g appuser appuser
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends postgresql-client \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
 COPY webapp/backend/requirements.txt ./
 RUN pip install --no-cache-dir -r requirements.txt
+
+RUN mkdir -p /app/backups && chown -R appuser:appuser /app/backups
 
 EXPOSE 8000
 

@@ -32,7 +32,8 @@ services:
       context: .
       dockerfile: Dockerfile
       target: backend-prod
-    volumes: []   # No bind mounts in production
+    volumes:
+      - backups:/app/backups
     restart: unless-stopped
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
     healthcheck:
@@ -54,6 +55,7 @@ services:
       target: backend-prod
     volumes:
       - audio_temp:/tmp/questboard-audio   # reads MP3s written by the bot
+      - backups:/app/backups
     restart: unless-stopped
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
     deploy:

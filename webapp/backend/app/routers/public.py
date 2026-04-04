@@ -4,12 +4,13 @@ These endpoints require no session cookie.  Currently covers:
   - Public analytics via share token
 """
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.limiter import limiter
 from app.models.campaign import Campaign
 from app.services import analytics_service
 
@@ -43,7 +44,9 @@ class PublicAnalyticsResponse(BaseModel):
 
 
 @router.get("/analytics/{share_token}", response_model=PublicAnalyticsResponse)
+@limiter.limit("30/minute")
 async def get_public_analytics(
+    request: Request,
     share_token: str,
     db: AsyncSession = Depends(get_db),
 ) -> PublicAnalyticsResponse:

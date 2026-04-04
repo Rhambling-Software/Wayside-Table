@@ -13,6 +13,7 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
@@ -136,6 +137,16 @@ async def test_bot_platform_link_not_found(bot_client: AsyncClient):
     assert resp.status_code == 404
 
 
+async def test_bot_platform_link_requires_verified_link(
+    bot_client: AsyncClient,
+    unverified_discord_link: PlatformLink,
+):
+    resp = await bot_client.get(
+        f"/api/bot/platform-links/discord/{unverified_discord_link.platform_user_id}"
+    )
+    assert resp.status_code == 404
+
+
 async def test_bot_platform_link_unknown_platform(bot_client: AsyncClient):
     resp = await bot_client.get("/api/bot/platform-links/telegram/uid")
     assert resp.status_code == 400
@@ -173,6 +184,23 @@ async def test_bot_submit_vote_unlinked_user(
     resp = await bot_client.put(
         f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
         json={"discord_user_id": "ghost-user", "availability": "yes"},
+    )
+    assert resp.status_code == 404
+
+
+async def test_bot_submit_vote_requires_verified_link(
+    bot_client: AsyncClient,
+    vote_session: Session,
+    unverified_discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    from sqlalchemy import select
+    slot = await db.scalar(
+        select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
+    )
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": unverified_discord_link.platform_user_id, "availability": "yes"},
     )
     assert resp.status_code == 404
 
@@ -230,6 +258,18 @@ async def test_bot_set_attendance_unlinked_user(
 ):
     resp = await bot_client.put(
         f"/api/bot/sessions/{confirmed_session.id}/attendance/ghost-uid",
+        json={"attended": True},
+    )
+    assert resp.status_code == 404
+
+
+async def test_bot_set_attendance_requires_verified_link(
+    bot_client: AsyncClient,
+    confirmed_session: Session,
+    unverified_discord_link: PlatformLink,
+):
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{confirmed_session.id}/attendance/{unverified_discord_link.platform_user_id}",
         json={"attended": True},
     )
     assert resp.status_code == 404
@@ -345,6 +385,16 @@ async def test_bot_unlink_discord_not_found(bot_client: AsyncClient):
     assert resp.status_code == 404
 
 
+async def test_bot_unlink_discord_requires_verified_link(
+    bot_client: AsyncClient,
+    unverified_discord_link: PlatformLink,
+):
+    resp = await bot_client.delete(
+        f"/api/bot/platform-links/discord/{unverified_discord_link.platform_user_id}"
+    )
+    assert resp.status_code == 404
+
+
 # ── Audio upload ───────────────────────────────────────────────────────────────
 
 @patch("app.tasks.reminder_tasks.process_audio")
@@ -371,7 +421,7 @@ async def test_bot_upload_audio(
     resp = await bot_client.post(
         f"/api/bot/sessions/{s.id}/audio",
         json={
-            "session_dir": f"/tmp/questboard-audio-test/{s.id}",
+            "session_dir": f"{settings.audio_temp_dir}/{s.id}",
             "guild_id": "g1",
             "channel_id": "c1",
             "duration_seconds": 3600,
@@ -497,6 +547,18 @@ async def test_bot_delete_transcript_feedback_unlinked_noop(
     assert "not linked" in resp.json()["detail"]
 
 
+async def test_bot_upsert_transcript_feedback_requires_verified_link(
+    bot_client: AsyncClient,
+    ready_audio_session: Session,
+    unverified_discord_link: PlatformLink,
+):
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{ready_audio_session.id}/transcript-feedback",
+        json={"discord_user_id": unverified_discord_link.platform_user_id, "rating": "accurate"},
+    )
+    assert resp.status_code == 404
+
+
 # ── Bot note creation ──────────────────────────────────────────────────────────
 
 async def test_bot_create_note(
@@ -563,6 +625,18 @@ async def test_bot_create_note_appends_to_existing(
     assert "Line two." in note.content
 
 
+async def test_bot_create_note_requires_verified_link(
+    bot_client: AsyncClient,
+    ready_audio_session: Session,
+    unverified_discord_link: PlatformLink,
+):
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{ready_audio_session.id}/notes",
+        json={"discord_user_id": unverified_discord_link.platform_user_id, "note": "Hidden lore."},
+    )
+    assert resp.status_code == 404
+
+
 # ── Bot settings ───────────────────────────────────────────────────────────────
 
 async def test_bot_get_settings_no_config(bot_client: AsyncClient):
@@ -571,3 +645,27 @@ async def test_bot_get_settings_no_config(bot_client: AsyncClient):
     data = resp.json()
     assert data["whisper_endpoint_url"] is None
     assert data["llm_endpoint_url"] is None
+
+
+async def test_bot_get_settings_omits_raw_api_keys(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+):
+    db.add(AppSetting(
+        key="whisper_config",
+        value={"endpoint_url": "http://whisper:9000", "api_key": "secret-whisper"},
+    ))
+    db.add(AppSetting(
+        key="llm_config",
+        value={"endpoint_url": "http://ollama:11434", "api_key": "secret-llm", "model": "llama3"},
+    ))
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/settings")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["whisper_endpoint_url"] == "http://whisper:9000"
+    assert data["llm_endpoint_url"] == "http://ollama:11434"
+    assert data["llm_model"] == "llama3"
+    assert "whisper_api_key" not in data
+    assert "llm_api_key" not in data

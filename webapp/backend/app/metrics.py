@@ -1,10 +1,9 @@
 """Prometheus metrics for Quest Board.
 
 Exposes a /metrics endpoint (text/plain Prometheus exposition format).
-The endpoint is intentionally NOT protected by authentication — scraping
-is expected to happen from within the Docker network only.  Do not expose
-port 8000 directly to the public internet; terminate at nginx which can
-restrict /metrics to internal traffic or a specific scraper IP.
+Private-network scrapes are allowed by default. Public scrapes require a
+Bearer token via METRICS_TOKEN so that a published backend port does not
+silently expose operational details.
 
 Metrics collected:
   - http_requests_total          (counter, labels: method, path, status_code)
@@ -14,9 +13,10 @@ Metrics collected:
 Usage: mount the router in main.py like any other router.
 """
 
+import secrets
 import time
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     Counter,
@@ -25,6 +25,9 @@ from prometheus_client import (
 )
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import Response as StarletteResponse
+
+from app.config import settings
+from app.limiter import _is_private_or_loopback
 
 router = APIRouter()
 
@@ -83,8 +86,19 @@ class PrometheusMiddleware(BaseHTTPMiddleware):
 # ── Scrape endpoint ────────────────────────────────────────────────────────────
 
 @router.get("/metrics", include_in_schema=False)
-async def metrics() -> Response:
+async def metrics(request: Request) -> Response:
     """Prometheus metrics scrape endpoint (text/plain)."""
+    client_host = request.client.host if request.client else "unknown"
+    if not _is_private_or_loopback(client_host):
+        expected_token = settings.metrics_token.strip()
+        auth_header = request.headers.get("authorization", "")
+        if not expected_token or not auth_header.startswith("Bearer "):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+        supplied_token = auth_header.removeprefix("Bearer ").strip()
+        if not secrets.compare_digest(supplied_token, expected_token):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
     return Response(
         content=generate_latest(),
         media_type=CONTENT_TYPE_LATEST,

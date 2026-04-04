@@ -18,6 +18,8 @@ from app.database import get_db
 from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
+from app.services.audio_path_service import validate_audio_path
+from app.services.backup_path_service import get_backup_root, normalize_backup_destination
 
 router = APIRouter()
 
@@ -81,6 +83,12 @@ async def list_recordings(
             and session.audio_trashed_at
         ):
             deletion_at = session.audio_trashed_at + timedelta(days=retention_days)
+        audio_file_path: str | None = None
+        if session.audio_file_path:
+            try:
+                audio_file_path = str(validate_audio_path(session.audio_file_path))
+            except ValueError:
+                audio_file_path = None
 
         result.append(
             RecordingListItem(
@@ -93,7 +101,7 @@ async def list_recordings(
                 audio_trashed_at=session.audio_trashed_at,
                 audio_trashed_by_display_name=trasher_name,
                 permanent_deletion_at=deletion_at,
-                audio_file_path=session.audio_file_path,
+                audio_file_path=audio_file_path,
             )
         )
     return result
@@ -163,9 +171,21 @@ async def admin_retry_audio(
             status_code=status.HTTP_409_CONFLICT,
             detail="No audio file path recorded — cannot retry.",
         )
+    try:
+        audio_path = validate_audio_path(
+            session.audio_file_path,
+            require_exists=True,
+            require_directory=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Stored audio path is invalid: {exc}",
+        )
 
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_error = None
+    session.audio_file_path = str(audio_path)
     await db.commit()
 
     campaign = await db.get(Campaign, session.campaign_id)
@@ -175,7 +195,7 @@ async def admin_retry_audio(
     from app.tasks.reminder_tasks import process_audio
     process_audio.delay(
         str(session_id),
-        session.audio_file_path,
+        str(audio_path),
         guild_id,
         channel_id,
         0,
@@ -247,6 +267,7 @@ async def get_backup_config_endpoint(
         "enabled": config.enabled,
         "destination_path": config.destination_path,
         "retention_count": config.retention_count,
+        "backup_root": str(get_backup_root()),
     }
 
 
@@ -259,15 +280,21 @@ async def set_backup_config_endpoint(
     """Update the database backup configuration."""
     from app.services.settings_service import KEY_BACKUP_CONFIG, set_setting
 
+    try:
+        normalized_destination = normalize_backup_destination(data.destination_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
     await set_setting(db, KEY_BACKUP_CONFIG, {
         "enabled": data.enabled,
-        "destination_path": data.destination_path,
+        "destination_path": normalized_destination,
         "retention_count": max(1, data.retention_count),
     })
     return {
         "enabled": data.enabled,
-        "destination_path": data.destination_path,
+        "destination_path": normalized_destination,
         "retention_count": max(1, data.retention_count),
+        "backup_root": str(get_backup_root()),
     }
 
 

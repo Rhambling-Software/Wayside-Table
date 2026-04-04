@@ -8,13 +8,14 @@ X-Bot-Key header instead of the user-session cookie.
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_bot_auth
 from app.database import get_db
+from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import Session, SessionStatus
@@ -54,6 +55,20 @@ class BotVoteRequest(BaseModel):
 
 class BotAttendanceRequest(BaseModel):
     attended: bool
+
+
+async def _get_verified_discord_link(
+    db: AsyncSession,
+    discord_user_id: str,
+) -> PlatformLink | None:
+    """Return a verified Discord platform link, or None if unavailable."""
+    return await db.scalar(
+        select(PlatformLink).where(
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.platform_user_id == discord_user_id,
+            PlatformLink.verified_at.is_not(None),
+        )
+    )
 
 
 
@@ -113,7 +128,8 @@ async def bot_linked_users(
         .join(
             PlatformLink,
             (PlatformLink.user_id == User.id)
-            & (PlatformLink.platform == PlatformType.discord),
+            & (PlatformLink.platform == PlatformType.discord)
+            & (PlatformLink.verified_at.is_not(None)),
         )
         .where(CampaignMember.campaign_id == campaign_id)
     )
@@ -128,7 +144,9 @@ async def bot_linked_users(
 
 
 @router.put("/bot/sessions/{session_id}/timeslots/{slot_id}/vote")
+@limiter.limit("120/minute")
 async def bot_submit_vote(
+    request: Request,
     session_id: uuid.UUID,
     slot_id: uuid.UUID,
     data: BotVoteRequest,
@@ -142,16 +160,11 @@ async def bot_submit_vote(
     """
     from app.services import vote_service
 
-    link = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.platform_user_id == data.discord_user_id,
-        )
-    )
+    link = await _get_verified_discord_link(db, data.discord_user_id)
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No Questboard user linked to that Discord ID",
+            detail="No verified Questboard user linked to that Discord ID",
         )
 
     # Validate availability value
@@ -173,7 +186,9 @@ async def bot_submit_vote(
 
 
 @router.put("/bot/sessions/{session_id}/attendance/{discord_user_id}")
+@limiter.limit("120/minute")
 async def bot_set_attendance(
+    request: Request,
     session_id: uuid.UUID,
     discord_user_id: str,
     data: BotAttendanceRequest,
@@ -181,16 +196,11 @@ async def bot_set_attendance(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Mark a Discord user as attended/not attended."""
-    link = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.platform_user_id == discord_user_id,
-        )
-    )
+    link = await _get_verified_discord_link(db, discord_user_id)
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No Questboard user linked to that Discord ID",
+            detail="No verified Questboard user linked to that Discord ID",
         )
 
     await attendance_service.upsert_attendance(db, session_id, link.user_id, data.attended)
@@ -297,6 +307,7 @@ async def bot_platform_link(
         .where(
             PlatformLink.platform == platform_type,
             PlatformLink.platform_user_id == platform_user_id,
+            PlatformLink.verified_at.is_not(None),
         )
     )
     result = row.one_or_none()
@@ -330,9 +341,7 @@ async def bot_link_status(
 
 class BotConfigResponse(BaseModel):
     whisper_endpoint_url: str | None = None
-    whisper_api_key: str | None = None
     llm_endpoint_url: str | None = None
-    llm_api_key: str | None = None
     llm_model: str | None = None
 
 
@@ -348,9 +357,7 @@ async def bot_get_settings(
     llm = await get_llm_config(db)
     return BotConfigResponse(
         whisper_endpoint_url=whisper.endpoint_url if whisper else None,
-        whisper_api_key=whisper.api_key if whisper else None,
         llm_endpoint_url=llm.endpoint_url if llm else None,
-        llm_api_key=llm.api_key if llm else None,
         llm_model=llm.model if llm else None,
     )
 
@@ -361,7 +368,9 @@ class LinkingTokenRequest(BaseModel):
 
 
 @router.post("/bot/linking-tokens", status_code=status.HTTP_201_CREATED)
+@limiter.limit("30/minute")
 async def bot_store_linking_token(
+    request: Request,
     data: LinkingTokenRequest,
     _: None = Depends(require_bot_auth),
 ) -> dict:
@@ -375,22 +384,19 @@ async def bot_store_linking_token(
 # ── Platform link removal ──────────────────────────────────────────────────────
 
 @router.delete("/bot/platform-links/discord/{discord_user_id}")
+@limiter.limit("60/minute")
 async def bot_unlink_discord(
+    request: Request,
     discord_user_id: str,
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Delete the Discord platform link for a user (called by /unlink slash command)."""
-    link = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.platform_user_id == discord_user_id,
-        )
-    )
+    link = await _get_verified_discord_link(db, discord_user_id)
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No Questboard user linked to that Discord ID",
+            detail="No verified Questboard user linked to that Discord ID",
         )
     await db.delete(link)
     await db.commit()
@@ -594,7 +600,9 @@ class BotNoteRequest(BaseModel):
 
 
 @router.post("/bot/sessions/{session_id}/notes", status_code=status.HTTP_201_CREATED)
+@limiter.limit("60/minute")
 async def bot_create_note(
+    request: Request,
     session_id: uuid.UUID,
     data: BotNoteRequest,
     _: None = Depends(require_bot_auth),
@@ -604,16 +612,11 @@ async def bot_create_note(
     from app.models.session_note import NoteVisibility, SessionNote
     from datetime import datetime, timezone
 
-    link = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.platform_user_id == data.discord_user_id,
-        )
-    )
+    link = await _get_verified_discord_link(db, data.discord_user_id)
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No Questboard user linked to that Discord ID",
+            detail="No verified Questboard user linked to that Discord ID",
         )
 
     session = await db.get(Session, session_id)
@@ -653,7 +656,9 @@ class AudioUploadRequest(BaseModel):
 
 
 @router.post("/bot/sessions/{session_id}/audio", status_code=status.HTTP_202_ACCEPTED)
+@limiter.limit("30/minute")
 async def bot_upload_audio(
+    request: Request,
     session_id: uuid.UUID,
     data: AudioUploadRequest,
     _: None = Depends(require_bot_auth),
@@ -666,18 +671,15 @@ async def bot_upload_audio(
     The Celery worker transcribes each speaker, merges an attributed transcript,
     and summarises.
     """
-    from app.config import settings
-    from pathlib import Path
+    from app.services.audio_path_service import validate_audio_path
 
     session = await db.get(Session, session_id)
     if session is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
 
     # Path traversal guard at intake — the Celery task re-validates.
-    allowed_root = Path(settings.audio_temp_dir).resolve()
     try:
-        session_dir = Path(data.session_dir).resolve()
-        session_dir.relative_to(allowed_root)  # raises ValueError if not under allowed_root
+        session_dir = validate_audio_path(data.session_dir)
     except ValueError:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -717,7 +719,9 @@ class TranscriptFeedbackRequest(BaseModel):
     "/bot/sessions/{session_id}/transcript-feedback",
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("60/minute")
 async def bot_upsert_transcript_feedback(
+    request: Request,
     session_id: uuid.UUID,
     data: TranscriptFeedbackRequest,
     _: None = Depends(require_bot_auth),
@@ -727,16 +731,11 @@ async def bot_upsert_transcript_feedback(
     from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
     from sqlalchemy import select
 
-    link = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.platform_user_id == data.discord_user_id,
-        )
-    )
+    link = await _get_verified_discord_link(db, data.discord_user_id)
     if link is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No Quest Board user linked to that Discord ID",
+            detail="No verified Questboard user linked to that Discord ID",
         )
 
     try:
@@ -770,7 +769,9 @@ async def bot_upsert_transcript_feedback(
     "/bot/sessions/{session_id}/transcript-feedback/{discord_user_id}",
     status_code=status.HTTP_200_OK,
 )
+@limiter.limit("60/minute")
 async def bot_delete_transcript_feedback(
+    request: Request,
     session_id: uuid.UUID,
     discord_user_id: str,
     _: None = Depends(require_bot_auth),
@@ -780,14 +781,9 @@ async def bot_delete_transcript_feedback(
     from app.models.transcript_feedback import TranscriptFeedback
     from sqlalchemy import select
 
-    link = await db.scalar(
-        select(PlatformLink).where(
-            PlatformLink.platform == PlatformType.discord,
-            PlatformLink.platform_user_id == discord_user_id,
-        )
-    )
+    link = await _get_verified_discord_link(db, discord_user_id)
     if link is None:
-        return {"detail": "not linked — nothing to delete"}
+        return {"detail": "not linked - nothing to delete"}
 
     row = await db.scalar(
         select(TranscriptFeedback).where(

@@ -1,12 +1,14 @@
 """Tests for admin-only endpoints (users, settings, recordings)."""
 
 import uuid
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
@@ -123,6 +125,33 @@ async def test_admin_set_bot_url(admin_client: AsyncClient):
     assert resp.json()["bot_url"] == "http://bot:8080"
 
 
+async def test_admin_set_bot_url_rejects_localhost(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"bot_url": "http://localhost:8080"},
+    )
+    assert resp.status_code == 400
+    assert "not allowed" in resp.json()["detail"]
+
+
+async def test_admin_set_whisper_url_rejects_private_ip(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"whisper_endpoint_url": "http://10.0.0.5:9000"},
+    )
+    assert resp.status_code == 400
+    assert "not allowed" in resp.json()["detail"]
+
+
+async def test_admin_set_llm_url_allows_internal_service_hostname(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"llm_endpoint_url": "http://ollama:11434", "llm_model": "llama3"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["llm_endpoint_url"] == "http://ollama:11434"
+
+
 async def test_admin_regenerate_bot_api_key(
     admin_client: AsyncClient, db: AsyncSession
 ):
@@ -182,7 +211,11 @@ async def test_admin_bot_ping_connect_error(
 
 # ── Test notify ────────────────────────────────────────────────────────────────
 
-async def test_admin_test_notify_no_bot_url(admin_client: AsyncClient):
+async def test_admin_test_notify_no_bot_url(
+    admin_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.delenv("QUESTBOARD_BOT_URL", raising=False)
     resp = await admin_client.post(
         "/api/admin/settings/bot/test-notify",
         json={"guild_id": "g1", "channel_id": "c1"},
@@ -322,12 +355,35 @@ async def test_admin_retry_audio(
     admin_client: AsyncClient,
     campaign: Campaign,
     failed_audio_session: Session,
+    db: AsyncSession,
 ):
     mock_task.delay = lambda *a, **kw: None
+    audio_dir = Path(settings.audio_temp_dir) / str(failed_audio_session.id)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    failed_audio_session.audio_file_path = str(audio_dir)
+    await db.flush()
     resp = await admin_client.post(
         f"/api/admin/sessions/{failed_audio_session.id}/audio/retry"
     )
     assert resp.status_code == 202
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_admin_retry_audio_rejects_invalid_stored_path(
+    mock_task,
+    admin_client: AsyncClient,
+    failed_audio_session: Session,
+    db: AsyncSession,
+):
+    mock_task.delay = lambda *a, **kw: None
+    failed_audio_session.audio_file_path = "/tmp/questboard-audio-test-evil/session-dir"
+    await db.flush()
+
+    resp = await admin_client.post(
+        f"/api/admin/sessions/{failed_audio_session.id}/audio/retry"
+    )
+    assert resp.status_code == 409
+    assert "Stored audio path is invalid" in resp.json()["detail"]
 
 
 # ── Audio retention setting ────────────────────────────────────────────────────
@@ -353,3 +409,44 @@ async def test_admin_set_audio_retention_non_admin_forbidden(gm_client: AsyncCli
         json={"days": 14},
     )
     assert resp.status_code == 403
+
+
+# ── Backup config ─────────────────────────────────────────────────────────────
+
+async def test_admin_get_backup_config_default(admin_client: AsyncClient):
+    resp = await admin_client.get("/api/admin/backup/config")
+    assert resp.status_code == 200
+    assert resp.json()["enabled"] is False
+    assert resp.json()["destination_path"] == "."
+    assert resp.json()["backup_root"] == "/app/backups"
+
+
+async def test_admin_set_backup_config_normalizes_relative_path(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={"enabled": True, "destination_path": "daily\\campaign-a", "retention_count": 3},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["enabled"] is True
+    assert data["destination_path"] == "daily/campaign-a"
+    assert data["retention_count"] == 3
+    assert data["backup_root"] == "/app/backups"
+
+
+async def test_admin_set_backup_config_rejects_absolute_path(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={"enabled": True, "destination_path": "/etc", "retention_count": 3},
+    )
+    assert resp.status_code == 400
+    assert "within /app/backups" in resp.json()["detail"] or "relative to /app/backups" in resp.json()["detail"]
+
+
+async def test_admin_set_backup_config_rejects_traversal(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={"enabled": True, "destination_path": "../secrets", "retention_count": 3},
+    )
+    assert resp.status_code == 400
+    assert "traversal" in resp.json()["detail"]

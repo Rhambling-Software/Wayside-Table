@@ -1,12 +1,14 @@
 """Tests for session lifecycle, notes, attendance, and audio pipeline."""
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
@@ -366,8 +368,13 @@ async def test_retry_failed_audio(
     gm_client: AsyncClient,
     campaign: Campaign,
     failed_audio_session: Session,
+    db: AsyncSession,
 ):
     mock_task.delay = lambda *a, **kw: None
+    audio_dir = Path(settings.audio_temp_dir) / str(failed_audio_session.id)
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    failed_audio_session.audio_file_path = str(audio_dir)
+    await db.flush()
     resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/retry")
     assert resp.status_code == 202
 
@@ -382,6 +389,22 @@ async def test_retry_non_failed_audio_rejected(
     mock_task.delay = lambda *a, **kw: None
     resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/retry")
     assert resp.status_code == 409
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_retry_failed_audio_rejects_invalid_stored_path(
+    mock_task,
+    gm_client: AsyncClient,
+    failed_audio_session: Session,
+    db: AsyncSession,
+):
+    mock_task.delay = lambda *a, **kw: None
+    failed_audio_session.audio_file_path = "/tmp/questboard-audio-test-evil/session-dir"
+    await db.flush()
+
+    resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/retry")
+    assert resp.status_code == 409
+    assert "Stored audio path is invalid" in resp.json()["detail"]
 
 
 # ── ICS download ───────────────────────────────────────────────────────────────

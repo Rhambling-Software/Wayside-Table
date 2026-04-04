@@ -15,6 +15,7 @@ from app.limiter import limiter
 from app.models.platform_link import PlatformType
 from app.models.user import User
 from app.schemas.user import UserResponse, UserUpdate
+from app.services.url_policy_service import normalize_service_url
 from app.services import admin_service, audit_service, platform_link_service, settings_service, user_service
 
 
@@ -137,9 +138,22 @@ async def add_platform_link(
     db: AsyncSession = Depends(get_db),
 ) -> PlatformLinkResponse:
     """Link (or re-link) a platform account to the current user."""
-    link = await platform_link_service.upsert_link(
-        db, current_user.id, PlatformType(data.platform), data.platform_user_id
-    )
+    platform = PlatformType(data.platform)
+    if platform == PlatformType.discord:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Discord accounts must be linked through the Discord bot so the "
+                "link can be verified."
+            ),
+        )
+
+    try:
+        link = await platform_link_service.upsert_link(
+            db, current_user.id, platform, data.platform_user_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     return PlatformLinkResponse.model_validate(link)
 
 
@@ -416,25 +430,45 @@ async def admin_set_bot_settings(
 
     if data.bot_url is not None:
         existing_url = await settings_service.get_setting(db, settings_service.KEY_BOT_URL)
-        new_url = data.bot_url.strip() if data.bot_url.strip() else (existing_url or {}).get("url", "")
+        raw_url = data.bot_url.strip() if data.bot_url.strip() else (existing_url or {}).get("url", "")
+        try:
+            new_url = normalize_service_url(raw_url, allowed_internal_hosts={"bot"})
+        except ValueError as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
         await settings_service.set_setting(db, settings_service.KEY_BOT_URL, {"url": new_url})
 
     existing_whisper = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
+    whisper_endpoint_url = data.whisper_endpoint_url or (existing_whisper or {}).get("endpoint_url", "")
+    try:
+        whisper_endpoint_url = normalize_service_url(
+            whisper_endpoint_url,
+            allowed_internal_hosts={"whisper", "ollama", "llamacpp"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     await settings_service.set_setting(
         db,
         settings_service.KEY_WHISPER,
         {
-            "endpoint_url": data.whisper_endpoint_url or (existing_whisper or {}).get("endpoint_url", ""),
+            "endpoint_url": whisper_endpoint_url,
             "api_key": data.whisper_api_key if data.whisper_api_key else (existing_whisper or {}).get("api_key", ""),
         },
     )
 
     existing_llm = await settings_service.get_setting(db, settings_service.KEY_LLM)
+    llm_endpoint_url = data.llm_endpoint_url or (existing_llm or {}).get("endpoint_url", "")
+    try:
+        llm_endpoint_url = normalize_service_url(
+            llm_endpoint_url,
+            allowed_internal_hosts={"whisper", "ollama", "llamacpp"},
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     await settings_service.set_setting(
         db,
         settings_service.KEY_LLM,
         {
-            "endpoint_url": data.llm_endpoint_url or (existing_llm or {}).get("endpoint_url", ""),
+            "endpoint_url": llm_endpoint_url,
             "api_key": data.llm_api_key if data.llm_api_key else (existing_llm or {}).get("api_key", ""),
             "model": data.llm_model or (existing_llm or {}).get("model", ""),
         },
@@ -480,7 +514,9 @@ async def admin_regenerate_bot_api_key(
 
 
 @router.get("/admin/settings/bot/ping", response_model=dict)
+@limiter.limit("10/minute")
 async def admin_bot_ping(
+    request: Request,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -523,7 +559,9 @@ class TestNotifyRequest(BaseModel):
 
 
 @router.post("/admin/settings/bot/test-notify", response_model=dict)
+@limiter.limit("10/minute")
 async def admin_bot_test_notify(
+    request: Request,
     data: TestNotifyRequest,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
@@ -567,7 +605,9 @@ async def admin_bot_test_notify(
         return {"ok": False, "error": str(exc)}
 
 @router.post("/admin/settings/llm/test", response_model=dict)
+@limiter.limit("10/minute")
 async def admin_test_llm(
+    request: Request,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -589,7 +629,9 @@ async def admin_test_llm(
 
 
 @router.post("/admin/settings/whisper/test", response_model=dict)
+@limiter.limit("10/minute")
 async def admin_test_whisper(
+    request: Request,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:

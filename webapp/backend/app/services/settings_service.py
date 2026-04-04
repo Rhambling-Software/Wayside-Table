@@ -15,6 +15,8 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.services.backup_path_service import normalize_backup_destination
+from app.services.url_policy_service import normalize_service_url
 from app.crypto import decrypt_setting, encrypt_setting
 from app.models.app_setting import AppSetting
 
@@ -42,6 +44,8 @@ _ENCRYPTED_KEYS = {
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
+_ALLOWED_BOT_INTERNAL_HOSTS = {"bot"}
+_ALLOWED_AI_INTERNAL_HOSTS = {"whisper", "ollama", "llamacpp"}
 
 
 # ── Generic get/set ────────────────────────────────────────────────────────────
@@ -138,8 +142,17 @@ async def get_whisper_config(db: AsyncSession) -> WhisperConfig | None:
     value = await get_setting(db, KEY_WHISPER)
     if not value or not value.get("endpoint_url"):
         return None
+    try:
+        endpoint_url = normalize_service_url(
+            value["endpoint_url"],
+            allowed_internal_hosts=_ALLOWED_AI_INTERNAL_HOSTS,
+        )
+    except ValueError:
+        return None
+    if not endpoint_url:
+        return None
     return WhisperConfig(
-        endpoint_url=value["endpoint_url"],
+        endpoint_url=endpoint_url,
         api_key=value.get("api_key", ""),
     )
 
@@ -149,8 +162,17 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
     value = await get_setting(db, KEY_LLM)
     if not value or not value.get("endpoint_url"):
         return None
+    try:
+        endpoint_url = normalize_service_url(
+            value["endpoint_url"],
+            allowed_internal_hosts=_ALLOWED_AI_INTERNAL_HOSTS,
+        )
+    except ValueError:
+        return None
+    if not endpoint_url:
+        return None
     return LLMConfig(
-        endpoint_url=value["endpoint_url"],
+        endpoint_url=endpoint_url,
         api_key=value.get("api_key", ""),
         model=value.get("model", ""),
     )
@@ -177,9 +199,20 @@ async def get_bot_url(db: AsyncSession) -> str:
     """
     value = await get_setting(db, KEY_BOT_URL)
     if value and value.get("url"):
-        return value["url"]
-    import os
-    return os.environ.get("QUESTBOARD_BOT_URL", "")
+        try:
+            return normalize_service_url(
+                value["url"],
+                allowed_internal_hosts=_ALLOWED_BOT_INTERNAL_HOSTS,
+            )
+        except ValueError:
+            return ""
+    try:
+        return normalize_service_url(
+            os.environ.get("QUESTBOARD_BOT_URL", ""),
+            allowed_internal_hosts=_ALLOWED_BOT_INTERNAL_HOSTS,
+        )
+    except ValueError:
+        return ""
 
 
 async def get_audio_trash_retention_days(db: AsyncSession) -> int:
@@ -206,12 +239,14 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
     if not value:
         return BackupConfig(
             enabled=False,
-            destination_path=_DEFAULT_BACKUP_DESTINATION,
+            destination_path=".",
             retention_count=_DEFAULT_BACKUP_RETENTION_COUNT,
         )
     return BackupConfig(
         enabled=bool(value.get("enabled", False)),
-        destination_path=value.get("destination_path", _DEFAULT_BACKUP_DESTINATION),
+        destination_path=normalize_backup_destination(
+            value.get("destination_path", _DEFAULT_BACKUP_DESTINATION)
+        ),
         retention_count=int(value.get("retention_count", _DEFAULT_BACKUP_RETENTION_COUNT)),
     )
 

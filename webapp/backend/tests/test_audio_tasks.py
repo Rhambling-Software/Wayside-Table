@@ -1,0 +1,62 @@
+"""Tests for audio path validation in background tasks."""
+
+import shutil
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from app.config import settings
+from app.database import AsyncSessionLocal
+from app.models.campaign import Campaign
+from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.user import User
+from app.tasks.reminder_tasks import _cleanup_trashed_audio_async
+
+
+async def test_cleanup_trashed_audio_quarantines_invalid_paths():
+    invalid_root = Path(f"{settings.audio_temp_dir}-evil")
+    invalid_path = invalid_root / str(uuid.uuid4())
+    invalid_path.mkdir(parents=True, exist_ok=True)
+
+    async with AsyncSessionLocal() as db:
+        gm_user = User(
+            oidc_sub=f"cleanup-gm-{uuid.uuid4()}",
+            oidc_issuer="http://test-issuer",
+            display_name="Cleanup GM",
+            email=f"cleanup-{uuid.uuid4()}@test.example",
+            is_admin=False,
+        )
+        db.add(gm_user)
+        await db.flush()
+
+        campaign = Campaign(name=f"Cleanup Campaign {uuid.uuid4()}")
+        db.add(campaign)
+        await db.flush()
+
+        session = Session(
+            campaign_id=campaign.id,
+            title="Invalid Audio Path",
+            scheduling_mode=SchedulingMode.direct,
+            status=SessionStatus.completed,
+            created_by=gm_user.id,
+            audio_file_path=str(invalid_path),
+            audio_processing_status=AudioProcessingStatus.trashed,
+            audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=30),
+        )
+        db.add(session)
+        await db.commit()
+        session_id = session.id
+
+    try:
+        await _cleanup_trashed_audio_async()
+
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed is not None
+            assert refreshed.audio_processing_status == AudioProcessingStatus.failed
+            assert refreshed.audio_file_path is None
+            assert refreshed.audio_trashed_at is None
+            assert "Invalid audio path quarantined" in (refreshed.audio_processing_error or "")
+        assert invalid_path.exists()
+    finally:
+        shutil.rmtree(invalid_root, ignore_errors=True)

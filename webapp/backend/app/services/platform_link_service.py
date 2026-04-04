@@ -23,6 +23,18 @@ async def upsert_link(
     platform_user_id: str,
 ) -> PlatformLink:
     """Create or replace the link for this user+platform."""
+    existing_owner = await db.scalar(
+        select(PlatformLink).where(
+            PlatformLink.platform == platform,
+            PlatformLink.platform_user_id == platform_user_id,
+            PlatformLink.user_id != user_id,
+        )
+    )
+    if existing_owner is not None:
+        raise ValueError(
+            f"That {platform.value} account is already linked to another user"
+        )
+
     result = await db.execute(
         select(PlatformLink).where(
             PlatformLink.user_id == user_id,

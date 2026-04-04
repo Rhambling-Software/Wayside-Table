@@ -650,17 +650,15 @@ def process_audio(
     import asyncio
     import json as _json
     import logging
-    from pathlib import Path
-
     logger = logging.getLogger(__name__)
 
     async def _run() -> None:
         import uuid as _uuid
 
-        from app.config import settings
         from app.database import task_session
         from app.models.campaign import Campaign
         from app.models.session import AudioProcessingStatus, Session
+        from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
             merge_attributed_transcript,
             summarise,
@@ -669,14 +667,11 @@ def process_audio(
         from app.services.settings_service import get_llm_config, get_whisper_config
 
         # ── Path traversal guard ──────────────────────────────────────────────
-        allowed_root = Path(settings.audio_temp_dir).resolve()
-        session_dir = Path(audio_dir_path).resolve()
-        if not str(session_dir).startswith(str(allowed_root)):
-            raise ValueError(
-                f"audio_dir_path '{audio_dir_path}' is outside AUDIO_TEMP_DIR"
-            )
-        if not session_dir.exists():
-            raise FileNotFoundError(f"Audio directory not found: {session_dir}")
+        session_dir = validate_audio_path(
+            audio_dir_path,
+            require_exists=True,
+            require_directory=True,
+        )
 
         # ── Discover WAV tracks and speaker names ─────────────────────────────
         wav_files = sorted(session_dir.glob("*.wav"))
@@ -839,12 +834,11 @@ def cleanup_trashed_audio() -> None:
 async def _cleanup_trashed_audio_async() -> None:
     import logging
     from datetime import datetime, timedelta, timezone
-    from pathlib import Path
-
     from sqlalchemy import select
 
     from app.database import AsyncSessionLocal
     from app.models.session import AudioProcessingStatus, Session
+    from app.services.audio_path_service import validate_audio_path
     from app.services.settings_service import get_audio_trash_retention_days
 
     logger = logging.getLogger(__name__)
@@ -861,10 +855,11 @@ async def _cleanup_trashed_audio_async() -> None:
         )
         sessions = result.scalars().all()
 
+        changed = False
         for session in sessions:
             if session.audio_file_path:
-                audio_path = Path(session.audio_file_path)
                 try:
+                    audio_path = validate_audio_path(session.audio_file_path)
                     if audio_path.is_dir():
                         import shutil
                         shutil.rmtree(audio_path, ignore_errors=False)
@@ -874,6 +869,18 @@ async def _cleanup_trashed_audio_async() -> None:
                         "Deleted trashed audio: session=%s path=%s",
                         session.id, session.audio_file_path,
                     )
+                except ValueError as exc:
+                    logger.error(
+                        "Quarantined invalid audio path for session %s: %s",
+                        session.id, exc,
+                    )
+                    session.audio_processing_status = AudioProcessingStatus.failed
+                    session.audio_processing_error = f"Invalid audio path quarantined: {exc}"
+                    session.audio_file_path = None
+                    session.audio_trashed_at = None
+                    session.audio_trashed_by_id = None
+                    changed = True
+                    continue
                 except Exception as exc:
                     logger.error(
                         "Failed to delete audio for session %s: %s", session.id, exc
@@ -884,8 +891,9 @@ async def _cleanup_trashed_audio_async() -> None:
             session.audio_file_path = None
             session.audio_trashed_at = None
             session.audio_trashed_by_id = None
+            changed = True
 
-        if sessions:
+        if changed:
             await db.commit()
             logger.info("cleanup_trashed_audio: permanently deleted %d audio files", len(sessions))
 
@@ -948,19 +956,22 @@ def run_scheduled_backup(force: bool = False) -> None:
 
 async def _run_backup_async(*, force: bool = False) -> None:
     import logging
+    import os
     import subprocess
     from datetime import datetime, timezone
-    from pathlib import Path
+
+    from sqlalchemy.engine import make_url
 
     from app.database import AsyncSessionLocal
     from app.models.backup_log import BackupLog, BackupStatus
-    from app.services.settings_service import get_backup_config
+    from app.services.backup_path_service import get_backup_root, resolve_backup_destination
+    from app.services.settings_service import KEY_BACKUP_CONFIG, get_backup_config, get_setting
 
     logger = logging.getLogger(__name__)
 
     async with AsyncSessionLocal() as db:
-        config = await get_backup_config(db)
-        if not config.enabled and not force:
+        raw_config = await get_setting(db, KEY_BACKUP_CONFIG) or {}
+        if not bool(raw_config.get("enabled", False)) and not force:
             return
 
         log = BackupLog()
@@ -968,7 +979,8 @@ async def _run_backup_async(*, force: bool = False) -> None:
         await db.flush()
 
         try:
-            dest_dir = Path(config.destination_path)
+            config = await get_backup_config(db)
+            dest_dir = resolve_backup_destination(config.destination_path)
             dest_dir.mkdir(parents=True, exist_ok=True)
 
             timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -976,11 +988,32 @@ async def _run_backup_async(*, force: bool = False) -> None:
             dest_path = dest_dir / filename
 
             from app.config import settings
-            db_url = settings.database_url.replace("+asyncpg", "")
+            db_url = make_url(settings.database_url.replace("+asyncpg", ""))
+            if not db_url.username or not db_url.password or not db_url.database:
+                raise RuntimeError("Database URL is missing pg_dump connection details")
+
+            pg_dump_env = {
+                **os.environ,
+                "PGPASSWORD": db_url.password,
+            }
+            host = db_url.host or "localhost"
+            port = str(db_url.port or 5432)
 
             result = subprocess.run(
-                ["pg_dump", "--format=custom", f"--file={dest_path}", db_url],
+                [
+                    "pg_dump",
+                    "--format=custom",
+                    f"--file={dest_path}",
+                    "--host",
+                    host,
+                    "--port",
+                    port,
+                    "--username",
+                    db_url.username,
+                    db_url.database,
+                ],
                 capture_output=True,
+                env=pg_dump_env,
                 timeout=300,
             )
 
@@ -992,6 +1025,10 @@ async def _run_backup_async(*, force: bool = False) -> None:
             # Enforce retention: keep only the N most recent backups
             existing = sorted(dest_dir.glob("questboard_*.dump"))
             for old in existing[: max(0, len(existing) - config.retention_count)]:
+                try:
+                    old.resolve().relative_to(get_backup_root())
+                except ValueError as exc:
+                    raise RuntimeError(f"Refusing to delete backup outside root: {old}") from exc
                 old.unlink(missing_ok=True)
 
             log.status = BackupStatus.success

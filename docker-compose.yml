@@ -52,6 +52,7 @@ services:
     env_file: .env
     volumes:
       - ./webapp/backend:/app
+      - backups:/app/backups
     depends_on:
       db:
         condition: service_healthy
@@ -75,6 +76,7 @@ services:
     volumes:
       - ./webapp/backend:/app
       - audio_temp:/tmp/questboard-audio
+      - backups:/app/backups
     depends_on:
       db:
         condition: service_healthy
@@ -145,3 +147,4 @@ volumes:
   postgres_data:
   redis_data:
   audio_temp:
+  backups:

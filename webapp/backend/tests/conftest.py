@@ -350,6 +350,20 @@ async def discord_link(db: AsyncSession, player_user: User) -> PlatformLink:
         user_id=player_user.id,
         platform=PlatformType.discord,
         platform_user_id="discord-uid-12345",
+        verified_at=datetime.now(timezone.utc),
+    )
+    db.add(link)
+    await db.flush()
+    return link
+
+
+@pytest_asyncio.fixture
+async def unverified_discord_link(db: AsyncSession, player_user: User) -> PlatformLink:
+    """An unverified Discord platform link for player_user."""
+    link = PlatformLink(
+        user_id=player_user.id,
+        platform=PlatformType.discord,
+        platform_user_id="discord-unverified-uid",
     )
     db.add(link)
     await db.flush()

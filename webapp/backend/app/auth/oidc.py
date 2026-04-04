@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 import httpx
 from authlib.common.security import generate_token
-from authlib.jose import JsonWebKeySet, jwt as jose_jwt
+from authlib.jose import JsonWebKey, jwt as jose_jwt
 from authlib.jose.errors import JoseError
 from authlib.oauth2.rfc7636 import create_s256_code_challenge
 
@@ -70,7 +70,7 @@ def validate_id_token(id_token: str, discovery: dict, jwks: dict) -> dict:
         "aud": {"essential": True, "value": settings.oidc_client_id},
     }
     try:
-        key_set = JsonWebKeySet.import_key_set(jwks)
+        key_set = JsonWebKey.import_key_set(jwks)
         claims = jose_jwt.decode(id_token, key_set, claims_options=claims_options)
         claims.validate()
         return dict(claims)

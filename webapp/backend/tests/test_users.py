@@ -50,32 +50,61 @@ async def test_update_me_requires_auth(anon_client: AsyncClient):
 async def test_add_platform_link(gm_client: AsyncClient, gm_user: User):
     resp = await gm_client.post(
         "/api/me/platform-links",
-        json={"platform": "discord", "platform_user_id": "discord-999"},
+        json={"platform": "matrix", "platform_user_id": "@gm:test.example"},
     )
     assert resp.status_code == 201
     data = resp.json()
-    assert data["platform"] == "discord"
-    assert data["platform_user_id"] == "discord-999"
+    assert data["platform"] == "matrix"
+    assert data["platform_user_id"] == "@gm:test.example"
 
 
 async def test_add_platform_link_upsert(
     gm_client: AsyncClient, gm_user: User, discord_link: PlatformLink
 ):
-    # discord_link belongs to player_user; add a different one for gm_user
+    # discord_link belongs to player_user; add a different matrix link for gm_user
     resp = await gm_client.post(
         "/api/me/platform-links",
-        json={"platform": "discord", "platform_user_id": "gm-discord-uid"},
+        json={"platform": "matrix", "platform_user_id": "@gm:test.example"},
     )
     assert resp.status_code == 201
-    assert resp.json()["platform_user_id"] == "gm-discord-uid"
+    assert resp.json()["platform_user_id"] == "@gm:test.example"
 
     # Updating again returns the same link with new uid
     resp2 = await gm_client.post(
         "/api/me/platform-links",
-        json={"platform": "discord", "platform_user_id": "gm-discord-uid-v2"},
+        json={"platform": "matrix", "platform_user_id": "@gm-v2:test.example"},
     )
     assert resp2.status_code == 201
-    assert resp2.json()["platform_user_id"] == "gm-discord-uid-v2"
+    assert resp2.json()["platform_user_id"] == "@gm-v2:test.example"
+
+
+async def test_add_platform_link_rejects_manual_discord(gm_client: AsyncClient):
+    resp = await gm_client.post(
+        "/api/me/platform-links",
+        json={"platform": "discord", "platform_user_id": "discord-999"},
+    )
+    assert resp.status_code == 403
+    assert "must be linked through the Discord bot" in resp.json()["detail"]
+
+
+async def test_add_platform_link_rejects_duplicate_platform_identity(
+    gm_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    db.add(PlatformLink(
+        user_id=player_user.id,
+        platform=PlatformType.matrix,
+        platform_user_id="@shared:test.example",
+    ))
+    await db.flush()
+
+    resp = await gm_client.post(
+        "/api/me/platform-links",
+        json={"platform": "matrix", "platform_user_id": "@shared:test.example"},
+    )
+    assert resp.status_code == 409
+    assert "already linked to another user" in resp.json()["detail"]
 
 
 async def test_list_platform_links(

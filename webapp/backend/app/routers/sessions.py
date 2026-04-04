@@ -327,9 +327,22 @@ async def retry_audio(
             status_code=status.HTTP_409_CONFLICT,
             detail="No audio file path recorded — cannot retry.",
         )
+    from app.services.audio_path_service import validate_audio_path
+    try:
+        audio_path = validate_audio_path(
+            session.audio_file_path,
+            require_exists=True,
+            require_directory=True,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Stored audio path is invalid: {exc}",
+        )
 
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_error = None
+    session.audio_file_path = str(audio_path)
     await db.commit()
 
     # guild_id / channel_id are not stored on the session; the task will
@@ -341,7 +354,7 @@ async def retry_audio(
     from app.tasks.reminder_tasks import process_audio
     process_audio.delay(
         str(session_id),
-        session.audio_file_path,
+        str(audio_path),
         guild_id,
         channel_id,
         0,  # duration unknown on retry
