@@ -81,10 +81,10 @@ Edit `.env` — the minimum required fields are:
 | `DISCORD_BOT_TOKEN` | From Discord Developer Portal (see below) |
 | `BOT_API_KEY` | Run `openssl rand -hex 32` — must be the same value in `.env` for both webapp and bot |
 
-### 2. Start the stack
+### 2. Start the development stack
 
 ```bash
-docker compose up --build
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 ```
 
 Services (default ports — override in `.env` if needed):
@@ -98,7 +98,7 @@ Services (default ports — override in `.env` if needed):
 On first start (or after pulling new migrations):
 
 ```bash
-docker compose exec backend alembic upgrade head
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic upgrade head
 ```
 
 ### 4. Sign in
@@ -136,13 +136,15 @@ Edit `.env` with real secrets and your public domain. Key changes from developme
 - Update `DATABASE_URL` and `DATABASE_MIGRATE_URL` to match
 - Remove the dev port lines (`BACKEND_PORT`, `FRONTEND_PORT`) or leave them — they're unused in production
 
-### 2. Start with production overrides
+### 2. Start the stack
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+docker compose up -d
 ```
 
-This uses the production Dockerfile targets (pre-built assets, no bind mounts, `restart: unless-stopped`).
+This now uses the production-safe defaults in `docker-compose.yml`:
+pre-built frontend assets, no source bind mounts, no backend port published,
+and only the frontend HTTP port exposed by default.
 
 ### 3. Run migrations
 
@@ -170,7 +172,7 @@ See `.env.example` for the full annotated list. Key variables:
 |---|---|---|---|
 | `BACKEND_PORT` | No | `8000` | **Dev only** — host port for the FastAPI API |
 | `FRONTEND_PORT` | No | `5173` | **Dev only** — host port for the Vite dev server |
-| `HTTP_PORT` | No | `8080` | Bot HTTP server port; **prod** frontend uses `80` (see prod override) |
+| `HTTP_PORT` | No | `8080` | Bot HTTP server port on the internal Docker network |
 | `APP_URL` | Yes | — | Frontend origin URL (no trailing slash) |
 | `SECRET_KEY` | Yes | — | Random hex string; `openssl rand -hex 32` |
 | `INVITE_CODE` | No | `""` | If set, required to register new accounts |
@@ -316,15 +318,15 @@ For notifications without the bot:
 
 ```bash
 git pull
-docker compose up --build -d
-docker compose exec backend alembic upgrade head
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build -d
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic upgrade head
 ```
 
 ### Production
 
 ```bash
 git pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up --build -d
+docker compose up --build -d
 docker compose exec backend alembic upgrade head
 ```
 
@@ -340,13 +342,13 @@ docker compose exec backend alembic upgrade head
 
 ```bash
 # Run linter
-docker compose exec backend ruff check webapp/backend/
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend ruff check webapp/backend/
 
 # Generate a new migration after model changes
-docker compose exec backend alembic revision --autogenerate -m "describe change"
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic revision --autogenerate -m "describe change"
 
 # Apply migrations
-docker compose exec backend alembic upgrade head
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic upgrade head
 ```
 
 ### Frontend

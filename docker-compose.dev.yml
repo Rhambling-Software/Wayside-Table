@@ -1,0 +1,61 @@
+# Quest Board - explicit development overlay
+#
+# Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-dev
+    volumes:
+      - ./webapp/backend:/app
+      - backups:/app/backups
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-dev
+    volumes:
+      - ./webapp/backend:/app
+      - audio_temp:/tmp/questboard-audio
+      - backups:/app/backups
+    command: celery -A app.tasks.celery_app worker --loglevel=info
+
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-dev
+    volumes:
+      - ./webapp/backend:/app
+      - audio_temp:/tmp/questboard-audio
+    command: celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: frontend-dev
+    volumes:
+      - ./webapp/frontend:/app
+      - /app/node_modules
+    command: npm run dev -- --host 0.0.0.0
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+
+  bot:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: bot-dev
+    volumes:
+      - ./bot:/app
+      - audio_temp:/tmp/questboard-audio
+    ports:
+      - "${HTTP_PORT:-8080}:${HTTP_PORT:-8080}"

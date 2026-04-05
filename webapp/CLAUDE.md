@@ -65,8 +65,8 @@ webapp/postgres/
 
 ```bash
 cp .env.example .env   # .env.example is at the monorepo root
-docker compose up --build
-docker compose exec backend alembic upgrade head
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic upgrade head
 ```
 
 - Frontend: `http://localhost:$FRONTEND_PORT` (default 5173)
@@ -95,8 +95,8 @@ docker compose exec backend alembic upgrade head
 - **All PKs are UUIDs** (`UUID(as_uuid=True)`) — prevents enumeration attacks.
 - **Never edit an existing migration.** Always generate a new one:
   ```bash
-  docker compose exec backend alembic revision --autogenerate -m "describe change"
-  docker compose exec backend alembic upgrade head
+  docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic revision --autogenerate -m "describe change"
+  docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic upgrade head
   ```
 - **Import every new model** in `backend/app/models/__init__.py` so Alembic's
   autogenerate picks it up.

@@ -1,21 +1,7 @@
-# Development port bindings.
+# Intentionally empty.
 #
-# Docker Compose auto-loads this file when no -f flags are used (dev workflow).
-# It is NOT loaded when production uses explicit -f flags:
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
-#
-# Keeping port bindings here (rather than docker-compose.yml) prevents dev
-# ports from being inherited — and conflicting — in production.
+# Quest Board now defaults to the production-safe compose stack in
+# `docker-compose.yml`. Development behavior lives in `docker-compose.dev.yml`
+# and must be opted into explicitly.
 
-services:
-  backend:
-    ports:
-      - "${BACKEND_PORT:-8000}:8000"
-
-  frontend:
-    ports:
-      - "${FRONTEND_PORT:-5173}:5173"
-
-  bot:
-    ports:
-      - "${HTTP_PORT:-8080}:${HTTP_PORT:-8080}"
+services: {}

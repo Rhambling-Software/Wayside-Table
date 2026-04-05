@@ -1,19 +1,13 @@
-# Quest Board — development stack
+# Quest Board - production-safe default stack
 #
-# Builds all services from the unified root Dockerfile.
-# Port bindings for development are in docker-compose.override.yml (auto-loaded).
+# Running `docker compose up` now starts the production-oriented deployment:
+# pre-built frontend assets, no source bind mounts, no backend port published,
+# and only the frontend HTTP port exposed by default.
 #
-# Usage:
-#   docker compose up --build           # start full stack (dev)
-#   docker compose exec backend alembic upgrade head
-#
-# For production, use docker-compose.prod.yml:
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+# For local development, use the explicit dev overlay:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 services:
-
-  # ── Infrastructure ───────────────────────────────────────────────────────────
-
   db:
     image: postgres:16-alpine
     env_file: .env
@@ -42,23 +36,20 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # ── Webapp ───────────────────────────────────────────────────────────────────
-
   backend:
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-dev
+      target: backend-prod
     env_file: .env
     volumes:
-      - ./webapp/backend:/app
       - backups:/app/backups
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')\""]
       interval: 30s
@@ -71,10 +62,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-dev
+      target: backend-prod
     env_file: .env
     volumes:
-      - ./webapp/backend:/app
       - audio_temp:/tmp/questboard-audio
       - backups:/app/backups
     depends_on:
@@ -82,57 +72,50 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A app.tasks.celery_app worker --loglevel=info
+    command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
     restart: unless-stopped
 
   beat:
     build:
       context: .
       dockerfile: Dockerfile
-      target: backend-dev
+      target: backend-prod
     env_file: .env
     volumes:
-      - ./webapp/backend:/app
       - audio_temp:/tmp/questboard-audio
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A app.tasks.celery_app beat --loglevel=info
+    command: celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
     restart: unless-stopped
 
   frontend:
     build:
       context: .
       dockerfile: Dockerfile
-      target: frontend-dev
+      target: frontend-prod
     env_file: .env
-    volumes:
-      - ./webapp/frontend:/app
-      - /app/node_modules
-    command: npm run dev -- --host 0.0.0.0
+    volumes: []
+    ports:
+      - "${FRONTEND_HTTP_PORT:-80}:80"
+    command: ["nginx", "-g", "daemon off;"]
     restart: unless-stopped
-
-  # ── Bot ──────────────────────────────────────────────────────────────────────
 
   bot:
     build:
       context: .
       dockerfile: Dockerfile
-      target: bot-dev
+      target: bot-prod
     env_file: .env
     volumes:
-      - ./bot:/app
       - audio_temp:/tmp/questboard-audio
     depends_on:
       backend:
         condition: service_started
       redis:
         condition: service_healthy
-    # Internal only — Quest Board calls the bot on this port.
-    # The bot URL and API key are read from QUESTBOARD_BOT_URL and BOT_API_KEY
-    # in .env — no Admin panel configuration needed for a co-hosted deployment.
     expose:
       - "${HTTP_PORT:-8080}"
     healthcheck:
