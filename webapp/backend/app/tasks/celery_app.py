@@ -28,6 +28,15 @@ celery_app.conf.update(
     accept_content=["json"],  # Reject non-JSON content to prevent deserialization attacks
     timezone="UTC",
     enable_utc=True,
+    # Redis ETA tasks are re-delivered when their invisibility window expires.
+    # Reminders can be scheduled up to 7 days out, so the visibility timeout
+    # must exceed that delay or duplicate reminder executions can occur.
+    broker_transport_options={
+        "visibility_timeout": 8 * 24 * 3600,
+    },
+    result_backend_transport_options={
+        "visibility_timeout": 8 * 24 * 3600,
+    },
     # Periodic tasks (requires celery beat worker)
     beat_schedule={
         "auto-complete-sessions": {

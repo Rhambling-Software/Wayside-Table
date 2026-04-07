@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -9,6 +10,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
@@ -53,6 +55,37 @@ async def test_create_direct_session_auto_confirms(
     )
     assert resp.status_code == 201
     assert resp.json()["status"] == "confirmed"
+
+
+@patch("app.tasks.reminder_tasks.send_session_reminder")
+@patch("app.tasks.reminder_tasks.send_session_confirmed")
+async def test_create_direct_session_uses_admin_webhook_fallback(
+    mock_confirmed,
+    mock_reminder,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+):
+    campaign.reminder_offsets_minutes = [60]
+    db.add(AppSetting(key="default_discord_webhook", value={"url": "https://discord.com/api/webhooks/test/fallback"}))
+    await db.flush()
+
+    mock_confirmed.delay = lambda *a, **kw: None
+    mock_reminder.apply_async.side_effect = lambda *a, **kw: SimpleNamespace(id="reminder-task-1")
+
+    future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/sessions",
+        json={
+            "title": "Direct Session",
+            "scheduling_mode": "direct",
+            "proposed_times": [future],
+        },
+    )
+
+    assert resp.status_code == 201
+    mock_reminder.apply_async.assert_called_once()
+    assert mock_reminder.apply_async.call_args.kwargs["args"][5] == "https://discord.com/api/webhooks/test/fallback"
 
 
 async def test_create_session_player_forbidden(
@@ -175,6 +208,53 @@ async def test_cancel_confirmed_session(
     mock_task.delay = lambda *a, **kw: None
     resp = await gm_client.delete(f"/api/sessions/{confirmed_session.id}")
     assert resp.status_code == 204
+
+
+@patch("app.tasks.reminder_tasks.send_session_reminder")
+@patch("app.tasks.reminder_tasks.send_session_confirmed")
+async def test_reschedule_session_preserves_bot_routing(
+    mock_confirmed,
+    mock_reminder,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    campaign.guild_id = "guild-123"
+    campaign.notification_channel_id = "channel-456"
+    db.add(AppSetting(key="bot_url", value={"url": "http://bot:8080"}))
+    db.add(AppSetting(key="bot_api_key", value={"key": "secret-key"}))
+
+    session = Session(
+        campaign_id=campaign.id,
+        title="Confirmed Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=3),
+        created_by=gm_user.id,
+        celery_task_ids=["old-task-id"],
+    )
+    db.add(session)
+    await db.flush()
+
+    mock_confirmed.delay = lambda *a, **kw: None
+    mock_reminder.apply_async.side_effect = lambda *a, **kw: SimpleNamespace(id="reminder-task-2")
+
+    with patch("app.tasks.celery_app.celery_app.control.revoke") as mock_revoke:
+        new_time = (datetime.now(timezone.utc) + timedelta(days=4)).isoformat()
+        resp = await gm_client.patch(
+            f"/api/sessions/{session.id}",
+            json={"reschedule_time": new_time},
+        )
+
+    assert resp.status_code == 200
+    mock_revoke.assert_called_once_with("old-task-id", terminate=True)
+    mock_reminder.apply_async.assert_called_once()
+    call = mock_reminder.apply_async.call_args
+    assert call.kwargs["kwargs"]["bot_url"] == "http://bot:8080"
+    assert call.kwargs["kwargs"]["bot_key"] == "secret-key"
+    assert call.kwargs["kwargs"]["guild_id"] == "guild-123"
+    assert call.kwargs["kwargs"]["notification_channel_id"] == "channel-456"
 
 
 async def test_confirm_session_player_forbidden(

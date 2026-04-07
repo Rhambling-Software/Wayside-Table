@@ -1,6 +1,7 @@
 """Celery reminder tasks for Quest Board sessions."""
 
 from datetime import datetime, timezone
+import logging
 
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
@@ -8,6 +9,45 @@ from app.tasks.celery_app import celery_app
 
 # All active notification backends — add new ones here as they are implemented.
 _BACKENDS = [discord_backend, email_backend]
+logger = logging.getLogger(__name__)
+
+_REMINDER_DEDUP_TTL_SECONDS = 14 * 24 * 3600
+
+
+def _claim_reminder_delivery(
+    session_id: str,
+    confirmed_time_iso: str,
+    hours_until: int,
+) -> bool:
+    """Return True only for the first delivery attempt of a reminder payload.
+
+    Long-delay ETA tasks on Redis can be re-delivered if the broker visibility
+    timeout expires before the task becomes due. This guard makes reminder
+    delivery idempotent even if the broker hands the same reminder to the
+    worker more than once.
+    """
+    import redis.asyncio as aioredis
+
+    from app.config import settings
+
+    key = f"qb:reminder-sent:{session_id}:{confirmed_time_iso}:{hours_until}"
+
+    async def _claim() -> bool:
+        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+            return bool(await r.set(key, "1", ex=_REMINDER_DEDUP_TTL_SECONDS, nx=True))
+
+    try:
+        import asyncio
+
+        return asyncio.run(_claim())
+    except Exception as exc:
+        logger.warning(
+            "Reminder dedupe unavailable; proceeding without lock (session_id=%s hours_until=%s): %s",
+            session_id,
+            hours_until,
+            exc,
+        )
+        return True
 
 
 @celery_app.task(
@@ -39,6 +79,14 @@ def send_session_reminder(
     routed to the bot instead of the webhook.
     """
     try:
+        if not _claim_reminder_delivery(session_id, confirmed_time_iso, hours_until):
+            logger.info(
+                "Skipped duplicate session_reminder delivery (session_id=%s hours_until=%s)",
+                session_id,
+                hours_until,
+            )
+            return
+
         confirmed_time = datetime.fromisoformat(confirmed_time_iso).replace(
             tzinfo=timezone.utc
         )
@@ -67,8 +115,7 @@ def send_session_reminder(
                 )
                 return  # bot reachable — skip webhook to avoid double-posting
             except Exception as exc:
-                import logging
-                logging.getLogger(__name__).warning(
+                logger.warning(
                     "Bot notify (session_reminder) failed, falling back to webhook: %s", exc
                 )
 

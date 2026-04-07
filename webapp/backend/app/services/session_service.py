@@ -7,7 +7,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.config import settings
 from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
@@ -25,15 +24,20 @@ from app.services import settings_service
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
-def _effective_webhook(campaign: Campaign) -> str | None:
-    """Return the webhook URL to use: campaign-level, then global fallback."""
-    return campaign.discord_webhook_url or settings.default_discord_webhook_url or None
+async def _effective_webhook(db: AsyncSession, campaign: Campaign) -> str | None:
+    """Return the webhook URL to use: campaign-level, then admin-configured fallback."""
+    return (
+        campaign.discord_webhook_url
+        or await settings_service.get_discord_webhook_fallback(db)
+        or None
+    )
 
 
 def _schedule_reminders(
     session: Session,
     campaign: Campaign,
     confirmed_time: datetime,
+    webhook_url: str | None,
     bot_url: str = "",
     bot_key: str = "",
 ) -> list[str]:
@@ -47,7 +51,6 @@ def _schedule_reminders(
     from app.tasks.reminder_tasks import send_session_confirmed, send_session_reminder
 
     use_bot = bool(campaign.guild_id and bot_url)
-    webhook_url = _effective_webhook(campaign)
     if not use_bot and not webhook_url:
         return []
 
@@ -177,11 +180,19 @@ async def create_session(
 
     campaign = await db.get(Campaign, campaign_id)
     if campaign:
+        webhook_url = await _effective_webhook(db, campaign)
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
         if is_direct:
             # Direct mode: confirm and schedule reminders immediately
-            task_ids = _schedule_reminders(session, campaign, data.proposed_times[0], bot_url, bot_key)
+            task_ids = _schedule_reminders(
+                session,
+                campaign,
+                data.proposed_times[0],
+                webhook_url,
+                bot_url,
+                bot_key,
+            )
             if task_ids:
                 session.celery_task_ids = task_ids
         elif data.scheduling_mode == SchedulingMode.vote:
@@ -352,7 +363,17 @@ async def update_session(
         await db.flush()
         campaign = await db.get(Campaign, session.campaign_id)
         if campaign:
-            task_ids = _schedule_reminders(session, campaign, new_time)
+            webhook_url = await _effective_webhook(db, campaign)
+            bot_url = await settings_service.get_bot_url(db)
+            bot_key = await settings_service.get_bot_api_key(db) or ""
+            task_ids = _schedule_reminders(
+                session,
+                campaign,
+                new_time,
+                webhook_url,
+                bot_url,
+                bot_key,
+            )
             if task_ids:
                 session.celery_task_ids = task_ids
 
@@ -481,9 +502,17 @@ async def confirm_session(
     # Schedule new reminders
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign:
+        webhook_url = await _effective_webhook(db, campaign)
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
-        task_ids = _schedule_reminders(session, campaign, confirmed_time, bot_url, bot_key)
+        task_ids = _schedule_reminders(
+            session,
+            campaign,
+            confirmed_time,
+            webhook_url,
+            bot_url,
+            bot_key,
+        )
         if task_ids:
             session.celery_task_ids = task_ids
 
