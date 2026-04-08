@@ -27,7 +27,7 @@ import {
   fetchSession,
   fetchVotes,
   retryAudio,
-  setAttendance,
+  setAttendance as apiSetAttendance,
   updateSession,
   upsertMyNote,
 } from "../api/sessions.js";
@@ -395,7 +395,7 @@ export default function SessionDetail() {
   const handleToggleAttendance = async (userId, currentAttended) => {
     setAttendanceBusy(userId);
     try {
-      const updated = await setAttendance(id, userId, !currentAttended);
+      const updated = await apiSetAttendance(id, userId, !currentAttended);
       setAttendance((prev) =>
         prev.map((a) => (a.user_id === userId ? { ...a, attended: updated.attended } : a))
       );
@@ -428,6 +428,7 @@ export default function SessionDetail() {
   // Derived booleans used to control which UI sections and GM actions are visible
   const isProposed = session.status === "proposed";
   const isConfirmed = session.status === "confirmed";
+  const isScheduled = ["confirmed", "in_progress", "completed"].includes(session.status);
   const isVote = session.scheduling_mode === "vote";
   const isTentative = session.scheduling_mode === "tentative";
 
@@ -492,7 +493,7 @@ export default function SessionDetail() {
                 </div>
                 <div className="flex flex-col items-end gap-2 shrink-0">
                   <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_CLASSES[session.status]}`}>
-                    {session.status.charAt(0).toUpperCase() + session.status.slice(1)}
+                    {session.status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
                   </span>
                   <span className="rounded-full bg-gray-200 dark:bg-gray-800 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400">
                     {MODE_LABELS[session.scheduling_mode]}
@@ -503,12 +504,12 @@ export default function SessionDetail() {
               {/* Confirmed time */}
               {session.confirmed_time && (
                 <p className="mt-4 text-sm text-green-300 font-medium">
-                  {isConfirmed ? "Confirmed:" : "Tentative:"} {fmt(session.confirmed_time)}
+                  {isScheduled ? "Confirmed:" : "Tentative:"} {fmt(session.confirmed_time)}
                 </p>
               )}
 
-              {/* Reschedule form (confirmed sessions) */}
-              {isGm && isConfirmed && (
+              {/* Reschedule form (confirmed or in-progress sessions) */}
+              {isGm && (isConfirmed || session.status === "in_progress") && (
                 <div className="mt-3">
                   {editingTime ? (
                     <form onSubmit={handleReschedule} className="flex items-center gap-2 flex-wrap">
@@ -542,7 +543,7 @@ export default function SessionDetail() {
                       Confirm Session
                     </button>
                   )}
-                  {isProposed && (
+                  {(isProposed || session.status === "in_progress") && (
                     <button
                       onClick={handleCancel}
                       className="rounded-lg border border-red-900 px-3 py-1.5 text-sm text-red-400 hover:border-red-700 transition"
@@ -568,7 +569,7 @@ export default function SessionDetail() {
             <ul className="space-y-2">
               {session.time_slots.map((slot) => {
                 const isWinner =
-                  isConfirmed &&
+                  isScheduled &&
                   session.confirmed_time &&
                   new Date(slot.proposed_time).getTime() ===
                     new Date(session.confirmed_time).getTime();

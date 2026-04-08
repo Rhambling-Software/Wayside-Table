@@ -349,7 +349,7 @@ async def update_session(
     # Handle reschedule_time — move a confirmed session
     if "reschedule_time" in updates:
         new_time = updates.pop("reschedule_time")
-        if session.status != SessionStatus.confirmed:
+        if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
             raise ValueError("Session is not confirmed; use proposed_times to edit slots")
         _revoke_reminders(session)
         session.confirmed_time = new_time
