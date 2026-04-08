@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     # Shared secret sent as X-Bot-Key in outbound calls from Quest Board to the bot.
     # In a co-hosted deployment both sides read this from the same .env file.
     bot_api_key: str = ""
+    # Self-hosted compatibility flag for admin-configured outbound bot/AI endpoints.
+    # When false, private-network IPs remain blocked to reduce SSRF risk.
+    allow_private_service_urls: bool = False
+    # Additional trusted single-label hostnames for internal services, comma-separated.
+    # Example: "qwen35,whisperbox,botlab"
+    trusted_internal_service_hosts: str = ""
 
     # ── Celery ─────────────────────────────────────────────────────────────────
     celery_broker_url: str = "redis://redis:6379/1"

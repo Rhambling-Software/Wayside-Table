@@ -8,6 +8,7 @@ def normalize_service_url(
     raw_url: str | None,
     *,
     allowed_internal_hosts: set[str] | None = None,
+    allow_private_ip_targets: bool = False,
 ) -> str:
     """Normalize and validate an outbound service URL."""
     if raw_url is None:
@@ -41,13 +42,14 @@ def normalize_service_url(
                 raise ValueError("Untrusted internal hostname is not allowed")
         else:
             if (
-                addr.is_private
-                or addr.is_loopback
+                addr.is_loopback
                 or addr.is_link_local
                 or addr.is_multicast
                 or addr.is_reserved
                 or addr.is_unspecified
             ):
+                raise ValueError("Private or local service URLs are not allowed")
+            if addr.is_private and not allow_private_ip_targets:
                 raise ValueError("Private or local service URLs are not allowed")
 
     path = parsed.path.rstrip("/")
@@ -59,4 +61,3 @@ def normalize_service_url(
         fragment="",
     )
     return urlunsplit(normalized)
-

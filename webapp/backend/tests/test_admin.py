@@ -143,6 +143,19 @@ async def test_admin_set_whisper_url_rejects_private_ip(admin_client: AsyncClien
     assert "not allowed" in resp.json()["detail"]
 
 
+async def test_admin_set_whisper_url_allows_private_ip_when_enabled(
+    admin_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(settings, "allow_private_service_urls", True)
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"whisper_endpoint_url": "http://10.0.0.5:9000"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["whisper_endpoint_url"] == "http://10.0.0.5:9000"
+
+
 async def test_admin_set_llm_url_allows_internal_service_hostname(admin_client: AsyncClient):
     resp = await admin_client.put(
         "/api/admin/settings/bot",
@@ -150,6 +163,19 @@ async def test_admin_set_llm_url_allows_internal_service_hostname(admin_client: 
     )
     assert resp.status_code == 200
     assert resp.json()["llm_endpoint_url"] == "http://ollama:11434"
+
+
+async def test_admin_set_llm_url_allows_configured_trusted_internal_hostname(
+    admin_client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setattr(settings, "trusted_internal_service_hosts", "qwen35")
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"llm_endpoint_url": "http://qwen35:8000", "llm_model": "qwen3.5"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["llm_endpoint_url"] == "http://qwen35:8000"
 
 
 async def test_admin_regenerate_bot_api_key(

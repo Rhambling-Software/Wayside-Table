@@ -432,7 +432,11 @@ async def admin_set_bot_settings(
         existing_url = await settings_service.get_setting(db, settings_service.KEY_BOT_URL)
         raw_url = data.bot_url.strip() if data.bot_url.strip() else (existing_url or {}).get("url", "")
         try:
-            new_url = normalize_service_url(raw_url, allowed_internal_hosts={"bot"})
+            new_url = normalize_service_url(
+                raw_url,
+                allowed_internal_hosts=settings_service.allowed_bot_internal_hosts(),
+                allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
         await settings_service.set_setting(db, settings_service.KEY_BOT_URL, {"url": new_url})
@@ -442,7 +446,8 @@ async def admin_set_bot_settings(
     try:
         whisper_endpoint_url = normalize_service_url(
             whisper_endpoint_url,
-            allowed_internal_hosts={"whisper", "ollama", "llamacpp"},
+            allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
+            allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
@@ -460,7 +465,8 @@ async def admin_set_bot_settings(
     try:
         llm_endpoint_url = normalize_service_url(
             llm_endpoint_url,
-            allowed_internal_hosts={"whisper", "ollama", "llamacpp"},
+            allowed_internal_hosts=settings_service.allowed_ai_internal_hosts(),
+            allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))

@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.services.backup_path_service import normalize_backup_destination
 from app.services.url_policy_service import normalize_service_url
 from app.crypto import decrypt_setting, encrypt_setting
@@ -46,6 +47,22 @@ _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 _ALLOWED_BOT_INTERNAL_HOSTS = {"bot"}
 _ALLOWED_AI_INTERNAL_HOSTS = {"whisper", "ollama", "llamacpp"}
+
+
+def _configured_trusted_internal_hosts() -> set[str]:
+    return {
+        host.strip().lower()
+        for host in settings.trusted_internal_service_hosts.split(",")
+        if host.strip()
+    }
+
+
+def allowed_bot_internal_hosts() -> set[str]:
+    return _ALLOWED_BOT_INTERNAL_HOSTS | _configured_trusted_internal_hosts()
+
+
+def allowed_ai_internal_hosts() -> set[str]:
+    return _ALLOWED_AI_INTERNAL_HOSTS | _configured_trusted_internal_hosts()
 
 
 # ── Generic get/set ────────────────────────────────────────────────────────────
@@ -145,7 +162,8 @@ async def get_whisper_config(db: AsyncSession) -> WhisperConfig | None:
     try:
         endpoint_url = normalize_service_url(
             value["endpoint_url"],
-            allowed_internal_hosts=_ALLOWED_AI_INTERNAL_HOSTS,
+            allowed_internal_hosts=allowed_ai_internal_hosts(),
+            allow_private_ip_targets=settings.allow_private_service_urls,
         )
     except ValueError:
         return None
@@ -165,7 +183,8 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
     try:
         endpoint_url = normalize_service_url(
             value["endpoint_url"],
-            allowed_internal_hosts=_ALLOWED_AI_INTERNAL_HOSTS,
+            allowed_internal_hosts=allowed_ai_internal_hosts(),
+            allow_private_ip_targets=settings.allow_private_service_urls,
         )
     except ValueError:
         return None
@@ -202,14 +221,16 @@ async def get_bot_url(db: AsyncSession) -> str:
         try:
             return normalize_service_url(
                 value["url"],
-                allowed_internal_hosts=_ALLOWED_BOT_INTERNAL_HOSTS,
+                allowed_internal_hosts=allowed_bot_internal_hosts(),
+                allow_private_ip_targets=settings.allow_private_service_urls,
             )
         except ValueError:
             return ""
     try:
         return normalize_service_url(
             os.environ.get("QUESTBOARD_BOT_URL", ""),
-            allowed_internal_hosts=_ALLOWED_BOT_INTERNAL_HOSTS,
+            allowed_internal_hosts=allowed_bot_internal_hosts(),
+            allow_private_ip_targets=settings.allow_private_service_urls,
         )
     except ValueError:
         return ""
