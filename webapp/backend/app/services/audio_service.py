@@ -311,17 +311,19 @@ async def _summarise_ollama(prompt: str, base_url: str, model: str) -> str:
 async def _summarise_llamacpp(
     prompt: str, base_url: str, api_key: str, model: str
 ) -> str:
+    if not model:
+        raise RuntimeError(
+            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
+        )
     url = f"{base_url.rstrip('/')}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     body = {
+        "model": model,
         "messages": [
             {"role": "system", "content": _SUMMARISE_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": 1024,
     }
-    if model:
-        body["model"] = model
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
@@ -455,17 +457,19 @@ async def _qa_ollama(prompt: str, base_url: str, model: str) -> str:
 async def _qa_llamacpp(
     prompt: str, base_url: str, api_key: str, model: str
 ) -> str:
+    if not model:
+        raise RuntimeError(
+            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
+        )
     url = f"{base_url.rstrip('/')}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     body = {
+        "model": model,
         "messages": [
             {"role": "system", "content": _QA_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": 1024,
     }
-    if model:
-        body["model"] = model
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
@@ -555,14 +559,17 @@ async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
 async def _test_llm_llamacpp(
     prompt: str, base_url: str, api_key: str, model: str
 ) -> str:
+    if not model:
+        raise RuntimeError(
+            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
+        )
     url = f"{base_url.rstrip('/')}/v1/chat/completions"
     headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
     body = {
+        "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": 16,
     }
-    if model:
-        body["model"] = model
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
