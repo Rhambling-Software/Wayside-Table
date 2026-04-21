@@ -16,9 +16,11 @@ import {
   approveLoreEntry,
   createMilestone,
   createLoreEntry,
+  createNpc,
   deleteCampaign,
   deleteLoreEntry,
   deleteMilestone,
+  deleteNpc,
   exportCampaign,
   fetchCampaign,
   fetchCampaignNotes,
@@ -27,6 +29,7 @@ import {
   fetchLoreVersions,
   fetchMembers,
   fetchMilestones,
+  fetchNpcs,
   leaveCampaign,
   regenerateInviteCode,
   removeMember,
@@ -34,6 +37,7 @@ import {
   updateLoreEntry,
   updateMember,
   updateMilestone,
+  updateNpc,
 } from "../api/campaigns.js";
 import { completeSession, createSession, fetchMyNotes, fetchSessions, upsertMyNote } from "../api/sessions.js";
 import { sendTestNotify } from "../api/users.js";
@@ -121,6 +125,11 @@ function fmtDate(iso) {
   });
 }
 
+function sessionSummary(session) {
+  const date = session.confirmed_time ? fmtDate(session.confirmed_time) : null;
+  return date ? `${session.title ?? "Untitled Session"} (${date})` : (session.title ?? "Untitled Session");
+}
+
 function TabBtn({ active, onClick, children }) {
   return (
     <button
@@ -144,6 +153,21 @@ function LoreTypeBadge({ type }) {
   );
 }
 
+function parseNpcTags(raw) {
+  return raw
+    .split(",")
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+}
+
+async function refreshMilestonesSafe(campaignId, setMilestones, setActionError) {
+  try {
+    setMilestones(await fetchMilestones(campaignId));
+  } catch (err) {
+    setActionError(`NPC updated, but milestone refresh failed: ${err.message}`);
+  }
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function CampaignDetail() {
@@ -162,6 +186,7 @@ export default function CampaignDetail() {
   const [milestones, setMilestones] = useState([]);
   const [notes, setNotes]         = useState([]);
   const [loreEntries, setLoreEntries] = useState([]);
+  const [npcs, setNpcs]           = useState([]);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const [actionError, setActionError] = useState(null);
@@ -170,7 +195,7 @@ export default function CampaignDetail() {
 
   // ── UI state ───────────────────────────────────────────────────────────────
   const [sessionTab, setSessionTab]   = useState("upcoming"); // upcoming | completed | cancelled
-  const [contentTab, setContentTab]   = useState("journal");  // journal | wiki
+  const [contentTab, setContentTab]   = useState("journal");  // journal | wiki | npcs
   const [loreTypeFilter, setLoreTypeFilter] = useState("all");
   const [expandedLoreIds, setExpandedLoreIds] = useState(new Set());
   const [showInvite, setShowInvite]   = useState(false);
@@ -230,6 +255,14 @@ export default function CampaignDetail() {
   const [loreVersions, setLoreVersions]       = useState([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
 
+  // ── NPC tracker ────────────────────────────────────────────────────────────
+  const [showCreateNpc, setShowCreateNpc] = useState(false);
+  const [npcForm, setNpcForm] = useState({ name: "", description: "", tags: "", session_ids: [] });
+  const [npcError, setNpcError] = useState(null);
+  const [savingNpc, setSavingNpc] = useState(false);
+  const [editingNpcId, setEditingNpcId] = useState(null);
+  const [npcEditForm, setNpcEditForm] = useState({ name: "", description: "", tags: "", session_ids: [] });
+
   // ── Data fetching ──────────────────────────────────────────────────────────
   useEffect(() => {
     Promise.all([
@@ -239,14 +272,16 @@ export default function CampaignDetail() {
       fetchMilestones(id),
       fetchCampaignNotes(id),
       fetchLoreEntries(id),
+      fetchNpcs(id),
     ])
-      .then(([c, m, s, ms, n, le]) => {
+      .then(([c, m, s, ms, n, le, npcList]) => {
         setCampaign(c);
         setMembers(m);
         setSessions(s);
         setMilestones(ms ?? []);
         setNotes(n ?? []);
         setLoreEntries(le ?? []);
+        setNpcs(npcList ?? []);
         setEditForm({
           name: c.name,
           game_system: c.game_system ?? "",
@@ -700,6 +735,73 @@ export default function CampaignDetail() {
       return next;
     });
 
+  // ── NPC handlers ───────────────────────────────────────────────────────────
+  const handleCreateNpc = async (e) => {
+    e.preventDefault();
+    setNpcError(null);
+    setSavingNpc(true);
+    try {
+      const created = await createNpc(id, {
+        name: npcForm.name.trim(),
+        description: npcForm.description.trim() || null,
+        tags: parseNpcTags(npcForm.tags),
+        session_ids: npcForm.session_ids,
+      });
+      setNpcs((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+      setNpcForm({ name: "", description: "", tags: "", session_ids: [] });
+      setShowCreateNpc(false);
+      await refreshMilestonesSafe(id, setMilestones, setActionError);
+    } catch (err) {
+      setNpcError(err.message);
+    } finally {
+      setSavingNpc(false);
+    }
+  };
+
+  const handleSaveNpc = async (e) => {
+    e.preventDefault();
+    setNpcError(null);
+    setSavingNpc(true);
+    try {
+      const updated = await updateNpc(id, editingNpcId, {
+        name: npcEditForm.name.trim(),
+        description: npcEditForm.description.trim() || null,
+        tags: parseNpcTags(npcEditForm.tags),
+        session_ids: npcEditForm.session_ids,
+      });
+      setNpcs((prev) =>
+        prev.map((npc) => (npc.id === editingNpcId ? updated : npc)).sort((a, b) => a.name.localeCompare(b.name))
+      );
+      setEditingNpcId(null);
+      await refreshMilestonesSafe(id, setMilestones, setActionError);
+    } catch (err) {
+      setNpcError(err.message);
+    } finally {
+      setSavingNpc(false);
+    }
+  };
+
+  const handleDeleteNpc = async (npcId) => {
+    if (!confirm("Delete this NPC card?")) return;
+    try {
+      await deleteNpc(id, npcId);
+      setNpcs((prev) => prev.filter((npc) => npc.id !== npcId));
+      if (editingNpcId === npcId) setEditingNpcId(null);
+      await refreshMilestonesSafe(id, setMilestones, setActionError);
+    } catch (err) {
+      setActionError(err.message);
+    }
+  };
+
+  const toggleNpcSession = (formSetter, sessionIds, sessionId) => {
+    formSetter((prev) => ({
+      ...prev,
+      session_ids: sessionIds.includes(sessionId)
+        ? sessionIds.filter((idValue) => idValue !== sessionId)
+        : [...sessionIds, sessionId],
+    }));
+  };
+
   // ── Loading / error states ─────────────────────────────────────────────────
   if (loading) {
     return (
@@ -725,6 +827,11 @@ export default function CampaignDetail() {
   const filteredLore = loreTypeFilter === "all"
     ? loreEntries
     : loreEntries.filter((e) => e.entry_type === loreTypeFilter);
+  const npcSelectableSessions = [...sessions].sort((a, b) => {
+    const aTime = a.confirmed_time ? new Date(a.confirmed_time).getTime() : Number.MAX_SAFE_INTEGER;
+    const bTime = b.confirmed_time ? new Date(b.confirmed_time).getTime() : Number.MAX_SAFE_INTEGER;
+    return aTime - bTime;
+  });
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -1344,6 +1451,9 @@ export default function CampaignDetail() {
                       </span>
                     )}
                   </TabBtn>
+                  <TabBtn active={contentTab === "npcs"} onClick={() => setContentTab("npcs")}>
+                    NPC Tracker
+                  </TabBtn>
                 </div>
                 {contentTab === "wiki" && isGm && (
                   <button
@@ -1351,6 +1461,14 @@ export default function CampaignDetail() {
                     className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition my-2"
                   >
                     + New entry
+                  </button>
+                )}
+                {contentTab === "npcs" && isGm && (
+                  <button
+                    onClick={() => { setShowCreateNpc(true); setEditingNpcId(null); }}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition my-2"
+                  >
+                    + New NPC
                   </button>
                 )}
               </div>
@@ -1393,6 +1511,179 @@ export default function CampaignDetail() {
                       ))}
                     </div>
                   )
+                )}
+
+                {/* ── NPC tracker tab ── */}
+                {contentTab === "npcs" && (
+                  <div className="space-y-4">
+                    {isGm && showCreateNpc && (
+                      <form onSubmit={handleCreateNpc} className="rounded-xl border border-indigo-800 bg-gray-200/40 dark:bg-gray-800/50 p-4 space-y-3">
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <div>
+                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Name</label>
+                            <input
+                              required
+                              value={npcForm.name}
+                              onChange={(e) => setNpcForm((f) => ({ ...f, name: e.target.value }))}
+                              placeholder="NPC name"
+                              className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Tags</label>
+                            <input
+                              value={npcForm.tags}
+                              onChange={(e) => setNpcForm((f) => ({ ...f, tags: e.target.value }))}
+                              placeholder="ally, noble, suspicious"
+                              className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Description</label>
+                          <textarea
+                            rows={3}
+                            value={npcForm.description}
+                            onChange={(e) => setNpcForm((f) => ({ ...f, description: e.target.value }))}
+                            placeholder="Quick notes about this NPC"
+                            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm resize-y"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-2">Session appearances</label>
+                          <div className="grid gap-2 md:grid-cols-2">
+                            {npcSelectableSessions.map((session) => (
+                              <label key={session.id} className="flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-2 text-sm">
+                                <input
+                                  type="checkbox"
+                                  checked={npcForm.session_ids.includes(session.id)}
+                                  onChange={() => toggleNpcSession(setNpcForm, npcForm.session_ids, session.id)}
+                                />
+                                <span className="min-w-0 truncate">{sessionSummary(session)}</span>
+                              </label>
+                            ))}
+                          </div>
+                        </div>
+                        {npcError && <p className="text-xs text-red-400">{npcError}</p>}
+                        <div className="flex gap-2 justify-end">
+                          <button type="button" onClick={() => { setShowCreateNpc(false); setNpcForm({ name: "", description: "", tags: "", session_ids: [] }); }} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:bg-gray-200 dark:hover:bg-gray-800 transition">Cancel</button>
+                          <button type="submit" disabled={savingNpc} className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium transition">
+                            {savingNpc ? "Saving…" : "Create NPC"}
+                          </button>
+                        </div>
+                      </form>
+                    )}
+
+                    {npcs.length === 0 && !showCreateNpc && (
+                      <p className="text-sm text-gray-500 py-4 text-center">
+                        {isGm ? "No NPCs tracked yet. Add one to start linking appearances to sessions." : "No NPCs tracked yet."}
+                      </p>
+                    )}
+
+                    <div className="space-y-3">
+                      {npcs.map((npc) => (
+                        <div key={npc.id} className="rounded-xl border border-gray-200 dark:border-gray-800 p-4">
+                          {editingNpcId === npc.id ? (
+                            <form onSubmit={handleSaveNpc} className="space-y-3">
+                              <div className="grid gap-3 md:grid-cols-2">
+                                <input
+                                  required
+                                  value={npcEditForm.name}
+                                  onChange={(e) => setNpcEditForm((f) => ({ ...f, name: e.target.value }))}
+                                  className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                                />
+                                <input
+                                  value={npcEditForm.tags}
+                                  onChange={(e) => setNpcEditForm((f) => ({ ...f, tags: e.target.value }))}
+                                  placeholder="comma-separated tags"
+                                  className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                                />
+                              </div>
+                              <textarea
+                                rows={3}
+                                value={npcEditForm.description}
+                                onChange={(e) => setNpcEditForm((f) => ({ ...f, description: e.target.value }))}
+                                className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm resize-y"
+                              />
+                              <div className="grid gap-2 md:grid-cols-2">
+                                {npcSelectableSessions.map((session) => (
+                                  <label key={session.id} className="flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-2 text-sm">
+                                    <input
+                                      type="checkbox"
+                                      checked={npcEditForm.session_ids.includes(session.id)}
+                                      onChange={() => toggleNpcSession(setNpcEditForm, npcEditForm.session_ids, session.id)}
+                                    />
+                                    <span className="min-w-0 truncate">{sessionSummary(session)}</span>
+                                  </label>
+                                ))}
+                              </div>
+                              {npcError && <p className="text-xs text-red-400">{npcError}</p>}
+                              <div className="flex gap-2 justify-end">
+                                <button type="button" onClick={() => setEditingNpcId(null)} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:bg-gray-200 dark:hover:bg-gray-800 transition">Cancel</button>
+                                <button type="submit" disabled={savingNpc} className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium transition">
+                                  {savingNpc ? "Saving…" : "Save"}
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <h4 className="text-sm font-semibold">{npc.name}</h4>
+                                    {npc.tags?.map((tag) => (
+                                      <span key={tag} className="rounded-full border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs text-sky-300">
+                                        {tag}
+                                      </span>
+                                    ))}
+                                  </div>
+                                  {npc.description && (
+                                    <p className="mt-2 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{npc.description}</p>
+                                  )}
+                                  <p className="mt-2 text-xs text-gray-500 dark:text-gray-500">
+                                    {npc.appearance_count} appearance{npc.appearance_count === 1 ? "" : "s"}
+                                  </p>
+                                  {npc.session_ids?.length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-2">
+                                      {npcSelectableSessions
+                                        .filter((item) => npc.session_ids.includes(item.id))
+                                        .map((session) => (
+                                          <Link key={session.id} to={`/sessions/${session.id}`} className="rounded-full border border-gray-300 dark:border-gray-700 px-2 py-0.5 text-xs text-indigo-400 hover:text-indigo-300">
+                                            {sessionSummary(session)}
+                                          </Link>
+                                        ))}
+                                    </div>
+                                  )}
+                                </div>
+                                {isGm && (
+                                  <div className="flex shrink-0 gap-3">
+                                    <button
+                                      onClick={() => {
+                                        setEditingNpcId(npc.id);
+                                        setNpcError(null);
+                                        setNpcEditForm({
+                                          name: npc.name,
+                                          description: npc.description ?? "",
+                                          tags: (npc.tags ?? []).join(", "),
+                                          session_ids: npc.session_ids ?? [],
+                                        });
+                                      }}
+                                      className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                                    >
+                                      Edit
+                                    </button>
+                                    <button onClick={() => handleDeleteNpc(npc.id)} className="text-xs text-red-400 hover:text-red-300 transition">
+                                      Delete
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 {/* ── Wiki tab ── */}
@@ -1793,7 +2084,10 @@ export default function CampaignDetail() {
                               ) : null;
                             })()}
                           </div>
-                          {isGm && (
+                          {m.generated && (
+                            <p className="mt-1 text-xs text-amber-500">Generated from NPC appearance history</p>
+                          )}
+                          {isGm && !m.generated && (
                             <div className="flex gap-3 mt-1 opacity-0 group-hover:opacity-100 transition">
                               <button
                                 onClick={() => {

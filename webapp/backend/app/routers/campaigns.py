@@ -34,9 +34,9 @@ from app.schemas.campaign import (
 )
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
-from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, session_note_service, session_service
+from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, npc_service, session_note_service, session_service
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -115,7 +115,7 @@ class MilestoneUpdate(BaseModel):
 
 
 class MilestoneResponse(BaseModel):
-    id: uuid.UUID
+    id: uuid.UUID | str
     campaign_id: uuid.UUID
     title: str
     description: str | None
@@ -124,10 +124,75 @@ class MilestoneResponse(BaseModel):
     created_at: datetime
     milestone_date: datetime | None
     icon: str | None = None
+    generated: bool = False
+    source_npc_id: uuid.UUID | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class NPCCreate(BaseModel):
+    name: str = Field(max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    tags: list[str] | None = None
+    session_ids: list[uuid.UUID] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
+class NPCUpdate(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    description: str | None = Field(default=None, max_length=5000)
+    tags: list[str] | None = None
+    session_ids: list[uuid.UUID] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def validate_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
+        value = value.strip()
+        if not value:
+            raise ValueError("name must not be blank")
+        return value
+
+
+class NPCResponse(BaseModel):
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    name: str
+    description: str | None
+    tags: list[str]
+    created_by: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+    session_ids: list[uuid.UUID] = Field(default_factory=list)
+    appearance_count: int = 0
 
     model_config = {"from_attributes": True}
 
 router = APIRouter()
+
+
+def _npc_response(npc) -> NPCResponse:
+    session_ids = [appearance.session_id for appearance in getattr(npc, "appearances", [])]
+    return NPCResponse(
+        id=npc.id,
+        campaign_id=npc.campaign_id,
+        name=npc.name,
+        description=npc.description,
+        tags=npc.tags or [],
+        created_by=npc.created_by,
+        created_at=npc.created_at,
+        updated_at=npc.updated_at,
+        session_ids=session_ids,
+        appearance_count=len(session_ids),
+    )
 
 
 # ── Collection endpoints ───────────────────────────────────────────────────────
@@ -527,6 +592,85 @@ async def delete_milestone(
     await milestone_service.delete_milestone(db, milestone)
 
 
+@router.get("/{campaign_id}/npcs", response_model=list[NPCResponse])
+async def list_npcs(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[NPCResponse]:
+    npcs = await npc_service.list_npcs(db, campaign_id)
+    return [_npc_response(npc) for npc in npcs]
+
+
+@router.post("/{campaign_id}/npcs", response_model=NPCResponse, status_code=status.HTTP_201_CREATED)
+async def create_npc(
+    campaign_id: uuid.UUID,
+    data: NPCCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> NPCResponse:
+    try:
+        npc = await npc_service.create_npc(
+            db,
+            campaign_id=campaign_id,
+            creator_id=current_user.id,
+            name=data.name,
+            description=data.description,
+            tags=data.tags,
+            session_ids=data.session_ids,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return _npc_response(npc)
+
+
+@router.patch("/{campaign_id}/npcs/{npc_id}", response_model=NPCResponse)
+async def update_npc(
+    campaign_id: uuid.UUID,
+    npc_id: uuid.UUID,
+    data: NPCUpdate,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> NPCResponse:
+    from sqlalchemy import select as sel
+    from sqlalchemy.orm import selectinload
+    from app.models.npc import NPC
+
+    npc = await db.scalar(
+        sel(NPC)
+        .where(NPC.id == npc_id, NPC.campaign_id == campaign_id)
+        .options(selectinload(NPC.appearances))
+    )
+    if npc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found")
+    updates = data.model_dump(exclude_unset=True)
+    if not updates:
+        return _npc_response(npc)
+    try:
+        updated = await npc_service.update_npc(db, npc, campaign_id, updates)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return _npc_response(updated)
+
+
+@router.delete("/{campaign_id}/npcs/{npc_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_npc(
+    campaign_id: uuid.UUID,
+    npc_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    from sqlalchemy import select as sel
+    from app.models.npc import NPC
+
+    npc = await db.scalar(
+        sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id)
+    )
+    if npc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found")
+    await npc_service.delete_npc(db, npc)
+
+
 # ── Lore entries ───────────────────────────────────────────────────────────────
 
 @router.get("/{campaign_id}/lore", response_model=list[LoreEntryResponse])
@@ -722,6 +866,7 @@ async def export_campaign(
     from app.models.session_note import SessionNote, NoteVisibility
     from app.models.milestone import Milestone
     from app.models.lore_entry import LoreEntry
+    from app.models.npc import NPC, NPCAppearance
     from app.models.user import User as UserModel
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
@@ -783,6 +928,29 @@ async def export_campaign(
         ).scalars().all()
     )
 
+    npc_rows = list(
+        (
+            await db.execute(
+                sel(NPC, NPCAppearance, Session)
+                .join(NPCAppearance, NPCAppearance.npc_id == NPC.id, isouter=True)
+                .join(Session, Session.id == NPCAppearance.session_id, isouter=True)
+                .where(NPC.campaign_id == campaign_id)
+                .order_by(NPC.name, Session.confirmed_time.nulls_last(), Session.created_at)
+            )
+        ).all()
+    )
+    npcs_by_id: dict[uuid.UUID, dict] = {}
+    for npc, appearance, session in npc_rows:
+        bucket = npcs_by_id.setdefault(
+            npc.id,
+            {
+                "npc": npc,
+                "sessions": [],
+            },
+        )
+        if session is not None and session.id not in {s.id for s in bucket["sessions"]}:
+            bucket["sessions"].append(session)
+
     members_rows = list(
         (
             await db.execute(
@@ -810,7 +978,8 @@ async def export_campaign(
         readme_lines += [
             "",
             f"Exported from Quest Board — {len(sessions)} session(s), "
-            f"{len(lore_entries)} wiki entry/entries, {len(milestones)} milestone(s).",
+            f"{len(lore_entries)} wiki entry/entries, {len(milestones)} milestone(s), "
+            f"{len(npcs_by_id)} NPC(s).",
         ]
         zf.writestr("README.md", "\n".join(readme_lines))
 
@@ -860,6 +1029,27 @@ async def export_campaign(
                     lines += ["", m.description]
                 lines.append("")
             zf.writestr("milestones.md", "\n".join(lines))
+
+        # npcs.md
+        if npcs_by_id:
+            lines = ["# NPCs", ""]
+            for payload in npcs_by_id.values():
+                npc = payload["npc"]
+                lines.append(f"## {npc.name}")
+                if npc.tags:
+                    lines.append("")
+                    lines.append(f"**Tags:** {', '.join(npc.tags)}")
+                if npc.description:
+                    lines += ["", npc.description]
+                if payload["sessions"]:
+                    lines += ["", "**Appearances:**"]
+                    for session in payload["sessions"]:
+                        date_str = ""
+                        if session.confirmed_time:
+                            date_str = f" ({session.confirmed_time.strftime('%Y-%m-%d')})"
+                        lines.append(f"- {session.title or 'Untitled Session'}{date_str}")
+                lines.append("")
+            zf.writestr("npcs.md", "\n".join(lines))
 
         # members.md
         if members_rows:

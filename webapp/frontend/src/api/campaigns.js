@@ -81,7 +81,7 @@ export const fetchNextSession = (campaignId) =>
 export const fetchCampaignNotes = (campaignId) =>
   request(`${BASE}/${campaignId}/my-notes`);
 
-// ── Milestones ─────────────────────────────────────────────────────────────────
+// Milestones
 
 export const fetchMilestones = (campaignId) =>
   request(`${BASE}/${campaignId}/milestones`);
@@ -120,7 +120,7 @@ export const fetchPublicAnalytics = (shareToken) =>
       return r.json();
     });
 
-// ── Lore entries ───────────────────────────────────────────────────────────────
+// Lore entries
 
 export const fetchLoreEntries = (campaignId) =>
   request(`${BASE}/${campaignId}/lore`);
@@ -149,7 +149,25 @@ export const approveLoreEntry = (campaignId, entryId) =>
 export const fetchLoreVersions = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/versions`);
 
-// ── Export ─────────────────────────────────────────────────────────────────────
+// NPC tracker
+
+export const fetchNpcs = (campaignId) =>
+  request(`${BASE}/${campaignId}/npcs`);
+
+export const createNpc = (campaignId, data) =>
+  request(`${BASE}/${campaignId}/npcs`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateNpc = (campaignId, npcId, data) =>
+  request(`${BASE}/${campaignId}/npcs/${npcId}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const deleteNpc = (campaignId, npcId) =>
+  request(`${BASE}/${campaignId}/npcs/${npcId}`, { method: "DELETE" });
 
 /**
  * Download a campaign data export as a zip file.
