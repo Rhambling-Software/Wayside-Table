@@ -1,0 +1,63 @@
+# Quest Board Completed Roadmap
+
+This file keeps a short record of notable roadmap items that have shipped.
+
+It is intentionally selective.
+
+- Use `docs/ENHANCEMENTS.md` for open work.
+- Use `CHANGELOG.md` for detailed release history.
+
+---
+
+## Completed Highlights
+
+### Core Scheduling and Campaign Management
+
+- OIDC authentication and invite-code-gated registration
+- Campaign CRUD, membership, GM/player roles, and leave-campaign flow
+- Vote, direct, and tentative scheduling modes
+- Voting grid, score calculation, best-slot highlighting, and vote auto-close
+- Configurable reminders and automatic session completion
+- Calendar exports and next-session countdowns
+
+### Notifications and Bot Foundations
+
+- Discord webhook notifications with campaign and global configuration
+- Discord bot integration, bot API key flow, and bot-routed notifications
+- Reaction voting, attendance RSVP reactions, and Discord account linking
+- `/next`, `/recap`, `/note`, and `/ask` Discord commands
+- Voice recording upload pipeline, attributed transcripts, summary feedback, and
+  session summarisation notifications
+
+### Campaign Memory and Reference Tools
+
+- Session notes, campaign journal, attendance tracking, and milestones
+- Campaign wiki / lore entries
+- Lore full-text search
+- Lore entry version history and restore flow
+- Campaign export
+- Campaign analytics, including public share links
+
+### Admin and Operations
+
+- Notification settings UI, SMTP configuration, and recap email opt-ins
+- Bot settings UI
+- Recording admin console and transcript approval flow
+- Scheduled database backups and backup log UI
+- Security hardening for verified Discord links, backup path scoping, audio path
+  validation, reduced bot secret exposure, and proxy-aware rate limiting
+
+---
+
+## Archived Planning Sources
+
+The following planning files were retired during roadmap cleanup because they
+had become historical or duplicated completed work:
+
+- `todo.md`
+- `docs/quest-board-plan.md`
+- `docs/BotBuildPlan.md`
+- `docs/questboard-improvements.md`
+
+Historical implementation detail for shipped work remains available in
+`CHANGELOG.md` and the git history.

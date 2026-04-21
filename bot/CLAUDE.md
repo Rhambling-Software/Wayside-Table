@@ -59,7 +59,7 @@ The bot exposes an aiohttp server (default port 8080) for calls from Quest Board
 |--------|------|---------|
 | GET | `/health` | Liveness check |
 | POST | `/notify` | Session event notifications from Celery tasks |
-| GET | `/record/status` | Active recording state for a guild (to-be-implemented; see `docs/ENHANCEMENTS.md`) |
+| GET | `/record/status` | Active recording state for a guild |
 
 All non-GET endpoints validate `X-Bot-Key` header with `secrets.compare_digest`.
 The planned `/record/status` endpoint will also require `X-Bot-Key`.

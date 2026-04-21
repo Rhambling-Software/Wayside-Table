@@ -161,7 +161,9 @@ quest-board/
 ├── Dockerfile                # Unified multi-stage (backend/frontend/bot × dev/prod)
 ├── docs/
 │   ├── API.md                # API endpoint reference
-│   └── DEVELOPMENT.md        # This file
+│   ├── DEVELOPMENT.md        # This file
+│   ├── ENHANCEMENTS.md       # Canonical roadmap / open backlog
+│   └── ROADMAP-COMPLETED.md  # Condensed archive of shipped roadmap items
 │
 ├── webapp/
 │   ├── backend/              # FastAPI application + Celery tasks

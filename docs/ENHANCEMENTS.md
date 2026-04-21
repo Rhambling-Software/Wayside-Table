@@ -1,302 +1,296 @@
-# Quest Board — Enhancement Backlog
+# Quest Board Roadmap
 
-Tracked future improvements that are out of scope for current releases.
-Each entry includes a description, implementation notes, and a priority score
-(1 = highest, 5 = lowest).
+This is the canonical roadmap for Quest Board.
+
+Use this file for open work only.
+
+- Add new roadmap items here.
+- Remove items from here when they ship.
+- Move notable completed items to `docs/ROADMAP-COMPLETED.md`.
+- Use `CHANGELOG.md` for release-by-release detail.
+
+Priority scale:
+
+- `P1` = next up / high value
+- `P2` = important, but not urgent
+- `P3` = worthwhile backlog
+- `P4` = long-term / speculative
 
 ---
 
-## Integrations
+## Near-Term
+
+### Frontend Test Coverage
+
+**Priority:** `P1`
+
+**Why it matters:**
+The backend and bot both have meaningful automated test coverage, but the
+frontend still relies mostly on manual verification. That makes UI refactors,
+state-heavy pages, and auth-sensitive flows riskier than they need to be.
+
+**Scope:**
+- Add a frontend test stack using Vitest and React Testing Library.
+- Cover the highest-value pages first: login/auth guard behavior, dashboard,
+  campaign detail, session detail, profile, and admin.
+- Add focused tests around API error states, loading states, and permission-based UI.
+- Wire the frontend tests into the normal local and CI workflows.
+
+**Notes:**
+- This should stay pragmatic: prioritize confidence around core journeys rather
+  than chasing exhaustive component-level coverage.
+
+---
+
+### NPC Tracker and Milestone Automation
+
+**Priority:** `P1`
+
+**Why it matters:**
+Campaign lore and milestones are already useful, but recurring NPCs are still
+tracked manually. This feature would make campaign memory much stronger by
+giving GMs a structured NPC system and surfacing repeat appearances
+automatically in the milestone feed.
+
+**Scope:**
+- Add GM-managed NPC records with description, tags, and linked session appearances.
+- Surface repeat-appearance NPCs automatically in the campaign milestone feed.
+- Keep the milestone timeline human-editable; automation should propose or append,
+  not block manual curation.
+
+**Notes:**
+- This is the main remaining gap from the older v0.3 planning notes.
+- If bot-assisted lore automation is built later, it should plug into this model
+  rather than inventing a separate NPC representation.
+
+---
+
+### Bot-Proposed Lore Updates
+
+**Priority:** `P2`
+
+**Why it matters:**
+The wiki, transcripts, summaries, and lore history are now in place. The next
+logical step is allowing the bot or backend to propose new lore entries or
+expansions after a recorded session, with the GM reviewing those suggestions
+before they become canonical.
+
+**Scope:**
+- Generate proposed lore additions or edits from session transcript/summary data.
+- Present those suggestions in a GM review flow rather than auto-publishing.
+- Reuse the existing lore version history for safe approval, comparison, and rollback.
+
+**Dependencies:**
+- Transcript and summary pipeline
+- Campaign wiki
+- Lore entry version history
+
+---
+
+### Campaign Archive Mode
+
+**Priority:** `P2`
+
+**Why it matters:**
+Completed campaigns should be easy to get out of the day-to-day dashboard
+without losing their history. At the same time, accidental archiving should be
+recoverable so a GM does not effectively hide a live campaign by mistake.
+
+**Scope:**
+- Add an archived state for campaigns that removes them from the default active
+  views without deleting any underlying data.
+- Preserve access to notes, lore, exports, analytics, transcripts, and member history.
+- Let GMs archive their own campaigns.
+- Let admins restore archived campaigns in case of mistakes or disputes.
+- Provide clear UI labeling so archived campaigns are distinguishable from active ones.
+
+**Notes:**
+- Prefer a soft-state flag over any destructive archive workflow.
+- Decide explicitly whether archived campaigns remain read-only for normal
+  members or still allow limited viewing and export actions.
+
+---
 
 ### FoundryVTT Character Sheet Integration
 
-**Priority: 3**
+**Priority:** `P2`
 
-**Description:**
-Pull character sheet data directly from an active FoundryVTT world so players
-don't have to manually paste a URL. Each campaign member's sheet would be
-fetched via the FoundryVTT API and displayed (or deep-linked) on the campaign
-member list.
+**Why it matters:**
+Character sheet URLs and notes already exist, but groups using Foundry still
+have to manage those links manually. Direct Foundry integration would make the
+campaign member list much richer and reduce duplication.
 
-**How to implement:**
-1. Expose a FoundryVTT REST API endpoint — either via the
-   [foundry-rest-api](https://github.com/foundryvtt/foundryvtt-rest) module or
-   a custom lightweight module that wraps `game.actors` with HTTP authentication.
-2. Add a per-campaign "FoundryVTT server URL" and "API key" setting (stored in
-   `app_settings`, similar to the existing Whisper/LLM config).
-3. Add a background Celery task (or on-demand fetch) that queries
-   `GET <foundry_url>/api/actors?name=<character_name>` and stores the response
-   JSON in a new `character_sheet_data` JSONB column on `campaign_members`.
-4. In the frontend, render the key fields from the JSONB blob (class, level, HP,
-   etc.) in a tooltip or expandable panel on the member row.
-5. A manual URL fallback (already implemented in v0.3.1) should remain for
-   players not using FoundryVTT.
+**Scope:**
+1. Add per-campaign Foundry server URL and API key settings.
+2. Fetch actor data by character name from a Foundry API endpoint.
+3. Store retrieved sheet payloads on campaign members.
+4. Render key stats or deep links from the stored sheet data.
+5. Keep the existing manual URL + notes fallback for non-Foundry groups.
 
-**Dependencies:** `character_sheet_url` column from v0.3.1; FoundryVTT instance
-must be network-accessible from the Quest Board server.
+**Dependencies:**
+- Existing `character_sheet_url` / `character_sheet_notes` fields
+- A network-accessible Foundry instance with an API module or equivalent endpoint
 
 ---
 
-## Bot Features
+### Recording Dashboard Refinements
 
-### Attendance Summary in Session-Completed Notifications ✅ Implemented
+**Priority:** `P3`
 
-**Implemented in v0.11.0.**
+**Why it matters:**
+The recording dashboard exists and is useful today, but two parts of the
+original design were intentionally deferred. Finishing them would improve live
+recording visibility and reduce unnecessary polling traffic.
 
-**Description:**
-When a session completes, the bot posts a grey "Session Complete" embed, but it
-contains no information beyond the session title and a prompt to run `/record`.
-The attendance data is already stored in `session_attendance` at this point
-(populated from vote reactions during the session). Including a brief "who was
-there" summary in the embed makes it immediately useful as a session record and
-prompts absentees to update their attendance if it was recorded incorrectly.
-
-**How to implement:**
-
-1. **Backend** (`tasks/reminder_tasks.py` — `send_session_completed` task):
-   Query `session_attendance` for the session before building the notify payload.
-   For each record, resolve the member's Discord `user_id` via `platform_links`
-   (platform = "discord"). Add two lists to `extra`:
-   ```python
-   extra={
-       "title": ...,
-       "campaign_name": ...,
-       "attended": [{"display_name": "Alice"}, ...],
-       "absent":   [{"display_name": "Bob"}, ...],
-   }
-   ```
-   Members with no `platform_link` entry appear by display name only (no
-   Discord mention possible). Members with no attendance record at all are
-   omitted rather than guessed.
-
-2. **Bot** (`cogs/notifications.py` — `_handle_session_completed`):
-   Read `attended` and `absent` from `extra`. If both lists are non-empty,
-   add two inline embed fields: "Present" (green-ish checkmark list) and
-   "Absent" (grey list). If the lists are empty or missing (e.g. no
-   votes were cast), omit the fields gracefully — the embed degrades to its
-   current form.
-
-**No migration required.** `session_attendance` is already populated.
-
-**Dependencies:** Sessions cog must be stable in production.
+**Remaining work:**
+- Show `uncaptured_members`: voice-channel members who are present but have not
+  produced audio yet.
+- Replace or augment polling with SSE for live dashboard updates.
 
 ---
 
-### Redis Pub/Sub for Questboard → Bot Notifications
+## Platform and Delivery
 
-**Priority: 3**
+### Campaign Import and Restore Tooling
 
-**Description:**
-Currently Questboard notifies the bot via HTTP POST to the bot's `/notify` endpoint. Switching to
-Redis pub/sub would remove the need for the bot to expose an HTTP port and decouple the two
-services — Questboard publishes an event to a `questboard:events` channel, and the bot maintains a
-subscriber coroutine. This only makes sense if both services share the same Redis instance.
+**Priority:** `P2`
 
-**Why deferred:** The bot is currently deployed on a separate host from Questboard. If the two
-services are ever co-located in a single Docker Compose deployment sharing a Redis instance, this
-becomes a low-complexity improvement.
+**Why it matters:**
+Campaign export now exists, but portability is still one-way. Import and
+restore tooling would make exports actually useful for migrations, backups, and
+disaster recovery rather than just archival.
 
-**Implementation notes:**
-- Replace `httpx.post(bot_url/notify, ...)` in Celery tasks with `redis.publish("questboard:events", json)`
-- Bot adds a background `pubsub.subscribe("questboard:events")` listener at startup
-- `bot_url` and `BOT_API_KEY` config becomes unnecessary for the notification path (bot → Questboard
-  API calls for link lookup / link status remain HTTP)
-- Consider Redis Streams instead of pub/sub if delivery-on-reconnect is needed
+**Scope:**
+1. Define a stable import format that matches the existing export structure as
+   closely as practical.
+2. Add an admin- or GM-scoped import flow for restoring campaigns from an
+   exported bundle.
+3. Validate imports carefully and surface partial-failure errors clearly.
+4. Decide whether imports always create a new campaign or can restore over an
+   existing archived campaign.
 
----
-
-
-### Matrix/Element Bot Parity
-
-**Priority: 4**
-
-**Description:**
-Replicate all Discord bot features (reaction-based voting, session recording,
-attendance detection, account linking) via the Matrix protocol so groups that
-use Element/Matrix instead of Discord get the same experience.
-
-**How to implement:**
-1. Build a separate `questboard-matrix-bot` service (Python with
-   [matrix-nio](https://github.com/poljar/matrix-nio) or
-   [mautrix-python](https://github.com/mautrix/python)).
-2. The existing `/api/bot/` endpoints in Quest Board already support any
-   platform — no backend changes needed beyond ensuring `platform_links`
-   entries with `platform="matrix"` are handled throughout.
-3. Implement the same event loop as the Discord bot: listen for reactions on
-   vote messages → call `PUT /api/bot/sessions/{id}/timeslots/{slot}/vote`.
-4. Session recording requires a Matrix voice bridge (e.g. Element Call) with
-   an audio stream accessible to the bot — significantly harder than Discord's
-   `VoiceClient`.
-5. Add a "Matrix Server URL" and "Bot Token" to Admin → Bot Settings
-   (new `app_settings` keys).
-
-**Dependencies:** Discord bot (v0.2.x) should be stable before investing in
-Matrix parity. Matrix voice recording is a long-term research item.
+**Notes:**
+- Start with restore-to-new-campaign if overwrite semantics would be too risky.
+- This should be treated as a data-integrity feature, not just a convenience feature.
 
 ---
 
-## UX / Frontend
+### Weekly Email Digest
 
-### Lore Entry Full-Text Search ✅ Implemented
+**Priority:** `P3`
 
-**Implemented in v0.11.0.**
+**Why it matters:**
+Recap emails already exist for recorded sessions, but there is still no
+cross-campaign weekly summary for users who want a lightweight overview of
+their upcoming and recently completed sessions.
 
-**Description:**
-The campaign wiki supports filtering by entry type (location, faction, NPC,
-etc.) but has no text search. As a wiki grows to dozens of entries, finding a
-specific NPC or location by scrolling becomes impractical. A search box that
-filters by title and body content would make the wiki genuinely useful as a
-reference during play.
-
-**How to implement:**
-
-1. **Backend** (`routers/campaigns.py` — `GET /{campaign_id}/lore`):
-   Add an optional `?search=<term>` query parameter. When present, add a
-   `WHERE (title ILIKE :q OR body ILIKE :q)` clause to the existing query
-   (where `:q` is `f"%{term}%"`). The type filter and search compose with
-   `AND`. No migration needed — `ILIKE` on existing `Text` columns.
-
-2. **Frontend** (`pages/CampaignLore.jsx`):
-   Add a search input above the type-filter chips. Debounce input by ~300 ms
-   before re-fetching. Clear the search when a type filter is applied (or
-   combine them — both can be active simultaneously). Show a "No results for
-   '…'" empty state when the list is empty with an active search term.
-
-**No migration required.** Pure query-layer change.
+**Scope:**
+1. Add `digest_email_opt_in` to `User`.
+2. Add a weekly Celery Beat task to build one digest per opted-in user.
+3. Include upcoming sessions, recent completions, and unresolved vote-mode sessions.
+4. Add the opt-in control to the Profile page.
 
 ---
 
-### Campaign Data Export ✅ Implemented
+### Notification Preference Granularity
 
-**Implemented in v0.11.0.**
+**Priority:** `P3`
 
-**Description:**
-There is no way to get campaign data out of Quest Board in a portable format.
-GMs running a long campaign accumulate session summaries, transcripts, GM
-notes, wiki entries, and milestones that are valuable beyond the app — for
-archiving a completed campaign, sharing a writeup, or migrating away. A
-single-click zip export gives GMs ownership of their content.
+**Why it matters:**
+Notification behavior is growing across reminders, recap emails, weekly digests,
+Discord bot events, and campaign-level controls. Users need a clearer way to
+decide what they receive without relying only on scattered settings.
 
-**How to implement:**
+**Scope:**
+- Add a more explicit per-user notification preferences model.
+- Let users control categories such as reminder emails, recap emails, weekly
+  digests, and optional bot-driven nudges where applicable.
+- Make campaign-level settings and user-level settings compose in a predictable way.
+- Surface the effective notification behavior clearly in the Profile page.
 
-1. **Backend** — new endpoint `GET /api/campaigns/{id}/export`
-   (requires GM role; uses `require_gm` dependency):
-   - Builds a zip archive in memory using Python's `zipfile` module (no temp
-     files on disk).
-   - Streams the zip as a `StreamingResponse` with
-     `Content-Disposition: attachment; filename="<campaign-name>-export.zip"`.
-   - Archive layout:
-     ```
-     sessions/
-       YYYY-MM-DD_<title>.md   # one file per non-cancelled session
-     wiki/
-       <type>_<title>.md       # one file per lore entry (current version only)
-     milestones.md             # chronological list with dates and descriptions
-     members.md                # member roster with roles and character names
-     README.md                 # campaign name, game system, export date
-     ```
-   - Each session markdown file includes: confirmed date, title, summary,
-     full transcript (if present), and public GM note. Private notes are
-     excluded (they belong to individual users, not the campaign export).
-   - Lore entry files include: type, title, body, and last-edited timestamp.
-     Version history is excluded from the export (current state only).
-   - No new Celery task needed — the export is synchronous and bounded by
-     the number of sessions/entries (not expected to be large enough to
-     warrant async processing).
-
-2. **Frontend** (`pages/CampaignDetail.jsx`):
-   Add an "Export campaign" button in the campaign settings section or the
-   campaign header (GM only). On click, trigger the download via
-   `window.location.href` or a hidden `<a>` element pointing to the export
-   endpoint. No new page or modal needed.
-
-**No migration required.** Pure read path — all data is already in the DB.
-
-**Dependencies:** None. Can be built independently.
+**Notes:**
+- Keep the UX simple; avoid creating a matrix of confusing toggles.
+- A good rule is campaign settings enable a capability, while user settings opt
+  that user in or out of receiving it.
 
 ---
 
-### Real-Time Recording Dashboard ✅ Implemented
+### Recording and Transcript Search
 
-**Implemented across v0.10.x and v0.11.0.**
+**Priority:** `P3`
 
-**What was built:**
-- `GET /record/status` — bot aiohttp endpoint; returns elapsed seconds and per-speaker audio captured. Returns `{"active": false}` when idle.
-- `POST /record/start` / `POST /record/stop` — bot aiohttp endpoints; start/stop a recording without a Discord interaction. Bot joins the most-populated non-AFK voice channel in the guild automatically.
-- `GET /api/sessions/{id}/record/live` — backend proxy to bot's status endpoint (GM only).
-- `POST /api/sessions/{id}/record/start` / `/record/stop` — backend endpoints that forward start/stop requests to the bot with the session ID pre-filled (GM only).
-- `RecordingDashboard.jsx` at `/sessions/:id/recording` — polls every 2s; shows pulsing live indicator, elapsed timer, per-speaker audio captured, processing status badge, Approve/Retry actions, and **Start/Stop Recording** buttons.
-- Recording & Transcript panel moved to top of `SessionDetail.jsx`.
-- "Dashboard →" link in the panel (GM only).
+**Why it matters:**
+Quest Board now stores summaries, transcripts, lore, notes, and milestones, but
+recorded-session knowledge is still harder to retrieve than it should be.
+Search across transcripts and summaries would make the campaign memory features
+much more valuable during play and prep.
 
-**Not implemented from original spec (deferred):**
-- `uncaptured_members` list (voice channel members with no audio yet)
-- SSE instead of polling
+**Scope:**
+- Add search across stored summaries and transcripts, scoped to a campaign.
+- Show matching sessions with useful snippets and timestamps when available.
+- Decide whether transcript search remains GM-only while summary search stays
+  available to all campaign members.
+- Consider whether search should eventually compose with lore and journal content.
 
----
-
-### `/ask` Campaign Lore Context ✅ Implemented
-
-**Implemented in v0.11.0.**
-
-**Description:**
-The `/ask` command answers questions using session summaries only. The campaign
-wiki (lore entries — NPCs, locations, factions, items, events) is a separate
-knowledge base that `/ask` currently ignores. Adding lore entries as a second
-context source lets players ask questions like "What do we know about the Crimson
-Accord?" or "Where is the Sunken Vault?" and get answers drawn from wiki entries
-as well as session recaps.
-
-**How to implement:**
-
-1. **Backend** (`routers/bot.py` — `POST /bot/guilds/{guild_id}/sessions/ask`):
-   - After fetching session summaries, also fetch lore entries for the campaign:
-     ```python
-     lore = await db.execute(
-         select(LoreEntry)
-         .join(Campaign, Campaign.id == LoreEntry.campaign_id)
-         .where(Campaign.guild_id == guild_id, LoreEntry.body != None)
-     )
-     ```
-   - Build a separate context block with lore entries (type, title, body).
-   - Pass both to `answer_question()` as additional context, or extend its
-     signature to accept a `lore_entries: list[dict]` argument.
-   - Add `lore_entries_searched: int` to the response JSON alongside
-     `sessions_searched`.
-
-2. **`audio_service.py`** — update `answer_question()` and its prompt:
-   - Accept an optional `lore_entries: list[dict]` parameter (each has `type`,
-     `title`, `body`).
-   - When present, append a "Campaign Wiki" section after session summaries in
-     the context block.
-   - Update `_QA_SYSTEM_PROMPT` to mention both sources.
-
-3. **Bot** (`cogs/sessions.py` — `/ask`):
-   - Update the footer to show both counts:
-     `"Answer drawn from {n} session summary/ies and {m} wiki entry/ies"`
-   - Handle the case where `lore_entries_searched` is absent (old backend) for
-     backward compatibility.
-
-**No migration required.** `lore_entries` table already exists.
-
-**Dependencies:** `/ask` must be working in production (requires LLM configured).
+**Dependencies:**
+- Existing transcript visibility rules
+- Session summary and transcript storage
 
 ---
 
-## Admin / Operations
+### Redis Pub/Sub for Quest Board to Bot Notifications
 
+**Priority:** `P3`
 
-### Email Digest / Weekly Summary
+**Why it matters:**
+The current HTTP callback model works well, but a shared-Redis deployment could
+remove the need for the bot to expose an HTTP listener for notifications.
 
-**Priority: 4**
+**When to do it:**
+Only if the bot and webapp are deployed together against the same Redis
+instance. If they remain on separate hosts, the current HTTP approach is still
+the right default.
 
-**Description:**
-A weekly opt-in digest email listing upcoming sessions, recent completions,
-and any unresolved vote-mode sessions across all campaigns the user belongs to.
+**Scope:**
+- Publish notification events to Redis instead of POSTing to `/notify`.
+- Add a bot-side subscriber coroutine.
+- Keep HTTP for other bot API calls unless those are redesigned separately.
 
-**How to implement:**
-1. Add `digest_email_opt_in` boolean to `User` (alongside the existing
-   `recap_email_opt_in`).
-2. Add a weekly Celery Beat task (Monday 08:00 UTC) that builds per-user
-   digests from campaign + session data and sends via the existing SMTP backend.
-3. Add the opt-in toggle to the Profile page.
+---
+
+## Long-Term
+
+### Matrix / Element Bot Parity
+
+**Priority:** `P4`
+
+**Why it matters:**
+Quest Board already models connected accounts for more than one platform, but
+the feature set is still Discord-first. Matrix parity would make the project
+more portable for groups that do not use Discord.
+
+**Scope:**
+- Build a separate Matrix bot/service.
+- Support linking, notifications, reaction-style voting, and attendance flows.
+- Investigate whether recording support is feasible through Element Call or a
+  compatible bridge before committing to full parity.
+
+**Notes:**
+- This remains a long-term research item, especially for voice recording.
+
+---
+
+## Roadmap Hygiene
+
+The following are no longer tracked here because they are complete:
+
+- lore full-text search
+- campaign export
+- recording dashboard base implementation
+- `/ask` campaign lore context
+- lore entry version history
+- attendance summary in session-completed notifications
+- prior Discord bot backlog items
+
+See `docs/ROADMAP-COMPLETED.md` for the condensed completed roadmap archive and
+`CHANGELOG.md` for release detail.
