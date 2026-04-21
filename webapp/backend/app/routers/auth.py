@@ -44,11 +44,19 @@ def _client_ip(request: Request) -> str:
     )
 
 _COOKIE_NAME = "qb_session"
-_COOKIE_OPTS: dict = {
-    "httponly": True,
-    "samesite": "lax",
-    "secure": True,
-}
+
+
+def _cookie_secure() -> bool:
+    """Return whether auth cookies should require HTTPS."""
+    return settings.app_url.startswith("https://")
+
+
+def _cookie_opts() -> dict:
+    return {
+        "httponly": True,
+        "samesite": "lax",
+        "secure": _cookie_secure(),
+    }
 
 
 def _error_redirect(message: str) -> RedirectResponse:
@@ -225,7 +233,7 @@ async def callback(
         key=_COOKIE_NAME,
         value=session_id,
         max_age=settings.session_ttl_seconds,
-        **_COOKIE_OPTS,
+        **_cookie_opts(),
     )
     return response
 
@@ -242,7 +250,7 @@ async def logout(
     logger.info("logout", extra={"ip": _client_ip(request)})
 
     response = RedirectResponse(url=f"{settings.app_url}/login", status_code=302)
-    response.delete_cookie(key=_COOKIE_NAME, samesite="lax", secure=True)
+    response.delete_cookie(key=_COOKIE_NAME, samesite="lax", secure=_cookie_secure())
     return response
 
 

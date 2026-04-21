@@ -6,12 +6,14 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: {
-      // Proxy /api and /auth requests to the backend in development
+      // Proxy API requests and concrete backend auth endpoints in development.
+      // Keep frontend routes like /auth-error in the SPA instead of sending
+      // them to FastAPI.
       "/api": {
         target: "http://backend:8000",
         changeOrigin: true,
       },
-      "/auth": {
+      "^/auth/(login|callback|logout|link)$": {
         target: "http://backend:8000",
         changeOrigin: true,
       },

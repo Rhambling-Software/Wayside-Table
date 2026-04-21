@@ -42,26 +42,53 @@ state-heavy pages, and auth-sensitive flows riskier than they need to be.
 
 ---
 
-### NPC Tracker and Milestone Automation
+### Session Completion Flow Reliability
 
 **Priority:** `P1`
 
 **Why it matters:**
-Campaign lore and milestones are already useful, but recurring NPCs are still
-tracked manually. This feature would make campaign memory much stronger by
-giving GMs a structured NPC system and surfacing repeat appearances
-automatically in the milestone feed.
+Completing a session is one of the most important GM actions in the whole app.
+If that flow breaks, it blocks milestone generation, attendance follow-up,
+campaign history accuracy, and any end-of-session workflows that depend on a
+session reaching the completed state.
 
 **Scope:**
-- Add GM-managed NPC records with description, tags, and linked session appearances.
-- Surface repeat-appearance NPCs automatically in the campaign milestone feed.
-- Keep the milestone timeline human-editable; automation should propose or append,
-  not block manual curation.
+- Verify the frontend still exposes a clear, working control to mark eligible
+  sessions as completed.
+- Confirm the backend completion endpoint and any required preconditions still
+  line up with the UI state.
+- Make failure states visible to the GM instead of silently failing or hiding
+  the action.
+- Add targeted regression coverage around the session completion flow.
 
 **Notes:**
-- This is the main remaining gap from the older v0.3 planning notes.
-- If bot-assisted lore automation is built later, it should plug into this model
-  rather than inventing a separate NPC representation.
+- This was reported during the latest dev-server frontend walkthrough.
+
+---
+
+### Campaign Archive and Restore UX
+
+**Priority:** `P1`
+
+**Why it matters:**
+Campaign archive mode exists in the roadmap, but the current frontend did not
+make the archive action obvious during testing. If GMs cannot find or use the
+archive flow confidently, the feature is effectively missing even if parts of
+the backend support already exist.
+
+**Scope:**
+- Add a clear archive entry point in the campaign UI for authorized users.
+- Add an obvious restore path for admins so accidental archive actions are easy
+  to undo.
+- Label archived campaigns clearly and make their lifecycle understandable from
+  the UI alone.
+- Add frontend coverage or at least manual verification notes for archive and
+  restore flows.
+
+**Notes:**
+- This item captures the gap found during the latest dev-server walkthrough.
+- If archive mode is only partially implemented today, finish the missing UI
+  rather than treating it as a hidden admin-only capability.
 
 ---
 
