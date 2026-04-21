@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     # Required Gateway Intents (Discord Developer Portal):
     #   GUILDS, GUILD_MESSAGES, GUILD_MESSAGE_REACTIONS,
     #   GUILD_VOICE_STATES, MESSAGE_CONTENT (privileged)
-    discord_bot_token: str
+    discord_bot_token: str = ""
 
     # ── Quest Board API ───────────────────────────────────────────────────
     # Public HTTPS URL of your Quest Board instance (no trailing slash).

@@ -1,11 +1,11 @@
-"""Tests for the aiohttp HTTP server in main.py — /health and /notify endpoints."""
+"""Tests for the aiohttp HTTP server and bot startup helpers in main.py."""
 
 from unittest.mock import MagicMock
 
 import pytest
 from aiohttp.test_utils import TestClient, TestServer
 
-from questboard_bot.main import _build_web_app
+from questboard_bot.main import _build_web_app, _discord_bot_enabled
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -38,6 +38,16 @@ async def test_health_returns_ok(client):
     assert resp.status == 200
     data = await resp.json()
     assert data == {"status": "ok"}
+
+
+def test_discord_bot_enabled_accepts_real_token():
+    assert _discord_bot_enabled("real-token-value") is True
+
+
+def test_discord_bot_enabled_rejects_blank_and_placeholder_tokens():
+    assert _discord_bot_enabled("") is False
+    assert _discord_bot_enabled("   ") is False
+    assert _discord_bot_enabled("your-bot-token-here") is False
 
 
 # ── POST /notify — authentication ─────────────────────────────────────────────

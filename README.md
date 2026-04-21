@@ -78,7 +78,7 @@ Edit `.env` — the minimum required fields are:
 | `OIDC_CLIENT_SECRET` | Client secret from your OIDC provider |
 | `OIDC_REDIRECT_URI` | Must be `http://localhost:8000/auth/callback` in dev |
 | `APP_URL` | Frontend URL — `http://localhost:5173` in dev |
-| `DISCORD_BOT_TOKEN` | From Discord Developer Portal (see below) |
+| `DISCORD_BOT_TOKEN` | From Discord Developer Portal (see below). Leave blank to disable Discord connectivity while keeping the bot HTTP service available in dev |
 | `BOT_API_KEY` | Run `openssl rand -hex 32` — must be the same value in `.env` for both webapp and bot |
 
 ### 2. Start the development stack

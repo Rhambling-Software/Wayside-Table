@@ -32,6 +32,11 @@ _COGS = [
     "questboard_bot.cogs.sessions",
 ]
 
+_PLACEHOLDER_DISCORD_TOKENS = {
+    "",
+    "your-bot-token-here",
+}
+
 
 class QuestBoardBot(commands.Bot):
     """Discord bot client with Quest Board API client attached."""
@@ -273,6 +278,12 @@ def _cleanup_audio_temp(audio_temp_dir: str) -> None:
         )
 
 
+def _discord_bot_enabled(token: str | None) -> bool:
+    """Return whether Discord connectivity should be started."""
+    normalized = (token or "").strip()
+    return normalized.lower() not in _PLACEHOLDER_DISCORD_TOKENS
+
+
 # ── Entrypoint ─────────────────────────────────────────────────────────────────
 
 
@@ -294,12 +305,26 @@ async def _main() -> None:
     log.info(
         "Starting HTTP server on %s:%d", settings.http_host, settings.http_port
     )
+    try:
+        await site.start()
 
-    async with bot:
-        await asyncio.gather(
-            bot.start(settings.discord_bot_token),
-            site.start(),
-        )
+        if not _discord_bot_enabled(settings.discord_bot_token):
+            log.warning(
+                "Discord bot disabled because DISCORD_BOT_TOKEN is not configured."
+            )
+            await asyncio.Event().wait()
+            return
+
+        try:
+            async with bot:
+                await bot.start(settings.discord_bot_token)
+        except discord.LoginFailure:
+            log.exception(
+                "Discord bot disabled because DISCORD_BOT_TOKEN is invalid."
+            )
+            await asyncio.Event().wait()
+    finally:
+        await runner.cleanup()
 
 
 def main() -> None:
