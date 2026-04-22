@@ -42,28 +42,6 @@ state-heavy pages, and auth-sensitive flows riskier than they need to be.
 
 ---
 
-### Bot-Proposed Lore Updates
-
-**Priority:** `P2`
-
-**Why it matters:**
-The wiki, transcripts, summaries, and lore history are now in place. The next
-logical step is allowing the bot or backend to propose new lore entries or
-expansions after a recorded session, with the GM reviewing those suggestions
-before they become canonical.
-
-**Scope:**
-- Generate proposed lore additions or edits from session transcript/summary data.
-- Present those suggestions in a GM review flow rather than auto-publishing.
-- Reuse the existing lore version history for safe approval, comparison, and rollback.
-
-**Dependencies:**
-- Transcript and summary pipeline
-- Campaign wiki
-- Lore entry version history
-
----
-
 ### FoundryVTT Character Sheet Integration
 
 **Priority:** `P2`
@@ -242,6 +220,7 @@ The following are no longer tracked here because they are complete:
 - campaign archive mode and archive / restore UX
 - session completion flow reliability
 - initial frontend page test coverage via Vitest and React Testing Library
+- bot-proposed lore updates from session summaries and transcripts
 - recording dashboard base implementation
 - `/ask` campaign lore context
 - lore entry version history

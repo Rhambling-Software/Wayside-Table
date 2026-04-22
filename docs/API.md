@@ -509,6 +509,13 @@ Returns full session details including time slots and transcript data. Requires 
   "transcript": "string | null",
   "summary": "string | null",
   "transcript_updated_at": "datetime | null",
+  "audio_processing_status": "processing | ready | failed | trashed | approved | null",
+  "audio_processing_error": "string | null",
+  "transcript_feedback_counts": {
+    "accurate": 0,
+    "issues": 0,
+    "wrong": 0
+  },
   "created_by": "uuid",
   "created_at": "datetime",
   "time_slots": [
@@ -570,6 +577,31 @@ Confirms a proposed session. Requires GM role. Schedules Discord reminder notifi
 
 **Error responses:**
 - `400` — Session is not in `proposed` state, slot not found, or vote mode missing `time_slot_id`
+
+---
+
+### `POST /api/sessions/{session_id}/lore-proposals/generate`
+
+Generates or refreshes pending AI lore proposals for a session using its stored
+summary and/or transcript. Requires GM role.
+
+This can be used on already completed sessions as long as transcript context is
+available.
+
+**Response `200`:**
+```json
+{
+  "detail": "Generated 3 lore proposal(s) (1 new, 2 updates).",
+  "count": 3,
+  "new_count": 1,
+  "updated_count": 2,
+  "skipped_existing": 1
+}
+```
+
+**Error responses:**
+- `400` — Session has no summary/transcript context yet
+- `503` — LLM endpoint is not configured or the model call failed
 
 ---
 
@@ -827,6 +859,7 @@ Returns all approved lore entries for a campaign.
     "title": "string",
     "body": "string",
     "linked_session_id": "uuid | null",
+    "proposed_for_entry_id": "uuid | null",
     "created_by": "uuid | null",
     "created_at": "datetime",
     "updated_at": "datetime",
@@ -885,6 +918,10 @@ Returns pending bot-proposed lore entries awaiting GM review. Requires GM role.
 ### `POST /api/campaigns/{campaign_id}/lore/{entry_id}/approve`
 
 Approves a bot-proposed lore entry, making it visible to all members. Requires GM role.
+
+If `proposed_for_entry_id` is set, approval updates that existing lore entry
+and records the previous version in lore history instead of creating a
+duplicate entry.
 
 **Response `200`:** Updated lore entry object (`proposed_by_bot` becomes `false`).
 

@@ -2,12 +2,16 @@
 
 import io
 import zipfile
+from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.user import User
 
@@ -417,6 +421,56 @@ async def test_delete_lore_entry(gm_client: AsyncClient, campaign: Campaign):
     entry_id = create.json()["id"]
     resp = await gm_client.delete(f"/api/campaigns/{campaign.id}/lore/{entry_id}")
     assert resp.status_code == 204
+
+
+async def test_approve_lore_update_proposal_updates_existing_entry(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    confirmed_session: Session,
+    db: AsyncSession,
+):
+    target = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Archivist Pell",
+        body="A careful city archivist.",
+    )
+    db.add(target)
+    await db.flush()
+
+    proposal = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Archivist Pell",
+        body="Archivist Pell secretly serves the Ashen Circle.",
+        linked_session_id=confirmed_session.id,
+        proposed_by_bot=True,
+        proposed_for_entry_id=target.id,
+    )
+    db.add(proposal)
+    await db.flush()
+
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/lore/{proposal.id}/approve")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["id"] == str(target.id)
+    assert data["body"] == "Archivist Pell secretly serves the Ashen Circle."
+    assert data["proposed_by_bot"] is False
+
+    await db.refresh(target)
+    assert target.body == "Archivist Pell secretly serves the Ashen Circle."
+
+    deleted_proposal = await db.get(LoreEntry, proposal.id)
+    assert deleted_proposal is None
+
+    versions = (
+        await db.execute(
+            select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == target.id)
+        )
+    ).scalars().all()
+    assert len(versions) == 1
+    assert versions[0].body == "A careful city archivist."
 
 
 async def test_create_npc(gm_client: AsyncClient, confirmed_session: Session):

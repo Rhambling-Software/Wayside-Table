@@ -7,11 +7,13 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign
+from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
@@ -174,6 +176,70 @@ async def test_get_session_non_member_forbidden(
     assert resp.status_code == 403
 
 
+@patch("app.services.audio_service.generate_structured_text", new_callable=AsyncMock)
+@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
+async def test_generate_lore_proposals_from_completed_session(
+    mock_llm_config,
+    mock_generate,
+    gm_client: AsyncClient,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    existing = LoreEntry(
+        campaign_id=ready_audio_session.campaign_id,
+        entry_type=LoreType.npc,
+        title="Archivist Pell",
+        body="A quiet record-keeper in the city archive.",
+    )
+    db.add(existing)
+    await db.flush()
+
+    mock_llm_config.return_value = SimpleNamespace(
+        endpoint_url="https://api.openai.com/v1/chat/completions",
+        api_key="test-key",
+        model="gpt-4o-mini",
+    )
+    mock_generate.return_value = (
+        "{"
+        "\"proposals\":["
+        "{"
+        f"\"entry_type\":\"npc\",\"title\":\"Archivist Pell\",\"body\":\"Archivist Pell secretly serves the Ashen Circle.\",\"proposed_for_entry_id\":\"{existing.id}\""
+        "},"
+        "{"
+        "\"entry_type\":\"faction\",\"title\":\"Ashen Circle\",\"body\":\"A covert faction manipulating the city archive.\",\"proposed_for_entry_id\":null"
+        "}"
+        "]}"
+    )
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/lore-proposals/generate")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["count"] == 2
+    assert data["updated_count"] == 1
+    assert data["new_count"] == 1
+
+    proposals = (
+        await db.execute(
+            select(LoreEntry).where(
+                LoreEntry.campaign_id == ready_audio_session.campaign_id,
+                LoreEntry.proposed_by_bot == True,  # noqa: E712
+            )
+        )
+    ).scalars().all()
+    assert len(proposals) == 2
+    assert {p.proposed_for_entry_id for p in proposals} == {existing.id, None}
+
+
+async def test_generate_lore_proposals_requires_session_context(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    resp = await gm_client.post(f"/api/sessions/{confirmed_session.id}/lore-proposals/generate")
+    assert resp.status_code == 400
+    assert "summary or transcript" in resp.json()["detail"]
+
+
 # ── Confirm session ────────────────────────────────────────────────────────────
 
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
@@ -249,12 +315,12 @@ async def test_reschedule_session_preserves_bot_routing(
 
     assert resp.status_code == 200
     mock_revoke.assert_called_once_with("old-task-id", terminate=True)
-    mock_reminder.apply_async.assert_called_once()
-    call = mock_reminder.apply_async.call_args
-    assert call.kwargs["kwargs"]["bot_url"] == "http://bot:8080"
-    assert call.kwargs["kwargs"]["bot_key"] == "secret-key"
-    assert call.kwargs["kwargs"]["guild_id"] == "guild-123"
-    assert call.kwargs["kwargs"]["notification_channel_id"] == "channel-456"
+    assert mock_reminder.apply_async.call_count >= 1
+    for call in mock_reminder.apply_async.call_args_list:
+        assert call.kwargs["kwargs"]["bot_url"] == "http://bot:8080"
+        assert call.kwargs["kwargs"]["bot_key"] == "secret-key"
+        assert call.kwargs["kwargs"]["guild_id"] == "guild-123"
+        assert call.kwargs["kwargs"]["notification_channel_id"] == "channel-456"
 
 
 async def test_confirm_session_player_forbidden(

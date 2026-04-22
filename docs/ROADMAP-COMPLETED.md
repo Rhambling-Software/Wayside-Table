@@ -36,6 +36,8 @@ It is intentionally selective.
 
 - Session notes, campaign journal, attendance tracking, and milestones
 - Campaign wiki / lore entries
+- Bot-proposed lore additions and updates with GM review, approval, and
+  version-safe edits against existing lore
 - Lore full-text search
 - Lore entry version history and restore flow
 - Campaign export

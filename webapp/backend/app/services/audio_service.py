@@ -26,6 +26,7 @@ Only metadata (char counts, word count, session_id) appears in log lines.
 """
 
 import logging
+import json
 from pathlib import Path
 
 import httpx
@@ -48,6 +49,18 @@ _QA_SYSTEM_PROMPT = (
     "Answer questions using only the session summaries and campaign wiki entries provided. "
     "If the answer cannot be found in either source, say so clearly. "
     "Be concise and cite which sessions or wiki entries are relevant where possible."
+)
+
+_LORE_PROPOSAL_SYSTEM_PROMPT = (
+    "You are a campaign continuity editor for a tabletop RPG wiki. "
+    "You review one session's summary/transcript alongside the current approved lore. "
+    "Return only JSON shaped like "
+    "{\"proposals\":[{\"entry_type\":\"npc|location|faction|item|event|other\","
+    "\"title\":\"...\",\"body\":\"...\",\"proposed_for_entry_id\":\"uuid-or-null\"}]}. "
+    "Use proposed_for_entry_id when the session materially updates an existing lore entry. "
+    "Use null when a genuinely new lore entry should be created. "
+    "Do not invent facts unsupported by the supplied session context. "
+    "Prefer 0-6 high-signal proposals over speculative or low-value ones."
 )
 
 
@@ -620,3 +633,179 @@ async def _test_llm_openai(
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
     return choices[0]["message"]["content"].strip()
+
+
+async def generate_structured_text(
+    prompt: str,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+    *,
+    system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
+    max_tokens: int = 2048,
+) -> str:
+    """Return a free-form text completion for a structured-output style prompt."""
+    if "anthropic.com" in endpoint_url:
+        return await _structured_anthropic(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=system_prompt,
+            max_tokens=max_tokens,
+        )
+    if "openai.com" in endpoint_url:
+        return await _structured_openai(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=system_prompt,
+            max_tokens=max_tokens,
+        )
+    if _is_ollama_url(endpoint_url):
+        return await _structured_ollama(
+            prompt,
+            endpoint_url,
+            model,
+            system_prompt=system_prompt,
+        )
+    return await _structured_llamacpp(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=system_prompt,
+        max_tokens=max_tokens,
+    )
+
+
+async def _structured_ollama(
+    prompt: str,
+    base_url: str,
+    model: str,
+    *,
+    system_prompt: str,
+) -> str:
+    url = f"{base_url.rstrip('/')}/api/generate"
+    body = {
+        "model": model or "llama3",
+        "system": system_prompt,
+        "prompt": prompt,
+        "stream": False,
+        "format": "json",
+    }
+    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+        resp = await client.post(url, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
+    return resp.json().get("response", "").strip()
+
+
+async def _structured_llamacpp(
+    prompt: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str,
+    max_tokens: int,
+) -> str:
+    if not model:
+        raise RuntimeError(
+            "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
+        )
+    url = f"{base_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    body = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": max_tokens,
+        "response_format": {"type": "json_object"},
+    }
+    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+        resp = await client.post(url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
+    choices = resp.json().get("choices", [])
+    if not choices:
+        raise RuntimeError("llama.cpp returned no choices")
+    return choices[0]["message"]["content"].strip()
+
+
+async def _structured_anthropic(
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str,
+    max_tokens: int,
+) -> str:
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "content-type": "application/json",
+    }
+    body = {
+        "model": model or "claude-haiku-4-5-20251001",
+        "max_tokens": max_tokens,
+        "system": system_prompt,
+        "messages": [{"role": "user", "content": prompt}],
+    }
+    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+        resp = await client.post(endpoint_url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
+    content = resp.json().get("content", [])
+    return "".join(
+        block.get("text", "") for block in content if block.get("type") == "text"
+    ).strip()
+
+
+async def _structured_openai(
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str,
+    max_tokens: int,
+) -> str:
+    headers = {"Authorization": f"Bearer {api_key}"}
+    body = {
+        "model": model or "gpt-4o-mini",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": prompt},
+        ],
+        "max_tokens": max_tokens,
+        "response_format": {"type": "json_object"},
+    }
+    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+        resp = await client.post(endpoint_url, headers=headers, json=body)
+    if resp.status_code != 200:
+        raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
+    choices = resp.json().get("choices", [])
+    if not choices:
+        raise RuntimeError("OpenAI returned no choices")
+    return choices[0]["message"]["content"].strip()
+
+
+def extract_json_object(text: str) -> dict:
+    """Extract and parse the first top-level JSON object from a model response."""
+    candidate = text.strip()
+    try:
+        return json.loads(candidate)
+    except json.JSONDecodeError:
+        start = candidate.find("{")
+        end = candidate.rfind("}")
+        if start == -1 or end == -1 or end <= start:
+            raise ValueError("LLM did not return a JSON object") from None
+        try:
+            return json.loads(candidate[start : end + 1])
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"LLM returned invalid JSON: {exc}") from exc

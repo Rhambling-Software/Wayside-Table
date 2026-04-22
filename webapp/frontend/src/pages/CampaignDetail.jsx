@@ -1764,12 +1764,17 @@ export default function CampaignDetail() {
                           </span>
                         </p>
                         <div className="space-y-2">
-                          {loreProposals.map((p) => (
-                            <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900/60 p-3">
-                              <div className="flex items-center gap-2 mb-1">
-                                <LoreTypeBadge type={p.entry_type} />
-                                <span className="text-sm font-medium">{p.title}</span>
-                              </div>
+                            {loreProposals.map((p) => (
+                              <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900/60 p-3">
+                                <div className="flex items-center gap-2 mb-1">
+                                  <LoreTypeBadge type={p.entry_type} />
+                                  {p.proposed_for_entry_id && (
+                                    <span className="rounded border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
+                                      Update
+                                    </span>
+                                  )}
+                                  <span className="text-sm font-medium">{p.title}</span>
+                                </div>
                               <p className="text-xs text-gray-400 whitespace-pre-wrap mb-2 line-clamp-3">{p.body}</p>
                               <div className="flex gap-2">
                                 <button

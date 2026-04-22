@@ -88,6 +88,7 @@ class LoreEntryResponse(BaseModel):
     title: str
     body: str
     linked_session_id: uuid.UUID | None
+    proposed_for_entry_id: uuid.UUID | None = None
     created_by: uuid.UUID | None
     created_at: datetime
     updated_at: datetime

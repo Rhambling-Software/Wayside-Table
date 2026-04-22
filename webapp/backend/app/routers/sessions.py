@@ -28,6 +28,7 @@ from app.schemas.session import (
     AttendanceEntry,
     AttendanceUpsert,
     ConfirmRequest,
+    LoreProposalGenerationResponse,
     SessionCreate,
     SessionListItem,
     SessionNoteResponse,
@@ -35,7 +36,7 @@ from app.schemas.session import (
     SessionResponse,
     SessionUpdate,
 )
-from app.services import attendance_service, session_note_service, session_service
+from app.services import attendance_service, lore_service, session_note_service, session_service
 
 router = APIRouter()
 
@@ -154,6 +155,32 @@ async def complete_session(
         return await session_service.complete_session(db, session)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post(
+    "/sessions/{session_id}/lore-proposals/generate",
+    response_model=LoreProposalGenerationResponse,
+)
+async def generate_lore_proposals(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreProposalGenerationResponse:
+    """Generate or refresh bot-reviewable lore proposals for a session (GM only)."""
+    try:
+        result = await lore_service.generate_session_lore_proposals(db, session)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+
+    detail = (
+        f"Generated {result['count']} lore proposal(s) "
+        f"({result['new_count']} new, {result['updated_count']} updates)."
+    )
+    if result["skipped_existing"]:
+        detail += f" Skipped {result['skipped_existing']} unchanged item(s)."
+    return LoreProposalGenerationResponse(detail=detail, **result)
 
 
 # ── Per-user session notes ─────────────────────────────────────────────────────

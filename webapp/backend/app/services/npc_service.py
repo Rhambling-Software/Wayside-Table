@@ -21,6 +21,16 @@ async def list_npcs(db: AsyncSession, campaign_id: uuid.UUID) -> list[NPC]:
     return list(result.scalars().all())
 
 
+async def _get_npc_with_appearances(db: AsyncSession, npc_id: uuid.UUID) -> NPC:
+    result = await db.execute(
+        select(NPC)
+        .where(NPC.id == npc_id)
+        .options(selectinload(NPC.appearances))
+        .execution_options(populate_existing=True)
+    )
+    return result.scalar_one()
+
+
 async def create_npc(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -42,8 +52,7 @@ async def create_npc(
     if session_ids:
         await _replace_appearances(db, npc, campaign_id, session_ids)
     await db.commit()
-    await db.refresh(npc, attribute_names=["appearances"])
-    return npc
+    return await _get_npc_with_appearances(db, npc.id)
 
 
 async def update_npc(
@@ -61,8 +70,7 @@ async def update_npc(
     if session_ids is not None:
         await _replace_appearances(db, npc, campaign_id, session_ids)
     await db.commit()
-    await db.refresh(npc, attribute_names=["appearances"])
-    return npc
+    return await _get_npc_with_appearances(db, npc.id)
 
 
 async def delete_npc(db: AsyncSession, npc: NPC) -> None:
@@ -91,7 +99,10 @@ async def _replace_appearances(
         if len(valid_sessions) != len(cleaned_ids):
             raise ValueError("One or more selected sessions do not belong to this campaign")
 
-    existing = {appearance.session_id: appearance for appearance in npc.appearances}
+    existing_rows = (
+        await db.execute(select(NPCAppearance).where(NPCAppearance.npc_id == npc.id))
+    ).scalars().all()
+    existing = {appearance.session_id: appearance for appearance in existing_rows}
     desired = set(cleaned_ids)
     for session_id, appearance in list(existing.items()):
         if session_id not in desired:

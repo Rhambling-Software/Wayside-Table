@@ -27,6 +27,7 @@ import {
   fetchMyNotes,
   fetchSession,
   fetchVotes,
+  generateLoreProposals,
   retryAudio,
   setAttendance as apiSetAttendance,
   updateSession,
@@ -82,8 +83,9 @@ const AUDIO_STATUS_LABELS = {
 
 function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [busy, setBusy] = useState(null); // "approve" | "retry"
+  const [busy, setBusy] = useState(null); // "approve" | "retry" | "lore"
   const [actionError, setActionError] = useState(null);
+  const [proposalMessage, setProposalMessage] = useState(null);
 
   const status = session.audio_processing_status;
   const hasAudioData = status || session.summary || session.transcript;
@@ -112,6 +114,21 @@ function AudioStatusSection({ session, isGm, onAction }) {
     try {
       await retryAudio(session.id);
       onAction();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleGenerateLore = async () => {
+    if (!confirm("Generate or refresh pending lore proposals from this session?")) return;
+    setBusy("lore");
+    setActionError(null);
+    setProposalMessage(null);
+    try {
+      const result = await generateLoreProposals(session.id);
+      setProposalMessage(result.detail);
     } catch (e) {
       setActionError(e.message);
     } finally {
@@ -157,6 +174,19 @@ function AudioStatusSection({ session, isGm, onAction }) {
         </p>
       )}
 
+      {proposalMessage && (
+        <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-xs text-emerald-300">
+          {proposalMessage}{" "}
+          <Link
+            to={`/campaigns/${session.campaign_id}/lore`}
+            className="underline hover:text-emerald-200"
+          >
+            Review in the wiki
+          </Link>
+          .
+        </p>
+      )}
+
       {/* Error details for failed state */}
       {status === "failed" && session.audio_processing_error && (
         <p className="text-xs text-red-400 bg-red-900/20 rounded-lg px-3 py-2">
@@ -193,6 +223,15 @@ function AudioStatusSection({ session, isGm, onAction }) {
               className="rounded-lg bg-yellow-700 px-3 py-1.5 text-xs font-medium hover:bg-yellow-600 disabled:opacity-50 transition"
             >
               {busy === "retry" ? "Queuing…" : "Retry processing"}
+            </button>
+          )}
+          {(session.summary || session.transcript) && (
+            <button
+              onClick={handleGenerateLore}
+              disabled={busy === "lore"}
+              className="rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-600 hover:bg-amber-950/40 disabled:opacity-50 transition"
+            >
+              {busy === "lore" ? "Generating…" : "Propose Lore Updates"}
             </button>
           )}
         </div>

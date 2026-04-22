@@ -377,13 +377,18 @@ export default function CampaignLore() {
               </span>
             </h2>
             <p className="text-xs text-amber-500 mb-4">
-              Lore entries suggested by the AI after a session transcript was processed. Approve to add to the wiki, or discard to remove.
+              Lore entries suggested by the AI from session summaries and transcripts. Approve to add them to the wiki, or discard to remove them.
             </p>
             <div className="space-y-3">
               {proposals.map((p) => (
                 <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900 p-4">
                   <div className="flex items-center gap-2 mb-2">
                     <TypeBadge type={p.entry_type} />
+                    {p.proposed_for_entry_id && (
+                      <span className="inline-block rounded border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
+                        Update
+                      </span>
+                    )}
                     <span className="font-medium text-sm">{p.title}</span>
                   </div>
                   <p className="text-sm text-gray-300 whitespace-pre-wrap mb-3">{p.body}</p>

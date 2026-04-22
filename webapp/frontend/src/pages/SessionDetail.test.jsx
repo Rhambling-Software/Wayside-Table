@@ -52,13 +52,14 @@ vi.mock("../api/sessions.js", () => ({
   fetchMyNotes: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
+  generateLoreProposals: vi.fn(),
   retryAudio: vi.fn(),
   setAttendance: vi.fn(),
   updateSession: vi.fn(),
   upsertMyNote: vi.fn(),
 }));
 
-function buildSession(status) {
+function buildSession(status, overrides = {}) {
   return {
     id: "session-1",
     campaign_id: "campaign-1",
@@ -79,14 +80,15 @@ function buildSession(status) {
     audio_processing_status: null,
     audio_processing_error: null,
     transcript_feedback_counts: null,
+    ...overrides,
   };
 }
 
-async function renderPage(status) {
+async function renderPage(status, overrides = {}) {
   campaignsApi.fetchMembers.mockResolvedValue([
     { user_id: "user-1", role: "gm", display_name: "GM" },
   ]);
-  sessionsApi.fetchSession.mockResolvedValue(buildSession(status));
+  sessionsApi.fetchSession.mockResolvedValue(buildSession(status, overrides));
   sessionsApi.fetchVotes.mockResolvedValue([]);
   sessionsApi.fetchMyNotes.mockResolvedValue([]);
   sessionsApi.fetchAttendance.mockResolvedValue([]);
@@ -121,5 +123,11 @@ describe("SessionDetail", () => {
 
     expect(await screen.findByRole("heading", { level: 2, name: "Session One" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Complete Session" })).not.toBeInTheDocument();
+  });
+
+  it("shows a lore proposal action when session context exists", async () => {
+    await renderPage("completed", { summary: "A big reveal happened." });
+
+    expect(await screen.findByRole("button", { name: "Propose Lore Updates" })).toBeInTheDocument();
   });
 });

@@ -59,6 +59,9 @@ export const confirmSession = (sessionId, timeSlotId = null) =>
 export const completeSession = (sessionId) =>
   request(`/api/sessions/${sessionId}/complete`, { method: "POST" });
 
+export const generateLoreProposals = (sessionId) =>
+  request(`/api/sessions/${sessionId}/lore-proposals/generate`, { method: "POST" });
+
 // ── Time slots ────────────────────────────────────────────────────────────────
 
 export const addTimeslot = (sessionId, proposedTime) =>

@@ -804,6 +804,7 @@ class BotLoreProposal(BaseModel):
     title: str = Field(max_length=200)
     body: str = Field(max_length=100000)
     linked_session_id: uuid.UUID | None = None
+    proposed_for_entry_id: uuid.UUID | None = None
 
 
 @router.post("/bot/sessions/{session_id}/lore-proposals", status_code=status.HTTP_201_CREATED)
