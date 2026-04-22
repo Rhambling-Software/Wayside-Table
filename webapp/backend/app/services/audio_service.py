@@ -800,13 +800,15 @@ async def generate_structured_text(
             model,
             system_prompt=system_prompt,
         )
+    # llama.cpp: omit max_tokens so the server allocates its own completion budget
+    # relative to the actual context window rather than using our arbitrary cap.
     return await _structured_llamacpp(
         prompt,
         endpoint_url,
         api_key,
         model,
         system_prompt=system_prompt,
-        max_tokens=max_tokens,
+        max_tokens=None,
     )
 
 
@@ -839,7 +841,7 @@ async def _structured_llamacpp(
     model: str,
     *,
     system_prompt: str,
-    max_tokens: int,
+    max_tokens: int | None,
 ) -> str:
     if not model:
         raise RuntimeError(
@@ -853,9 +855,10 @@ async def _structured_llamacpp(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": max_tokens,
         "response_format": {"type": "json_object"},
     }
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
