@@ -37,7 +37,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
-from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, npc_service, session_note_service, session_service
+from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, session_note_service, session_service
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -72,7 +72,9 @@ class LoreEntryCreate(BaseModel):
     title: str = Field(max_length=200)
     pronouns: str | None = Field(default=None, max_length=100)
     body: str = Field(max_length=100000)
+    gm_notes: str | None = Field(default=None, max_length=100000)
     linked_session_id: uuid.UUID | None = None
+    session_appearance_ids: list[uuid.UUID] | None = None
 
 
 class LoreEntryUpdate(BaseModel):
@@ -80,7 +82,9 @@ class LoreEntryUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     pronouns: str | None = Field(default=None, max_length=100)
     body: str | None = Field(default=None, max_length=100000)
+    gm_notes: str | None = Field(default=None, max_length=100000)
     linked_session_id: uuid.UUID | None = None
+    session_appearance_ids: list[uuid.UUID] | None = None
 
 
 class LoreEntryResponse(BaseModel):
@@ -90,6 +94,9 @@ class LoreEntryResponse(BaseModel):
     title: str
     pronouns: str | None = None
     body: str
+    gm_notes: str | None = None
+    summary: str | None = None
+    session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
     linked_session_id: uuid.UUID | None
     proposed_for_entry_id: uuid.UUID | None = None
     created_by: uuid.UUID | None
@@ -185,6 +192,31 @@ class NPCResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 router = APIRouter()
+
+
+def _lore_response(entry, is_gm: bool = True) -> "LoreEntryResponse":
+    """Build a LoreEntryResponse, stripping gm_notes for non-GM callers."""
+    appearance_ids = [
+        a.session_id for a in getattr(entry, "session_appearances", [])
+    ]
+    return LoreEntryResponse(
+        id=entry.id,
+        campaign_id=entry.campaign_id,
+        entry_type=entry.entry_type.value if hasattr(entry.entry_type, "value") else entry.entry_type,
+        title=entry.title,
+        pronouns=entry.pronouns,
+        body=entry.body,
+        gm_notes=entry.gm_notes if is_gm else None,
+        summary=entry.summary,
+        session_appearance_ids=appearance_ids,
+        linked_session_id=entry.linked_session_id,
+        proposed_for_entry_id=entry.proposed_for_entry_id,
+        created_by=entry.created_by,
+        created_at=entry.created_at,
+        updated_at=entry.updated_at,
+        proposed_by_bot=entry.proposed_by_bot,
+        bot_proposed_at=entry.bot_proposed_at,
+    )
 
 
 def _npc_response(npc) -> NPCResponse:
@@ -751,15 +783,26 @@ async def delete_npc(
 async def list_lore_entries(
     campaign_id: uuid.UUID,
     search: str | None = Query(default=None, max_length=200),
-    _: User = Depends(require_campaign_member),
+    entry_type: str | None = Query(default=None, max_length=50),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[LoreEntryResponse]:
     """Return lore entries for a campaign (any member).
 
-    Optional ?search= filters by title or body content (case-insensitive).
+    Optional ?search= filters by title or body. Optional ?entry_type= filters by type.
+    gm_notes is stripped from responses for non-GM members.
     """
-    entries = await lore_service.list_lore_entries(db, campaign_id, search=search)
-    return [LoreEntryResponse.model_validate(e) for e in entries]
+    from app.models.campaign import CampaignMember
+    from sqlalchemy import select as sel
+    member = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = member is not None and member.role == "gm"
+    entries = await lore_service.list_lore_entries(db, campaign_id, search=search, entry_type=entry_type)
+    return [_lore_response(e, is_gm=is_gm) for e in entries]
 
 
 @router.post(
@@ -788,10 +831,15 @@ async def create_lore_entry(
         creator_id=current_user.id,
         entry_type=entry_type,
         title=data.title,
+        pronouns=data.pronouns,
         body=data.body,
+        gm_notes=data.gm_notes,
         linked_session_id=data.linked_session_id,
     )
-    return LoreEntryResponse.model_validate(entry)
+    if data.session_appearance_ids:
+        await lore_service.set_session_appearances(db, entry.id, data.session_appearance_ids)
+        entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
+    return _lore_response(entry, is_gm=True)
 
 
 @router.get("/{campaign_id}/lore/proposals", response_model=list[LoreEntryResponse])
@@ -802,7 +850,7 @@ async def list_lore_proposals(
 ) -> list[LoreEntryResponse]:
     """Return pending bot-proposed lore entries (GM only)."""
     entries = await lore_service.list_bot_proposals(db, campaign_id)
-    return [LoreEntryResponse.model_validate(e) for e in entries]
+    return [_lore_response(e, is_gm=True) for e in entries]
 
 
 @router.get("/{campaign_id}/lore/{entry_id}/versions")
@@ -813,14 +861,7 @@ async def list_lore_versions(
     db: AsyncSession = Depends(get_db),
 ) -> list:
     """Return edit history for a lore entry (GM only), newest first."""
-    from app.models.lore_entry import LoreEntry
-    from sqlalchemy import select as sel
-    entry = await db.scalar(
-        sel(LoreEntry).where(
-            LoreEntry.id == entry_id,
-            LoreEntry.campaign_id == campaign_id,
-        )
-    )
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
     versions = await lore_service.list_lore_versions(db, entry_id)
@@ -846,17 +887,12 @@ async def update_lore_entry(
     db: AsyncSession = Depends(get_db),
 ) -> LoreEntryResponse:
     """Update a lore entry (GM only)."""
-    from app.models.lore_entry import LoreEntry, LoreType
-    from sqlalchemy import select as sel
-    entry = await db.scalar(
-        sel(LoreEntry).where(
-            LoreEntry.id == entry_id,
-            LoreEntry.campaign_id == campaign_id,
-        )
-    )
+    from app.models.lore_entry import LoreType
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
     updates = data.model_dump(exclude_unset=True)
+    session_appearance_ids = updates.pop("session_appearance_ids", None)
     if "entry_type" in updates:
         try:
             updates["entry_type"] = LoreType(updates["entry_type"])
@@ -865,10 +901,12 @@ async def update_lore_entry(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
             )
-    if not updates:
-        return LoreEntryResponse.model_validate(entry)
-    updated = await lore_service.update_lore_entry(db, entry, updates, editor_id=current_user.id)
-    return LoreEntryResponse.model_validate(updated)
+    if updates:
+        entry = await lore_service.update_lore_entry(db, entry, updates, editor_id=current_user.id)
+    if session_appearance_ids is not None:
+        await lore_service.set_session_appearances(db, entry.id, session_appearance_ids)
+        entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
+    return _lore_response(entry, is_gm=True)
 
 
 @router.delete(
@@ -882,14 +920,7 @@ async def delete_lore_entry(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Delete a lore entry (GM only)."""
-    from app.models.lore_entry import LoreEntry
-    from sqlalchemy import select as sel
-    entry = await db.scalar(
-        sel(LoreEntry).where(
-            LoreEntry.id == entry_id,
-            LoreEntry.campaign_id == campaign_id,
-        )
-    )
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
     await lore_service.delete_lore_entry(db, entry)
@@ -905,8 +936,11 @@ async def approve_lore_entry(
     """Approve a bot-proposed lore entry, making it visible to all members (GM only)."""
     from app.models.lore_entry import LoreEntry
     from sqlalchemy import select as sel
+    from sqlalchemy.orm import selectinload
     entry = await db.scalar(
-        sel(LoreEntry).where(
+        sel(LoreEntry)
+        .options(selectinload(LoreEntry.session_appearances))
+        .where(
             LoreEntry.id == entry_id,
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
@@ -915,7 +949,28 @@ async def approve_lore_entry(
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found")
     approved = await lore_service.approve_lore_proposal(db, entry)
-    return LoreEntryResponse.model_validate(approved)
+    if not hasattr(approved, "session_appearances") or approved.session_appearances is None:
+        approved = await lore_service.get_lore_entry(db, approved.id, campaign_id) or approved
+    return _lore_response(approved, is_gm=True)
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/regenerate-summary",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def regenerate_lore_summary(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Trigger an LLM summary regeneration for a lore entry (GM only)."""
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+    from app.tasks.reminder_tasks import generate_lore_entry_summary
+    generate_lore_entry_summary.delay(str(entry_id))
+    return {"status": "queued"}
 
 
 # ── Campaign export ─────────────────────────────────────────────────────────────

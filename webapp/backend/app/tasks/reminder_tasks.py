@@ -1848,3 +1848,80 @@ async def _run_backup_async(*, force: bool = False) -> None:
 
         await db.commit()
         logger.info("run_scheduled_backup: status=%s", log.status.value)
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.generate_lore_entry_summary",
+    bind=True,
+    max_retries=2,
+    default_retry_delay=30,
+)
+def generate_lore_entry_summary(self, entry_id: str) -> None:
+    """Generate a short LLM summary for a lore entry and store it on the record.
+
+    Triggered after body changes (via the regenerate-summary endpoint) or
+    after a new entry is created with a non-empty body.
+    """
+    import asyncio
+    asyncio.run(_generate_lore_entry_summary_async(entry_id))
+
+
+async def _generate_lore_entry_summary_async(entry_id: str) -> None:
+    import logging
+    import uuid as _uuid
+
+    from app.database import AsyncSessionLocal
+    from app.services import lore_service, settings_service
+
+    logger = logging.getLogger(__name__)
+
+    try:
+        eid = _uuid.UUID(entry_id)
+    except ValueError:
+        logger.error("generate_lore_entry_summary: invalid entry_id %s", entry_id)
+        return
+
+    async with AsyncSessionLocal() as db:
+        from app.models.lore_entry import LoreEntry
+        from sqlalchemy import select
+
+        entry = await db.scalar(
+            select(LoreEntry).where(LoreEntry.id == eid)
+        )
+        if entry is None:
+            logger.warning("generate_lore_entry_summary: entry %s not found", entry_id)
+            return
+
+        if not entry.body or not entry.body.strip():
+            return
+
+        llm_cfg = await settings_service.get_llm_config(db)
+        if llm_cfg is None:
+            logger.warning("generate_lore_entry_summary: LLM not configured, skipping entry %s", entry_id)
+            return
+
+        from app.services.audio_service import generate_structured_text
+
+        entry_type_str = entry.entry_type.value if hasattr(entry.entry_type, "value") else str(entry.entry_type)
+        prompt = (
+            f"Write a 2-3 sentence summary of the following {entry_type_str} wiki entry "
+            f"for a tabletop RPG campaign. Be concise and factual. "
+            f"Do not include headings or bullet points — plain prose only.\n\n"
+            f"Title: {entry.title}\n\n"
+            f"{entry.body.strip()}"
+        )
+
+        try:
+            raw = await generate_structured_text(
+                prompt,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key,
+                llm_cfg.model,
+            )
+            summary = raw.strip()
+            if summary:
+                entry.summary = summary
+                await db.commit()
+                logger.info("generate_lore_entry_summary: updated summary for entry %s", entry_id)
+        except Exception as exc:
+            logger.error("generate_lore_entry_summary: LLM call failed for entry %s: %s", entry_id, exc)

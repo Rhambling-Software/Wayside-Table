@@ -1642,13 +1642,23 @@ export default function CampaignDetail() {
                     NPC Tracker
                   </TabBtn>
                 </div>
-                {contentTab === "wiki" && isGm && (
-                  <button
-                    onClick={() => { setShowCreateLore(true); setEditingLoreId(null); }}
-                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition my-2"
-                  >
-                    + New entry
-                  </button>
+                {contentTab === "wiki" && (
+                  <div className="flex items-center gap-2 my-2">
+                    <Link
+                      to={`/campaigns/${campaignId}/wiki`}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                    >
+                      Open full wiki →
+                    </Link>
+                    {isGm && (
+                      <button
+                        onClick={() => { setShowCreateLore(true); setEditingLoreId(null); }}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition"
+                      >
+                        + New entry
+                      </button>
+                    )}
+                  </div>
                 )}
                 {contentTab === "npcs" && isGm && (
                   <button

@@ -11,6 +11,28 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+class LoreSessionAppearance(Base):
+    """Tracks which sessions a lore entry appeared in (many-to-many)."""
+
+    __tablename__ = "lore_session_appearances"
+
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    lore_entry: Mapped["LoreEntry"] = relationship(back_populates="session_appearances")
+
+
 class LoreType(str, enum.Enum):
     """Category of a lore entry."""
 
@@ -75,6 +97,8 @@ class LoreEntry(Base):
         onupdate=func.now(),
         nullable=False,
     )
+    gm_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     proposed_by_bot: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -84,3 +108,6 @@ class LoreEntry(Base):
 
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(back_populates="lore_entries")  # noqa: F821
+    session_appearances: Mapped[list["LoreSessionAppearance"]] = relationship(
+        back_populates="lore_entry", cascade="all, delete-orphan"
+    )

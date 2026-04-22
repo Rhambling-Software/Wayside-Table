@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
-from app.models.lore_entry import LoreEntry, LoreType
+from app.models.lore_entry import LoreEntry, LoreSessionAppearance, LoreType
 from app.models.session import Session
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
@@ -102,16 +102,19 @@ async def list_lore_entries(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     search: str | None = None,
+    entry_type: str | None = None,
 ) -> list[LoreEntry]:
     """Return approved (non-proposed) lore entries for a campaign, ordered by type then title.
 
-    When *search* is provided, only entries whose title or body contain the term
-    (case-insensitive) are returned.
+    Optional *search* filters by title or body (case-insensitive).
+    Optional *entry_type* filters to a single LoreType value.
     """
     from sqlalchemy import or_
+    from sqlalchemy.orm import selectinload
 
     q = (
         select(LoreEntry)
+        .options(selectinload(LoreEntry.session_appearances))
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == False,  # noqa: E712
@@ -120,6 +123,11 @@ async def list_lore_entries(
     if search:
         term = f"%{search}%"
         q = q.where(or_(LoreEntry.title.ilike(term), LoreEntry.body.ilike(term)))
+    if entry_type:
+        try:
+            q = q.where(LoreEntry.entry_type == LoreType(entry_type))
+        except ValueError:
+            pass
     q = q.order_by(LoreEntry.entry_type, LoreEntry.title)
     result = await db.execute(q)
     return list(result.scalars().all())
@@ -127,8 +135,10 @@ async def list_lore_entries(
 
 async def list_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> list[LoreEntry]:
     """Return pending bot-proposed lore entries for a campaign (GM view only)."""
+    from sqlalchemy.orm import selectinload
     result = await db.execute(
         select(LoreEntry)
+        .options(selectinload(LoreEntry.session_appearances))
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
@@ -146,7 +156,10 @@ async def create_lore_entry(
     title: str,
     body: str,
     linked_session_id: uuid.UUID | None,
+    gm_notes: str | None = None,
+    pronouns: str | None = None,
 ) -> LoreEntry:
+    from sqlalchemy.orm import selectinload
     entry = LoreEntry(
         campaign_id=campaign_id,
         created_by=creator_id,
@@ -154,11 +167,84 @@ async def create_lore_entry(
         title=title,
         body=body,
         linked_session_id=linked_session_id,
+        gm_notes=gm_notes,
+        pronouns=pronouns,
     )
     db.add(entry)
     await db.commit()
     await db.refresh(entry)
+    await db.execute(
+        select(LoreEntry)
+        .options(selectinload(LoreEntry.session_appearances))
+        .where(LoreEntry.id == entry.id)
+    )
     return entry
+
+
+async def get_lore_entry(
+    db: AsyncSession, entry_id: uuid.UUID, campaign_id: uuid.UUID
+) -> LoreEntry | None:
+    """Fetch a single lore entry with session appearances eagerly loaded."""
+    from sqlalchemy.orm import selectinload
+    return await db.scalar(
+        select(LoreEntry)
+        .options(selectinload(LoreEntry.session_appearances))
+        .where(LoreEntry.id == entry_id, LoreEntry.campaign_id == campaign_id)
+    )
+
+
+async def list_session_appearances(
+    db: AsyncSession, entry_id: uuid.UUID
+) -> list[uuid.UUID]:
+    """Return session IDs for a lore entry's appearances."""
+    result = await db.execute(
+        select(LoreSessionAppearance.session_id).where(
+            LoreSessionAppearance.lore_entry_id == entry_id
+        )
+    )
+    return list(result.scalars().all())
+
+
+async def set_session_appearances(
+    db: AsyncSession, entry_id: uuid.UUID, session_ids: list[uuid.UUID]
+) -> None:
+    """Replace all session appearances for a lore entry."""
+    await db.execute(
+        delete(LoreSessionAppearance).where(
+            LoreSessionAppearance.lore_entry_id == entry_id
+        )
+    )
+    for sid in session_ids:
+        db.add(LoreSessionAppearance(lore_entry_id=entry_id, session_id=sid))
+    await db.commit()
+
+
+async def add_session_appearance(
+    db: AsyncSession, entry_id: uuid.UUID, session_id: uuid.UUID
+) -> None:
+    """Add a single session appearance (idempotent)."""
+    existing = await db.scalar(
+        select(LoreSessionAppearance).where(
+            LoreSessionAppearance.lore_entry_id == entry_id,
+            LoreSessionAppearance.session_id == session_id,
+        )
+    )
+    if existing is None:
+        db.add(LoreSessionAppearance(lore_entry_id=entry_id, session_id=session_id))
+        await db.commit()
+
+
+async def remove_session_appearance(
+    db: AsyncSession, entry_id: uuid.UUID, session_id: uuid.UUID
+) -> None:
+    """Remove a single session appearance."""
+    await db.execute(
+        delete(LoreSessionAppearance).where(
+            LoreSessionAppearance.lore_entry_id == entry_id,
+            LoreSessionAppearance.session_id == session_id,
+        )
+    )
+    await db.commit()
 
 
 async def create_bot_lore_proposals(
@@ -268,8 +354,14 @@ async def update_lore_entry(
     for key, value in updates.items():
         setattr(entry, key, value)
     await db.commit()
-    await db.refresh(entry)
-    return entry
+    # Reload with session appearances so the response is complete.
+    from sqlalchemy.orm import selectinload
+    refreshed = await db.scalar(
+        select(LoreEntry)
+        .options(selectinload(LoreEntry.session_appearances))
+        .where(LoreEntry.id == entry.id)
+    )
+    return refreshed or entry
 
 
 async def delete_lore_entry(db: AsyncSession, entry: LoreEntry) -> None:

@@ -1,0 +1,837 @@
+/**
+ * CampaignWiki — dedicated campaign wiki page.
+ * Two-column layout: sidebar navigation by type, main content area.
+ * GMs see gm_notes (private, locked-icon section). Players see only body.
+ * NPC view (?type=npc) renders a compact card grid with appearance counts.
+ */
+
+import { useEffect, useState, useCallback } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth.jsx";
+import NavBar from "../components/NavBar.jsx";
+import {
+  fetchCampaign,
+  fetchMembers,
+  fetchLoreEntries,
+  fetchLoreProposals,
+  fetchLoreVersions,
+  createLoreEntry,
+  updateLoreEntry,
+  deleteLoreEntry,
+  approveLoreEntry,
+  regenerateLoreSummary,
+} from "../api/campaigns.js";
+
+// ── Constants ──────────────────────────────────────────────────────────────────
+
+const LORE_TYPES = [
+  "player_character", "npc", "settlement", "country", "geography",
+  "organization", "deity", "business", "historical_event", "artifact",
+  "creature", "concept", "document",
+];
+
+const TYPE_LABELS = {
+  player_character: "Player Character",
+  npc:              "NPC",
+  settlement:       "Settlement",
+  country:          "Country",
+  geography:        "Geography",
+  organization:     "Organization",
+  deity:            "Deity",
+  business:         "Business",
+  historical_event: "Historical Event",
+  artifact:         "Artifact",
+  creature:         "Creature",
+  concept:          "Concept",
+  document:         "Document",
+};
+
+const TYPE_COLOURS = {
+  player_character: "text-cyan-400 bg-cyan-950 border-cyan-800",
+  npc:              "text-sky-400 bg-sky-950 border-sky-800",
+  settlement:       "text-emerald-400 bg-emerald-950 border-emerald-800",
+  country:          "text-teal-400 bg-teal-950 border-teal-800",
+  geography:        "text-green-400 bg-green-950 border-green-800",
+  organization:     "text-violet-400 bg-violet-950 border-violet-800",
+  deity:            "text-yellow-400 bg-yellow-950 border-yellow-800",
+  business:         "text-orange-400 bg-orange-950 border-orange-800",
+  historical_event: "text-rose-400 bg-rose-950 border-rose-800",
+  artifact:         "text-amber-400 bg-amber-950 border-amber-800",
+  creature:         "text-red-400 bg-red-950 border-red-800",
+  concept:          "text-gray-400 bg-gray-900 border-gray-700",
+  document:         "text-slate-400 bg-slate-900 border-slate-700",
+};
+
+const BLANK_FORM = {
+  entry_type: "npc", title: "", pronouns: "", body: "", gm_notes: "", linked_session_id: "",
+};
+
+// ── Sub-components ─────────────────────────────────────────────────────────────
+
+function TypeBadge({ type }) {
+  return (
+    <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[type] ?? TYPE_COLOURS.concept}`}>
+      {TYPE_LABELS[type] ?? type}
+    </span>
+  );
+}
+
+function EntryForm({ form, setForm, onSubmit, onCancel, error, submitting, submitLabel, showGmNotes }) {
+  return (
+    <form onSubmit={onSubmit} className="space-y-3">
+      <div className="flex gap-3">
+        <div className="flex-1">
+          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Type</label>
+          <select
+            value={form.entry_type}
+            onChange={(e) => setForm((f) => ({ ...f, entry_type: e.target.value }))}
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+          >
+            {LORE_TYPES.map((t) => (
+              <option key={t} value={t}>{TYPE_LABELS[t]}</option>
+            ))}
+          </select>
+        </div>
+        <div className="flex-[3]">
+          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Title</label>
+          <input
+            type="text"
+            required
+            value={form.title}
+            onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+            placeholder="Entry title"
+          />
+        </div>
+      </div>
+      {(form.entry_type === "npc" || form.entry_type === "player_character") && (
+        <div>
+          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Pronouns</label>
+          <input
+            type="text"
+            value={form.pronouns}
+            onChange={(e) => setForm((f) => ({ ...f, pronouns: e.target.value }))}
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+            placeholder="e.g. she/her, they/them"
+          />
+        </div>
+      )}
+      <div>
+        <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Public content</label>
+        <textarea
+          required
+          rows={5}
+          value={form.body}
+          onChange={(e) => setForm((f) => ({ ...f, body: e.target.value }))}
+          className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm resize-y"
+          placeholder="Describe this entry…"
+        />
+      </div>
+      {showGmNotes && (
+        <div>
+          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
+            🔒 GM notes <span className="text-gray-500">(private — players never see this)</span>
+          </label>
+          <textarea
+            rows={3}
+            value={form.gm_notes}
+            onChange={(e) => setForm((f) => ({ ...f, gm_notes: e.target.value }))}
+            className="w-full rounded-lg border border-red-900/60 bg-red-950/20 px-3 py-2 text-sm resize-y text-gray-100 placeholder-gray-600"
+            placeholder="Secret motivations, hidden stats, plot hooks…"
+          />
+        </div>
+      )}
+      {error && <p className="text-xs text-red-400">{error}</p>}
+      <div className="flex gap-2 justify-end">
+        <button
+          type="button"
+          onClick={onCancel}
+          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:bg-gray-200 dark:hover:bg-gray-800 transition"
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium transition"
+        >
+          {submitting ? "Saving…" : submitLabel}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ── NPC tracker card view ──────────────────────────────────────────────────────
+
+function NpcCard({ entry, isGm, onEdit, onDelete, onExpand, expanded }) {
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 flex flex-col gap-2">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <button
+            onClick={() => onExpand(entry.id)}
+            className="font-medium text-left hover:text-indigo-400 transition"
+          >
+            {entry.title}
+          </button>
+          {entry.pronouns && (
+            <span className="ml-2 text-xs text-gray-500">({entry.pronouns})</span>
+          )}
+        </div>
+        <span className="text-xs text-gray-500 shrink-0">
+          {entry.session_appearance_ids?.length ?? 0} session{entry.session_appearance_ids?.length !== 1 ? "s" : ""}
+        </span>
+      </div>
+      {entry.summary && (
+        <p className="text-xs text-gray-500 dark:text-gray-400 line-clamp-2">{entry.summary}</p>
+      )}
+      {expanded && (
+        <div className="mt-2 border-t border-gray-200 dark:border-gray-700 pt-3 space-y-2">
+          <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
+          {isGm && entry.gm_notes && (
+            <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-3 py-2">
+              <p className="text-xs font-medium text-red-400 mb-1">🔒 GM notes</p>
+              <p className="text-sm text-gray-300 whitespace-pre-wrap">{entry.gm_notes}</p>
+            </div>
+          )}
+          {isGm && (
+            <div className="flex gap-3 mt-2">
+              <button onClick={() => onEdit(entry)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
+              <button onClick={() => onDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ── Main page ──────────────────────────────────────────────────────────────────
+
+export default function CampaignWiki() {
+  const { id: campaignId } = useParams();
+  const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const activeType = searchParams.get("type") ?? "all";
+  const setActiveType = (t) => setSearchParams(t === "all" ? {} : { type: t });
+
+  const [campaign, setCampaign] = useState(null);
+  const [entries, setEntries] = useState([]);
+  const [proposals, setProposals] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const [searchTerm, setSearchTerm] = useState("");
+
+  // create
+  const [showCreate, setShowCreate] = useState(false);
+  const [createForm, setCreateForm] = useState(BLANK_FORM);
+  const [createError, setCreateError] = useState(null);
+  const [creating, setCreating] = useState(false);
+
+  // edit
+  const [editingId, setEditingId] = useState(null);
+  const [editForm, setEditForm] = useState(BLANK_FORM);
+  const [editError, setEditError] = useState(null);
+  const [saving, setSaving] = useState(false);
+
+  // expanded entries
+  const [expandedIds, setExpandedIds] = useState(new Set());
+
+  // proposal editing
+  const [editingProposalId, setEditingProposalId] = useState(null);
+  const [proposalEditForm, setProposalEditForm] = useState(BLANK_FORM);
+  const [proposalEditError, setProposalEditError] = useState(null);
+  const [savingProposal, setSavingProposal] = useState(false);
+
+  // version history
+  const [versionsEntryId, setVersionsEntryId] = useState(null);
+  const [versions, setVersions] = useState([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
+
+  useEffect(() => {
+    Promise.all([
+      fetchCampaign(campaignId),
+      fetchLoreEntries(campaignId),
+      fetchMembers(campaignId),
+    ])
+      .then(([c, e, m]) => {
+        setCampaign(c);
+        setEntries(e);
+        setMembers(m);
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [campaignId]);
+
+  const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  useEffect(() => {
+    if (!isGm) return;
+    fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
+  }, [campaignId, isGm]);
+
+  const searchLower = searchTerm.toLowerCase();
+  const filtered = entries.filter(
+    (e) =>
+      (activeType === "all" || e.entry_type === activeType) &&
+      (!searchLower ||
+        e.title.toLowerCase().includes(searchLower) ||
+        (e.body ?? "").toLowerCase().includes(searchLower))
+  );
+
+  // Count per type for sidebar
+  const countsByType = {};
+  for (const e of entries) {
+    countsByType[e.entry_type] = (countsByType[e.entry_type] ?? 0) + 1;
+  }
+
+  function toggleExpand(id) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      next.has(id) ? next.delete(id) : next.add(id);
+      return next;
+    });
+  }
+
+  function sortEntries(list) {
+    return [...list].sort((a, b) =>
+      a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
+    );
+  }
+
+  // ── Handlers ────────────────────────────────────────────────────────────────
+
+  async function handleCreate(e) {
+    e.preventDefault();
+    setCreateError(null);
+    setCreating(true);
+    try {
+      const showPronouns = createForm.entry_type === "npc" || createForm.entry_type === "player_character";
+      const payload = {
+        entry_type: createForm.entry_type,
+        title: createForm.title.trim(),
+        pronouns: showPronouns ? (createForm.pronouns.trim() || null) : null,
+        body: createForm.body.trim(),
+        gm_notes: createForm.gm_notes.trim() || null,
+        linked_session_id: createForm.linked_session_id || null,
+      };
+      const created = await createLoreEntry(campaignId, payload);
+      setEntries((prev) => sortEntries([...prev, created]));
+      setShowCreate(false);
+      setCreateForm(BLANK_FORM);
+    } catch (err) {
+      setCreateError(err.message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  function startEdit(entry) {
+    setEditingId(entry.id);
+    setEditForm({
+      entry_type: entry.entry_type,
+      title: entry.title,
+      pronouns: entry.pronouns ?? "",
+      body: entry.body,
+      gm_notes: entry.gm_notes ?? "",
+      linked_session_id: entry.linked_session_id ?? "",
+    });
+    setEditError(null);
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setEditError(null);
+    setSaving(true);
+    try {
+      const showPronouns = editForm.entry_type === "npc" || editForm.entry_type === "player_character";
+      const payload = {
+        entry_type: editForm.entry_type,
+        title: editForm.title.trim(),
+        pronouns: showPronouns ? (editForm.pronouns.trim() || null) : null,
+        body: editForm.body.trim(),
+        gm_notes: editForm.gm_notes.trim() || null,
+        linked_session_id: editForm.linked_session_id || null,
+      };
+      const updated = await updateLoreEntry(campaignId, editingId, payload);
+      setEntries((prev) => sortEntries(prev.map((en) => (en.id === editingId ? updated : en))));
+      setEditingId(null);
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete(id) {
+    if (!confirm("Delete this entry? This cannot be undone.")) return;
+    try {
+      await deleteLoreEntry(campaignId, id);
+      setEntries((prev) => prev.filter((e) => e.id !== id));
+      if (editingId === id) setEditingId(null);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  function startEditProposal(p) {
+    setEditingProposalId(p.id);
+    setProposalEditForm({
+      entry_type: p.entry_type,
+      title: p.title,
+      pronouns: p.pronouns ?? "",
+      body: p.body,
+      gm_notes: "",
+      linked_session_id: p.linked_session_id ?? "",
+    });
+    setProposalEditError(null);
+  }
+
+  async function handleSaveProposalEdit(e) {
+    e.preventDefault();
+    setProposalEditError(null);
+    setSavingProposal(true);
+    try {
+      const showPronouns = proposalEditForm.entry_type === "npc" || proposalEditForm.entry_type === "player_character";
+      const payload = {
+        entry_type: proposalEditForm.entry_type,
+        title: proposalEditForm.title.trim(),
+        pronouns: showPronouns ? (proposalEditForm.pronouns.trim() || null) : null,
+        body: proposalEditForm.body.trim(),
+      };
+      const updated = await updateLoreEntry(campaignId, editingProposalId, payload);
+      setProposals((prev) => prev.map((p) => (p.id === editingProposalId ? updated : p)));
+      setEditingProposalId(null);
+    } catch (err) {
+      setProposalEditError(err.message);
+    } finally {
+      setSavingProposal(false);
+    }
+  }
+
+  async function handleApproveProposal(proposal) {
+    try {
+      const approved = await approveLoreEntry(campaignId, proposal.id);
+      setProposals((prev) => prev.filter((p) => p.id !== proposal.id));
+      if (proposal.proposed_for_entry_id) {
+        setEntries((prev) => sortEntries(prev.map((e) => (e.id === approved.id ? approved : e))));
+      } else {
+        setEntries((prev) => sortEntries([...prev, approved]));
+      }
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleDiscardProposal(id) {
+    if (!confirm("Discard this proposal? This cannot be undone.")) return;
+    try {
+      await deleteLoreEntry(campaignId, id);
+      setProposals((prev) => prev.filter((p) => p.id !== id));
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleToggleVersions(entryId) {
+    if (versionsEntryId === entryId) {
+      setVersionsEntryId(null);
+      setVersions([]);
+      return;
+    }
+    setVersionsEntryId(entryId);
+    setVersionsLoading(true);
+    try {
+      const v = await fetchLoreVersions(campaignId, entryId);
+      setVersions(v);
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      setVersionsLoading(false);
+    }
+  }
+
+  async function handleRestoreVersion(entryId, version) {
+    if (!confirm(`Restore to version from ${new Date(version.created_at).toLocaleString()}?`)) return;
+    try {
+      const updated = await updateLoreEntry(campaignId, entryId, {
+        entry_type: version.entry_type,
+        title: version.title,
+        body: version.body,
+      });
+      setEntries((prev) => sortEntries(prev.map((e) => (e.id === entryId ? updated : e))));
+      setVersionsEntryId(null);
+      setVersions([]);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleRegenerateSummary(entryId) {
+    try {
+      await regenerateLoreSummary(campaignId, entryId);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  // ── Loading / error states ──────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
+        <p className="text-gray-500">Loading wiki…</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
+        <p className="text-red-400">{error}</p>
+      </div>
+    );
+  }
+
+  const isNpcView = activeType === "npc";
+
+  // ── Render ──────────────────────────────────────────────────────────────────
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+
+      {/* Header */}
+      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-4">
+          <Link
+            to={`/campaigns/${campaignId}`}
+            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm"
+          >
+            ← {campaign?.name ?? "Campaign"}
+          </Link>
+          <span className="text-gray-400 dark:text-gray-700">/</span>
+          <span className="font-semibold">Wiki</span>
+          {activeType !== "all" && (
+            <>
+              <span className="text-gray-400 dark:text-gray-700">/</span>
+              <span className="text-gray-600 dark:text-gray-400">{TYPE_LABELS[activeType] ?? activeType}</span>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          {isGm && (
+            <button
+              onClick={() => { setShowCreate(true); setEditingId(null); }}
+              className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-sm font-medium transition"
+            >
+              + New entry
+            </button>
+          )}
+          <NavBar />
+        </div>
+      </header>
+
+      <div className="flex">
+
+        {/* Sidebar */}
+        <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 min-h-[calc(100vh-61px)] py-6 px-3 gap-1">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Categories</p>
+          <SidebarLink
+            label="All entries"
+            count={entries.length}
+            active={activeType === "all"}
+            onClick={() => setActiveType("all")}
+          />
+          {LORE_TYPES.filter((t) => countsByType[t] > 0).map((t) => (
+            <SidebarLink
+              key={t}
+              label={TYPE_LABELS[t]}
+              count={countsByType[t] ?? 0}
+              active={activeType === t}
+              onClick={() => setActiveType(t)}
+              colour={TYPE_COLOURS[t]}
+            />
+          ))}
+          {isGm && proposals.length > 0 && (
+            <div className="mt-4 px-2">
+              <span className="inline-flex items-center gap-1 text-xs text-amber-400">
+                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-white font-medium">{proposals.length}</span>
+                pending proposals
+              </span>
+            </div>
+          )}
+        </aside>
+
+        {/* Main content */}
+        <main className="flex-1 min-w-0 px-6 py-8 space-y-6 max-w-3xl">
+
+          {/* Search */}
+          <input
+            type="search"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search titles and content…"
+            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+
+          {/* Mobile type pills */}
+          <div className="flex md:hidden flex-wrap gap-2">
+            {["all", ...LORE_TYPES].map((t) => (
+              <button
+                key={t}
+                onClick={() => setActiveType(t)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                  activeType === t
+                    ? "border-indigo-600 bg-indigo-600 text-white"
+                    : "border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500"
+                }`}
+              >
+                {t === "all" ? "All" : TYPE_LABELS[t]}
+                {t !== "all" && countsByType[t] > 0 && (
+                  <span className="ml-1 text-gray-500">({countsByType[t]})</span>
+                )}
+              </button>
+            ))}
+          </div>
+
+          {/* Create form */}
+          {isGm && showCreate && (
+            <div className="rounded-xl border border-indigo-800 bg-gray-50 dark:bg-gray-900 p-5">
+              <h2 className="font-semibold mb-4">New lore entry</h2>
+              <EntryForm
+                form={createForm}
+                setForm={setCreateForm}
+                onSubmit={handleCreate}
+                onCancel={() => { setShowCreate(false); setCreateForm(BLANK_FORM); }}
+                error={createError}
+                submitting={creating}
+                submitLabel="Create"
+                showGmNotes={isGm}
+              />
+            </div>
+          )}
+
+          {/* Bot proposals (GM only) */}
+          {isGm && proposals.length > 0 && (
+            <div className="rounded-xl border border-amber-700 bg-amber-950/30 p-5">
+              <h2 className="font-semibold mb-1 text-amber-300">
+                Bot Proposals
+                <span className="ml-2 rounded-full bg-amber-600 px-2 py-0.5 text-xs text-white">
+                  {proposals.length}
+                </span>
+              </h2>
+              <p className="text-xs text-amber-500 mb-4">
+                AI-suggested entries from session summaries. Approve to add to the wiki, or discard to remove.
+              </p>
+              <div className="space-y-3">
+                {proposals.map((p) => (
+                  <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900 p-4">
+                    {editingProposalId === p.id ? (
+                      <EntryForm
+                        form={proposalEditForm}
+                        setForm={setProposalEditForm}
+                        onSubmit={handleSaveProposalEdit}
+                        onCancel={() => setEditingProposalId(null)}
+                        error={proposalEditError}
+                        submitting={savingProposal}
+                        submitLabel="Save"
+                        showGmNotes={false}
+                      />
+                    ) : (
+                      <>
+                        <div className="flex items-center gap-2 mb-2">
+                          <TypeBadge type={p.entry_type} />
+                          {p.proposed_for_entry_id && (
+                            <span className="inline-block rounded border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
+                              Update
+                            </span>
+                          )}
+                          <span className="font-medium text-sm">{p.title}</span>
+                          {p.pronouns && <span className="text-xs text-gray-500">({p.pronouns})</span>}
+                        </div>
+                        <p className="text-sm text-gray-300 whitespace-pre-wrap mb-3">{p.body}</p>
+                        <div className="flex gap-3">
+                          <button onClick={() => handleApproveProposal(p)} className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs font-medium transition">Approve</button>
+                          <button onClick={() => startEditProposal(p)} className="rounded-lg border border-indigo-800 text-indigo-400 hover:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium transition">Edit</button>
+                          <button onClick={() => handleDiscardProposal(p.id)} className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-3 py-1.5 text-xs font-medium transition">Discard</button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* NPC tracker view */}
+          {isNpcView && filtered.length > 0 ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {filtered.map((entry) =>
+                editingId === entry.id ? (
+                  <div key={entry.id} className="rounded-xl border border-indigo-800 bg-gray-50 dark:bg-gray-900 p-4 col-span-full">
+                    <EntryForm
+                      form={editForm}
+                      setForm={setEditForm}
+                      onSubmit={handleSave}
+                      onCancel={() => setEditingId(null)}
+                      error={editError}
+                      submitting={saving}
+                      submitLabel="Save"
+                      showGmNotes={isGm}
+                    />
+                  </div>
+                ) : (
+                  <NpcCard
+                    key={entry.id}
+                    entry={entry}
+                    isGm={isGm}
+                    onEdit={startEdit}
+                    onDelete={handleDelete}
+                    onExpand={toggleExpand}
+                    expanded={expandedIds.has(entry.id)}
+                  />
+                )
+              )}
+            </div>
+          ) : filtered.length === 0 ? (
+            <p className="text-sm text-gray-500">
+              {entries.length === 0
+                ? isGm
+                  ? 'No lore entries yet. Use "+ New entry" to add the first one.'
+                  : "No lore entries yet."
+                : searchLower
+                ? `No entries match "${searchTerm}".`
+                : "No entries in this category."}
+            </p>
+          ) : (
+            /* Standard entry list */
+            <div className="space-y-3">
+              {filtered.map((entry) => (
+                <div
+                  key={entry.id}
+                  className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden"
+                >
+                  {editingId === entry.id ? (
+                    <div className="p-5">
+                      <EntryForm
+                        form={editForm}
+                        setForm={setEditForm}
+                        onSubmit={handleSave}
+                        onCancel={() => setEditingId(null)}
+                        error={editError}
+                        submitting={saving}
+                        submitLabel="Save"
+                        showGmNotes={isGm}
+                      />
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => toggleExpand(entry.id)}
+                        className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-gray-200/40 dark:hover:bg-gray-800/40 transition"
+                      >
+                        <TypeBadge type={entry.entry_type} />
+                        <span className="flex-1 font-medium">{entry.title}</span>
+                        {(entry.entry_type === "npc" || entry.entry_type === "player_character") && entry.pronouns && (
+                          <span className="text-xs text-gray-500 font-normal">({entry.pronouns})</span>
+                        )}
+                        {entry.session_appearance_ids?.length > 0 && (
+                          <span className="text-xs text-gray-600 font-normal">
+                            {entry.session_appearance_ids.length} session{entry.session_appearance_ids.length !== 1 ? "s" : ""}
+                          </span>
+                        )}
+                        <span className="text-gray-500 dark:text-gray-600 text-sm">
+                          {expandedIds.has(entry.id) ? "▲" : "▼"}
+                        </span>
+                      </button>
+
+                      {expandedIds.has(entry.id) && (
+                        <div className="border-t border-gray-200 dark:border-gray-800 px-5 pb-5 pt-4 space-y-4">
+                          {/* Summary (if available) */}
+                          {entry.summary && (
+                            <p className="text-sm text-gray-500 dark:text-gray-400 italic">{entry.summary}</p>
+                          )}
+
+                          {/* Public body */}
+                          <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
+
+                          {/* GM notes (private) */}
+                          {isGm && entry.gm_notes && (
+                            <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3">
+                              <p className="text-xs font-medium text-red-400 mb-1">🔒 GM notes</p>
+                              <p className="text-sm text-gray-300 whitespace-pre-wrap">{entry.gm_notes}</p>
+                            </div>
+                          )}
+
+                          {/* GM controls */}
+                          {isGm && (
+                            <>
+                              <div className="flex flex-wrap gap-3">
+                                <button onClick={() => startEdit(entry)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
+                                <button onClick={() => handleToggleVersions(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
+                                  {versionsEntryId === entry.id ? "Hide history" : "History"}
+                                </button>
+                                <button onClick={() => handleRegenerateSummary(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
+                                  Regenerate summary
+                                </button>
+                                <button onClick={() => handleDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
+                              </div>
+
+                              {/* Version history */}
+                              {versionsEntryId === entry.id && (
+                                <div className="border-t border-gray-200 dark:border-gray-800 pt-3">
+                                  {versionsLoading ? (
+                                    <p className="text-xs text-gray-500">Loading…</p>
+                                  ) : versions.length === 0 ? (
+                                    <p className="text-xs text-gray-500">No edit history yet.</p>
+                                  ) : (
+                                    <div className="space-y-2">
+                                      <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Edit history</p>
+                                      {versions.map((v) => (
+                                        <div key={v.id} className="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
+                                          <div className="flex items-center justify-between mb-1">
+                                            <span className="text-xs text-gray-500">{new Date(v.created_at).toLocaleString()}</span>
+                                            <button onClick={() => handleRestoreVersion(entry.id, v)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Restore</button>
+                                          </div>
+                                          <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-3 whitespace-pre-wrap">{v.body}</p>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function SidebarLink({ label, count, active, onClick, colour }) {
+  return (
+    <button
+      onClick={onClick}
+      className={`w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm transition ${
+        active
+          ? "bg-indigo-600 text-white"
+          : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
+      }`}
+    >
+      <span>{label}</span>
+      <span className={`text-xs ${active ? "text-indigo-200" : "text-gray-500"}`}>{count}</span>
+    </button>
+  );
+}
