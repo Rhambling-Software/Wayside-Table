@@ -83,6 +83,12 @@ const AUDIO_STATUS_LABELS = {
   approved:   { label: "Approved", cls: "bg-green-900/50 text-green-300" },
 };
 
+const LORE_STATUS_LABELS = {
+  pending: { label: "Generating lore…", cls: "bg-amber-900/50 text-amber-300" },
+  ready:   { label: "Lore proposals ready", cls: "bg-emerald-900/50 text-emerald-300" },
+  failed:  { label: "Lore generation failed", cls: "bg-red-900/50 text-red-300" },
+};
+
 const NAME_CATEGORY_OPTIONS = [
   { value: "person", label: "Person" },
   { value: "place", label: "Place" },
@@ -95,7 +101,6 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [busy, setBusy] = useState(null); // "approve" | "retry" | "lore" | "save"
   const [actionError, setActionError] = useState(null);
-  const [proposalMessage, setProposalMessage] = useState(null);
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState("");
   const [editingTranscript, setEditingTranscript] = useState(false);
@@ -136,13 +141,11 @@ function AudioStatusSection({ session, isGm, onAction }) {
   };
 
   const handleGenerateLore = async () => {
-    if (!confirm("Generate or refresh pending lore proposals from this session?")) return;
     setBusy("lore");
     setActionError(null);
-    setProposalMessage(null);
     try {
-      const result = await generateLoreProposals(session.id);
-      setProposalMessage(result.detail);
+      await generateLoreProposals(session.id);
+      onAction(); // refresh session so lore_generation_status updates
     } catch (e) {
       setActionError(e.message);
     } finally {
@@ -202,18 +205,29 @@ function AudioStatusSection({ session, isGm, onAction }) {
         </p>
       )}
 
-      {proposalMessage && (
-        <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-xs text-emerald-300">
-          {proposalMessage}{" "}
-          <Link
-            to={`/campaigns/${session.campaign_id}/lore`}
-            className="underline hover:text-emerald-200"
-          >
-            Review in the wiki
-          </Link>
-          .
-        </p>
-      )}
+      {session.lore_generation_status && (() => {
+        const loreMeta = LORE_STATUS_LABELS[session.lore_generation_status];
+        return (
+          <div className="flex items-center gap-3 flex-wrap">
+            {loreMeta && (
+              <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${loreMeta.cls}`}>
+                {loreMeta.label}
+              </span>
+            )}
+            {session.lore_generation_status === "ready" && (
+              <Link
+                to={`/campaigns/${session.campaign_id}/lore`}
+                className="text-xs text-emerald-400 underline hover:text-emerald-300"
+              >
+                Review proposals →
+              </Link>
+            )}
+            {session.lore_generation_status === "failed" && session.lore_generation_error && (
+              <span className="text-xs text-red-400">{session.lore_generation_error}</span>
+            )}
+          </div>
+        );
+      })()}
 
       {/* Error details for failed state */}
       {status === "failed" && session.audio_processing_error && (
@@ -253,13 +267,18 @@ function AudioStatusSection({ session, isGm, onAction }) {
               {busy === "retry" ? "Queuing…" : "Retry processing"}
             </button>
           )}
-          {(session.summary || session.transcript) && (
+          {(session.summary || session.transcript) &&
+            session.lore_generation_status !== "pending" && (
             <button
               onClick={handleGenerateLore}
               disabled={busy === "lore"}
               className="rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-600 hover:bg-amber-950/40 disabled:opacity-50 transition"
             >
-              {busy === "lore" ? "Generating…" : "Propose Lore Updates"}
+              {busy === "lore"
+                ? "Queuing…"
+                : session.lore_generation_status
+                ? "Re-run lore generation"
+                : "Generate lore proposals"}
             </button>
           )}
         </div>
@@ -615,6 +634,15 @@ export default function SessionDetail() {
     }, 5000);
     return () => clearInterval(interval);
   }, [id, session?.audio_processing_status]);
+
+  // Auto-refresh session every 5 s while lore generation is pending
+  useEffect(() => {
+    if (session?.lore_generation_status !== "pending") return;
+    const interval = setInterval(() => {
+      fetchSession(id).then(setSession).catch(() => {});
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [id, session?.lore_generation_status]);
 
   const handleConfirm = async (slotId = null) => {
     // slotId is null for tentative sessions; for vote-mode the GM passes the winning slot.

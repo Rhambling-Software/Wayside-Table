@@ -120,6 +120,18 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 13. `d2e3f4a5b6c7` — lore entry versions (lore_entry_versions table)
 14. `e3f4a5b6c7d8` — backup log (backup_logs table, backupstatus enum)
 15. `f4a5b6c7d8e9` — analytics share token (analytics_share_token nullable Text on campaigns)
+16. `g5h6i7j8k9l0` — session in_progress status
+17. `h6i7j8k9l0m1` — audit log
+18. `i7j8k9l0m1n2` — platform link uniqueness
+19. `j1k2l3m4n5o6` — NPC tracker (merge branch)
+20. `j8k9l0m1n2o3` — campaign archive mode (merge branch from i7j8k9l0m1n2)
+21. `e4f5a6b7c8d9` — lore proposal targets (proposed_for_entry_id on lore_entries)
+22. `f6g7h8i9j0k1` — merge lore targets and NPC tracker
+23. `k1l2m3n4o5p6` — session canonical names
+24. `l2m3n4o5p6q7` — NPC pronouns
+25. `m3n4o5p6q7r8` — session reminders sent
+26. `n4o5p6q7r8s9` — NPC pronouns (additional fields)
+27. `o5p6q7r8s9t0` — lore generation status (lore_generation_status, lore_generation_error on sessions)
 
 ---
 

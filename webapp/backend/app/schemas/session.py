@@ -119,6 +119,9 @@ class SessionResponse(BaseModel):
     audio_processing_status: str | None = None
     audio_processing_error: str | None = None
     transcript_feedback_counts: TranscriptFeedbackCounts | None = None
+    # Lore generation pipeline status (null = never triggered)
+    lore_generation_status: str | None = None
+    lore_generation_error: str | None = None
 
     model_config = {"from_attributes": True}
 

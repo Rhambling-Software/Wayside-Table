@@ -29,7 +29,6 @@ from app.schemas.session import (
     AttendanceUpsert,
     CanonicalNameSelectRequest,
     ConfirmRequest,
-    LoreProposalGenerationResponse,
     NameGenerationRequest,
     NameGenerationResponse,
     SessionCreate,
@@ -42,7 +41,6 @@ from app.schemas.session import (
 from app.services import (
     attendance_service,
     audio_service,
-    lore_service,
     session_note_service,
     session_service,
     settings_service,
@@ -169,28 +167,38 @@ async def complete_session(
 
 @router.post(
     "/sessions/{session_id}/lore-proposals/generate",
-    response_model=LoreProposalGenerationResponse,
+    status_code=status.HTTP_202_ACCEPTED,
 )
 async def generate_lore_proposals(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
-) -> LoreProposalGenerationResponse:
-    """Generate or refresh bot-reviewable lore proposals for a session (GM only)."""
-    try:
-        result = await lore_service.generate_session_lore_proposals(db, session)
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    except RuntimeError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+) -> dict:
+    """Queue async lore proposal generation for a session (GM only).
 
-    detail = (
-        f"Generated {result['count']} lore proposal(s) "
-        f"({result['new_count']} new, {result['updated_count']} updates)."
-    )
-    if result["skipped_existing"]:
-        detail += f" Skipped {result['skipped_existing']} unchanged item(s)."
-    return LoreProposalGenerationResponse(detail=detail, **result)
+    Returns 202 immediately; the frontend polls lore_generation_status on the
+    session to know when proposals are ready. Returns 409 if already pending.
+    """
+    from app.models.session import LoreGenerationStatus
+    from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
+
+    if not (session.summary or session.transcript):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This session does not have a summary or transcript to analyse yet.",
+        )
+    if session.lore_generation_status == LoreGenerationStatus.pending:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Lore generation is already in progress for this session.",
+        )
+
+    session.lore_generation_status = LoreGenerationStatus.pending
+    session.lore_generation_error = None
+    await db.commit()
+
+    lore_task.delay(str(session_id))
+    return {"detail": "Lore generation queued."}
 
 
 @router.post(

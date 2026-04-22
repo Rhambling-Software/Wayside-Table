@@ -258,6 +258,10 @@ export default function CampaignDetail() {
   const [loreEditError, setLoreEditError]     = useState(null);
   const [savingLore, setSavingLore]           = useState(false);
   const [loreProposals, setLoreProposals]     = useState([]);
+  const [editingProposalId, setEditingProposalId] = useState(null);
+  const [proposalEditForm, setProposalEditForm]   = useState({ entry_type: "other", title: "", pronouns: "", body: "" });
+  const [proposalEditError, setProposalEditError] = useState(null);
+  const [savingProposal, setSavingProposal]       = useState(false);
   const [versionsEntryId, setVersionsEntryId] = useState(null);
   const [loreVersions, setLoreVersions]       = useState([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
@@ -715,6 +719,33 @@ export default function CampaignDetail() {
       if (editingLoreId === entryId) setEditingLoreId(null);
     } catch (err) {
       setActionError(err.message);
+    }
+  };
+
+  const startEditProposal = (p) => {
+    setEditingProposalId(p.id);
+    setProposalEditForm({ entry_type: p.entry_type, title: p.title, pronouns: p.pronouns ?? "", body: p.body });
+    setProposalEditError(null);
+  };
+
+  const handleSaveProposalEdit = async (e) => {
+    e.preventDefault();
+    setProposalEditError(null);
+    setSavingProposal(true);
+    try {
+      const payload = {
+        entry_type: proposalEditForm.entry_type,
+        title: proposalEditForm.title.trim(),
+        pronouns: proposalEditForm.entry_type === "npc" ? (proposalEditForm.pronouns.trim() || null) : null,
+        body: proposalEditForm.body.trim(),
+      };
+      const updated = await updateLoreEntry(id, editingProposalId, payload);
+      setLoreProposals((prev) => prev.map((p) => (p.id === editingProposalId ? updated : p)));
+      setEditingProposalId(null);
+    } catch (err) {
+      setProposalEditError(err.message);
+    } finally {
+      setSavingProposal(false);
     }
   };
 
@@ -1853,32 +1884,96 @@ export default function CampaignDetail() {
                           </span>
                         </p>
                         <div className="space-y-2">
-                            {loreProposals.map((p) => (
-                              <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900/60 p-3">
-                                <div className="flex items-center gap-2 mb-1">
-                                  <LoreTypeBadge type={p.entry_type} />
-                                  {p.proposed_for_entry_id && (
-                                    <span className="rounded border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
-                                      Update
-                                    </span>
+                          {loreProposals.map((p) => (
+                            <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900/60 p-3">
+                              {editingProposalId === p.id ? (
+                                <form onSubmit={handleSaveProposalEdit} className="space-y-2">
+                                  <div className="flex gap-2">
+                                    <select
+                                      value={proposalEditForm.entry_type}
+                                      onChange={(e) => setProposalEditForm((f) => ({ ...f, entry_type: e.target.value }))}
+                                      className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs"
+                                    >
+                                      {LORE_TYPES.map((t) => <option key={t} value={t}>{LORE_TYPE_LABELS[t]}</option>)}
+                                    </select>
+                                    <input
+                                      required
+                                      value={proposalEditForm.title}
+                                      onChange={(e) => setProposalEditForm((f) => ({ ...f, title: e.target.value }))}
+                                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs"
+                                      placeholder="Title"
+                                    />
+                                  </div>
+                                  {proposalEditForm.entry_type === "npc" && (
+                                    <input
+                                      value={proposalEditForm.pronouns}
+                                      onChange={(e) => setProposalEditForm((f) => ({ ...f, pronouns: e.target.value }))}
+                                      className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs"
+                                      placeholder="Pronouns (e.g. she/her)"
+                                    />
                                   )}
-                                  <span className="text-sm font-medium">{p.title}</span>
-                                </div>
-                              <p className="text-xs text-gray-400 whitespace-pre-wrap mb-2 line-clamp-3">{p.body}</p>
-                              <div className="flex gap-2">
-                                <button
-                                  onClick={() => handleApproveProposal(p)}
-                                  className="rounded bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-xs font-medium transition"
-                                >
-                                  Approve
-                                </button>
-                                <button
-                                  onClick={() => handleDiscardProposal(p.id)}
-                                  className="rounded border border-red-800 text-red-400 hover:bg-red-950 px-2.5 py-1 text-xs font-medium transition"
-                                >
-                                  Discard
-                                </button>
-                              </div>
+                                  <textarea
+                                    required
+                                    rows={4}
+                                    value={proposalEditForm.body}
+                                    onChange={(e) => setProposalEditForm((f) => ({ ...f, body: e.target.value }))}
+                                    className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs resize-y"
+                                  />
+                                  {proposalEditError && <p className="text-xs text-red-400">{proposalEditError}</p>}
+                                  <div className="flex gap-2 justify-end">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingProposalId(null)}
+                                      className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="submit"
+                                      disabled={savingProposal}
+                                      className="rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+                                    >
+                                      {savingProposal ? "Saving…" : "Save"}
+                                    </button>
+                                  </div>
+                                </form>
+                              ) : (
+                                <>
+                                  <div className="flex items-center gap-2 mb-1">
+                                    <LoreTypeBadge type={p.entry_type} />
+                                    {p.proposed_for_entry_id && (
+                                      <span className="rounded border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
+                                        Update
+                                      </span>
+                                    )}
+                                    <span className="text-sm font-medium">{p.title}</span>
+                                    {p.entry_type === "npc" && p.pronouns && (
+                                      <span className="text-xs text-gray-500">({p.pronouns})</span>
+                                    )}
+                                  </div>
+                                  <p className="text-xs text-gray-400 whitespace-pre-wrap mb-2 line-clamp-3">{p.body}</p>
+                                  <div className="flex gap-2">
+                                    <button
+                                      onClick={() => handleApproveProposal(p)}
+                                      className="rounded bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-xs font-medium transition"
+                                    >
+                                      Approve
+                                    </button>
+                                    <button
+                                      onClick={() => startEditProposal(p)}
+                                      className="rounded border border-indigo-800 text-indigo-400 hover:bg-indigo-950/40 px-2.5 py-1 text-xs font-medium transition"
+                                    >
+                                      Edit
+                                    </button>
+                                    <button
+                                      onClick={() => handleDiscardProposal(p.id)}
+                                      className="rounded border border-red-800 text-red-400 hover:bg-red-950 px-2.5 py-1 text-xs font-medium transition"
+                                    >
+                                      Discard
+                                    </button>
+                                  </div>
+                                </>
+                              )}
                             </div>
                           ))}
                         </div>

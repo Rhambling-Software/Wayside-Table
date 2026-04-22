@@ -34,6 +34,14 @@ class AudioProcessingStatus(str, enum.Enum):
     approved = "approved"      # Grace period elapsed; MP3 permanently deleted
 
 
+class LoreGenerationStatus(str, enum.Enum):
+    """Lifecycle state of the async lore proposal generation for a session."""
+
+    pending = "pending"  # Celery task queued or running
+    ready = "ready"      # Proposals saved; awaiting GM review
+    failed = "failed"    # Generation error; can be retried
+
+
 class SchedulingMode(str, enum.Enum):
     """How a session is scheduled and confirmed."""
 
@@ -124,6 +132,12 @@ class Session(Base):
     audio_trashed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
+
+    # ── Lore generation pipeline ───────────────────────────────────────────────
+    lore_generation_status: Mapped[LoreGenerationStatus | None] = mapped_column(
+        SAEnum(LoreGenerationStatus, name="loregenerationstatus"), nullable=True
+    )
+    lore_generation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821

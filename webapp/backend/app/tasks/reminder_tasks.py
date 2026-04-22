@@ -329,6 +329,58 @@ def send_recap_email(self, session_id: str) -> None:
 
 @celery_app.task(
     bind=True,
+    max_retries=1,
+    default_retry_delay=60,
+    name="app.tasks.reminder_tasks.generate_lore_proposals",
+)
+def generate_lore_proposals(self, session_id: str) -> None:
+    """Generate bot lore proposals from a session summary/transcript.
+
+    Fired automatically after process_audio completes summarisation, and can
+    also be triggered manually via POST /api/sessions/{id}/lore-proposals/generate.
+    Stores status on the session so the frontend can poll without blocking.
+    """
+    import asyncio
+    import logging
+
+    logger = logging.getLogger(__name__)
+
+    try:
+        from app.database import AsyncSessionLocal
+        from app.models.session import LoreGenerationStatus, Session
+        from app.services import lore_service
+
+        loop = asyncio.new_event_loop()
+        try:
+            async def _run():
+                async with AsyncSessionLocal() as db:
+                    session = await db.get(Session, session_id)
+                    if session is None:
+                        logger.warning("generate_lore_proposals: session %s not found", session_id)
+                        return
+                    try:
+                        await lore_service.generate_session_lore_proposals(db, session)
+                        session.lore_generation_status = LoreGenerationStatus.ready
+                        session.lore_generation_error = None
+                    except Exception as exc:
+                        logger.error(
+                            "generate_lore_proposals failed: session=%s error=%s",
+                            session_id, exc,
+                        )
+                        session.lore_generation_status = LoreGenerationStatus.failed
+                        session.lore_generation_error = str(exc)
+                    await db.commit()
+
+            loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+
+
+@celery_app.task(
+    bind=True,
     max_retries=2,
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.send_vote_notification",
@@ -1000,10 +1052,15 @@ def process_audio(
                 session.transcript_updated_at = datetime.now(timezone.utc)
                 session.audio_processing_status = AudioProcessingStatus.ready
                 session.audio_processing_error = None
+                from app.models.session import LoreGenerationStatus
+                session.lore_generation_status = LoreGenerationStatus.pending
+                session.lore_generation_error = None
                 await db.commit()
 
                 # Fire recap email for opted-in attendees.
                 send_recap_email.delay(session_id_str)
+                # Fire async lore proposal generation.
+                generate_lore_proposals.delay(session_id_str)
 
                 word_count = len(transcript.split())
                 title = session.title or "Untitled Session"
