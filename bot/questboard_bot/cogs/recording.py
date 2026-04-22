@@ -71,6 +71,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
         self._decoders: dict[int, discord.opus.Decoder] = {}
         # [total, errors, first_logged]
         self._stats: dict[int, list] = {}
+        # PCM bytes written to the first buffer — used to pad late-joining speakers.
+        self._session_bytes: int = 0
 
     # ── AudioSink interface ────────────────────────────────────────────────
 
@@ -93,7 +95,11 @@ class PerUserPCMSink(voice_recv.AudioSink):
         uid = user.id
         if uid not in self._decoders:
             self._decoders[uid] = discord.opus.Decoder()
-            self._buffers[uid] = io.BytesIO()
+            buf = io.BytesIO()
+            # Pad with silence so this speaker's timeline aligns with the session start.
+            if self._session_bytes > 0:
+                buf.write(bytes(self._session_bytes))
+            self._buffers[uid] = buf
             self._stats[uid] = [0, 0, False]  # total, errors, first_logged
 
         stats = self._stats[uid]
@@ -102,6 +108,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
         # DTX silence packet — write one 20 ms silence frame to keep timeline.
         if opus_bytes == self._OPUS_DTX:
             self._buffers[uid].write(self._SILENCE_FRAME)
+            if uid == next(iter(self._buffers)):
+                self._session_bytes += len(self._SILENCE_FRAME)
             return
 
         # Log the first packet to verify Opus TOC bytes.
@@ -121,6 +129,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
         try:
             pcm = self._decoders[uid].decode(opus_bytes, fec=False)
             self._buffers[uid].write(pcm)
+            if uid == next(iter(self._buffers)):
+                self._session_bytes += len(pcm)
         except discord.opus.OpusError:
             self._decoders[uid] = discord.opus.Decoder()
             stats[1] += 1
