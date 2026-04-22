@@ -171,7 +171,7 @@ After a session is summarized, the campaign journal should automatically gain a 
 their own notes being pushed down.
 
 **Scope:**
-- After a summary is approved (or auto-generated), produce a short condensed version via LLM.
+- After a summary is approved, produce a short condensed version via LLM.
 - Append it to the campaign journal as a new entry attributed to the session.
 - Keep the condensed entry short enough that it does not dominate player-written journal entries.
 - Make the auto-entry editable by the GM like any other journal entry.
