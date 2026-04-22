@@ -43,6 +43,7 @@ services:
       target: backend-prod
     env_file: .env
     volumes:
+      - audio_temp:/tmp/questboard-audio
       - backups:/app/backups
     depends_on:
       db:
