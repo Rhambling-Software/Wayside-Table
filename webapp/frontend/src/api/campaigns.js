@@ -40,6 +40,12 @@ export const createCampaign = (data) =>
 export const updateCampaign = (id, data) =>
   request(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify(data) });
 
+export const archiveCampaign = (id) =>
+  request(`${BASE}/${id}/archive`, { method: "POST" });
+
+export const restoreCampaign = (id) =>
+  request(`${BASE}/${id}/restore`, { method: "POST" });
+
 export const deleteCampaign = (id) =>
   request(`${BASE}/${id}`, { method: "DELETE" });
 

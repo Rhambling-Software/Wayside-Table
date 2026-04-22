@@ -109,6 +109,8 @@ class CampaignSummary(BaseModel):
     name: str
     game_system: str | None
     description: str | None
+    is_archived: bool = False
+    archived_at: datetime | None = None
     created_at: datetime
     my_role: MemberRole
 
@@ -129,6 +131,8 @@ class CampaignResponse(BaseModel):
     vote_auto_close_hours: int | None
     recap_email_enabled: bool
     analytics_share_token: str | None
+    is_archived: bool = False
+    archived_at: datetime | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}

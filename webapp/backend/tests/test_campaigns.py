@@ -116,6 +116,42 @@ async def test_update_campaign_player_forbidden(
     assert resp.status_code == 403
 
 
+async def test_archive_campaign_marks_campaign_archived(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+):
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/archive")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["is_archived"] is True
+    assert data["archived_at"] is not None
+
+
+async def test_restore_campaign_requires_admin(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+):
+    await gm_client.post(f"/api/campaigns/{campaign.id}/archive")
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/restore")
+    assert resp.status_code == 403
+
+
+async def test_admin_can_restore_archived_campaign(
+    admin_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+):
+    campaign.is_archived = True
+    campaign.archived_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    resp = await admin_client.post(f"/api/campaigns/{campaign.id}/restore")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["is_archived"] is False
+    assert data["archived_at"] is None
+
+
 # ── Delete campaign ────────────────────────────────────────────────────────────
 
 async def test_delete_campaign(gm_client: AsyncClient, campaign: Campaign):
@@ -150,6 +186,20 @@ async def test_join_campaign_by_invite_code(
 async def test_join_campaign_invalid_code(player_client: AsyncClient):
     resp = await player_client.post("/api/campaigns/join", json={"invite_code": "BADCODE"})
     assert resp.status_code == 400
+
+
+async def test_join_campaign_rejects_archived_campaign(
+    player_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+):
+    campaign.invite_code = "ARCHIVE01"
+    campaign.is_archived = True
+    await db.flush()
+
+    resp = await player_client.post("/api/campaigns/join", json={"invite_code": "ARCHIVE01"})
+    assert resp.status_code == 400
+    assert "archived" in resp.json()["detail"]
 
 
 # ── Members ────────────────────────────────────────────────────────────────────

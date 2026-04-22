@@ -21,6 +21,7 @@ import { fetchMembers } from "../api/campaigns.js";
 import {
   approveAudio,
   cancelSession,
+  completeSession,
   confirmSession,
   fetchAttendance,
   fetchMyNotes,
@@ -327,6 +328,17 @@ export default function SessionDetail() {
     }
   };
 
+  const handleComplete = async () => {
+    if (!confirm("Mark this session as completed?")) return;
+    setActionError(null);
+    try {
+      const updated = await completeSession(id);
+      setSession(updated);
+    } catch (e) {
+      setActionError(e.message);
+    }
+  };
+
   const handleSaveNotes = async (e) => {
     e.preventDefault();
     setSavingNotes(true);
@@ -541,6 +553,15 @@ export default function SessionDetail() {
                       className="rounded-lg bg-green-700 px-3 py-1.5 text-sm font-medium hover:bg-green-600 transition"
                     >
                       Confirm Session
+                    </button>
+                  )}
+                  {(isConfirmed || session.status === "in_progress") && (
+                    <button
+                      onClick={handleComplete}
+                      className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium hover:bg-emerald-600 transition"
+                      title="Mark this session as completed"
+                    >
+                      Complete Session
                     </button>
                   )}
                   {(isProposed || session.status === "in_progress") && (

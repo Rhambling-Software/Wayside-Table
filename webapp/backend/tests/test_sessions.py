@@ -283,6 +283,36 @@ async def test_confirm_session_player_forbidden(
     assert resp.status_code == 403
 
 
+async def test_complete_confirmed_session(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    resp = await gm_client.post(f"/api/sessions/{confirmed_session.id}/complete")
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "completed"
+
+
+async def test_complete_session_player_forbidden(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Complete Me",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(session)
+    await db.flush()
+
+    resp = await player_client.post(f"/api/sessions/{session.id}/complete")
+    assert resp.status_code == 403
+
+
 # ── Session notes ──────────────────────────────────────────────────────────────
 
 async def test_upsert_private_note(

@@ -6,6 +6,7 @@ HTTP concerns (status codes, HTTPException) are handled in the router layer.
 
 import secrets
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -75,6 +76,8 @@ async def list_user_campaigns(
             name=campaign.name,
             game_system=campaign.game_system,
             description=campaign.description,
+            is_archived=campaign.is_archived,
+            archived_at=campaign.archived_at,
             created_at=campaign.created_at,
             my_role=role,
         )
@@ -101,6 +104,34 @@ async def delete_campaign(db: AsyncSession, campaign: Campaign) -> None:
     await db.commit()
 
 
+async def archive_campaign(
+    db: AsyncSession,
+    campaign: Campaign,
+) -> Campaign:
+    """Soft-archive a campaign so it drops out of default active views."""
+    if campaign.is_archived:
+        raise ValueError("Campaign is already archived")
+    campaign.is_archived = True
+    campaign.archived_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(campaign)
+    return campaign
+
+
+async def restore_campaign(
+    db: AsyncSession,
+    campaign: Campaign,
+) -> Campaign:
+    """Restore an archived campaign back to the active lifecycle."""
+    if not campaign.is_archived:
+        raise ValueError("Campaign is not archived")
+    campaign.is_archived = False
+    campaign.archived_at = None
+    await db.commit()
+    await db.refresh(campaign)
+    return campaign
+
+
 async def join_campaign(
     db: AsyncSession,
     user: User,
@@ -113,6 +144,8 @@ async def join_campaign(
     campaign = result.scalar_one_or_none()
     if campaign is None:
         raise ValueError("Invalid invite code")
+    if campaign.is_archived:
+        raise ValueError("This campaign is archived and cannot accept new members")
 
     existing = await db.execute(
         select(CampaignMember).where(

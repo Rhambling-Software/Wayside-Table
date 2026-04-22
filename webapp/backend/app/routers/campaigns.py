@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
     get_current_user,
+    require_admin,
     require_campaign_member,
     require_gm,
 )
@@ -272,6 +273,54 @@ async def delete_campaign(
     if campaign is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
     await campaign_service.delete_campaign(db, campaign)
+
+
+@router.post("/{campaign_id}/archive", response_model=CampaignResponse)
+async def archive_campaign(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    campaign = await campaign_service.get_campaign(db, campaign_id)
+    if campaign is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+    try:
+        archived = await campaign_service.archive_campaign(db, campaign)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    await audit_service.log_event(
+        db,
+        event="campaign.archived",
+        description=f"Campaign {campaign_id} archived",
+        actor_id=current_user.id,
+        context={"campaign_id": str(campaign_id)},
+    )
+    await db.commit()
+    return archived
+
+
+@router.post("/{campaign_id}/restore", response_model=CampaignResponse)
+async def restore_campaign(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    campaign = await campaign_service.get_campaign(db, campaign_id)
+    if campaign is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+    try:
+        restored = await campaign_service.restore_campaign(db, campaign)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    await audit_service.log_event(
+        db,
+        event="campaign.restored",
+        description=f"Campaign {campaign_id} restored",
+        actor_id=current_user.id,
+        context={"campaign_id": str(campaign_id)},
+    )
+    await db.commit()
+    return restored
 
 
 # ── Invite code ────────────────────────────────────────────────────────────────

@@ -1,5 +1,5 @@
 /**
- * Dashboard — the main landing page for authenticated users.
+ * Dashboard - the main landing page for authenticated users.
  *
  * Shows all campaigns the user belongs to, with role badges (GM / Player).
  * Provides inline forms to create a new campaign or join one via invite code.
@@ -9,7 +9,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
   createCampaign,
@@ -65,13 +64,44 @@ function SessionCountdown({ campaignId }) {
   );
 }
 
+function CampaignCard({ campaign, archived = false }) {
+  return (
+    <Link
+      to={`/campaigns/${campaign.id}`}
+      className={`flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4 hover:border-gray-300 dark:hover:border-gray-700 transition ${archived ? "opacity-80" : ""}`}
+    >
+      <div>
+        <div className="flex items-center gap-2">
+          <p className="font-medium">{campaign.name}</p>
+          {archived && (
+            <span className="rounded-full bg-gray-200 dark:bg-gray-800 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400">
+              Archived
+            </span>
+          )}
+        </div>
+        {campaign.game_system && (
+          <p className="text-sm text-gray-600 dark:text-gray-400">{campaign.game_system}</p>
+        )}
+        {!archived && <SessionCountdown campaignId={campaign.id} />}
+      </div>
+      <span
+        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+          campaign.my_role === "gm"
+            ? "bg-amber-900/50 text-amber-300"
+            : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+        }`}
+      >
+        {campaign.my_role === "gm" ? "GM" : "Player"}
+      </span>
+    </Link>
+  );
+}
+
 export default function Dashboard() {
-  const { user } = useAuth();
   const [campaigns, setCampaigns] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
-  // Create-campaign form state
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState({
     name: "",
@@ -81,7 +111,6 @@ export default function Dashboard() {
   const [createError, setCreateError] = useState(null);
   const [creating, setCreating] = useState(false);
 
-  // Join-campaign form state
   const [showJoin, setShowJoin] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
   const [joinError, setJoinError] = useState(null);
@@ -136,16 +165,17 @@ export default function Dashboard() {
     }
   };
 
+  const activeCampaigns = campaigns.filter((c) => !c.is_archived);
+  const archivedCampaigns = campaigns.filter((c) => c.is_archived);
+
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <h1 className="text-xl font-bold">Quest Board</h1>
         <NavBar />
       </header>
 
       <main className="mx-auto max-w-3xl px-6 py-8">
-        {/* Page title + actions */}
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Your Campaigns</h2>
           <div className="flex gap-2">
@@ -164,7 +194,6 @@ export default function Dashboard() {
           </div>
         </div>
 
-        {/* Create form */}
         {showCreate && (
           <form
             onSubmit={handleCreate}
@@ -205,13 +234,12 @@ export default function Dashboard() {
                 disabled={creating}
                 className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
               >
-                {creating ? "Creating…" : "Create"}
+                {creating ? "Creating..." : "Create"}
               </button>
             </div>
           </form>
         )}
 
-        {/* Join form */}
         {showJoin && (
           <form
             onSubmit={handleJoin}
@@ -239,47 +267,53 @@ export default function Dashboard() {
                 disabled={joining}
                 className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
               >
-                {joining ? "Joining…" : "Join"}
+                {joining ? "Joining..." : "Join"}
               </button>
             </div>
           </form>
         )}
 
-        {/* Campaign list */}
-        {loading && <p className="text-gray-500 text-sm">Loading campaigns…</p>}
+        {loading && <p className="text-gray-500 text-sm">Loading campaigns...</p>}
         {error && <p className="text-red-400 text-sm">{error}</p>}
         {!loading && campaigns.length === 0 && (
           <p className="text-gray-500 text-sm">
             No campaigns yet. Create one or join with an invite code.
           </p>
         )}
+
         <ul className="space-y-3">
-          {campaigns.map((c) => (
-            <li key={c.id}>
-              <Link
-                to={`/campaigns/${c.id}`}
-                className="flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4 hover:border-gray-300 dark:hover:border-gray-700 transition"
-              >
-                <div>
-                  <p className="font-medium">{c.name}</p>
-                  {c.game_system && (
-                    <p className="text-sm text-gray-600 dark:text-gray-400">{c.game_system}</p>
-                  )}
-                  <SessionCountdown campaignId={c.id} />
-                </div>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-                    c.my_role === "gm"
-                      ? "bg-amber-900/50 text-amber-300"
-                      : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
-                  }`}
-                >
-                  {c.my_role === "gm" ? "GM" : "Player"}
-                </span>
-              </Link>
+          {activeCampaigns.map((campaign) => (
+            <li key={campaign.id}>
+              <CampaignCard campaign={campaign} />
             </li>
           ))}
         </ul>
+
+        {!loading && !error && activeCampaigns.length === 0 && archivedCampaigns.length > 0 && (
+          <p className="mt-4 text-gray-500 text-sm">
+            No active campaigns. Archived campaigns are listed below.
+          </p>
+        )}
+
+        {archivedCampaigns.length > 0 && (
+          <section className="mt-8 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                Archived Campaigns
+              </h3>
+              <span className="text-xs text-gray-500 dark:text-gray-500">
+                Hidden from the default active list
+              </span>
+            </div>
+            <ul className="space-y-3">
+              {archivedCampaigns.map((campaign) => (
+                <li key={campaign.id}>
+                  <CampaignCard campaign={campaign} archived />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </main>
     </div>
   );

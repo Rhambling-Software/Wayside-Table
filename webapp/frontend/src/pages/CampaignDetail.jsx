@@ -14,6 +14,7 @@ import {
   addMember,
   searchNonMembers,
   approveLoreEntry,
+  archiveCampaign,
   createMilestone,
   createLoreEntry,
   createNpc,
@@ -33,6 +34,7 @@ import {
   leaveCampaign,
   regenerateInviteCode,
   removeMember,
+  restoreCampaign,
   updateCampaign,
   updateLoreEntry,
   updateMember,
@@ -208,6 +210,7 @@ export default function CampaignDetail() {
   const [testNotifyStatus, setTestNotifyStatus] = useState(null);
   const [testNotifying, setTestNotifying]       = useState(false);
   const [exportingCampaign, setExportingCampaign] = useState(false);
+  const [archiveBusy, setArchiveBusy] = useState(false);
 
   // ── Member / character ─────────────────────────────────────────────────────
   const [editingCharName, setEditingCharName]       = useState(false);
@@ -395,6 +398,31 @@ export default function CampaignDetail() {
       setActionError(e.message);
     } finally {
       setExportingCampaign(false);
+    }
+  };
+
+  const handleArchiveCampaign = async () => {
+    if (!confirm(`Archive "${campaign.name}"? It will move out of the default active dashboard list.`)) return;
+    setArchiveBusy(true);
+    try {
+      const updated = await archiveCampaign(id);
+      setCampaign(updated);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setArchiveBusy(false);
+    }
+  };
+
+  const handleRestoreCampaign = async () => {
+    setArchiveBusy(true);
+    try {
+      const updated = await restoreCampaign(id);
+      setCampaign(updated);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setArchiveBusy(false);
     }
   };
 
@@ -824,6 +852,7 @@ export default function CampaignDetail() {
   const upcomingSessions  = sessions.filter((s) => s.status === "proposed" || s.status === "confirmed" || s.status === "in_progress");
   const completedSessions = sessions.filter((s) => s.status === "completed");
   const cancelledSessions = sessions.filter((s) => s.status === "cancelled");
+  const canRestoreArchivedCampaign = Boolean(user?.is_admin && campaign.is_archived);
   const filteredLore = loreTypeFilter === "all"
     ? loreEntries
     : loreEntries.filter((e) => e.entry_type === loreTypeFilter);
@@ -852,6 +881,33 @@ export default function CampaignDetail() {
           <p className="mb-4 rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
             {actionError}
           </p>
+        )}
+
+        {campaign.is_archived && (
+          <section className="mb-4 rounded-xl border border-amber-900/50 bg-amber-950/30 px-5 py-4">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
+              <div>
+                <p className="text-sm font-semibold text-amber-300">Archived campaign</p>
+                <p className="mt-1 text-sm text-amber-100/80">
+                  This campaign is hidden from the default active dashboard list, but its history stays available here for reference and export.
+                </p>
+                {campaign.archived_at && (
+                  <p className="mt-1 text-xs text-amber-200/70">
+                    Archived on {new Date(campaign.archived_at).toLocaleString()}
+                  </p>
+                )}
+              </div>
+              {canRestoreArchivedCampaign && (
+                <button
+                  onClick={handleRestoreCampaign}
+                  disabled={archiveBusy}
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-sm font-medium hover:bg-amber-500 disabled:opacity-50 transition"
+                >
+                  {archiveBusy ? "Restoring..." : "Restore Campaign"}
+                </button>
+              )}
+            </div>
+          </section>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6 items-start">
@@ -896,6 +952,15 @@ export default function CampaignDetail() {
                           >
                             {exportingCampaign ? "Exporting…" : "Export"}
                           </button>
+                          {!campaign.is_archived && (
+                            <button
+                              onClick={handleArchiveCampaign}
+                              disabled={archiveBusy}
+                              className="rounded-lg border border-amber-900 px-2.5 py-1 text-xs text-amber-300 hover:border-amber-700 transition disabled:opacity-50"
+                            >
+                              {archiveBusy ? "Archiving..." : "Archive"}
+                            </button>
+                          )}
                           <button
                             onClick={handleDelete}
                             className="rounded-lg border border-red-900 px-2.5 py-1 text-xs text-red-400 hover:border-red-700 transition"
