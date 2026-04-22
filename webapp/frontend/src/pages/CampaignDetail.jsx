@@ -84,7 +84,7 @@ const LORE_TYPE_COLOURS = {
   event:    "text-rose-400 bg-rose-950 border-rose-800",
   other:    "text-gray-400 bg-gray-900 border-gray-700",
 };
-const BLANK_LORE = { entry_type: "location", title: "", body: "" };
+const BLANK_LORE = { entry_type: "location", title: "", body: "", pronouns: "" };
 
 const MILESTONE_ICONS = [
   { key: "star",      emoji: "⭐", label: "Achievement" },
@@ -264,11 +264,11 @@ export default function CampaignDetail() {
 
   // ── NPC tracker ────────────────────────────────────────────────────────────
   const [showCreateNpc, setShowCreateNpc] = useState(false);
-  const [npcForm, setNpcForm] = useState({ name: "", description: "", tags: "", session_ids: [] });
+  const [npcForm, setNpcForm] = useState({ name: "", pronouns: "", description: "", tags: "", session_ids: [] });
   const [npcError, setNpcError] = useState(null);
   const [savingNpc, setSavingNpc] = useState(false);
   const [editingNpcId, setEditingNpcId] = useState(null);
-  const [npcEditForm, setNpcEditForm] = useState({ name: "", description: "", tags: "", session_ids: [] });
+  const [npcEditForm, setNpcEditForm] = useState({ name: "", pronouns: "", description: "", tags: "", session_ids: [] });
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -668,6 +668,7 @@ export default function CampaignDetail() {
         entry_type: loreCreateForm.entry_type,
         title: loreCreateForm.title.trim(),
         body: loreCreateForm.body.trim(),
+        pronouns: loreCreateForm.entry_type === "npc" ? (loreCreateForm.pronouns.trim() || null) : null,
       });
       setLoreEntries((prev) =>
         [...prev, created].sort((a, b) =>
@@ -692,6 +693,7 @@ export default function CampaignDetail() {
         entry_type: loreEditForm.entry_type,
         title: loreEditForm.title.trim(),
         body: loreEditForm.body.trim(),
+        pronouns: loreEditForm.entry_type === "npc" ? (loreEditForm.pronouns.trim() || null) : null,
       });
       setLoreEntries((prev) =>
         prev.map((en) => en.id === editingLoreId ? updated : en)
@@ -792,12 +794,13 @@ export default function CampaignDetail() {
     try {
       const created = await createNpc(id, {
         name: npcForm.name.trim(),
+        pronouns: npcForm.pronouns.trim() || null,
         description: npcForm.description.trim() || null,
         tags: parseNpcTags(npcForm.tags),
         session_ids: npcForm.session_ids,
       });
       setNpcs((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
-      setNpcForm({ name: "", description: "", tags: "", session_ids: [] });
+      setNpcForm({ name: "", pronouns: "", description: "", tags: "", session_ids: [] });
       setShowCreateNpc(false);
       await refreshMilestonesSafe(id, setMilestones, setActionError);
     } catch (err) {
@@ -814,6 +817,7 @@ export default function CampaignDetail() {
     try {
       const updated = await updateNpc(id, editingNpcId, {
         name: npcEditForm.name.trim(),
+        pronouns: npcEditForm.pronouns.trim() || null,
         description: npcEditForm.description.trim() || null,
         tags: parseNpcTags(npcEditForm.tags),
         session_ids: npcEditForm.session_ids,
@@ -1650,14 +1654,23 @@ export default function CampaignDetail() {
                             />
                           </div>
                           <div>
-                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Tags</label>
+                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Pronouns</label>
                             <input
-                              value={npcForm.tags}
-                              onChange={(e) => setNpcForm((f) => ({ ...f, tags: e.target.value }))}
-                              placeholder="ally, noble, suspicious"
+                              value={npcForm.pronouns}
+                              onChange={(e) => setNpcForm((f) => ({ ...f, pronouns: e.target.value }))}
+                              placeholder="they/them"
                               className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
                             />
                           </div>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Tags</label>
+                          <input
+                            value={npcForm.tags}
+                            onChange={(e) => setNpcForm((f) => ({ ...f, tags: e.target.value }))}
+                            placeholder="ally, noble, suspicious"
+                            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                          />
                         </div>
                         <div>
                           <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Description</label>
@@ -1710,15 +1723,22 @@ export default function CampaignDetail() {
                                   required
                                   value={npcEditForm.name}
                                   onChange={(e) => setNpcEditForm((f) => ({ ...f, name: e.target.value }))}
+                                  placeholder="NPC name"
                                   className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
                                 />
                                 <input
-                                  value={npcEditForm.tags}
-                                  onChange={(e) => setNpcEditForm((f) => ({ ...f, tags: e.target.value }))}
-                                  placeholder="comma-separated tags"
+                                  value={npcEditForm.pronouns}
+                                  onChange={(e) => setNpcEditForm((f) => ({ ...f, pronouns: e.target.value }))}
+                                  placeholder="Pronouns (e.g. they/them)"
                                   className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
                                 />
                               </div>
+                              <input
+                                value={npcEditForm.tags}
+                                onChange={(e) => setNpcEditForm((f) => ({ ...f, tags: e.target.value }))}
+                                placeholder="comma-separated tags"
+                                className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                              />
                               <textarea
                                 rows={3}
                                 value={npcEditForm.description}
@@ -1751,6 +1771,9 @@ export default function CampaignDetail() {
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-2">
                                     <h4 className="text-sm font-semibold">{npc.name}</h4>
+                                    {npc.pronouns && (
+                                      <span className="text-xs text-gray-500 dark:text-gray-400">({npc.pronouns})</span>
+                                    )}
                                     {npc.tags?.map((tag) => (
                                       <span key={tag} className="rounded-full border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs text-sky-300">
                                         {tag}
@@ -1783,6 +1806,7 @@ export default function CampaignDetail() {
                                         setNpcError(null);
                                         setNpcEditForm({
                                           name: npc.name,
+                                          pronouns: npc.pronouns ?? "",
                                           description: npc.description ?? "",
                                           tags: (npc.tags ?? []).join(", "),
                                           session_ids: npc.session_ids ?? [],
@@ -1876,6 +1900,17 @@ export default function CampaignDetail() {
                             />
                           </div>
                         </div>
+                        {loreCreateForm.entry_type === "npc" && (
+                          <div>
+                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Pronouns</label>
+                            <input
+                              value={loreCreateForm.pronouns}
+                              onChange={(e) => setLoreCreateForm((f) => ({ ...f, pronouns: e.target.value }))}
+                              placeholder="they/them"
+                              className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                            />
+                          </div>
+                        )}
                         <div>
                           <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Body</label>
                           <textarea
@@ -1943,6 +1978,14 @@ export default function CampaignDetail() {
                                   className="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
                                 />
                               </div>
+                              {loreEditForm.entry_type === "npc" && (
+                                <input
+                                  value={loreEditForm.pronouns ?? ""}
+                                  onChange={(e) => setLoreEditForm((f) => ({ ...f, pronouns: e.target.value }))}
+                                  placeholder="Pronouns (e.g. they/them)"
+                                  className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                                />
+                              )}
                               <textarea
                                 required rows={4}
                                 value={loreEditForm.body}
@@ -1964,7 +2007,12 @@ export default function CampaignDetail() {
                                 className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-200/40 dark:hover:bg-gray-800/40 transition"
                               >
                                 <LoreTypeBadge type={entry.entry_type} />
-                                <span className="flex-1 text-sm font-medium">{entry.title}</span>
+                                <span className="flex-1 text-sm font-medium">
+                                  {entry.title}
+                                  {entry.entry_type === "npc" && entry.pronouns && (
+                                    <span className="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">({entry.pronouns})</span>
+                                  )}
+                                </span>
                                 <span className="text-gray-500 dark:text-gray-600 text-xs">{expandedLoreIds.has(entry.id) ? "▲" : "▼"}</span>
                               </button>
                               {expandedLoreIds.has(entry.id) && (
@@ -1973,7 +2021,7 @@ export default function CampaignDetail() {
                                   {isGm && (
                                     <>
                                       <div className="flex gap-3 mt-3">
-                                        <button onClick={() => { setEditingLoreId(entry.id); setLoreEditForm({ entry_type: entry.entry_type, title: entry.title, body: entry.body }); }} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
+                                        <button onClick={() => { setEditingLoreId(entry.id); setLoreEditForm({ entry_type: entry.entry_type, title: entry.title, body: entry.body, pronouns: entry.pronouns ?? "" }); }} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
                                         <button onClick={() => handleToggleLoreVersions(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
                                           {versionsEntryId === entry.id ? "Hide history" : "History"}
                                         </button>

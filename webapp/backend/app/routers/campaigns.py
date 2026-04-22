@@ -137,6 +137,7 @@ class MilestoneResponse(BaseModel):
 
 class NPCCreate(BaseModel):
     name: str = Field(max_length=200)
+    pronouns: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=5000)
     tags: list[str] | None = None
     session_ids: list[uuid.UUID] | None = None
@@ -152,6 +153,7 @@ class NPCCreate(BaseModel):
 
 class NPCUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=200)
+    pronouns: str | None = Field(default=None, max_length=100)
     description: str | None = Field(default=None, max_length=5000)
     tags: list[str] | None = None
     session_ids: list[uuid.UUID] | None = None
@@ -171,6 +173,7 @@ class NPCResponse(BaseModel):
     id: uuid.UUID
     campaign_id: uuid.UUID
     name: str
+    pronouns: str | None = None
     description: str | None
     tags: list[str]
     created_by: uuid.UUID | None
@@ -190,6 +193,7 @@ def _npc_response(npc) -> NPCResponse:
         id=npc.id,
         campaign_id=npc.campaign_id,
         name=npc.name,
+        pronouns=npc.pronouns,
         description=npc.description,
         tags=npc.tags or [],
         created_by=npc.created_by,

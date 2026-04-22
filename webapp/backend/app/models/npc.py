@@ -25,6 +25,7 @@ class NPC(Base):
         index=True,
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
+    pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     tags: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
