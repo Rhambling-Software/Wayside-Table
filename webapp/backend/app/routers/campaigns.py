@@ -408,12 +408,29 @@ async def update_member(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> MemberResponse:
-    """Update a member's character name.  Members can only update their own record."""
+    """Update a member's character info.
+
+    Members can update their own record. GMs can update character_name for
+    any member (sheet URL and notes remain self-service only).
+    """
     if current_user.id != user_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You can only update your own member record",
+        # Check if the current user is the GM of this campaign.
+        from sqlalchemy import select as _sel
+        from app.models.campaign import CampaignMember as _CM, MemberRole as _MR
+        gm_check = await db.execute(
+            _sel(_CM).where(
+                _CM.campaign_id == campaign_id,
+                _CM.user_id == current_user.id,
+                _CM.role == _MR.gm,
+            )
         )
+        if gm_check.scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only update your own member record",
+            )
+        # GMs may only set character_name on behalf of other members.
+        data = MemberUpdate(character_name=data.character_name)
     member = await campaign_service.update_member(db, campaign_id, user_id, data)
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")

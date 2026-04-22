@@ -218,6 +218,10 @@ export default function CampaignDetail() {
   const [charSheetUrlInput, setCharSheetUrlInput]   = useState("");
   const [charSheetNotesInput, setCharSheetNotesInput] = useState("");
   const [savingCharName, setSavingCharName]         = useState(false);
+  // GM editing another member's character name: stores the target user_id or null
+  const [gmEditingCharNameFor, setGmEditingCharNameFor] = useState(null);
+  const [gmCharNameInput, setGmCharNameInput]           = useState("");
+  const [gmSavingCharName, setGmSavingCharName]         = useState(false);
   const [copied, setCopied] = useState(false);
 
   // ── Merge cancelled session notes ──────────────────────────────────────────
@@ -377,6 +381,23 @@ export default function CampaignDetail() {
       setActionError(e.message);
     } finally {
       setSavingCharName(false);
+    }
+  };
+
+  const handleGmSaveCharName = async (targetUserId) => {
+    setGmSavingCharName(true);
+    try {
+      const updated = await updateMember(id, targetUserId, {
+        character_name: gmCharNameInput.trim() || null,
+      });
+      setMembers((prev) =>
+        prev.map((m) => m.user_id === targetUserId ? { ...m, character_name: updated.character_name } : m)
+      );
+      setGmEditingCharNameFor(null);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setGmSavingCharName(false);
     }
   };
 
@@ -1154,12 +1175,46 @@ export default function CampaignDetail() {
                                 )
                               )}
                               {isGm && m.user_id !== user?.id && (
-                                <button
-                                  onClick={() => handleRemoveMember(m.user_id, m.display_name)}
-                                  className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
-                                >
-                                  Remove
-                                </button>
+                                <>
+                                  {gmEditingCharNameFor === m.user_id ? (
+                                    <div className="flex items-center gap-1">
+                                      <input
+                                        autoFocus
+                                        placeholder="Character name"
+                                        value={gmCharNameInput}
+                                        onChange={(e) => setGmCharNameInput(e.target.value)}
+                                        onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
+                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-32 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                      />
+                                      <button
+                                        onClick={() => handleGmSaveCharName(m.user_id)}
+                                        disabled={gmSavingCharName}
+                                        className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+                                      >
+                                        {gmSavingCharName ? "…" : "Save"}
+                                      </button>
+                                      <button
+                                        onClick={() => setGmEditingCharNameFor(null)}
+                                        className="text-xs text-gray-500 hover:text-gray-300 transition"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      onClick={() => { setGmEditingCharNameFor(m.user_id); setGmCharNameInput(m.character_name ?? ""); }}
+                                      className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                    >
+                                      {m.character_name ? "Edit character" : "Set character"}
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => handleRemoveMember(m.user_id, m.display_name)}
+                                    className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
+                                  >
+                                    Remove
+                                  </button>
+                                </>
                               )}
                             </div>
                           </div>
