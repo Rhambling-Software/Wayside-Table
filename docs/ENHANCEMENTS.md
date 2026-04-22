@@ -20,28 +20,6 @@ Priority scale:
 
 ## Near-Term
 
-### Frontend Test Coverage
-
-**Priority:** `P1`
-
-**Why it matters:**
-The backend and bot both have meaningful automated test coverage, but the
-frontend still relies mostly on manual verification. That makes UI refactors,
-state-heavy pages, and auth-sensitive flows riskier than they need to be.
-
-**Scope:**
-- Expand the frontend test stack that now uses Vitest and React Testing Library.
-- Extend coverage beyond the first shipped page tests for dashboard, campaign
-  detail, and session detail into login/auth guard behavior, profile, and admin.
-- Add focused tests around API error states, loading states, and permission-based UI.
-- Wire the frontend tests into the normal local and CI workflows.
-
-**Notes:**
-- This should stay pragmatic: prioritize confidence around core journeys rather
-  than chasing exhaustive component-level coverage.
-
----
-
 ### FoundryVTT Character Sheet Integration
 
 **Priority:** `P2`

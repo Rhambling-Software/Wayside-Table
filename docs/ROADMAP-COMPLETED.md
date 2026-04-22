@@ -64,8 +64,12 @@ It is intentionally selective.
 ### Frontend Quality and Regression Coverage
 
 - Vitest + React Testing Library frontend test stack
-- Initial page regression coverage for dashboard, campaign detail, and session
-  detail flows
+- Full page regression coverage: Dashboard, CampaignDetail, SessionDetail,
+  CampaignLore, Admin, Profile, Login, AuthGuard (75 tests across 8 files)
+- GM-vs-player permission tests across all major pages
+- API error state and loading state coverage
+- CI workflow (`.github/workflows/ci.yml`) running frontend and backend tests
+  on every push and PR to main
 
 ---
 
