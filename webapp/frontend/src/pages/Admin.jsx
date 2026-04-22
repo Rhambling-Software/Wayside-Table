@@ -27,6 +27,8 @@ import {
   sendTestEmail,
   setAudioRetention,
   triggerBackup,
+  fetchLorePipelineMode,
+  setLorePipelineMode,
 } from "../api/sessions.js";
 import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
 
@@ -1121,6 +1123,83 @@ function BackupSection() {
 }
 
 
+// ── Lore pipeline section ──────────────────────────────────────────────────────
+
+function LorePipelineSection() {
+  const [mode, setMode] = useState(null); // "multi_pass" | "single_pass"
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(null);
+
+  useEffect(() => {
+    fetchLorePipelineMode()
+      .then((data) => setMode(data.mode))
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSave = async (newMode) => {
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const data = await setLorePipelineMode(newMode);
+      setMode(data.mode);
+      setSuccess("Pipeline mode saved.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <p className="text-sm text-gray-500">Loading…</p>;
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Lore Generation Pipeline</h3>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+          Multi-pass (default) chunks the transcript, extracts candidates per chunk in parallel, deduplicates,
+          then matches each lore category against existing wiki entries. More resilient and scales to long sessions.
+          Single-pass sends everything to the LLM in one prompt — faster but less reliable for large sessions.
+        </p>
+      </div>
+
+      {error && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-sm text-red-300">{error}</p>
+      )}
+      {success && (
+        <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-sm text-emerald-300">{success}</p>
+      )}
+
+      <div className="flex gap-3 flex-wrap">
+        {[
+          { value: "multi_pass", label: "Multi-pass (recommended)", desc: "Chunked extract → dedup → per-category match" },
+          { value: "single_pass", label: "Single-pass (fallback)", desc: "One prompt with full context — use for debugging" },
+        ].map(({ value, label, desc }) => (
+          <button
+            key={value}
+            type="button"
+            disabled={saving}
+            onClick={() => handleSave(value)}
+            className={`flex-1 min-w-[200px] rounded-xl border px-4 py-3 text-left transition ${
+              mode === value
+                ? "border-indigo-500 bg-indigo-950/40 text-white"
+                : "border-gray-300 dark:border-gray-700 hover:border-indigo-400 text-gray-700 dark:text-gray-300"
+            } disabled:opacity-50`}
+          >
+            <p className="text-sm font-medium">{label}</p>
+            <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-500">{desc}</p>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+
 // ── Main Admin page ────────────────────────────────────────────────────────────
 
 export default function Admin() {
@@ -1132,7 +1211,7 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup"
+  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup" | "lore"
 
   // Redirect non-admins
   useEffect(() => {
@@ -1179,7 +1258,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -1306,6 +1385,13 @@ export default function Admin() {
         {activeTab === "backup" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <BackupSection />
+          </div>
+        )}
+
+        {/* Lore pipeline tab */}
+        {activeTab === "lore" && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <LorePipelineSection />
           </div>
         )}
       </main>

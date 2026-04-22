@@ -336,6 +336,7 @@ def send_recap_email(self, session_id: str) -> None:
 def generate_lore_proposals(self, session_id: str) -> None:
     """Generate bot lore proposals from a session summary/transcript.
 
+    Routes to multi-pass (default) or single-pass based on the admin setting.
     Fired automatically after process_audio completes summarisation, and can
     also be triggered manually via POST /api/sessions/{id}/lore-proposals/generate.
     Stores status on the session so the frontend can poll without blocking.
@@ -348,32 +349,519 @@ def generate_lore_proposals(self, session_id: str) -> None:
     try:
         from app.database import AsyncSessionLocal
         from app.models.session import LoreGenerationStatus, Session
-        from app.services import lore_service
+        from app.services import lore_service, settings_service
+        from app.services.settings_service import LORE_PIPELINE_SINGLE_PASS
+
+        loop = asyncio.new_event_loop()
+        try:
+            async def _run():
+                import uuid as _uuid
+                async with AsyncSessionLocal() as db:
+                    session = await db.get(Session, _uuid.UUID(session_id))
+                    if session is None:
+                        logger.warning("generate_lore_proposals: session %s not found", session_id)
+                        return
+
+                    if not (session.summary or session.transcript):
+                        session.lore_generation_status = LoreGenerationStatus.failed
+                        session.lore_generation_error = "No summary or transcript available."
+                        await db.commit()
+                        return
+
+                    pipeline_mode = await settings_service.get_lore_pipeline_mode(db)
+
+                    if pipeline_mode == LORE_PIPELINE_SINGLE_PASS:
+                        # ── Single-pass (legacy) ──────────────────────────
+                        try:
+                            await lore_service.generate_session_lore_proposals(db, session)
+                            session.lore_generation_status = LoreGenerationStatus.ready
+                            session.lore_generation_error = None
+                        except Exception as exc:
+                            logger.error(
+                                "generate_lore_proposals (single-pass) failed: session=%s error=%s",
+                                session_id, exc,
+                            )
+                            session.lore_generation_status = LoreGenerationStatus.failed
+                            session.lore_generation_error = str(exc)
+                        await db.commit()
+                    else:
+                        # ── Multi-pass ────────────────────────────────────
+                        # Clear any previous cache rows for this session.
+                        from sqlalchemy import delete as _delete
+                        from app.models.lore_extract_cache import LoreExtractCache
+                        await db.execute(
+                            _delete(LoreExtractCache).where(
+                                LoreExtractCache.session_id == _uuid.UUID(session_id)
+                            )
+                        )
+                        session.lore_generation_status = LoreGenerationStatus.extracting
+                        session.lore_generation_error = None
+                        await db.commit()
+
+                        # Chunk the source text (prefer summary + transcript).
+                        source = ""
+                        if session.summary:
+                            source += session.summary.strip() + "\n\n"
+                        if session.transcript:
+                            source += session.transcript.strip()
+                        chunks = lore_service.chunk_text(source)
+
+                        if not chunks:
+                            session.lore_generation_status = LoreGenerationStatus.failed
+                            session.lore_generation_error = "No text to extract from."
+                            await db.commit()
+                            return
+
+                        # Fire one extract task per chunk, then deduplicate.
+                        from celery import group, chain
+                        extract_group = group(
+                            lore_chunk_extract.s(session_id, i, chunk)
+                            for i, chunk in enumerate(chunks)
+                        )
+                        # Chain: all extracts → deduplicate (which fans out match tasks).
+                        workflow = chain(
+                            extract_group,
+                            lore_deduplicate_extracts.si(session_id),
+                        )
+                        workflow.delay()
+                        logger.info(
+                            "generate_lore_proposals (multi-pass): session=%s queued %d chunk(s)",
+                            session_id, len(chunks),
+                        )
+
+            loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+
+
+# ── Multi-pass lore pipeline tasks ────────────────────────────────────────────
+
+@celery_app.task(
+    bind=True,
+    max_retries=2,
+    default_retry_delay=30,
+    name="app.tasks.reminder_tasks.lore_chunk_extract",
+)
+def lore_chunk_extract(self, session_id: str, chunk_index: int, chunk_text: str) -> None:
+    """Phase 2 — extract candidate lore entities from one transcript chunk.
+
+    Saves results to lore_extract_cache so they survive worker restarts.
+    """
+    import asyncio
+    import logging as _logging
+
+    _logger = _logging.getLogger(__name__)
+
+    try:
+        from app.database import AsyncSessionLocal
+        from app.models.lore_extract_cache import LoreExtractCache
+        from app.services import audio_service, settings_service
 
         loop = asyncio.new_event_loop()
         try:
             async def _run():
                 async with AsyncSessionLocal() as db:
-                    session = await db.get(Session, session_id)
-                    if session is None:
-                        logger.warning("generate_lore_proposals: session %s not found", session_id)
-                        return
-                    try:
-                        await lore_service.generate_session_lore_proposals(db, session)
-                        session.lore_generation_status = LoreGenerationStatus.ready
-                        session.lore_generation_error = None
-                    except Exception as exc:
-                        logger.error(
-                            "generate_lore_proposals failed: session=%s error=%s",
-                            session_id, exc,
+                    llm_cfg = await settings_service.get_llm_config(db)
+                    if llm_cfg is None:
+                        raise RuntimeError("LLM endpoint not configured.")
+                    extracts = await audio_service.extract_lore_from_chunk(
+                        chunk_text,
+                        llm_cfg.endpoint_url,
+                        llm_cfg.api_key,
+                        llm_cfg.model,
+                    )
+                    import uuid as _uuid
+                    cache_row = LoreExtractCache(
+                        session_id=_uuid.UUID(session_id),
+                        chunk_index=chunk_index,
+                        extracts=extracts,
+                    )
+                    db.add(cache_row)
+                    await db.commit()
+                    _logger.info(
+                        "lore_chunk_extract: session=%s chunk=%d extracted %d candidates",
+                        session_id, chunk_index, len(extracts),
+                    )
+
+            loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+
+
+@celery_app.task(
+    bind=True,
+    max_retries=1,
+    default_retry_delay=60,
+    name="app.tasks.reminder_tasks.lore_deduplicate_extracts",
+)
+def lore_deduplicate_extracts(self, session_id: str) -> None:
+    """Phase 3 — merge duplicate extracts, then fan out per-category match tasks.
+
+    Reads all rows from lore_extract_cache for this session, deduplicates via
+    LLM, groups by entry_type, and fires one lore_match_category task per type.
+    """
+    import asyncio
+    import logging as _logging
+
+    _logger = _logging.getLogger(__name__)
+
+    try:
+        from sqlalchemy import select as _select
+        from app.database import AsyncSessionLocal
+        from app.models.lore_extract_cache import LoreExtractCache
+        from app.models.session import LoreGenerationStatus, Session
+        from app.services import audio_service, settings_service
+
+        loop = asyncio.new_event_loop()
+        try:
+            async def _run():
+                import uuid as _uuid
+                async with AsyncSessionLocal() as db:
+                    # Load all cached extracts for this session.
+                    rows = await db.execute(
+                        _select(LoreExtractCache)
+                        .where(LoreExtractCache.session_id == _uuid.UUID(session_id))
+                        .order_by(LoreExtractCache.chunk_index)
+                    )
+                    all_extracts: list[dict] = []
+                    for row in rows.scalars():
+                        all_extracts.extend(row.extracts or [])
+
+                    if not all_extracts:
+                        _logger.warning(
+                            "lore_deduplicate_extracts: no extracts found for session=%s", session_id
                         )
-                        session.lore_generation_status = LoreGenerationStatus.failed
-                        session.lore_generation_error = str(exc)
+                        session = await db.get(Session, _uuid.UUID(session_id))
+                        if session:
+                            session.lore_generation_status = LoreGenerationStatus.failed
+                            session.lore_generation_error = "No lore candidates extracted from transcript."
+                            await db.commit()
+                        return
+
+                    llm_cfg = await settings_service.get_llm_config(db)
+                    if llm_cfg is None:
+                        raise RuntimeError("LLM endpoint not configured.")
+
+                    deduped = await audio_service.deduplicate_extracts(
+                        all_extracts,
+                        llm_cfg.endpoint_url,
+                        llm_cfg.api_key,
+                        llm_cfg.model,
+                    )
+                    _logger.info(
+                        "lore_deduplicate_extracts: session=%s %d→%d after dedup",
+                        session_id, len(all_extracts), len(deduped),
+                    )
+
+                    # Group by entry_type and fire one match task per category.
+                    from collections import defaultdict
+                    by_type: dict[str, list[dict]] = defaultdict(list)
+                    for item in deduped:
+                        by_type[item.get("entry_type", "concept")].append(item)
+
+                    session = await db.get(Session, _uuid.UUID(session_id))
+                    if session:
+                        session.lore_generation_status = LoreGenerationStatus.matching
+                        await db.commit()
+
+                    for entry_type, candidates in by_type.items():
+                        lore_match_category.delay(session_id, entry_type, candidates)
+
+                    # Fire consolidation after all match tasks — use a chord
+                    # callback via a short-delay consolidate task. We can't use
+                    # Celery chord easily without a result backend group; instead
+                    # consolidate polls until all match tasks are done.
+                    lore_consolidate_proposals.apply_async(
+                        args=[session_id, list(by_type.keys())],
+                        countdown=60,  # give match tasks time to complete
+                    )
+
+            loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+
+
+@celery_app.task(
+    bind=True,
+    max_retries=2,
+    default_retry_delay=30,
+    name="app.tasks.reminder_tasks.lore_match_category",
+)
+def lore_match_category(self, session_id: str, entry_type: str, candidates: list[dict]) -> None:
+    """Phase 4 — match candidates for one entry_type against existing approved lore.
+
+    Writes matched proposals to lore_extract_cache (chunk_index=-1 per type)
+    so consolidate can collect them in one query.
+    """
+    import asyncio
+    import logging as _logging
+
+    _logger = _logging.getLogger(__name__)
+
+    try:
+        from app.database import AsyncSessionLocal
+        from app.models.lore_entry import LoreEntry, LoreType
+        from app.models.lore_extract_cache import LoreExtractCache
+        from app.services import audio_service, lore_service, settings_service
+        from sqlalchemy import select as _select
+
+        loop = asyncio.new_event_loop()
+        try:
+            async def _run():
+                import uuid as _uuid
+                async with AsyncSessionLocal() as db:
+                    # Validate entry_type; fall back to concept if unknown.
+                    try:
+                        lore_type = LoreType(entry_type)
+                    except ValueError:
+                        lore_type = LoreType.concept
+
+                    session = await db.get(
+                        __import__("app.models.session", fromlist=["Session"]).Session,
+                        _uuid.UUID(session_id),
+                    )
+                    if session is None:
+                        return
+
+                    # Fetch existing approved entries of this type.
+                    approved = await lore_service.list_lore_entries(db, session.campaign_id)
+                    same_type = [e for e in approved if e.entry_type == lore_type]
+                    existing_for_prompt = [
+                        {"id": str(e.id), "title": e.title, "body": (e.body or "")[:800]}
+                        for e in same_type
+                    ]
+
+                    llm_cfg = await settings_service.get_llm_config(db)
+                    if llm_cfg is None:
+                        raise RuntimeError("LLM endpoint not configured.")
+
+                    proposals = await audio_service.match_extracts_to_lore(
+                        candidates,
+                        existing_for_prompt,
+                        llm_cfg.endpoint_url,
+                        llm_cfg.api_key,
+                        llm_cfg.model,
+                    )
+                    _logger.info(
+                        "lore_match_category: session=%s type=%s %d candidates→%d proposals",
+                        session_id, entry_type, len(candidates), len(proposals),
+                    )
+
+                    # Store results using chunk_index = -(type_ordinal) to distinguish
+                    # from chunk extract rows (chunk_index >= 0).
+                    # Use a stable negative index based on type name hash so
+                    # consolidate can find them without collisions.
+                    type_index = -(abs(hash(entry_type)) % 10_000 + 1)
+                    # Delete any previous match result for this type (idempotent retry).
+                    from sqlalchemy import delete as _delete
+                    await db.execute(
+                        _delete(LoreExtractCache).where(
+                            LoreExtractCache.session_id == _uuid.UUID(session_id),
+                            LoreExtractCache.chunk_index == type_index,
+                        )
+                    )
+                    db.add(LoreExtractCache(
+                        session_id=_uuid.UUID(session_id),
+                        chunk_index=type_index,
+                        extracts=proposals,
+                    ))
                     await db.commit()
 
             loop.run_until_complete(_run())
         finally:
             loop.close()
+
+    except Exception as exc:
+        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+
+
+@celery_app.task(
+    bind=True,
+    max_retries=3,
+    default_retry_delay=30,
+    name="app.tasks.reminder_tasks.lore_consolidate_proposals",
+)
+def lore_consolidate_proposals(self, session_id: str, expected_types: list[str]) -> None:
+    """Phase 5 — collect match results, write final proposals, update session status.
+
+    Retries up to 3 times (with backoff) if not all match tasks have finished yet.
+    """
+    import asyncio
+    import logging as _logging
+
+    _logger = _logging.getLogger(__name__)
+
+    try:
+        from sqlalchemy import select as _select, delete as _delete
+        from app.database import AsyncSessionLocal
+        from app.models.lore_extract_cache import LoreExtractCache
+        from app.models.session import LoreGenerationStatus, Session
+        from app.services import lore_service
+
+        loop = asyncio.new_event_loop()
+        try:
+            async def _run():
+                import uuid as _uuid
+                async with AsyncSessionLocal() as db:
+                    session = await db.get(Session, _uuid.UUID(session_id))
+                    if session is None:
+                        return
+
+                    # Load all negative-index rows (match results).
+                    rows = await db.execute(
+                        _select(LoreExtractCache).where(
+                            LoreExtractCache.session_id == _uuid.UUID(session_id),
+                            LoreExtractCache.chunk_index < 0,
+                        )
+                    )
+                    match_rows = list(rows.scalars())
+                    completed_types = {
+                        r.chunk_index for r in match_rows
+                    }
+                    expected_indices = {
+                        -(abs(hash(t)) % 10_000 + 1) for t in expected_types
+                    }
+                    missing = expected_indices - completed_types
+                    if missing:
+                        # Not all match tasks done yet — retry after backoff.
+                        _logger.info(
+                            "lore_consolidate_proposals: session=%s waiting for %d more match task(s)",
+                            session_id, len(missing),
+                        )
+                        raise self.retry(
+                            countdown=30 * (2 ** self.request.retries),
+                            exc=RuntimeError("Waiting for match tasks"),
+                        )
+
+                    # Collect all proposals from match rows.
+                    all_proposals: list[dict] = []
+                    for row in match_rows:
+                        all_proposals.extend(row.extracts or [])
+
+                    _logger.info(
+                        "lore_consolidate_proposals: session=%s %d total proposals",
+                        session_id, len(all_proposals),
+                    )
+
+                    # Delegate to existing lore_service to validate, dedup, and write.
+                    from app.models.lore_entry import LoreType
+                    from app.services.lore_service import (
+                        _coerce_uuid, _normalise_key, _validate_lore_type,
+                        list_lore_entries, create_bot_lore_proposals,
+                    )
+                    approved_entries = await list_lore_entries(db, session.campaign_id)
+                    approved_by_id = {e.id: e for e in approved_entries}
+
+                    valid_proposals: list[dict] = []
+                    seen_keys: set = set()
+                    skipped = 0
+
+                    for item in all_proposals:
+                        if not isinstance(item, dict):
+                            continue
+                        title = (item.get("title") or "").strip()
+                        body = (item.get("body") or "").strip()
+                        if not title or not body:
+                            continue
+                        try:
+                            entry_type = _validate_lore_type(
+                                str(item.get("entry_type") or "concept")
+                            )
+                        except ValueError:
+                            entry_type_val = LoreType.concept
+                        else:
+                            entry_type_val = entry_type
+                        target_id = _coerce_uuid(item.get("proposed_for_entry_id"))
+                        if target_id and target_id not in approved_by_id:
+                            target_id = None
+
+                        dedupe_key = (target_id, entry_type_val.value, _normalise_key(title))
+                        if dedupe_key in seen_keys:
+                            continue
+
+                        if target_id:
+                            target = approved_by_id[target_id]
+                            if (
+                                target.entry_type == entry_type_val
+                                and _normalise_key(target.title) == _normalise_key(title)
+                                and _normalise_key(target.body) == _normalise_key(body)
+                            ):
+                                skipped += 1
+                                continue
+                        else:
+                            if any(
+                                e.entry_type == entry_type_val
+                                and _normalise_key(e.title) == _normalise_key(title)
+                                and _normalise_key(e.body) == _normalise_key(body)
+                                for e in approved_entries
+                            ):
+                                skipped += 1
+                                continue
+
+                        seen_keys.add(dedupe_key)
+                        valid_proposals.append({
+                            "entry_type": entry_type_val.value,
+                            "title": title,
+                            "body": body,
+                            "linked_session_id": session.id,
+                            "proposed_for_entry_id": target_id,
+                        })
+
+                    await create_bot_lore_proposals(
+                        db,
+                        campaign_id=session.campaign_id,
+                        session_id=session.id,
+                        proposals=valid_proposals,
+                    )
+
+                    # Clean up cache rows.
+                    await db.execute(
+                        _delete(LoreExtractCache).where(
+                            LoreExtractCache.session_id == _uuid.UUID(session_id)
+                        )
+                    )
+
+                    session.lore_generation_status = LoreGenerationStatus.ready
+                    session.lore_generation_error = None
+                    await db.commit()
+
+                    _logger.info(
+                        "lore_consolidate_proposals: session=%s done — %d proposals, %d skipped",
+                        session_id, len(valid_proposals), skipped,
+                    )
+
+            loop.run_until_complete(_run())
+        finally:
+            loop.close()
+
+    except self.MaxRetriesExceededError:
+        import asyncio as _asyncio
+
+        async def _fail():
+            from app.database import AsyncSessionLocal
+            from app.models.session import LoreGenerationStatus, Session
+            import uuid as _uuid
+            async with AsyncSessionLocal() as db:
+                session = await db.get(Session, _uuid.UUID(session_id))
+                if session:
+                    session.lore_generation_status = LoreGenerationStatus.failed
+                    session.lore_generation_error = "Consolidation timed out waiting for match tasks."
+                    await db.commit()
+
+        loop2 = _asyncio.new_event_loop()
+        try:
+            loop2.run_until_complete(_fail())
+        finally:
+            loop2.close()
 
     except Exception as exc:
         raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))

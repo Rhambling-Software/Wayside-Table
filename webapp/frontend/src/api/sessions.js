@@ -191,3 +191,14 @@ export const fetchBackupLogs = () =>
 
 export const triggerBackup = () =>
   request("/api/admin/backup/run", { method: "POST" });
+
+// ── Admin lore pipeline ───────────────────────────────────────────────────────
+
+export const fetchLorePipelineMode = () =>
+  request("/api/admin/settings/lore-pipeline");
+
+export const setLorePipelineMode = (mode) =>
+  request("/api/admin/settings/lore-pipeline", {
+    method: "PUT",
+    body: JSON.stringify({ mode }),
+  });

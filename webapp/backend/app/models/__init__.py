@@ -21,3 +21,4 @@ from app.models.npc import NPC as NPC, NPCAppearance as NPCAppearance  # noqa: F
 from app.models.backup_log import BackupLog as BackupLog  # noqa: F401
 from app.models.audit_log import AuditLog as AuditLog  # noqa: F401
 from app.models.session_reminder_sent import SessionReminderSent as SessionReminderSent  # noqa: F401
+from app.models.lore_extract_cache import LoreExtractCache as LoreExtractCache  # noqa: F401

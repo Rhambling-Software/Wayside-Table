@@ -14,6 +14,12 @@ _MAX_CONTEXT_LORE_ENTRIES = 40
 _MAX_CONTEXT_BODY_CHARS = 1200
 _MAX_TRANSCRIPT_CHARS = 16000
 
+# Multi-pass pipeline constants
+# ~4000 tokens ≈ 16000 chars for most models; 200-char overlap keeps context
+# across sentence boundaries at chunk edges.
+_CHUNK_TARGET_CHARS = 16_000
+_CHUNK_OVERLAP_CHARS = 200
+
 
 def _truncate(value: str | None, limit: int) -> str:
     text = (value or "").strip()
@@ -33,6 +39,54 @@ def _coerce_uuid(value: str | None) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except ValueError:
         return None
+
+
+def chunk_text(text: str, target_chars: int = _CHUNK_TARGET_CHARS, overlap_chars: int = _CHUNK_OVERLAP_CHARS) -> list[str]:
+    """Split *text* into overlapping chunks of approximately *target_chars*.
+
+    Splits preferentially at paragraph boundaries (double newline), then
+    sentence boundaries (period/question/exclamation followed by whitespace),
+    then hard-cuts at *target_chars* if no boundary is found.  Each chunk
+    after the first starts *overlap_chars* before the previous chunk's end so
+    entities mentioned at chunk edges are not missed.
+
+    Returns a list of non-empty strings.  A text shorter than *target_chars*
+    is returned as a single-element list.
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    if len(text) <= target_chars:
+        return [text]
+
+    chunks: list[str] = []
+    pos = 0
+    while pos < len(text):
+        end = min(pos + target_chars, len(text))
+        if end == len(text):
+            chunks.append(text[pos:].strip())
+            break
+        # Try paragraph boundary first (look back up to 20% of target).
+        search_start = max(pos, end - target_chars // 5)
+        para_cut = text.rfind("\n\n", search_start, end)
+        if para_cut != -1:
+            cut = para_cut + 2
+        else:
+            # Try sentence boundary.
+            sent_cut = -1
+            for punct in (".\n", ".\t", ". ", "? ", "! ", "?\n", "!\n"):
+                idx = text.rfind(punct, search_start, end)
+                if idx != -1 and idx > sent_cut:
+                    sent_cut = idx + len(punct)
+            cut = sent_cut if sent_cut != -1 else end
+
+        chunk = text[pos:cut].strip()
+        if chunk:
+            chunks.append(chunk)
+        # Next chunk starts with overlap so boundary entities aren't lost.
+        pos = max(pos + 1, cut - overlap_chars)
+
+    return [c for c in chunks if c]
 
 
 def _validate_lore_type(value: str) -> LoreType:

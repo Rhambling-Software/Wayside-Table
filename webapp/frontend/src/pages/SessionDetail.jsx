@@ -84,10 +84,14 @@ const AUDIO_STATUS_LABELS = {
 };
 
 const LORE_STATUS_LABELS = {
-  pending: { label: "Generating lore…", cls: "bg-amber-900/50 text-amber-300" },
-  ready:   { label: "Lore proposals ready", cls: "bg-emerald-900/50 text-emerald-300" },
-  failed:  { label: "Lore generation failed", cls: "bg-red-900/50 text-red-300" },
+  pending:    { label: "Lore generation queued…",      cls: "bg-amber-900/50 text-amber-300" },
+  extracting: { label: "Extracting lore candidates…",  cls: "bg-amber-900/50 text-amber-300" },
+  matching:   { label: "Matching against wiki…",       cls: "bg-amber-900/50 text-amber-300" },
+  ready:      { label: "Lore proposals ready",         cls: "bg-emerald-900/50 text-emerald-300" },
+  failed:     { label: "Lore generation failed",       cls: "bg-red-900/50 text-red-300" },
 };
+
+const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
 
 const NAME_CATEGORY_OPTIONS = [
   { value: "player_character", label: "Player Character" },
@@ -276,7 +280,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
             </button>
           )}
           {(session.summary || session.transcript) &&
-            session.lore_generation_status !== "pending" && (
+            !LORE_STATUS_IN_PROGRESS.has(session.lore_generation_status) && (
             <button
               onClick={handleGenerateLore}
               disabled={busy === "lore"}
@@ -703,7 +707,7 @@ export default function SessionDetail() {
 
   // Auto-refresh session every 5 s while lore generation is pending
   useEffect(() => {
-    if (session?.lore_generation_status !== "pending") return;
+    if (!LORE_STATUS_IN_PROGRESS.has(session?.lore_generation_status)) return;
     const interval = setInterval(() => {
       fetchSession(id).then(setSession).catch(() => {});
     }, 5000);

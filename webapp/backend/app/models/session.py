@@ -37,9 +37,11 @@ class AudioProcessingStatus(str, enum.Enum):
 class LoreGenerationStatus(str, enum.Enum):
     """Lifecycle state of the async lore proposal generation for a session."""
 
-    pending = "pending"  # Celery task queued or running
-    ready = "ready"      # Proposals saved; awaiting GM review
-    failed = "failed"    # Generation error; can be retried
+    pending = "pending"        # Task queued, not yet started
+    extracting = "extracting"  # Multi-pass: chunk extraction phase running
+    matching = "matching"      # Multi-pass: per-category match phase running
+    ready = "ready"            # Proposals saved; awaiting GM review
+    failed = "failed"          # Generation error; can be retried
 
 
 class SchedulingMode(str, enum.Enum):

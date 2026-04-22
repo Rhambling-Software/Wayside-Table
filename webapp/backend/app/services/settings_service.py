@@ -32,6 +32,10 @@ KEY_BOT_API_KEY = "bot_api_key"
 KEY_BOT_URL = "bot_url"
 KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
 KEY_BACKUP_CONFIG = "backup_config"
+KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
+
+LORE_PIPELINE_MULTI_PASS = "multi_pass"
+LORE_PIPELINE_SINGLE_PASS = "single_pass"
 
 # Keys whose values contain secrets and must be stored encrypted at rest.
 _ENCRYPTED_KEYS = {
@@ -270,6 +274,14 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
         ),
         retention_count=int(value.get("retention_count", _DEFAULT_BACKUP_RETENTION_COUNT)),
     )
+
+
+async def get_lore_pipeline_mode(db: AsyncSession) -> str:
+    """Return 'multi_pass' (default) or 'single_pass' based on admin setting."""
+    value = await get_setting(db, KEY_LORE_PIPELINE_MODE)
+    if value and value.get("mode") == LORE_PIPELINE_SINGLE_PASS:
+        return LORE_PIPELINE_SINGLE_PASS
+    return LORE_PIPELINE_MULTI_PASS
 
 
 async def get_discord_webhook_fallback(db: AsyncSession) -> str | None:

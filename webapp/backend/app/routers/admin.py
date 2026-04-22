@@ -334,3 +334,42 @@ async def trigger_backup(
 
     run_scheduled_backup.delay(force=True)
     return {"detail": "Backup queued."}
+
+
+# ── Lore pipeline mode ─────────────────────────────────────────────────────────
+
+class LorePipelineModeRequest(BaseModel):
+    mode: str  # "multi_pass" or "single_pass"
+
+
+@router.get("/admin/settings/lore-pipeline", status_code=status.HTTP_200_OK)
+async def get_lore_pipeline_mode_endpoint(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return the current lore generation pipeline mode."""
+    from app.services.settings_service import get_lore_pipeline_mode
+    mode = await get_lore_pipeline_mode(db)
+    return {"mode": mode}
+
+
+@router.put("/admin/settings/lore-pipeline", status_code=status.HTTP_200_OK)
+async def set_lore_pipeline_mode_endpoint(
+    data: LorePipelineModeRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Set the lore generation pipeline mode ('multi_pass' or 'single_pass')."""
+    from app.services.settings_service import (
+        KEY_LORE_PIPELINE_MODE,
+        LORE_PIPELINE_MULTI_PASS,
+        LORE_PIPELINE_SINGLE_PASS,
+        set_setting,
+    )
+    if data.mode not in (LORE_PIPELINE_MULTI_PASS, LORE_PIPELINE_SINGLE_PASS):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"mode must be '{LORE_PIPELINE_MULTI_PASS}' or '{LORE_PIPELINE_SINGLE_PASS}'",
+        )
+    await set_setting(db, KEY_LORE_PIPELINE_MODE, {"mode": data.mode})
+    return {"mode": data.mode}

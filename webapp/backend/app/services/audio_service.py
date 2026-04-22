@@ -66,6 +66,48 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
     "Prefer 0-6 high-signal proposals over speculative or low-value ones."
 )
 
+# ── Multi-pass lore pipeline prompts ──────────────────────────────────────────
+
+_LORE_EXTRACT_SYSTEM_PROMPT = (
+    "You are a continuity editor for a tabletop RPG campaign wiki. "
+    "You are given a chunk of session transcript or summary text. "
+    "Your job is to identify every lore-worthy entity or fact mentioned: "
+    "characters, locations, organisations, deities, events, objects, creatures, concepts, and documents. "
+    "Return ONLY JSON shaped like "
+    "{\"extracts\":[{\"title\":\"...\",\"entry_type\":\"<type>\",\"description\":\"...\"}]}. "
+    "Valid entry_type values: player_character, npc, settlement, country, geography, "
+    "organization, deity, business, historical_event, artifact, creature, concept, document. "
+    "Keep descriptions factual and based only on what is stated in this chunk — do not invent. "
+    "A short phrase is enough for description (1-3 sentences). "
+    "Include every distinct named entity even if you are unsure of its importance."
+)
+
+_LORE_DEDUP_SYSTEM_PROMPT = (
+    "You are a continuity editor for a tabletop RPG campaign wiki. "
+    "You are given a list of raw candidate extracts from multiple transcript chunks. "
+    "Some extracts refer to the same entity under slightly different names or spellings. "
+    "Merge duplicates into a single representative extract, combining their descriptions. "
+    "Return ONLY JSON shaped like "
+    "{\"extracts\":[{\"title\":\"...\",\"entry_type\":\"<type>\",\"description\":\"...\"}]}. "
+    "Use the most complete or canonical spelling for merged titles. "
+    "Do not add information not present in the inputs."
+)
+
+_LORE_MATCH_SYSTEM_PROMPT = (
+    "You are a continuity editor for a tabletop RPG campaign wiki. "
+    "You are given a list of newly extracted candidate lore entries and a list of "
+    "existing approved wiki entries of the same category. "
+    "For each candidate, decide: "
+    "(A) it materially updates an existing entry — set proposed_for_entry_id to that entry's ID; "
+    "(B) it is genuinely new — set proposed_for_entry_id to null; "
+    "(C) it is already fully covered by an existing entry and adds nothing new — omit it entirely. "
+    "Return ONLY JSON shaped like "
+    "{\"proposals\":[{\"entry_type\":\"<type>\","
+    "\"title\":\"...\",\"body\":\"...\",\"proposed_for_entry_id\":\"uuid-or-null\"}]}. "
+    "Write body text as a concise wiki paragraph. "
+    "Do not invent facts. Prefer high-signal proposals over speculative ones."
+)
+
 # Per-category description instructions for the name generator.
 _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     "npc": (
@@ -446,6 +488,141 @@ def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:
         + "\n\n"
         + "Use these names exactly when the transcript refers to the same people, places, groups, or things.\n\n"
     )
+
+
+async def extract_lore_from_chunk(
+    chunk: str,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> list[dict]:
+    """Phase 1 — extract candidate lore entities from one transcript chunk.
+
+    Returns a list of dicts with 'title', 'entry_type', 'description' keys.
+    """
+    raw = await generate_structured_text(
+        f"Session chunk:\n{chunk}",
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_LORE_EXTRACT_SYSTEM_PROMPT,
+        max_tokens=None,
+    )
+    payload = extract_json_object(raw)
+    items = payload.get("extracts")
+    if not isinstance(items, list):
+        return []
+    result = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        title = (item.get("title") or "").strip()
+        entry_type = (item.get("entry_type") or "concept").strip()
+        description = (item.get("description") or "").strip()
+        if title:
+            result.append({"title": title, "entry_type": entry_type, "description": description})
+    return result
+
+
+async def deduplicate_extracts(
+    extracts: list[dict],
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> list[dict]:
+    """Phase 3 — merge duplicate extracts across chunks.
+
+    Returns a deduplicated list of dicts with 'title', 'entry_type', 'description'.
+    Falls back to simple title-based dedup if the LLM call fails.
+    """
+    if not extracts:
+        return []
+    import json
+    prompt = "Candidate extracts:\n" + json.dumps(extracts, ensure_ascii=False)
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=_LORE_DEDUP_SYSTEM_PROMPT,
+            max_tokens=None,
+        )
+        payload = extract_json_object(raw)
+        items = payload.get("extracts")
+        if isinstance(items, list):
+            result = []
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                title = (item.get("title") or "").strip()
+                entry_type = (item.get("entry_type") or "concept").strip()
+                description = (item.get("description") or "").strip()
+                if title:
+                    result.append({"title": title, "entry_type": entry_type, "description": description})
+            return result
+    except Exception:
+        pass
+    # Fallback: simple case-insensitive title dedup.
+    seen: set[str] = set()
+    result = []
+    for item in extracts:
+        key = " ".join((item.get("title") or "").lower().split())
+        if key and key not in seen:
+            seen.add(key)
+            result.append(item)
+    return result
+
+
+async def match_extracts_to_lore(
+    candidates: list[dict],
+    existing_entries: list[dict],
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> list[dict]:
+    """Phase 4 — match candidates for one category against existing lore.
+
+    *candidates*: list of {title, entry_type, description}
+    *existing_entries*: list of {id, title, body} for existing approved entries
+
+    Returns a list of proposal dicts with entry_type, title, body,
+    proposed_for_entry_id (uuid str or None).
+    """
+    if not candidates:
+        return []
+    import json
+    prompt = (
+        "Candidates:\n" + json.dumps(candidates, ensure_ascii=False)
+        + "\n\nExisting wiki entries:\n" + json.dumps(existing_entries, ensure_ascii=False)
+    )
+    raw = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_LORE_MATCH_SYSTEM_PROMPT,
+        max_tokens=None,
+    )
+    payload = extract_json_object(raw)
+    items = payload.get("proposals")
+    if not isinstance(items, list):
+        return []
+    result = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        title = (item.get("title") or "").strip()
+        body = (item.get("body") or "").strip()
+        if not title or not body:
+            continue
+        result.append({
+            "entry_type": (item.get("entry_type") or "concept").strip(),
+            "title": title,
+            "body": body,
+            "proposed_for_entry_id": item.get("proposed_for_entry_id"),
+        })
+    return result
 
 
 async def generate_name_options(
