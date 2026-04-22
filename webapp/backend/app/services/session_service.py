@@ -184,17 +184,8 @@ async def create_session(
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
         if is_direct:
-            # Direct mode: confirm and schedule reminders immediately
-            task_ids = _schedule_reminders(
-                session,
-                campaign,
-                data.proposed_times[0],
-                webhook_url,
-                bot_url,
-                bot_key,
-            )
-            if task_ids:
-                session.celery_task_ids = task_ids
+            # Reminders are delivered by the poll_session_reminders beat task.
+            pass
         elif data.scheduling_mode == SchedulingMode.vote:
             # Vote mode: schedule auto-close if configured
             task_id = _schedule_vote_close(session, campaign)
@@ -352,7 +343,6 @@ async def update_session(
         new_time = updates.pop("reschedule_time")
         if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
             raise ValueError("Session is not confirmed; use proposed_times to edit slots")
-        _revoke_reminders(session)
         session.confirmed_time = new_time
         # Update or replace the time slot that matches the old confirmed time
         existing = await db.execute(
@@ -361,22 +351,13 @@ async def update_session(
         for slot in existing.scalars().all():
             await db.delete(slot)
         db.add(TimeSlot(session_id=session.id, proposed_time=new_time))
-        await db.flush()
-        campaign = await db.get(Campaign, session.campaign_id)
-        if campaign:
-            webhook_url = await _effective_webhook(db, campaign)
-            bot_url = await settings_service.get_bot_url(db)
-            bot_key = await settings_service.get_bot_api_key(db) or ""
-            task_ids = _schedule_reminders(
-                session,
-                campaign,
-                new_time,
-                webhook_url,
-                bot_url,
-                bot_key,
-            )
-            if task_ids:
-                session.celery_task_ids = task_ids
+        # Clear sent-reminder records so the poller re-fires at the new time.
+        from app.models.session_reminder_sent import SessionReminderSent
+        sent = await db.execute(
+            select(SessionReminderSent).where(SessionReminderSent.session_id == session.id)
+        )
+        for row in sent.scalars().all():
+            await db.delete(row)
 
     for field, value in updates.items():
         setattr(session, field, value)
@@ -427,10 +408,9 @@ def upsert_canonical_name(
 
 
 async def cancel_session(db: AsyncSession, session: Session) -> Session:
-    """Mark the session as cancelled and revoke any pending reminders."""
+    """Mark the session as cancelled."""
     if session.status == SessionStatus.cancelled:
         raise ValueError("Session is already cancelled")
-    _revoke_reminders(session)
     _revoke_vote_close(session)
     session.status = SessionStatus.cancelled
     campaign = await db.get(Campaign, session.campaign_id)
@@ -542,23 +522,7 @@ async def confirm_session(
     session.confirmed_time = confirmed_time
     await db.flush()
 
-    # Schedule new reminders
-    campaign = await db.get(Campaign, session.campaign_id)
-    if campaign:
-        webhook_url = await _effective_webhook(db, campaign)
-        bot_url = await settings_service.get_bot_url(db)
-        bot_key = await settings_service.get_bot_api_key(db) or ""
-        task_ids = _schedule_reminders(
-            session,
-            campaign,
-            confirmed_time,
-            webhook_url,
-            bot_url,
-            bot_key,
-        )
-        if task_ids:
-            session.celery_task_ids = task_ids
-
+    # Reminders are delivered by the poll_session_reminders beat task.
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 

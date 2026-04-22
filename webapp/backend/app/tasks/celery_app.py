@@ -39,6 +39,10 @@ celery_app.conf.update(
     },
     # Periodic tasks (requires celery beat worker)
     beat_schedule={
+        "poll-session-reminders": {
+            "task": "app.tasks.reminder_tasks.poll_session_reminders",
+            "schedule": 60.0,  # every minute
+        },
         "auto-complete-sessions": {
             "task": "app.tasks.reminder_tasks.auto_complete_sessions",
             "schedule": 300.0,  # every 5 minutes

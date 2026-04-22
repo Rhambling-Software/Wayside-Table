@@ -522,6 +522,161 @@ def send_session_completed(
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.poll_session_reminders",
+)
+def poll_session_reminders() -> None:
+    """Check for due reminders and deliver any that haven't been sent yet.
+
+    Runs every minute via Celery Beat. Uses the session_reminders_sent table
+    as the idempotency record so reminders survive broker/worker restarts.
+
+    For each confirmed session, checks every configured reminder offset. If
+    now is within [eta, eta + 2 min) and no row exists in session_reminders_sent
+    for that (session_id, offset_minutes) pair, delivers the reminder and inserts
+    the row atomically.
+    """
+    import asyncio
+
+    asyncio.run(_poll_session_reminders_async())
+
+
+async def _poll_session_reminders_async() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.session import Session, SessionStatus
+    from app.models.session_reminder_sent import SessionReminderSent
+    from app.services.session_service import _effective_webhook
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    now = datetime.now(timezone.utc)
+    # Look ahead 2 minutes to catch tasks the beat scheduler fires slightly early,
+    # and look back 2 minutes to recover from a brief outage without missing reminders.
+    window_start = now - timedelta(minutes=2)
+    window_end = now + timedelta(minutes=2)
+
+    async with task_session() as db:
+        # Fetch all confirmed sessions that have a confirmed_time in the future
+        # (or recently passed — within the lookback window).
+        result = await db.execute(
+            select(Session).where(
+                Session.status == SessionStatus.confirmed,
+                Session.confirmed_time > window_start,
+            )
+        )
+        sessions = result.scalars().all()
+
+        if not sessions:
+            return
+
+        bot_url = await get_bot_url(db)
+        bot_key = await get_bot_api_key(db) or ""
+
+        for session in sessions:
+            campaign = await db.get(Campaign, session.campaign_id)
+            if not campaign:
+                continue
+
+            offsets_minutes: list[int] = campaign.reminder_offsets_minutes or [7 * 24 * 60, 24 * 60, 60]
+
+            webhook_url = await _effective_webhook(db, campaign) if not (campaign.guild_id and bot_url) else None
+
+            confirmed_time = session.confirmed_time.replace(tzinfo=timezone.utc) \
+                if session.confirmed_time.tzinfo is None \
+                else session.confirmed_time.astimezone(timezone.utc)
+
+            for offset_minutes in offsets_minutes:
+                eta = confirmed_time - timedelta(minutes=offset_minutes)
+                if not (window_start <= eta <= window_end):
+                    continue
+
+                # Claim this reminder atomically — skip if already sent.
+                try:
+                    db.add(SessionReminderSent(
+                        session_id=session.id,
+                        offset_minutes=offset_minutes,
+                    ))
+                    await db.flush()
+                except IntegrityError:
+                    await db.rollback()
+                    logger.info(
+                        "poll_session_reminders: already sent session=%s offset=%d min",
+                        session.id, offset_minutes,
+                    )
+                    continue
+
+                hours_until = offset_minutes / 60
+                session_id_str = str(session.id)
+                confirmed_iso = confirmed_time.isoformat()
+                title = session.title or "Untitled Session"
+
+                try:
+                    if campaign.guild_id and bot_url:
+                        import httpx as _httpx
+                        try:
+                            _httpx.post(
+                                f"{bot_url}/notify",
+                                json={
+                                    "event_type": "session_reminder",
+                                    "session_id": session_id_str,
+                                    "campaign_id": str(campaign.id),
+                                    "guild_id": campaign.guild_id,
+                                    "channel_id": campaign.notification_channel_id or "",
+                                    "extra": {
+                                        "confirmed_time": confirmed_iso,
+                                        "hours_until": hours_until,
+                                        "title": title,
+                                        "campaign_name": campaign.name,
+                                    },
+                                },
+                                headers={"X-Bot-Key": bot_key},
+                                timeout=10,
+                            )
+                        except Exception as exc:
+                            logger.warning(
+                                "poll_session_reminders: bot notify failed, falling back to webhook "
+                                "(session=%s offset=%d min): %s",
+                                session.id, offset_minutes, exc,
+                            )
+                            if webhook_url is None:
+                                webhook_url = await _effective_webhook(db, campaign)
+                            if webhook_url:
+                                for backend in _BACKENDS:
+                                    backend.send_reminder(
+                                        campaign_name=campaign.name,
+                                        session_title=title,
+                                        confirmed_time=confirmed_time,
+                                        hours_until=hours_until,
+                                        webhook_url=webhook_url,
+                                    )
+                    elif webhook_url:
+                        for backend in _BACKENDS:
+                            backend.send_reminder(
+                                campaign_name=campaign.name,
+                                session_title=title,
+                                confirmed_time=confirmed_time,
+                                hours_until=hours_until,
+                                webhook_url=webhook_url,
+                            )
+
+                    await db.commit()
+                    logger.info(
+                        "poll_session_reminders: delivered session=%s offset=%d min",
+                        session.id, offset_minutes,
+                    )
+                except Exception as exc:
+                    await db.rollback()
+                    logger.error(
+                        "poll_session_reminders: failed to deliver session=%s offset=%d min: %s",
+                        session.id, offset_minutes, exc,
+                    )
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.auto_complete_sessions",
 )
 def auto_complete_sessions() -> None:
