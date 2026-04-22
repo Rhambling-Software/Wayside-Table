@@ -152,7 +152,7 @@ describe("CampaignDetail", () => {
   it("hides the Archive button for players", async () => {
     await renderPage({}, [{ user_id: "user-1", role: "player", display_name: "Player" }]);
 
-    await screen.findByText("Campaign One");
+    await screen.findByRole("heading", { name: "Campaign One" });
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
   });
 

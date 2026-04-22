@@ -326,7 +326,13 @@ describe("CampaignLore", () => {
       ],
     });
 
-    await user.click(await screen.findByRole("button", { name: /^Settlement/ }));
+    // Wait for entries to load, then click the Settlement filter pill.
+    // Use findAllByRole in case the type filter bar renders multiple matches,
+    // and pick the one that includes the entry count "(1)" in its text.
+    await screen.findByText("Mira the Merchant");
+    const allSettlementBtns = screen.getAllByRole("button", { name: /settlement/i });
+    const pill = allSettlementBtns.find((el) => /\(\d+\)/.test(el.textContent));
+    await user.click(pill);
 
     expect(await screen.findByText("Thornwick Keep")).toBeInTheDocument();
     expect(screen.queryByText("Mira the Merchant")).not.toBeInTheDocument();
