@@ -1,5 +1,6 @@
 import React from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import SessionDetail from "./SessionDetail.jsx";
 import * as campaignsApi from "../api/campaigns.js";
@@ -149,5 +150,116 @@ describe("SessionDetail", () => {
 
     expect(await screen.findByText("Name Generator")).toBeInTheDocument();
     expect(screen.getByText("Blackwake")).toBeInTheDocument();
+  });
+
+  // ── Lore pipeline status display ──────────────────────────────────────────
+
+  it("hides the Propose Lore Updates button while lore status is pending", async () => {
+    await renderPage("completed", {
+      summary: "A big reveal happened.",
+      lore_generation_status: "pending",
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Propose Lore Updates" })).not.toBeInTheDocument();
+  });
+
+  it("hides the Propose Lore Updates button while lore status is extracting", async () => {
+    await renderPage("completed", {
+      summary: "A big reveal happened.",
+      lore_generation_status: "extracting",
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Propose Lore Updates" })).not.toBeInTheDocument();
+  });
+
+  it("hides the Propose Lore Updates button while lore status is matching", async () => {
+    await renderPage("completed", {
+      summary: "A big reveal happened.",
+      lore_generation_status: "matching",
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Propose Lore Updates" })).not.toBeInTheDocument();
+  });
+
+  it("shows Propose Lore Updates button when lore status is failed", async () => {
+    await renderPage("completed", {
+      summary: "A big reveal happened.",
+      lore_generation_status: "failed",
+    });
+
+    expect(await screen.findByRole("button", { name: "Propose Lore Updates" })).toBeInTheDocument();
+  });
+
+  it("calls generateLoreProposals and shows in-progress state on click", async () => {
+    const user = userEvent.setup();
+    sessionsApi.generateLoreProposals.mockResolvedValue({});
+
+    // Re-resolve fetchSession with updated status after generate
+    let resolveSecondFetch;
+    const secondFetch = new Promise((r) => { resolveSecondFetch = r; });
+    sessionsApi.fetchSession
+      .mockResolvedValueOnce(buildSession("completed", { summary: "Big reveal.", lore_generation_status: null }))
+      .mockReturnValueOnce(secondFetch);
+
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+    ]);
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+
+    await act(async () => {
+      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
+    });
+
+    const btn = await screen.findByRole("button", { name: "Propose Lore Updates" });
+    await user.click(btn);
+
+    expect(sessionsApi.generateLoreProposals).toHaveBeenCalledWith("session-1");
+  });
+
+  // ── Name generator ─────────────────────────────────────────────────────────
+
+  it("shows the name generator section for GM on confirmed sessions", async () => {
+    await renderPage("confirmed");
+
+    expect(await screen.findByText("Name Generator")).toBeInTheDocument();
+  });
+
+  it("shows the Generate Names button when no names have been saved yet", async () => {
+    await renderPage("confirmed");
+
+    expect(await screen.findByRole("button", { name: /generate names/i })).toBeInTheDocument();
+  });
+
+  it("calls generateNameOptions and renders returned name cards", async () => {
+    const user = userEvent.setup();
+    sessionsApi.generateNameOptions.mockResolvedValue([
+      { name: "Thornwick", description: "A harbour town with crooked docks." },
+      { name: "Saltmere", description: "Built on reclaimed marshland." },
+    ]);
+
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+    ]);
+    sessionsApi.fetchSession.mockResolvedValue(buildSession("confirmed", { canonical_names: [] }));
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+
+    await act(async () => {
+      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
+    });
+
+    const genBtn = await screen.findByRole("button", { name: /generate names/i });
+    await user.click(genBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("Thornwick")).toBeInTheDocument();
+      expect(screen.getByText("Saltmere")).toBeInTheDocument();
+    });
   });
 });

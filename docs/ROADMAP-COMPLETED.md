@@ -38,6 +38,15 @@ It is intentionally selective.
 - Campaign wiki / lore entries
 - Bot-proposed lore additions and updates with GM review, approval, and
   version-safe edits against existing lore
+- Lore type expansion from 6 to 13 categories (player_character, npc,
+  settlement, country, geography, organization, deity, business,
+  historical_event, artifact, creature, concept, document)
+- Lore pipeline Step 3: multi-pass chunked extraction (Option D) — transcript
+  chunked into overlapping segments, parallel per-chunk LLM extract, LLM
+  deduplication, parallel per-category match against existing wiki, final
+  consolidation; intermediate results checkpointed in `lore_extract_cache` so
+  no work is lost on failure; admin toggle for single-pass fallback;
+  `extracting`/`matching` sub-states visible to the GM
 - Lore full-text search
 - Lore entry version history and restore flow
 - Campaign export
