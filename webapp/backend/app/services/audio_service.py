@@ -860,10 +860,23 @@ async def _structured_llamacpp(
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("llama.cpp returned no choices")
-    return choices[0]["message"]["content"].strip()
+    choice = choices[0]
+    content = choice.get("message", {}).get("content") or ""
+    if not content.strip():
+        log.warning(
+            "llama.cpp returned empty content (finish_reason=%r, usage=%r)",
+            choice.get("finish_reason"),
+            data.get("usage"),
+        )
+        raise RuntimeError(
+            f"LLM returned an empty response (finish_reason={choice.get('finish_reason')!r}). "
+            "The prompt may be too long or the model may not support json_object mode."
+        )
+    return content.strip()
 
 
 async def _structured_anthropic(
