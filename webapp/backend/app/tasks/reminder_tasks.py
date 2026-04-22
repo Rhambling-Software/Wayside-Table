@@ -703,7 +703,8 @@ def process_audio(
         import uuid as _uuid
 
         from app.database import task_session
-        from app.models.campaign import Campaign
+        from app.models.campaign import Campaign, CampaignMember, MemberRole
+        from app.models.platform_link import PlatformLink, PlatformType
         from app.models.session import AudioProcessingStatus, Session
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
@@ -729,6 +730,7 @@ def process_audio(
 
         speakers_file = session_dir / "speakers.json"
         if speakers_file.exists():
+            # discord_user_id (str) → display_name
             speakers: dict[str, str] = _json.loads(speakers_file.read_text())
         else:
             speakers = {}
@@ -748,6 +750,57 @@ def process_audio(
             campaign_name = campaign.name if campaign else "Quest Board"
             game_system = campaign.game_system if campaign else None
 
+            # ── Resolve character names and GM status from linked accounts ────
+            # Build display_name → character_name and collect GM display names.
+            character_map: dict[str, str] = {}
+            gm_names: list[str] = []
+            if speakers:
+                discord_ids = list(speakers.keys())
+                from sqlalchemy import select as sel
+                links_result = await db.execute(
+                    sel(PlatformLink).where(
+                        PlatformLink.platform == PlatformType.discord,
+                        PlatformLink.platform_user_id.in_(discord_ids),
+                    )
+                )
+                links = links_result.scalars().all()
+                user_id_to_discord: dict = {str(lnk.user_id): lnk.platform_user_id for lnk in links}
+                linked_user_ids = [lnk.user_id for lnk in links]
+
+                if linked_user_ids:
+                    members_result = await db.execute(
+                        sel(CampaignMember).where(
+                            CampaignMember.campaign_id == session.campaign_id,
+                            CampaignMember.user_id.in_(linked_user_ids),
+                        )
+                    )
+                    for member in members_result.scalars().all():
+                        discord_id = user_id_to_discord.get(str(member.user_id))
+                        if not discord_id:
+                            continue
+                        display_name = speakers.get(discord_id)
+                        if not display_name:
+                            continue
+                        if member.character_name:
+                            character_map[display_name] = member.character_name
+                        if member.role == MemberRole.gm:
+                            gm_names.append(display_name)
+
+                logger.info(
+                    "process_audio: session=%s character_map=%s gm_names=%s",
+                    session_id_str, list(character_map.keys()), gm_names,
+                )
+
+            # Apply character names to segment speaker labels so the transcript
+            # itself uses character names for linked players.
+            def _apply_character_names(segments: list[dict]) -> list[dict]:
+                if not character_map:
+                    return segments
+                return [
+                    {**seg, "speaker": character_map.get(seg["speaker"], seg["speaker"])}
+                    for seg in segments
+                ]
+
             whisper_cfg = await get_whisper_config(db)
             llm_cfg = await get_llm_config(db)
 
@@ -766,6 +819,7 @@ def process_audio(
                     whisper_cfg.endpoint_url,
                     whisper_cfg.api_key,
                 )
+                all_segments = _apply_character_names(all_segments)
 
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
@@ -781,6 +835,8 @@ def process_audio(
                     llm_cfg.api_key,
                     llm_cfg.model,
                     session.canonical_names or [],
+                    character_map=character_map or None,
+                    gm_names=gm_names or None,
                 )
 
                 from datetime import datetime, timezone

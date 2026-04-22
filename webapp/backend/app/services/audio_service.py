@@ -285,10 +285,14 @@ async def summarise(
     api_key: str = "",
     model: str = "",
     canonical_names: list[dict] | None = None,
+    character_map: dict[str, str] | None = None,
+    gm_names: list[str] | None = None,
 ) -> str:
     """Return a summary string for *transcript*.
 
     Provider is inferred from endpoint_url.
+    *character_map* maps player display name → character name.
+    *gm_names* is a list of display names belonging to the GM.
     Raises RuntimeError on failure.
     """
     context = campaign_name + (f" ({game_system})" if game_system else "")
@@ -297,6 +301,8 @@ async def summarise(
     prompt = (
         f"Campaign: {context}\n\n"
         f"{_format_canonical_names_context(canonical_names)}"
+        f"{_format_character_map_context(character_map)}"
+        f"{_format_gm_context(gm_names)}"
         f"Transcript:\n{transcript}\n\n"
         f"Write the session summary now."
     )
@@ -314,6 +320,39 @@ async def summarise(
         raise RuntimeError("LLM returned an empty summary — check the model and endpoint configuration.")
     log.info("Summary complete: %d chars", len(summary))
     return summary
+
+
+def _format_character_map_context(character_map: dict[str, str] | None) -> str:
+    """Return player→character name guidance for the summary prompt."""
+    if not character_map:
+        return ""
+    lines = [
+        f"- {player} is playing {character}"
+        for player, character in character_map.items()
+        if player and character
+    ]
+    if not lines:
+        return ""
+    return (
+        "Player characters in this session:\n"
+        + "\n".join(lines)
+        + "\n\n"
+        + "Use character names (not player names) when referring to player actions in the summary.\n\n"
+    )
+
+
+def _format_gm_context(gm_names: list[str] | None) -> str:
+    """Return GM speaker guidance for the summary prompt."""
+    if not gm_names:
+        return ""
+    names = ", ".join(gm_names)
+    return (
+        f"Game Master: {names}\n"
+        "When the GM speaks at length (multiple consecutive lines), they are likely describing "
+        "the world, an NPC, a location, or revealing lore — treat this as important worldbuilding "
+        "and give it prominent coverage in the summary. "
+        "The GM may also voice NPCs, so use context to distinguish narration from roleplay.\n\n"
+    )
 
 
 def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:
