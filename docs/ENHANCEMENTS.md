@@ -109,6 +109,132 @@ recording visibility and reduce unnecessary polling traffic.
 
 ---
 
+## Bug Fixes
+
+### "Propose Lore Updates" Returns JSON Parse Error
+
+**Priority:** `P1`
+
+**Why it matters:**
+The "Propose lore updates" button on the session summary page gives an "LLM did not return a JSON
+object" error. This makes the bot-proposed lore feature unusable.
+
+**Scope:**
+- Investigate the LLM prompt used for lore proposal extraction.
+- Add retry logic or a fallback when the LLM response is not valid JSON.
+- Consider wrapping the output in a stricter prompt (e.g. JSON mode if the model supports it, or
+  explicit instructions with an example schema).
+- Surface a clear error message to the GM rather than a generic 500.
+
+---
+
+### Name Generator Returns 500
+
+**Priority:** `P1`
+
+**Why it matters:**
+The name generator returns an internal server error when used. It is currently broken for all users.
+
+**Scope:**
+- Investigate the name generation endpoint and its LLM call.
+- Fix the root cause (likely a prompt, response parsing, or config issue).
+- Add a clear error message to the frontend if the LLM is unavailable or misconfigured.
+
+---
+
+## Session Summary and Discord
+
+### Re-Post Approved Summary to Discord
+
+**Priority:** `P2`
+
+**Why it matters:**
+The GM may edit the auto-generated summary before approving it. The Discord post made at
+transcription time reflects the raw output, not the final approved version. After approval the
+Discord channel should show the edited summary, not the original.
+
+**Scope:**
+- Store the Discord message ID of the auto-posted summary on the session record.
+- When the GM approves the summary, call the bot to delete the old message and re-post the
+  approved version.
+- Handle the case where the original message was deleted or the bot lost access gracefully.
+
+---
+
+### Campaign Journal Auto-Update After Session
+
+**Priority:** `P2`
+
+**Why it matters:**
+After a session is summarized, the campaign journal should automatically gain a short entry
+(a condensed version of the session summary) so players can see recent events at a glance without
+their own notes being pushed down.
+
+**Scope:**
+- After a summary is approved (or auto-generated), produce a short condensed version via LLM.
+- Append it to the campaign journal as a new entry attributed to the session.
+- Keep the condensed entry short enough that it does not dominate player-written journal entries.
+- Make the auto-entry editable by the GM like any other journal entry.
+
+---
+
+## Wiki and Lore
+
+### NPC Tracker ↔ Wiki Sync
+
+**Priority:** `P2`
+
+**Why it matters:**
+NPCs exist in two separate places: the NPC tracker (with appearance tracking) and lore entries of
+type "npc" in the wiki. GMs have to maintain both manually, which leads to duplication and drift.
+
+**Scope:**
+- Decide on a single source of truth (likely merge NPC tracker into lore entries, or auto-link them).
+- Option A: Make NPC tracker entries automatically create or link to an "npc" lore entry.
+- Option B: Extend lore entries to carry appearance/session tracking so the tracker becomes redundant.
+- Whichever approach: the UI should feel like one thing, not two.
+
+---
+
+### Campaign Wiki Redesign
+
+**Priority:** `P3`
+
+**Why it matters:**
+The current wiki is a flat list in a tab on the campaign detail page. At scale, this is hard to
+navigate. The wiki should feel like a dedicated resource — more like a campaign-specific Wikipedia
+— with easy browsing, search, and cross-referencing.
+
+**Scope (to be explored):**
+- Move the wiki to a dedicated route (e.g. `/campaigns/:id/wiki`).
+- Add a sidebar or index navigation by entry type and tag.
+- Improve search: search-first layout with live filtering.
+- Explore relationship linking between entries (e.g. NPC belongs to faction, location in region).
+- Consider whether the NPC tracker merges here (see NPC tracker sync item above).
+
+**Notes:**
+- This is a significant UX rethink. Design conversation needed before implementation.
+- The goal is to make campaign knowledge instantly accessible during live play.
+
+---
+
+## Frontend
+
+### Session Dashboard Responsive Layout
+
+**Priority:** `P2`
+
+**Why it matters:**
+The session dashboard is a single column regardless of screen width. On wide displays a lot of
+space is wasted and the information density is unnecessarily low.
+
+**Scope:**
+- Reflow the session dashboard to a multi-column layout on medium and large screens.
+- Likely: sidebar with campaign/session info on the left, main content area on the right.
+- Ensure the layout degrades cleanly to single-column on mobile.
+
+---
+
 ## Platform and Delivery
 
 ### Campaign Import and Restore Tooling
