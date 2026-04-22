@@ -40,6 +40,7 @@ class LoreEntry(Base):
         SAEnum(LoreType, name="loretype"), nullable=False
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
     linked_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),

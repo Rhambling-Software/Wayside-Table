@@ -70,6 +70,7 @@ class CampaignAnalyticsResponse(BaseModel):
 class LoreEntryCreate(BaseModel):
     entry_type: str = Field(max_length=50)
     title: str = Field(max_length=200)
+    pronouns: str | None = Field(default=None, max_length=100)
     body: str = Field(max_length=100000)
     linked_session_id: uuid.UUID | None = None
 
@@ -77,6 +78,7 @@ class LoreEntryCreate(BaseModel):
 class LoreEntryUpdate(BaseModel):
     entry_type: str | None = Field(default=None, max_length=50)
     title: str | None = Field(default=None, max_length=200)
+    pronouns: str | None = Field(default=None, max_length=100)
     body: str | None = Field(default=None, max_length=100000)
     linked_session_id: uuid.UUID | None = None
 
@@ -86,6 +88,7 @@ class LoreEntryResponse(BaseModel):
     campaign_id: uuid.UUID
     entry_type: str
     title: str
+    pronouns: str | None = None
     body: str
     linked_session_id: uuid.UUID | None
     proposed_for_entry_id: uuid.UUID | None = None

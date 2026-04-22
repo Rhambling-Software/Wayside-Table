@@ -49,7 +49,7 @@ function TypeBadge({ type }) {
   );
 }
 
-const BLANK_FORM = { entry_type: "location", title: "", body: "", linked_session_id: "" };
+const BLANK_FORM = { entry_type: "location", title: "", pronouns: "", body: "", linked_session_id: "" };
 
 export default function CampaignLore() {
   const { id: campaignId } = useParams();
@@ -133,6 +133,7 @@ export default function CampaignLore() {
       const payload = {
         entry_type: createForm.entry_type,
         title: createForm.title.trim(),
+        pronouns: createForm.entry_type === "npc" ? (createForm.pronouns.trim() || null) : null,
         body: createForm.body.trim(),
         linked_session_id: createForm.linked_session_id || null,
       };
@@ -156,6 +157,7 @@ export default function CampaignLore() {
     setEditForm({
       entry_type: entry.entry_type,
       title: entry.title,
+      pronouns: entry.pronouns ?? "",
       body: entry.body,
       linked_session_id: entry.linked_session_id ?? "",
     });
@@ -170,6 +172,7 @@ export default function CampaignLore() {
       const payload = {
         entry_type: editForm.entry_type,
         title: editForm.title.trim(),
+        pronouns: editForm.entry_type === "npc" ? (editForm.pronouns.trim() || null) : null,
         body: editForm.body.trim(),
         linked_session_id: editForm.linked_session_id || null,
       };
@@ -335,6 +338,18 @@ export default function CampaignLore() {
                   />
                 </div>
               </div>
+              {createForm.entry_type === "npc" && (
+                <div>
+                  <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Pronouns</label>
+                  <input
+                    type="text"
+                    value={createForm.pronouns}
+                    onChange={(e) => setCreateForm((f) => ({ ...f, pronouns: e.target.value }))}
+                    className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                    placeholder="e.g. she/her, they/them"
+                  />
+                </div>
+              )}
               <div>
                 <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Body</label>
                 <textarea
@@ -490,6 +505,18 @@ export default function CampaignLore() {
                         />
                       </div>
                     </div>
+                    {editForm.entry_type === "npc" && (
+                      <div>
+                        <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Pronouns</label>
+                        <input
+                          type="text"
+                          value={editForm.pronouns}
+                          onChange={(e) => setEditForm((f) => ({ ...f, pronouns: e.target.value }))}
+                          className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
+                          placeholder="e.g. she/her, they/them"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Body</label>
                       <textarea
@@ -527,6 +554,9 @@ export default function CampaignLore() {
                     >
                       <TypeBadge type={entry.entry_type} />
                       <span className="flex-1 font-medium">{entry.title}</span>
+                      {entry.entry_type === "npc" && entry.pronouns && (
+                        <span className="text-xs text-gray-500 dark:text-gray-500 font-normal">({entry.pronouns})</span>
+                      )}
                       <span className="text-gray-500 dark:text-gray-600 text-sm">
                         {expandedIds.has(entry.id) ? "▲" : "▼"}
                       </span>
