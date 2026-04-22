@@ -93,9 +93,13 @@ const NAME_CATEGORY_OPTIONS = [
 
 function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [busy, setBusy] = useState(null); // "approve" | "retry" | "lore"
+  const [busy, setBusy] = useState(null); // "approve" | "retry" | "lore" | "save"
   const [actionError, setActionError] = useState(null);
   const [proposalMessage, setProposalMessage] = useState(null);
+  const [editingSummary, setEditingSummary] = useState(false);
+  const [summaryDraft, setSummaryDraft] = useState("");
+  const [editingTranscript, setEditingTranscript] = useState(false);
+  const [transcriptDraft, setTranscriptDraft] = useState("");
 
   const status = session.audio_processing_status;
   const hasAudioData = status || session.summary || session.transcript;
@@ -139,6 +143,20 @@ function AudioStatusSection({ session, isGm, onAction }) {
     try {
       const result = await generateLoreProposals(session.id);
       setProposalMessage(result.detail);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSaveEdit = async (field, value, onDone) => {
+    setBusy("save");
+    setActionError(null);
+    try {
+      await updateSession(session.id, { [field]: value });
+      onDone();
+      onAction();
     } catch (e) {
       setActionError(e.message);
     } finally {
@@ -247,30 +265,104 @@ function AudioStatusSection({ session, isGm, onAction }) {
         </div>
       )}
 
-      {/* Summary — visible to all members */}
+      {/* Summary — visible to all members; editable by GM before approval */}
       {session.summary && (
         <div>
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-2">
-            Session Summary
-          </p>
-          <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.summary}</p>
+          <div className="flex items-center justify-between mb-2">
+            <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
+              Session Summary
+            </p>
+            {isGm && status === "ready" && !editingSummary && (
+              <button
+                onClick={() => { setSummaryDraft(session.summary); setEditingSummary(true); }}
+                className="text-xs text-gray-500 hover:text-gray-300 transition"
+              >
+                Edit
+              </button>
+            )}
+          </div>
+          {editingSummary ? (
+            <div className="space-y-2">
+              <textarea
+                value={summaryDraft}
+                onChange={(e) => setSummaryDraft(e.target.value)}
+                rows={10}
+                className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-gray-200 font-sans resize-y focus:outline-none focus:border-blue-500"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={() => handleSaveEdit("summary", summaryDraft, () => setEditingSummary(false))}
+                  disabled={busy === "save"}
+                  className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-medium hover:bg-blue-600 disabled:opacity-50 transition"
+                >
+                  {busy === "save" ? "Saving…" : "Save"}
+                </button>
+                <button
+                  onClick={() => setEditingSummary(false)}
+                  disabled={busy === "save"}
+                  className="rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-gray-200 disabled:opacity-50 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.summary}</p>
+          )}
         </div>
       )}
 
       {/* Full transcript — GM only */}
       {session.transcript && (
         <div>
-          <button
-            onClick={() => setTranscriptOpen((o) => !o)}
-            className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
-          >
-            <span>{transcriptOpen ? "▾" : "▸"}</span>
-            {transcriptOpen ? "Hide full transcript" : "Show full transcript"}
-          </button>
+          <div className="flex items-center justify-between">
+            <button
+              onClick={() => setTranscriptOpen((o) => !o)}
+              className="flex items-center gap-1.5 text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
+            >
+              <span>{transcriptOpen ? "▾" : "▸"}</span>
+              {transcriptOpen ? "Hide full transcript" : "Show full transcript"}
+            </button>
+            {isGm && status === "ready" && transcriptOpen && !editingTranscript && (
+              <button
+                onClick={() => { setTranscriptDraft(session.transcript); setEditingTranscript(true); }}
+                className="text-xs text-gray-500 hover:text-gray-300 transition"
+              >
+                Edit
+              </button>
+            )}
+          </div>
           {transcriptOpen && (
-            <pre className="mt-3 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap font-mono bg-gray-200/40 dark:bg-gray-800/60 rounded-lg p-4 overflow-x-auto">
-              {session.transcript}
-            </pre>
+            editingTranscript ? (
+              <div className="mt-3 space-y-2">
+                <textarea
+                  value={transcriptDraft}
+                  onChange={(e) => setTranscriptDraft(e.target.value)}
+                  rows={20}
+                  className="w-full rounded-lg bg-gray-900 border border-gray-700 px-3 py-2 text-xs text-gray-300 font-mono resize-y focus:outline-none focus:border-blue-500"
+                />
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => handleSaveEdit("transcript", transcriptDraft, () => setEditingTranscript(false))}
+                    disabled={busy === "save"}
+                    className="rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-medium hover:bg-blue-600 disabled:opacity-50 transition"
+                  >
+                    {busy === "save" ? "Saving…" : "Save"}
+                  </button>
+                  <button
+                    onClick={() => setEditingTranscript(false)}
+                    disabled={busy === "save"}
+                    className="rounded-lg border border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-400 hover:text-gray-200 disabled:opacity-50 transition"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <pre className="mt-3 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap font-mono bg-gray-200/40 dark:bg-gray-800/60 rounded-lg p-4 overflow-x-auto">
+                {session.transcript}
+              </pre>
+            )
           )}
         </div>
       )}

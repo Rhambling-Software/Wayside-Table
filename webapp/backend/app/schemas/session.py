@@ -54,6 +54,9 @@ class SessionUpdate(BaseModel):
     proposed_times: list[datetime] | None = None
     # For rescheduling a confirmed session to a new time
     reschedule_time: datetime | None = None
+    # GM can manually edit the AI-generated summary and transcript before approving
+    summary: str | None = Field(default=None, max_length=100000)
+    transcript: str | None = Field(default=None, max_length=500000)
 
 
 class ConfirmRequest(BaseModel):
