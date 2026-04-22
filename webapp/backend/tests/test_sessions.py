@@ -133,12 +133,23 @@ async def test_get_session_gm_sees_transcript(
     gm_client: AsyncClient,
     campaign: Campaign,
     ready_audio_session: Session,
+    db: AsyncSession,
 ):
+    ready_audio_session.canonical_names = [
+        {
+            "category": "place",
+            "prompt": "smuggler cove",
+            "selected_name": "Blackwake",
+            "options": ["Blackwake", "Saltreach"],
+        }
+    ]
+    await db.flush()
     resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
     assert resp.status_code == 200
     data = resp.json()
     assert data["transcript"] == "Full transcript text."
     assert data["summary"] == "AI-generated summary."
+    assert data["canonical_names"][0]["selected_name"] == "Blackwake"
 
 
 async def test_get_session_player_sees_summary_not_transcript(
@@ -238,6 +249,67 @@ async def test_generate_lore_proposals_requires_session_context(
     resp = await gm_client.post(f"/api/sessions/{confirmed_session.id}/lore-proposals/generate")
     assert resp.status_code == 400
     assert "summary or transcript" in resp.json()["detail"]
+
+
+@patch("app.services.audio_service.generate_name_options", new_callable=AsyncMock)
+@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
+async def test_generate_name_options_for_session(
+    mock_llm_config,
+    mock_generate,
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    mock_llm_config.return_value = SimpleNamespace(
+        endpoint_url="https://api.openai.com/v1/chat/completions",
+        api_key="test-key",
+        model="gpt-4o-mini",
+    )
+    mock_generate.return_value = ["Blackwake", "Saltreach", "Harrow Bay"]
+
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/name-options/generate",
+        json={"category": "place", "prompt": "smuggler cove", "count": 3},
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["options"] == ["Blackwake", "Saltreach", "Harrow Bay"]
+
+
+@patch("app.services.audio_service.summarise", new_callable=AsyncMock)
+@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
+async def test_select_canonical_name_refreshes_summary_for_transcribed_session(
+    mock_llm_config,
+    mock_summarise,
+    gm_client: AsyncClient,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    mock_llm_config.return_value = SimpleNamespace(
+        endpoint_url="https://api.openai.com/v1/chat/completions",
+        api_key="test-key",
+        model="gpt-4o-mini",
+    )
+    mock_summarise.return_value = "Refreshed summary using Blackwake."
+
+    resp = await gm_client.post(
+        f"/api/sessions/{ready_audio_session.id}/canonical-names",
+        json={
+            "category": "place",
+            "prompt": "smuggler cove",
+            "selected_name": "Blackwake",
+            "options": ["Blackwake", "Saltreach"],
+        },
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["summary"] == "Refreshed summary using Blackwake."
+    assert data["canonical_names"][0]["selected_name"] == "Blackwake"
+
+    refreshed = await db.get(Session, ready_audio_session.id)
+    assert refreshed is not None
+    assert refreshed.summary == "Refreshed summary using Blackwake."
+    assert refreshed.canonical_names[0]["selected_name"] == "Blackwake"
 
 
 # ── Confirm session ────────────────────────────────────────────────────────────

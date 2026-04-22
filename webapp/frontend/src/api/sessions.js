@@ -62,6 +62,18 @@ export const completeSession = (sessionId) =>
 export const generateLoreProposals = (sessionId) =>
   request(`/api/sessions/${sessionId}/lore-proposals/generate`, { method: "POST" });
 
+export const generateNameOptions = (sessionId, data) =>
+  request(`/api/sessions/${sessionId}/name-options/generate`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const saveCanonicalName = (sessionId, data) =>
+  request(`/api/sessions/${sessionId}/canonical-names`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
 // ── Time slots ────────────────────────────────────────────────────────────────
 
 export const addTimeslot = (sessionId, proposedTime) =>

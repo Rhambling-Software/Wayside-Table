@@ -63,6 +63,14 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
     "Prefer 0-6 high-signal proposals over speculative or low-value ones."
 )
 
+_NAME_GENERATOR_SYSTEM_PROMPT = (
+    "You generate evocative tabletop RPG names. "
+    "Return only JSON shaped like "
+    "{\"options\":[\"Name One\",\"Name Two\",\"Name Three\"]}. "
+    "Keep names distinct, pronounceable, and appropriate to the requested category and tone. "
+    "Do not include numbering, commentary, or duplicate options."
+)
+
 
 def _is_ollama_url(url: str) -> bool:
     """Return True if *url* looks like an Ollama endpoint.
@@ -276,6 +284,7 @@ async def summarise(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    canonical_names: list[dict] | None = None,
 ) -> str:
     """Return a summary string for *transcript*.
 
@@ -287,6 +296,7 @@ async def summarise(
 
     prompt = (
         f"Campaign: {context}\n\n"
+        f"{_format_canonical_names_context(canonical_names)}"
         f"Transcript:\n{transcript}\n\n"
         f"Write the session summary now."
     )
@@ -304,6 +314,86 @@ async def summarise(
         raise RuntimeError("LLM returned an empty summary — check the model and endpoint configuration.")
     log.info("Summary complete: %d chars", len(summary))
     return summary
+
+
+def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:
+    """Return canonical-name guidance for the summary prompt."""
+    if not canonical_names:
+        return ""
+
+    lines = []
+    for entry in canonical_names:
+        if not isinstance(entry, dict):
+            continue
+        category = str(entry.get("category") or "other").strip() or "other"
+        prompt = str(entry.get("prompt") or "").strip()
+        selected_name = str(entry.get("selected_name") or "").strip()
+        if not selected_name:
+            continue
+        line = f"- {category}: use '{selected_name}'"
+        if prompt:
+            line += f" for {prompt}"
+        lines.append(line)
+
+    if not lines:
+        return ""
+
+    return (
+        "Canonical names already established for this session:\n"
+        + "\n".join(lines)
+        + "\n\n"
+        + "Use these names exactly when the transcript refers to the same people, places, groups, or things.\n\n"
+    )
+
+
+async def generate_name_options(
+    *,
+    category: str,
+    prompt: str,
+    campaign_name: str,
+    game_system: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+    count: int = 6,
+) -> list[str]:
+    """Generate several candidate names for a session-scoped concept."""
+    context = campaign_name + (f" ({game_system})" if game_system else "")
+    raw = await generate_structured_text(
+        (
+            f"Campaign: {context}\n"
+            f"Category: {category.strip().lower()}\n"
+            f"Describe what needs a name: {prompt.strip()}\n"
+            f"Return {count} distinct options."
+        ),
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
+        max_tokens=512,
+    )
+    payload = extract_json_object(raw)
+    options = payload.get("options")
+    if not isinstance(options, list):
+        raise RuntimeError("LLM did not return a valid options list.")
+
+    unique_options: list[str] = []
+    seen: set[str] = set()
+    for value in options:
+        if not isinstance(value, str):
+            continue
+        option = value.strip()
+        key = option.lower()
+        if not option or key in seen:
+            continue
+        unique_options.append(option)
+        seen.add(key)
+        if len(unique_options) >= count:
+            break
+
+    if len(unique_options) < 2:
+        raise RuntimeError("LLM returned too few usable name options.")
+    return unique_options
 
 
 async def _summarise_ollama(prompt: str, base_url: str, model: str) -> str:

@@ -780,6 +780,7 @@ def process_audio(
                     llm_cfg.endpoint_url,
                     llm_cfg.api_key,
                     llm_cfg.model,
+                    session.canonical_names or [],
                 )
 
                 from datetime import datetime, timezone

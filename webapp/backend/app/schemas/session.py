@@ -84,6 +84,14 @@ class TranscriptFeedbackCounts(BaseModel):
     wrong: int = 0
 
 
+class SessionCanonicalName(BaseModel):
+    category: str
+    prompt: str
+    selected_name: str
+    options: list[str] = Field(default_factory=list)
+    updated_at: datetime | None = None
+
+
 class SessionResponse(BaseModel):
     """Full session detail including time slots."""
     id: uuid.UUID
@@ -102,6 +110,7 @@ class SessionResponse(BaseModel):
     recording_url: str | None = None
     transcript: str | None = None
     summary: str | None = None
+    canonical_names: list[SessionCanonicalName] = Field(default_factory=list)
     transcript_updated_at: datetime | None = None
     # Audio pipeline status (null = no recording ever submitted)
     audio_processing_status: str | None = None
@@ -117,6 +126,23 @@ class LoreProposalGenerationResponse(BaseModel):
     new_count: int = 0
     updated_count: int = 0
     skipped_existing: int = 0
+
+
+class NameGenerationRequest(BaseModel):
+    category: str = Field(min_length=1, max_length=50)
+    prompt: str = Field(min_length=1, max_length=500)
+    count: int = Field(default=6, ge=3, le=10)
+
+
+class NameGenerationResponse(BaseModel):
+    options: list[str]
+
+
+class CanonicalNameSelectRequest(BaseModel):
+    category: str = Field(min_length=1, max_length=50)
+    prompt: str = Field(min_length=1, max_length=500)
+    selected_name: str = Field(min_length=1, max_length=120)
+    options: list[str] = Field(default_factory=list, max_length=10)
 
 
 # ── Session notes ──────────────────────────────────────────────────────────────

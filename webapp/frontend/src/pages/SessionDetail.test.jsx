@@ -50,10 +50,12 @@ vi.mock("../api/sessions.js", () => ({
   confirmSession: vi.fn(),
   fetchAttendance: vi.fn(),
   fetchMyNotes: vi.fn(),
+  generateNameOptions: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   generateLoreProposals: vi.fn(),
   retryAudio: vi.fn(),
+  saveCanonicalName: vi.fn(),
   setAttendance: vi.fn(),
   updateSession: vi.fn(),
   upsertMyNote: vi.fn(),
@@ -76,6 +78,7 @@ function buildSession(status, overrides = {}) {
     recording_url: null,
     transcript: null,
     summary: null,
+    canonical_names: [],
     transcript_updated_at: null,
     audio_processing_status: null,
     audio_processing_error: null,
@@ -135,5 +138,16 @@ describe("SessionDetail", () => {
     await renderPage("in_progress");
 
     expect(await screen.findByRole("link", { name: "Dashboard →" })).toBeInTheDocument();
+  });
+
+  it("shows saved canonical names for the session", async () => {
+    await renderPage("confirmed", {
+      canonical_names: [
+        { category: "place", prompt: "smuggler cove", selected_name: "Blackwake", options: [] },
+      ],
+    });
+
+    expect(await screen.findByText("Name Generator")).toBeInTheDocument();
+    expect(screen.getByText("Blackwake")).toBeInTheDocument();
   });
 });

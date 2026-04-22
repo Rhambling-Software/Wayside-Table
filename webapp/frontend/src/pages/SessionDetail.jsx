@@ -25,10 +25,12 @@ import {
   confirmSession,
   fetchAttendance,
   fetchMyNotes,
+  generateNameOptions,
   fetchSession,
   fetchVotes,
   generateLoreProposals,
   retryAudio,
+  saveCanonicalName,
   setAttendance as apiSetAttendance,
   updateSession,
   upsertMyNote,
@@ -80,6 +82,14 @@ const AUDIO_STATUS_LABELS = {
   trashed:    { label: "Approved (in trash)", cls: "bg-gray-800 text-gray-400" },
   approved:   { label: "Approved", cls: "bg-green-900/50 text-green-300" },
 };
+
+const NAME_CATEGORY_OPTIONS = [
+  { value: "person", label: "Person" },
+  { value: "place", label: "Place" },
+  { value: "faction", label: "Faction" },
+  { value: "item", label: "Item" },
+  { value: "other", label: "Other" },
+];
 
 function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
@@ -264,6 +274,175 @@ function AudioStatusSection({ session, isGm, onAction }) {
           )}
         </div>
       )}
+    </section>
+  );
+}
+
+function NameGeneratorSection({ session, isGm, onSessionUpdate }) {
+  const [category, setCategory] = useState("place");
+  const [prompt, setPrompt] = useState("");
+  const [options, setOptions] = useState([]);
+  const [generatedCategory, setGeneratedCategory] = useState("place");
+  const [generatedPrompt, setGeneratedPrompt] = useState("");
+  const [busy, setBusy] = useState(null); // "generate" | selected option
+  const [error, setError] = useState(null);
+  const [message, setMessage] = useState(null);
+
+  if (!isGm) return null;
+
+  const handleGenerate = async (e) => {
+    e.preventDefault();
+    if (!prompt.trim()) return;
+    setBusy("generate");
+    setError(null);
+    setMessage(null);
+    try {
+      const result = await generateNameOptions(session.id, {
+        category,
+        prompt: prompt.trim(),
+        count: 6,
+      });
+      setGeneratedCategory(category);
+      setGeneratedPrompt(prompt.trim());
+      setOptions(result.options ?? []);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleSelect = async (selectedName) => {
+    setBusy(selectedName);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await saveCanonicalName(session.id, {
+        category: generatedCategory,
+        prompt: generatedPrompt,
+        selected_name: selectedName,
+        options,
+      });
+      onSessionUpdate(updated);
+      setMessage(
+        updated.summary
+          ? `Saved "${selectedName}" and refreshed the session summary.`
+          : `Saved "${selectedName}" for this session.`
+      );
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
+        <div>
+          <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Name Generator</h3>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+            Generate quick options for people, places, factions, and items, then lock one in as canonical.
+          </p>
+        </div>
+      </div>
+
+      {error && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+          {error}
+        </p>
+      )}
+
+      {message && (
+        <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-xs text-emerald-300">
+          {message}
+        </p>
+      )}
+
+      <form onSubmit={handleGenerate} className="space-y-3">
+        <div className="flex gap-3 flex-wrap">
+          <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-500">
+            Type
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              {NAME_CATEGORY_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <textarea
+          rows={2}
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          placeholder="Describe what needs a name, like 'smuggler cove outside the capital' or 'retired dwarven cartographer'."
+          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+        />
+        <div className="flex justify-end">
+          <button
+            type="submit"
+            disabled={busy === "generate" || !prompt.trim()}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+          >
+            {busy === "generate" ? "Generating…" : "Generate Options"}
+          </button>
+        </div>
+      </form>
+
+      {options.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
+            Suggestions
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {options.map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => handleSelect(option)}
+                disabled={Boolean(busy)}
+                className="flex items-center justify-between rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-2 text-left text-sm hover:border-indigo-500 hover:bg-gray-100/80 dark:hover:bg-gray-800 transition disabled:opacity-50"
+              >
+                <span>{option}</span>
+                <span className="text-xs text-indigo-400">
+                  {busy === option ? "Saving…" : "Use"}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
+          Canonical Names For This Session
+        </p>
+        {session.canonical_names?.length ? (
+          <ul className="space-y-2">
+            {session.canonical_names.map((entry) => (
+              <li
+                key={`${entry.category}-${entry.prompt}`}
+                className="rounded-lg bg-gray-200/40 dark:bg-gray-800/60 px-3 py-2"
+              >
+                <p className="text-sm text-gray-900 dark:text-white">
+                  <span className="font-medium">{entry.selected_name}</span>
+                  <span className="ml-2 text-xs uppercase tracking-wide text-gray-500 dark:text-gray-500">
+                    {entry.category}
+                  </span>
+                </p>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">{entry.prompt}</p>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-gray-500 dark:text-gray-600">No canonical names saved yet.</p>
+        )}
+      </div>
     </section>
   );
 }
@@ -509,6 +688,12 @@ export default function SessionDetail() {
           session={session}
           isGm={isGm}
           onAction={() => fetchSession(id).then(setSession)}
+        />
+
+        <NameGeneratorSection
+          session={session}
+          isGm={isGm}
+          onSessionUpdate={setSession}
         />
 
         {/* Session header card */}

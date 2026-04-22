@@ -294,6 +294,7 @@ async def build_session_response(
         recording_url=session.recording_url,
         transcript=session.transcript if is_gm else None,
         summary=session.summary,
+        canonical_names=session.canonical_names or [],
         transcript_updated_at=session.transcript_updated_at,
         audio_processing_status=(
             session.audio_processing_status.value
@@ -381,6 +382,48 @@ async def update_session(
         setattr(session, field, value)
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
+
+
+def upsert_canonical_name(
+    session: Session,
+    *,
+    category: str,
+    prompt: str,
+    selected_name: str,
+    options: list[str] | None = None,
+) -> list[dict]:
+    """Insert or replace a canonical name entry for a session."""
+    normalized_category = category.strip().lower()
+    normalized_prompt = prompt.strip()
+    normalized_name = selected_name.strip()
+    trimmed_options = [opt.strip() for opt in (options or []) if opt and opt.strip()]
+    updated_at = datetime.now(timezone.utc).isoformat()
+
+    entry = {
+        "category": normalized_category,
+        "prompt": normalized_prompt,
+        "selected_name": normalized_name,
+        "options": trimmed_options,
+        "updated_at": updated_at,
+    }
+
+    current = list(session.canonical_names or [])
+    replaced = False
+    for index, existing in enumerate(current):
+        if (
+            isinstance(existing, dict)
+            and existing.get("category") == normalized_category
+            and (existing.get("prompt") or "").strip().lower() == normalized_prompt.lower()
+        ):
+            current[index] = entry
+            replaced = True
+            break
+
+    if not replaced:
+        current.append(entry)
+
+    session.canonical_names = current
+    return current
 
 
 async def cancel_session(db: AsyncSession, session: Session) -> Session:

@@ -27,8 +27,11 @@ from app.models.user import User
 from app.schemas.session import (
     AttendanceEntry,
     AttendanceUpsert,
+    CanonicalNameSelectRequest,
     ConfirmRequest,
     LoreProposalGenerationResponse,
+    NameGenerationRequest,
+    NameGenerationResponse,
     SessionCreate,
     SessionListItem,
     SessionNoteResponse,
@@ -36,7 +39,14 @@ from app.schemas.session import (
     SessionResponse,
     SessionUpdate,
 )
-from app.services import attendance_service, lore_service, session_note_service, session_service
+from app.services import (
+    attendance_service,
+    audio_service,
+    lore_service,
+    session_note_service,
+    session_service,
+    settings_service,
+)
 
 router = APIRouter()
 
@@ -181,6 +191,82 @@ async def generate_lore_proposals(
     if result["skipped_existing"]:
         detail += f" Skipped {result['skipped_existing']} unchanged item(s)."
     return LoreProposalGenerationResponse(detail=detail, **result)
+
+
+@router.post(
+    "/sessions/{session_id}/name-options/generate",
+    response_model=NameGenerationResponse,
+)
+async def generate_name_options(
+    session_id: uuid.UUID,
+    data: NameGenerationRequest,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> NameGenerationResponse:
+    """Generate candidate names for a session-scoped concept (GM only)."""
+    campaign = await db.get(Campaign, session.campaign_id)
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin -> Bot Settings.",
+        )
+
+    try:
+        options = await audio_service.generate_name_options(
+            category=data.category,
+            prompt=data.prompt,
+            campaign_name=campaign.name if campaign else "Quest Board",
+            game_system=campaign.game_system if campaign else None,
+            endpoint_url=llm_cfg.endpoint_url,
+            api_key=llm_cfg.api_key,
+            model=llm_cfg.model,
+            count=data.count,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+
+    return NameGenerationResponse(options=options)
+
+
+@router.post("/sessions/{session_id}/canonical-names", response_model=SessionResponse)
+async def select_canonical_name(
+    session_id: uuid.UUID,
+    data: CanonicalNameSelectRequest,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Persist a canonical name choice and refresh the summary when possible."""
+    session_service.upsert_canonical_name(
+        session,
+        category=data.category,
+        prompt=data.prompt,
+        selected_name=data.selected_name,
+        options=data.options,
+    )
+
+    if session.transcript:
+        campaign = await db.get(Campaign, session.campaign_id)
+        llm_cfg = await settings_service.get_llm_config(db)
+        if llm_cfg is not None:
+            try:
+                session.summary = await audio_service.summarise(
+                    session.transcript,
+                    campaign.name if campaign else "Quest Board",
+                    campaign.game_system if campaign else None,
+                    llm_cfg.endpoint_url,
+                    llm_cfg.api_key,
+                    llm_cfg.model,
+                    session.canonical_names or [],
+                )
+            except RuntimeError:
+                pass
+
+    await db.commit()
+    refreshed = await session_service.get_session_with_slots(db, session.id)
+    if refreshed is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    return await session_service.build_session_response(refreshed, is_gm=True)
 
 
 # ── Per-user session notes ─────────────────────────────────────────────────────

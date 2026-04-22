@@ -42,7 +42,7 @@ state-heavy pages, and auth-sensitive flows riskier than they need to be.
 
 ---
 
-### On-the-Fly Name Generator
+### Name Generator Follow-Up
 
 **Priority:** `P2`
 
@@ -54,24 +54,20 @@ name generator would make Quest Board more useful during actual play, not just
 between sessions.
 
 **Scope:**
-- Add a lightweight generator that can return several name options at once.
-- Support common categories such as people, locations, factions, settlements,
-  taverns, shops, and items.
-- Let the user provide optional context such as tone, culture, campaign,
-  game system, or a short prompt like "ancient ruined city" or "friendly dwarf blacksmith."
-- Make the results easy to reuse in existing workflows, especially lore,
-  session notes, and NPC creation.
-- Let the GM explicitly select a generated name during a session and treat that
-  choice as canonical session context for downstream recap and summary flows.
-- Prefer fast iteration over single-answer generation so the GM can pick from a list.
+- Extend the shipped v1 generator beyond the current session detail panel and
+  canonical-summary loop.
+- Add richer presets and prompts for settlements, taverns, shops, and similar
+  subtypes instead of only broad categories.
+- Reuse selected names directly in lore entry creation, NPC creation, and
+  other campaign data entry flows.
+- Use campaign/lore context to avoid collisions with existing names where practical.
+- Consider whether summary refresh should surface explicit success/warning state
+  when the canonical name is saved but the recap could not be regenerated.
 
 **Notes:**
-- This should optimise for live use at the table: quick, low-friction, and
-  good at giving multiple usable options instead of one "perfect" name.
-- If lore or campaign context is available, the generator should avoid obvious
-  collisions with existing names where practical.
-- Selected names should feed back into transcript/summary generation so the
-  recap uses the chosen canonical name instead of hallucinating or drifting.
+- v1 is now in place: the GM can generate multiple options in a session,
+  choose a canonical name, and feed that choice back into recap generation for
+  already-recorded sessions as well as future transcript summaries.
 
 ---
 
