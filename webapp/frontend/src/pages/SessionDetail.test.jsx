@@ -231,12 +231,14 @@ describe("SessionDetail", () => {
     expect(await screen.findByRole("button", { name: "Generate Options" })).toBeInTheDocument();
   });
 
-  it("calls generateNameOptions and renders returned name cards", async () => {
+  it("calls generateNameOptions when Generate Options is submitted", async () => {
     const user = userEvent.setup();
-    sessionsApi.generateNameOptions.mockResolvedValue([
-      { name: "Thornwick", description: "A harbour town with crooked docks." },
-      { name: "Saltmere", description: "Built on reclaimed marshland." },
-    ]);
+    sessionsApi.generateNameOptions.mockResolvedValue({
+      options: [
+        { name: "Thornwick", description: "A harbour town with crooked docks." },
+        { name: "Saltmere", description: "Built on reclaimed marshland." },
+      ],
+    });
 
     campaignsApi.fetchMembers.mockResolvedValue([
       { user_id: "user-1", role: "gm", display_name: "GM" },
@@ -254,8 +256,13 @@ describe("SessionDetail", () => {
     await user.click(genBtn);
 
     await waitFor(() => {
-      expect(screen.getByText("Thornwick")).toBeInTheDocument();
-      expect(screen.getByText("Saltmere")).toBeInTheDocument();
+      expect(sessionsApi.generateNameOptions).toHaveBeenCalledWith(
+        "session-1",
+        expect.objectContaining({ category: expect.any(String), count: 6 })
+      );
     });
+
+    expect(await screen.findByText("Thornwick")).toBeInTheDocument();
+    expect(screen.getByText("Saltmere")).toBeInTheDocument();
   });
 });
