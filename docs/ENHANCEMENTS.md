@@ -42,35 +42,6 @@ state-heavy pages, and auth-sensitive flows riskier than they need to be.
 
 ---
 
-### Name Generator Follow-Up
-
-**Priority:** `P2`
-
-**Why it matters:**
-Running a session often means inventing names for NPCs, places, taverns,
-factions, shops, items, or one-off background details with almost no warning.
-That kind of improvisation is exactly where many GMs lose momentum. A fast
-name generator would make Quest Board more useful during actual play, not just
-between sessions.
-
-**Scope:**
-- Extend the shipped v1 generator beyond the current session detail panel and
-  canonical-summary loop.
-- Add richer presets and prompts for settlements, taverns, shops, and similar
-  subtypes instead of only broad categories.
-- Reuse selected names directly in lore entry creation, NPC creation, and
-  other campaign data entry flows.
-- Use campaign/lore context to avoid collisions with existing names where practical.
-- Consider whether summary refresh should surface explicit success/warning state
-  when the canonical name is saved but the recap could not be regenerated.
-
-**Notes:**
-- v1 is now in place: the GM can generate multiple options in a session,
-  choose a canonical name, and feed that choice back into recap generation for
-  already-recorded sessions as well as future transcript summaries.
-
----
-
 ### FoundryVTT Character Sheet Integration
 
 **Priority:** `P2`
@@ -106,24 +77,6 @@ recording visibility and reduce unnecessary polling traffic.
 - Show `uncaptured_members`: voice-channel members who are present but have not
   produced audio yet.
 - Replace or augment polling with SSE for live dashboard updates.
-
----
-
-## Bug Fixes
-
----
-
-### Name Generator Returns 500
-
-**Priority:** `P1`
-
-**Why it matters:**
-The name generator returns an internal server error when used. It is currently broken for all users.
-
-**Scope:**
-- Investigate the name generation endpoint and its LLM call.
-- Fix the root cause (likely a prompt, response parsing, or config issue).
-- Add a clear error message to the frontend if the LLM is unavailable or misconfigured.
 
 ---
 
@@ -165,76 +118,78 @@ their own notes being pushed down.
 
 ## Wiki and Lore
 
-### Lore Pipeline Step 1: Async Generation Triggered by Summarisation
-
-**Priority:** `P1`
-
-**Why it matters:**
-Lore generation currently runs synchronously in the HTTP request, causing 504
-gateway timeouts on large sessions. The GM also has to manually trigger it after
-approving a summary. The target flow is:
-
-> recording → transcription → LLM summarisation → summary available for GM
-> review → lore pipeline starts automatically → lore proposals available for
-> GM review
-
-The GM can approve the summary while lore generation is in progress, or wait
-and review both at once.
-
-**Scope:**
-- Move lore generation into a Celery task, fired automatically when the backend
-  completes summarisation (the same point the recap email is sent).
-- `POST .../lore-proposals/generate` returns `202 Accepted` immediately.
-- Frontend polls `GET .../lore/proposals` and surfaces a "generating…" state
-  until proposals appear (or an error is stored on the task).
-- Remove the manual "Propose Lore Updates" button — or demote it to a
-  "Re-run" option once proposals already exist.
-- Store task errors on the session record so the GM sees a clear failure message
-  rather than a silent missing proposals list.
-
----
-
-### Lore Pipeline Step 2: Inline Editing of Proposals Before Approval
-
-**Priority:** `P1`
-
-**Why it matters:**
-Currently a GM can only approve or discard a bot proposal. If the LLM got
-something mostly right but slightly wrong, the only option is to approve and
-then immediately edit — two steps with no way to preview the result. Inline
-editing before approval makes the review flow much more usable.
-
-**Scope:**
-- Add an "Edit" mode to each proposal card in the wiki proposals queue.
-- Allow editing title, type, pronouns, and body in-place before approving.
-- Saving the edit should update the proposal record (not approve it), so the GM
-  can still discard after editing.
-- This applies to both new-entry and update proposals.
-
----
-
 ### Lore Pipeline Step 3: Multi-Pass LLM Extraction
 
 **Priority:** `P2`
 
 **Why it matters:**
-Passing the full session context plus all existing lore in one prompt is
-expensive, prone to hallucination, and hits token limits on local models.
-A multi-pass pipeline uses smaller, focused prompts and is more reliable.
+The current single-pass design asks the LLM to extract, deduplicate, and format
+proposals all at once against a potentially large context. This hits token limits
+on local models, produces lower-quality results, and loses all work if the
+request fails. A chunked multi-pass pipeline uses small focused prompts, scales
+to sessions of any length, and checkpoints intermediate results so a failure at
+any stage does not lose prior work.
 
-**Scope:**
-- **Pass 1 — Extract:** Given only the session summary/transcript, identify
-  candidate lore-worthy facts (names, places, events, items, relationships)
-  as raw extracts. No existing wiki context in this prompt.
-- **Pass 2 — Match:** For each extract, compare against existing lore entries
-  one category at a time to decide: new entry, update to existing, or already
-  covered. Sets `proposed_for_entry_id` where applicable.
-- **Pass 3 — Connect:** For new entries, look for relationships to existing
-  lore (e.g. NPC belongs to a known faction, location is in a known region).
-  Populates relationship metadata rather than body text.
-- Each pass is a separate Celery task chained together. Intermediate results
-  are stored so a failure in pass 2 or 3 does not lose pass 1 output.
-- The existing single-pass path can remain as a fallback for simple sessions.
+**Design (Option D — chunked extract + per-category match):**
+
+- **Phase 1 — Chunk:** Split the transcript (and/or summary) into overlapping
+  ~4000-token segments at natural sentence/paragraph boundaries. For short
+  sessions this produces 1–2 chunks; for long sessions it scales gracefully.
+  Chunking is a pure utility function, easy to test in isolation.
+
+- **Phase 2 — ChunkExtract (one Celery task per chunk, run in parallel):**
+  Each chunk is passed to the LLM with a lightweight extraction prompt. No
+  existing lore context — just "what lore-worthy facts are in this text?"
+  Returns raw candidate extracts (name, type, brief description) as JSON.
+  Results are stored to the DB before the next phase fires.
+
+- **Phase 3 — DeduplicateExtracts (one task):**
+  Merges all per-chunk extracts, collapses duplicates (same entity mentioned
+  in multiple chunks), and produces a clean candidate list. This pass also
+  catches the common case of an NPC mentioned in both the first and last hour
+  being extracted twice.
+
+- **Phase 4 — MatchByCategory (one task per lore type present in extracts):**
+  Each task receives only the candidates for one category and only the existing
+  lore entries of that type. Decides: new entry, update to existing (sets
+  `proposed_for_entry_id`), or already fully covered (skip). Keeps prompts
+  small regardless of total lore library size. Tasks run in parallel.
+
+- **Phase 5 — Consolidate (one task):**
+  Collects all match results, applies a final deduplication pass, writes
+  `LoreEntry` proposals to the database, and updates `lore_generation_status`
+  to `ready` (or `failed` with a stored error).
+
+**Celery structure:**
+```
+chunk_extract × N  ──┐
+chunk_extract × N  ──┤
+                     ▼
+              deduplicate_extracts
+                     │
+     ┌───────────────┼───────────────┐
+     ▼               ▼               ▼
+match_npc      match_settlement  match_artifact  …
+     └───────────────┼───────────────┘
+                     ▼
+              consolidate_proposals
+```
+Each task stores its output to the DB before the next fires. A power failure
+or crash at any stage only loses the current task; all prior work is preserved.
+
+**Fallback:**
+An admin toggle in Application Settings selects single-pass (current behaviour)
+or multi-pass (default). Single-pass remains available for lightweight use cases
+or debugging.
+
+**Intermediate status:**
+`lore_generation_status` on the session gains sub-states so the GM can see
+progress: `extracting` → `matching` → `ready` / `failed`.
+
+**Future expansion:**
+- Increase chunk size or parallelism independently without changing the pipeline shape.
+- Add a Connect phase (Phase 4b) for relationship metadata as part of the wiki redesign (Step 4).
+- Swap individual task prompts for fine-tuned models without touching the pipeline.
 
 ---
 
@@ -255,13 +210,18 @@ LLM pipeline.
 - Improve search: search-first layout with live filtering.
 - Add ability to change the entry type of an existing lore entry (needed now
   that we have 13 categories and some existing entries were auto-mapped).
-- Add relationship links between entries (NPC belongs to organization or business, location in
-  region, event involves characters). This is the data model the multi-pass
-  pipeline populates.
+- Add relationship links between entries (NPC belongs to organization or business,
+  location in region, event involves characters). This is the data model that
+  the Step 3 Connect phase (Phase 4b) will populate — design the schema here
+  before implementing that phase.
+- Add the Step 3 Connect phase (Phase 4b) once the relationship schema exists:
+  for newly proposed entries, look for relationships to existing lore and store
+  them as relationship metadata rather than embedding them in body text.
 - Player-editable entries with a GM approval queue — same proposal mechanism
   already used for bot proposals, different source.
 - Consider merging the NPC tracker into the wiki (see NPC Tracker ↔ Wiki Sync
-  below) as part of this redesign.
+  below) as part of this redesign - NPC tracker should still exist as a standalone item, but the NPCs in it should also exist in the wiki and be tracked there.
+- Consider tracking which sessions certain pieces of lore featured in.
 - Design conversation needed before implementation. The goal is to make
   campaign knowledge instantly accessible during live play.
 
@@ -447,6 +407,11 @@ The following are no longer tracked here because they are complete:
 - lore entry version history
 - attendance summary in session-completed notifications
 - prior Discord bot backlog items
+- lore pipeline step 1: async celery task, auto-triggered after summarisation, 202 endpoint, frontend status polling
+- lore pipeline step 2: inline proposal editing before approval
+- name generator v2: optional prompt, per-category descriptions with pronouns/layout/flavor, re-roll description, auto-create lore entry on selection
+- name generator bug fix: 500 error on generation resolved
+- expand lore categories from 6 to 13 (player_character, npc, settlement, country, geography, organization, deity, business, historical_event, artifact, creature, concept, document)
 
 See `docs/ROADMAP-COMPLETED.md` for the condensed completed roadmap archive and
 `CHANGELOG.md` for release detail.
