@@ -14,7 +14,7 @@
  * (because the member list requires the campaign_id from the session).
  */
 
-import { useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { fetchMembers } from "../api/campaigns.js";

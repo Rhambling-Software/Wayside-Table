@@ -7,7 +7,7 @@
  * so the page doesn't need to re-fetch from the server.
  */
 
-import { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
 import {

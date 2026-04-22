@@ -1,0 +1,149 @@
+import React from "react";
+import { render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import CampaignDetail from "./CampaignDetail.jsx";
+import * as campaignsApi from "../api/campaigns.js";
+
+const mockNavigate = vi.fn();
+let mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+
+vi.mock("react-router-dom", async () => {
+  const actual = await vi.importActual("react-router-dom");
+  return {
+    ...actual,
+    useNavigate: () => mockNavigate,
+    useParams: () => ({ id: "campaign-1" }),
+  };
+});
+
+vi.mock("../hooks/useAuth.jsx", () => ({
+  useAuth: () => ({ user: mockUser }),
+}));
+
+vi.mock("../components/NavBar.jsx", () => ({
+  default: () => <div data-testid="navbar" />,
+}));
+
+vi.mock("../components/DateTimePicker.jsx", () => ({
+  default: ({ value = "", onChange = () => {} }) => (
+    <input
+      aria-label="date-time-picker"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+    />
+  ),
+}));
+
+vi.mock("../api/users.js", () => ({
+  sendTestNotify: vi.fn(),
+}));
+
+vi.mock("../api/sessions.js", () => ({
+  completeSession: vi.fn(),
+  createSession: vi.fn(),
+  fetchMyNotes: vi.fn(),
+  fetchSessions: vi.fn(),
+  upsertMyNote: vi.fn(),
+}));
+
+vi.mock("../api/campaigns.js", () => ({
+  addMember: vi.fn(),
+  searchNonMembers: vi.fn(),
+  approveLoreEntry: vi.fn(),
+  archiveCampaign: vi.fn(),
+  createMilestone: vi.fn(),
+  createLoreEntry: vi.fn(),
+  createNpc: vi.fn(),
+  deleteCampaign: vi.fn(),
+  deleteLoreEntry: vi.fn(),
+  deleteMilestone: vi.fn(),
+  deleteNpc: vi.fn(),
+  exportCampaign: vi.fn(),
+  fetchCampaign: vi.fn(),
+  fetchCampaignNotes: vi.fn(),
+  fetchLoreEntries: vi.fn(),
+  fetchLoreProposals: vi.fn(),
+  fetchLoreVersions: vi.fn(),
+  fetchMembers: vi.fn(),
+  fetchMilestones: vi.fn(),
+  fetchNpcs: vi.fn(),
+  leaveCampaign: vi.fn(),
+  regenerateInviteCode: vi.fn(),
+  removeMember: vi.fn(),
+  restoreCampaign: vi.fn(),
+  updateCampaign: vi.fn(),
+  updateLoreEntry: vi.fn(),
+  updateMember: vi.fn(),
+  updateMilestone: vi.fn(),
+  updateNpc: vi.fn(),
+}));
+
+function buildCampaign(overrides = {}) {
+  return {
+    id: "campaign-1",
+    name: "Campaign One",
+    game_system: "PF2e",
+    description: null,
+    discord_webhook_url: null,
+    guild_id: null,
+    notification_channel_id: null,
+    invite_code: "ABC123",
+    timezone: null,
+    reminder_offsets_minutes: null,
+    vote_notification_mode: null,
+    vote_auto_close_hours: null,
+    recap_email_enabled: false,
+    analytics_share_token: null,
+    is_archived: false,
+    archived_at: null,
+    created_at: "2026-01-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
+async function renderPage(campaignOverrides = {}, members = []) {
+  campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
+  campaignsApi.fetchMembers.mockResolvedValue(members);
+  campaignsApi.fetchCampaignNotes.mockResolvedValue([]);
+  campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+  campaignsApi.fetchLoreProposals.mockResolvedValue([]);
+  campaignsApi.fetchLoreVersions.mockResolvedValue([]);
+  campaignsApi.fetchMilestones.mockResolvedValue([]);
+  campaignsApi.fetchNpcs.mockResolvedValue([]);
+
+  const { fetchSessions } = await import("../api/sessions.js");
+  fetchSessions.mockResolvedValue([]);
+
+  render(
+    <MemoryRouter>
+      <CampaignDetail />
+    </MemoryRouter>
+  );
+}
+
+describe("CampaignDetail", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows an archive action to GMs on active campaigns", async () => {
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    expect(await screen.findByRole("button", { name: "Archive" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore Campaign" })).not.toBeInTheDocument();
+  });
+
+  it("shows a restore action only for admins on archived campaigns", async () => {
+    mockUser = { id: "admin-1", is_admin: true, display_name: "Admin" };
+    await renderPage({ is_archived: true, archived_at: "2026-04-21T22:00:00Z" }, []);
+
+    expect(await screen.findByText("Archived campaign")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore Campaign" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+  });
+});
