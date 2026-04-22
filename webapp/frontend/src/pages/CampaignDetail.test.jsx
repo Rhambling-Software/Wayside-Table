@@ -146,4 +146,33 @@ describe("CampaignDetail", () => {
     expect(screen.getByRole("button", { name: "Restore Campaign" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
   });
+
+  // ── Player-vs-GM permission differences ───────────────────────────────────
+
+  it("hides the Archive button for players", async () => {
+    await renderPage({}, [{ user_id: "user-1", role: "player", display_name: "Player" }]);
+
+    await screen.findByText("Campaign One");
+    expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+  });
+
+  it("shows an empty-session message tailored to players", async () => {
+    const { fetchSessions } = await import("../api/sessions.js");
+    fetchSessions.mockResolvedValue([]);
+
+    await renderPage({}, [{ user_id: "user-1", role: "player", display_name: "Player" }]);
+
+    expect(await screen.findByText("No upcoming sessions.")).toBeInTheDocument();
+  });
+
+  it("shows a GM-tailored empty-session message for GMs", async () => {
+    const { fetchSessions } = await import("../api/sessions.js");
+    fetchSessions.mockResolvedValue([]);
+
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    expect(
+      await screen.findByText("No upcoming sessions. Create one above.")
+    ).toBeInTheDocument();
+  });
 });

@@ -265,4 +265,65 @@ describe("SessionDetail", () => {
     expect(await screen.findByText("Thornwick")).toBeInTheDocument();
     expect(screen.getByText("Saltmere")).toBeInTheDocument();
   });
+
+  // ── Player-vs-GM permission differences ───────────────────────────────────
+
+  it("hides Complete Session button for players", async () => {
+    mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "player-2", role: "player", display_name: "Player" },
+    ]);
+    sessionsApi.fetchSession.mockResolvedValue(buildSession("confirmed"));
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+
+    await act(async () => {
+      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Complete Session" })).not.toBeInTheDocument();
+  });
+
+  it("hides the lore generation button for players even when summary exists", async () => {
+    mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "player-2", role: "player", display_name: "Player" },
+    ]);
+    sessionsApi.fetchSession.mockResolvedValue(
+      buildSession("completed", { summary: "A big reveal." })
+    );
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+
+    await act(async () => {
+      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: /generate lore|re-run lore/i })).not.toBeInTheDocument();
+  });
+
+  it("hides the Name Generator section for players", async () => {
+    mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "player-2", role: "player", display_name: "Player" },
+    ]);
+    sessionsApi.fetchSession.mockResolvedValue(buildSession("confirmed"));
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+
+    await act(async () => {
+      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByText("Name Generator")).not.toBeInTheDocument();
+  });
 });
