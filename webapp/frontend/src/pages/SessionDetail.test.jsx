@@ -130,4 +130,10 @@ describe("SessionDetail", () => {
 
     expect(await screen.findByRole("button", { name: "Propose Lore Updates" })).toBeInTheDocument();
   });
+
+  it("shows the recording dashboard entry point for in-progress sessions", async () => {
+    await renderPage("in_progress");
+
+    expect(await screen.findByRole("link", { name: "Dashboard →" })).toBeInTheDocument();
+  });
 });

@@ -89,7 +89,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
 
   const status = session.audio_processing_status;
   const hasAudioData = status || session.summary || session.transcript;
-  const showForGm = isGm && (session.status === "confirmed" || session.status === "completed");
+  const showForGm = isGm && ["confirmed", "in_progress", "completed"].includes(session.status);
   if (!hasAudioData && !showForGm) return null;
 
   const statusMeta = AUDIO_STATUS_LABELS[status] ?? null;
