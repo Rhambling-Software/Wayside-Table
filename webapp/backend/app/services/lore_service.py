@@ -287,6 +287,7 @@ async def generate_session_lore_proposals(
         llm_cfg.endpoint_url,
         llm_cfg.api_key,
         llm_cfg.model,
+        max_tokens=4096,
     )
     payload = audio_service.extract_json_object(raw)
     items = payload.get("proposals")
