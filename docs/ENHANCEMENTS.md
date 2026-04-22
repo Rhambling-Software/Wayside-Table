@@ -111,21 +111,6 @@ recording visibility and reduce unnecessary polling traffic.
 
 ## Bug Fixes
 
-### "Propose Lore Updates" Returns JSON Parse Error
-
-**Priority:** `P1`
-
-**Why it matters:**
-The "Propose lore updates" button on the session summary page gives an "LLM did not return a JSON
-object" error. This makes the bot-proposed lore feature unusable.
-
-**Scope:**
-- Investigate the LLM prompt used for lore proposal extraction.
-- Add retry logic or a fallback when the LLM response is not valid JSON.
-- Consider wrapping the output in a stricter prompt (e.g. JSON mode if the model supports it, or
-  explicit instructions with an example schema).
-- Surface a clear error message to the GM rather than a generic 500.
-
 ---
 
 ### Name Generator Returns 500
@@ -180,6 +165,106 @@ their own notes being pushed down.
 
 ## Wiki and Lore
 
+### Lore Pipeline Step 1: Async Generation Triggered by Summarisation
+
+**Priority:** `P1`
+
+**Why it matters:**
+Lore generation currently runs synchronously in the HTTP request, causing 504
+gateway timeouts on large sessions. The GM also has to manually trigger it after
+approving a summary. The target flow is:
+
+> recording → transcription → LLM summarisation → summary available for GM
+> review → lore pipeline starts automatically → lore proposals available for
+> GM review
+
+The GM can approve the summary while lore generation is in progress, or wait
+and review both at once.
+
+**Scope:**
+- Move lore generation into a Celery task, fired automatically when the backend
+  completes summarisation (the same point the recap email is sent).
+- `POST .../lore-proposals/generate` returns `202 Accepted` immediately.
+- Frontend polls `GET .../lore/proposals` and surfaces a "generating…" state
+  until proposals appear (or an error is stored on the task).
+- Remove the manual "Propose Lore Updates" button — or demote it to a
+  "Re-run" option once proposals already exist.
+- Store task errors on the session record so the GM sees a clear failure message
+  rather than a silent missing proposals list.
+
+---
+
+### Lore Pipeline Step 2: Inline Editing of Proposals Before Approval
+
+**Priority:** `P1`
+
+**Why it matters:**
+Currently a GM can only approve or discard a bot proposal. If the LLM got
+something mostly right but slightly wrong, the only option is to approve and
+then immediately edit — two steps with no way to preview the result. Inline
+editing before approval makes the review flow much more usable.
+
+**Scope:**
+- Add an "Edit" mode to each proposal card in the wiki proposals queue.
+- Allow editing title, type, pronouns, and body in-place before approving.
+- Saving the edit should update the proposal record (not approve it), so the GM
+  can still discard after editing.
+- This applies to both new-entry and update proposals.
+
+---
+
+### Lore Pipeline Step 3: Multi-Pass LLM Extraction
+
+**Priority:** `P2`
+
+**Why it matters:**
+Passing the full session context plus all existing lore in one prompt is
+expensive, prone to hallucination, and hits token limits on local models.
+A multi-pass pipeline uses smaller, focused prompts and is more reliable.
+
+**Scope:**
+- **Pass 1 — Extract:** Given only the session summary/transcript, identify
+  candidate lore-worthy facts (names, places, events, items, relationships)
+  as raw extracts. No existing wiki context in this prompt.
+- **Pass 2 — Match:** For each extract, compare against existing lore entries
+  one category at a time to decide: new entry, update to existing, or already
+  covered. Sets `proposed_for_entry_id` where applicable.
+- **Pass 3 — Connect:** For new entries, look for relationships to existing
+  lore (e.g. NPC belongs to a known faction, location is in a known region).
+  Populates relationship metadata rather than body text.
+- Each pass is a separate Celery task chained together. Intermediate results
+  are stored so a failure in pass 2 or 3 does not lose pass 1 output.
+- The existing single-pass path can remain as a fallback for simple sessions.
+
+---
+
+### Lore Pipeline Step 4: Campaign Wiki Redesign
+
+**Priority:** `P3`
+
+**Why it matters:**
+The lore pipeline is only as useful as the wiki it feeds into. The current flat
+list does not scale and cannot represent the "campaign Wikipedia" vision: a
+living, cross-referenced knowledge base that is instantly useful during live
+play, directly editable by the GM and players, and continuously enriched by the
+LLM pipeline.
+
+**Scope:**
+- Move the wiki to a dedicated route (`/campaigns/:id/wiki`) with its own page.
+- Add sidebar or index navigation by entry type and tag.
+- Improve search: search-first layout with live filtering.
+- Add relationship links between entries (NPC belongs to faction, location in
+  region, event involves characters). This is the data model the multi-pass
+  pipeline populates.
+- Player-editable entries with a GM approval queue — same proposal mechanism
+  already used for bot proposals, different source.
+- Consider merging the NPC tracker into the wiki (see NPC Tracker ↔ Wiki Sync
+  below) as part of this redesign.
+- Design conversation needed before implementation. The goal is to make
+  campaign knowledge instantly accessible during live play.
+
+---
+
 ### NPC Tracker ↔ Wiki Sync
 
 **Priority:** `P2`
@@ -196,27 +281,6 @@ type "npc" in the wiki. GMs have to maintain both manually, which leads to dupli
 
 ---
 
-### Campaign Wiki Redesign
-
-**Priority:** `P3`
-
-**Why it matters:**
-The current wiki is a flat list in a tab on the campaign detail page. At scale, this is hard to
-navigate. The wiki should feel like a dedicated resource — more like a campaign-specific Wikipedia
-— with easy browsing, search, and cross-referencing.
-
-**Scope (to be explored):**
-- Move the wiki to a dedicated route (e.g. `/campaigns/:id/wiki`).
-- Add a sidebar or index navigation by entry type and tag.
-- Improve search: search-first layout with live filtering.
-- Explore relationship linking between entries (e.g. NPC belongs to faction, location in region).
-- Consider whether the NPC tracker merges here (see NPC tracker sync item above).
-
-**Notes:**
-- This is a significant UX rethink. Design conversation needed before implementation.
-- The goal is to make campaign knowledge instantly accessible during live play.
-
----
 
 ## Frontend
 
