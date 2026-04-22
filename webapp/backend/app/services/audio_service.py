@@ -943,8 +943,10 @@ def extract_json_object(text: str) -> dict:
         start = candidate.find("{")
         end = candidate.rfind("}")
         if start == -1 or end == -1 or end <= start:
+            log.warning("LLM response not parseable as JSON: %r", text[:500])
             raise ValueError("LLM did not return a JSON object") from None
         try:
             return json.loads(candidate[start : end + 1])
         except json.JSONDecodeError as exc:
+            log.warning("LLM response not parseable as JSON: %r", text[:500])
             raise ValueError(f"LLM returned invalid JSON: {exc}") from exc
