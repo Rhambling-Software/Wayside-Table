@@ -25,8 +25,9 @@ Neither the transcript nor the summary is ever written to logs.
 Only metadata (char counts, word count, session_id) appears in log lines.
 """
 
-import logging
 import json
+import logging
+import re
 from pathlib import Path
 
 import httpx
@@ -883,16 +884,20 @@ async def _structured_anthropic(
         "model": model or "claude-haiku-4-5-20251001",
         "max_tokens": max_tokens,
         "system": system_prompt,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": [
+            {"role": "user", "content": prompt},
+            {"role": "assistant", "content": "{"},
+        ],
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
     content = resp.json().get("content", [])
-    return "".join(
+    text = "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
+    return "{" + text
 
 
 async def _structured_openai(
@@ -927,6 +932,11 @@ async def _structured_openai(
 def extract_json_object(text: str) -> dict:
     """Extract and parse the first top-level JSON object from a model response."""
     candidate = text.strip()
+    # Strip markdown code fences (```json ... ``` or ``` ... ```)
+    fenced = re.sub(r"^```[a-zA-Z]*\s*", "", candidate)
+    fenced = re.sub(r"\s*```$", "", fenced).strip()
+    if fenced:
+        candidate = fenced
     try:
         return json.loads(candidate)
     except json.JSONDecodeError:

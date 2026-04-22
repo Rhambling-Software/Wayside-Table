@@ -722,11 +722,21 @@ export default function CampaignDetail() {
     try {
       const approved = await approveLoreEntry(id, proposal.id);
       setLoreProposals((prev) => prev.filter((p) => p.id !== proposal.id));
-      setLoreEntries((prev) =>
-        [...prev, approved].sort((a, b) =>
-          a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
-        )
-      );
+      if (proposal.proposed_for_entry_id) {
+        setLoreEntries((prev) =>
+          prev
+            .map((e) => (e.id === approved.id ? approved : e))
+            .sort((a, b) =>
+              a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
+            )
+        );
+      } else {
+        setLoreEntries((prev) =>
+          [...prev, approved].sort((a, b) =>
+            a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
+          )
+        );
+      }
     } catch (err) {
       setActionError(err.message);
     }
