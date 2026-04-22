@@ -19,37 +19,55 @@ import {
   approveLoreEntry,
 } from "../api/campaigns.js";
 
-const LORE_TYPES = ["location", "faction", "npc", "item", "event", "other"];
+const LORE_TYPES = [
+  "player_character", "npc", "settlement", "country", "geography",
+  "organization", "deity", "business", "historical_event", "artifact",
+  "creature", "concept", "document",
+];
 
 const TYPE_LABELS = {
-  location: "Location",
-  faction: "Faction",
-  npc: "NPC",
-  item: "Item",
-  event: "Event",
-  other: "Other",
+  player_character: "Player Character",
+  npc:              "NPC",
+  settlement:       "Settlement",
+  country:          "Country",
+  geography:        "Geography",
+  organization:     "Organization",
+  deity:            "Deity",
+  business:         "Business",
+  historical_event: "Historical Event",
+  artifact:         "Artifact",
+  creature:         "Creature",
+  concept:          "Concept",
+  document:         "Document",
 };
 
 const TYPE_COLOURS = {
-  location: "text-emerald-400 bg-emerald-950 border-emerald-800",
-  faction: "text-violet-400 bg-violet-950 border-violet-800",
-  npc: "text-sky-400 bg-sky-950 border-sky-800",
-  item: "text-amber-400 bg-amber-950 border-amber-800",
-  event: "text-rose-400 bg-rose-950 border-rose-800",
-  other: "text-gray-400 bg-gray-900 border-gray-700",
+  player_character: "text-cyan-400 bg-cyan-950 border-cyan-800",
+  npc:              "text-sky-400 bg-sky-950 border-sky-800",
+  settlement:       "text-emerald-400 bg-emerald-950 border-emerald-800",
+  country:          "text-teal-400 bg-teal-950 border-teal-800",
+  geography:        "text-green-400 bg-green-950 border-green-800",
+  organization:     "text-violet-400 bg-violet-950 border-violet-800",
+  deity:            "text-yellow-400 bg-yellow-950 border-yellow-800",
+  business:         "text-orange-400 bg-orange-950 border-orange-800",
+  historical_event: "text-rose-400 bg-rose-950 border-rose-800",
+  artifact:         "text-amber-400 bg-amber-950 border-amber-800",
+  creature:         "text-red-400 bg-red-950 border-red-800",
+  concept:          "text-gray-400 bg-gray-900 border-gray-700",
+  document:         "text-slate-400 bg-slate-900 border-slate-700",
 };
 
 function TypeBadge({ type }) {
   return (
     <span
-      className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[type] ?? TYPE_COLOURS.other}`}
+      className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[type] ?? TYPE_COLOURS.concept}`}
     >
       {TYPE_LABELS[type] ?? type}
     </span>
   );
 }
 
-const BLANK_FORM = { entry_type: "location", title: "", pronouns: "", body: "", linked_session_id: "" };
+const BLANK_FORM = { entry_type: "npc", title: "", pronouns: "", body: "", linked_session_id: "" };
 
 export default function CampaignLore() {
   const { id: campaignId } = useParams();

@@ -132,6 +132,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 25. `m3n4o5p6q7r8` — session reminders sent
 26. `n4o5p6q7r8s9` — NPC pronouns (additional fields)
 27. `o5p6q7r8s9t0` — lore generation status (lore_generation_status, lore_generation_error on sessions)
+28. `p6q7r8s9t0u1` — expand lore types from 6 to 13 categories (replaces loretype enum)
 
 ---
 

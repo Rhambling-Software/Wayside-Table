@@ -380,12 +380,12 @@ async def test_list_milestones_emits_each_reappearance(
 async def test_create_lore_entry(gm_client: AsyncClient, campaign: Campaign):
     resp = await gm_client.post(
         f"/api/campaigns/{campaign.id}/lore",
-        json={"entry_type": "location", "title": "The Tavern", "body": "A cozy inn."},
+        json={"entry_type": "settlement", "title": "The Tavern", "body": "A cozy inn."},
     )
     assert resp.status_code == 201
     data = resp.json()
     assert data["title"] == "The Tavern"
-    assert data["entry_type"] == "location"
+    assert data["entry_type"] == "settlement"
 
 
 async def test_create_lore_invalid_type(gm_client: AsyncClient, campaign: Campaign):
@@ -416,7 +416,7 @@ async def test_list_lore_entries(
 async def test_delete_lore_entry(gm_client: AsyncClient, campaign: Campaign):
     create = await gm_client.post(
         f"/api/campaigns/{campaign.id}/lore",
-        json={"entry_type": "item", "title": "Sword", "body": "A magic sword."},
+        json={"entry_type": "artifact", "title": "Sword", "body": "A magic sword."},
     )
     entry_id = create.json()["id"]
     resp = await gm_client.delete(f"/api/campaigns/{campaign.id}/lore/{entry_id}")

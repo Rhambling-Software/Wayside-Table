@@ -14,12 +14,19 @@ from app.database import Base
 class LoreType(str, enum.Enum):
     """Category of a lore entry."""
 
-    location = "location"
-    faction = "faction"
+    player_character = "player_character"
     npc = "npc"
-    item = "item"
-    event = "event"
-    other = "other"
+    settlement = "settlement"
+    country = "country"
+    geography = "geography"
+    organization = "organization"
+    deity = "deity"
+    business = "business"
+    historical_event = "historical_event"
+    artifact = "artifact"
+    creature = "creature"
+    concept = "concept"
+    document = "document"
 
 
 class LoreEntry(Base):

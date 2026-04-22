@@ -136,19 +136,25 @@ class LoreProposalGenerationResponse(BaseModel):
 
 class NameGenerationRequest(BaseModel):
     category: str = Field(min_length=1, max_length=50)
-    prompt: str = Field(min_length=1, max_length=500)
+    prompt: str | None = Field(default=None, max_length=500)
     count: int = Field(default=6, ge=3, le=10)
 
 
+class NameOption(BaseModel):
+    name: str
+    description: str = ""
+
+
 class NameGenerationResponse(BaseModel):
-    options: list[str]
+    options: list[NameOption]
 
 
 class CanonicalNameSelectRequest(BaseModel):
     category: str = Field(min_length=1, max_length=50)
-    prompt: str = Field(min_length=1, max_length=500)
+    prompt: str | None = Field(default=None, max_length=500)
     selected_name: str = Field(min_length=1, max_length=120)
-    options: list[str] = Field(default_factory=list, max_length=10)
+    selected_description: str = Field(default="", max_length=5000)
+    options: list[NameOption] = Field(default_factory=list)
 
 
 # ── Session notes ──────────────────────────────────────────────────────────────

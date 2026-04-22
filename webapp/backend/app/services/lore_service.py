@@ -278,8 +278,8 @@ async def generate_session_lore_proposals(
     )
     prompt_parts.append(
         "Return JSON only. Use existing IDs for updates when the session materially changes an "
-        "existing NPC, faction, item, location, or event. Use null for proposed_for_entry_id for "
-        "genuinely new lore. Do not emit duplicate proposals for unchanged lore."
+        "existing lore entry. Use null for proposed_for_entry_id for genuinely new lore. "
+        "Do not emit duplicate proposals for unchanged lore."
     )
 
     raw = await audio_service.generate_structured_text(
@@ -306,7 +306,7 @@ async def generate_session_lore_proposals(
         body = (item.get("body") or "").strip()
         if not title or not body:
             continue
-        entry_type = _validate_lore_type(str(item.get("entry_type") or "other"))
+        entry_type = _validate_lore_type(str(item.get("entry_type") or "concept"))
         target_id = _coerce_uuid(item.get("proposed_for_entry_id"))
         if target_id and target_id not in approved_by_id:
             target_id = None

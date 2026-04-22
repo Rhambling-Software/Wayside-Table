@@ -38,9 +38,11 @@ from app.schemas.session import (
     SessionResponse,
     SessionUpdate,
 )
+from app.models.lore_entry import LoreType
 from app.services import (
     attendance_service,
     audio_service,
+    lore_service,
     session_note_service,
     session_service,
     settings_service,
@@ -251,6 +253,21 @@ async def select_canonical_name(
         prompt=data.prompt,
         selected_name=data.selected_name,
         options=data.options,
+    )
+
+    # Auto-create a lore entry for the selected name.
+    try:
+        lore_type = LoreType(data.category.strip().lower())
+    except ValueError:
+        lore_type = LoreType.concept
+    await lore_service.create_lore_entry(
+        db,
+        campaign_id=session.campaign_id,
+        creator_id=session.created_by,
+        entry_type=lore_type,
+        title=data.selected_name,
+        body=data.selected_description or "",
+        linked_session_id=session.id,
     )
 
     if session.transcript:

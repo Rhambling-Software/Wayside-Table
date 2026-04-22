@@ -253,7 +253,9 @@ LLM pipeline.
 - Move the wiki to a dedicated route (`/campaigns/:id/wiki`) with its own page.
 - Add sidebar or index navigation by entry type and tag.
 - Improve search: search-first layout with live filtering.
-- Add relationship links between entries (NPC belongs to faction, location in
+- Add ability to change the entry type of an existing lore entry (needed now
+  that we have 13 categories and some existing entries were auto-mapped).
+- Add relationship links between entries (NPC belongs to organization or business, location in
   region, event involves characters). This is the data model the multi-pass
   pipeline populates.
 - Player-editable entries with a GM approval queue — same proposal mechanism

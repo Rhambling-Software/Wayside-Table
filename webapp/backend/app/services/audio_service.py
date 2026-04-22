@@ -56,20 +56,82 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
     "You are a campaign continuity editor for a tabletop RPG wiki. "
     "You review one session's summary/transcript alongside the current approved lore. "
     "Return only JSON shaped like "
-    "{\"proposals\":[{\"entry_type\":\"npc|location|faction|item|event|other\","
+    "{\"proposals\":[{\"entry_type\":\"<type>\","
     "\"title\":\"...\",\"body\":\"...\",\"proposed_for_entry_id\":\"uuid-or-null\"}]}. "
+    "Valid entry_type values: player_character, npc, settlement, country, geography, "
+    "organization, deity, business, historical_event, artifact, creature, concept, document. "
     "Use proposed_for_entry_id when the session materially updates an existing lore entry. "
     "Use null when a genuinely new lore entry should be created. "
     "Do not invent facts unsupported by the supplied session context. "
     "Prefer 0-6 high-signal proposals over speculative or low-value ones."
 )
 
+# Per-category description instructions for the name generator.
+_NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
+    "npc": (
+        "Include: pronouns (use a diverse mix — he/him, she/her, they/them, etc.), "
+        "occupation, and 2-3 sentences of basic physical characteristics and personality."
+    ),
+    "player_character": (
+        "Include: pronouns (use a diverse mix), class or role, and 2-3 sentences of "
+        "physical characteristics and a hint of backstory."
+    ),
+    "settlement": (
+        "Include: settlement size (village/town/city), a one-sentence description of its "
+        "character, a brief main-street layout (2-3 notable features), 2-3 types of shops "
+        "or services available, and 1-2 notable residents by name and role."
+    ),
+    "country": (
+        "Include: form of government, a one-sentence description of culture or reputation, "
+        "capital city name, and 1-2 notable features (geography, exports, conflicts)."
+    ),
+    "geography": (
+        "Include: type of feature (mountain, river, forest, etc.), a one-sentence evocative "
+        "description, and 1-2 notable facts (dangers, legends, resources)."
+    ),
+    "organization": (
+        "Include: type of organization (guild, government body, cult, noble house, etc.), "
+        "stated purpose or agenda, approximate size, and a notable leader or figurehead."
+    ),
+    "deity": (
+        "Include: domain(s) of worship, alignment or moral character, favoured symbol or "
+        "holy item, and how they are typically venerated."
+    ),
+    "business": (
+        "Include: type of business, owner's name and pronouns (use a diverse mix), whether "
+        "it is independent or part of a chain, and 2-3 sentences of descriptive flavor "
+        "(atmosphere, specialty, reputation)."
+    ),
+    "historical_event": (
+        "Include: approximate era or timeframe, what happened in 2-3 sentences, who was "
+        "involved, and what lasting impact it had on the world."
+    ),
+    "artifact": (
+        "Include: type of object, apparent origin or creator, any known magical or "
+        "historical properties, and current whereabouts if known."
+    ),
+    "creature": (
+        "Include: creature type, habitat, notable behaviours or abilities, and how local "
+        "people typically regard or interact with them."
+    ),
+    "concept": (
+        "Include: what this concept is (magic system, language, cultural practice, law, "
+        "etc.), how it works in 2-3 sentences, and who it affects."
+    ),
+    "document": (
+        "Include: type of document (letter, book, prophecy, inscription, etc.), apparent "
+        "author and intended audience, and a 2-3 sentence summary of its contents."
+    ),
+}
+
 _NAME_GENERATOR_SYSTEM_PROMPT = (
-    "You generate evocative tabletop RPG names. "
+    "You generate evocative tabletop RPG names with brief descriptions. "
     "Return only JSON shaped like "
-    "{\"options\":[\"Name One\",\"Name Two\",\"Name Three\"]}. "
+    "{\"options\":[{\"name\":\"Name One\",\"description\":\"...\"},...]}. "
     "Keep names distinct, pronounceable, and appropriate to the requested category and tone. "
-    "Do not include numbering, commentary, or duplicate options."
+    "Descriptions should be concise (2-4 sentences). "
+    "Do not include numbering, commentary, or duplicate names. "
+    "This is a queer-friendly setting: use diverse pronouns across characters."
 )
 
 
@@ -389,44 +451,64 @@ def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:
 async def generate_name_options(
     *,
     category: str,
-    prompt: str,
+    prompt: str | None,
     campaign_name: str,
     game_system: str | None,
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
     count: int = 6,
-) -> list[str]:
-    """Generate several candidate names for a session-scoped concept."""
+) -> list[dict]:
+    """Generate candidate names with descriptions for a session-scoped concept.
+
+    Returns a list of dicts with 'name' and 'description' keys.
+    If prompt is empty/None, the LLM generates random appropriate names.
+    """
+    category_key = category.strip().lower()
+    description_hint = _NAME_CATEGORY_DESCRIPTION_HINTS.get(
+        category_key,
+        "Include a 2-3 sentence flavour description appropriate to the category.",
+    )
     context = campaign_name + (f" ({game_system})" if game_system else "")
+    prompt_line = (
+        f"Describe what needs a name: {prompt.strip()}\n" if prompt and prompt.strip()
+        else "Generate random, evocative fantasy names appropriate for this category.\n"
+    )
     raw = await generate_structured_text(
         (
             f"Campaign: {context}\n"
-            f"Category: {category.strip().lower()}\n"
-            f"Describe what needs a name: {prompt.strip()}\n"
+            f"Category: {category_key}\n"
+            + prompt_line
+            + f"Description guidance: {description_hint}\n"
             f"Return {count} distinct options."
         ),
         endpoint_url,
         api_key,
         model,
         system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
-        max_tokens=512,
+        max_tokens=1024,
     )
     payload = extract_json_object(raw)
-    options = payload.get("options")
-    if not isinstance(options, list):
+    raw_options = payload.get("options")
+    if not isinstance(raw_options, list):
         raise RuntimeError("LLM did not return a valid options list.")
 
-    unique_options: list[str] = []
+    unique_options: list[dict] = []
     seen: set[str] = set()
-    for value in options:
-        if not isinstance(value, str):
+    for value in raw_options:
+        # Accept both legacy plain strings and new {name, description} dicts.
+        if isinstance(value, str):
+            name = value.strip()
+            description = ""
+        elif isinstance(value, dict):
+            name = (value.get("name") or "").strip()
+            description = (value.get("description") or "").strip()
+        else:
             continue
-        option = value.strip()
-        key = option.lower()
-        if not option or key in seen:
+        key = name.lower()
+        if not name or key in seen:
             continue
-        unique_options.append(option)
+        unique_options.append({"name": name, "description": description})
         seen.add(key)
         if len(unique_options) >= count:
             break

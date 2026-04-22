@@ -369,22 +369,29 @@ def upsert_canonical_name(
     session: Session,
     *,
     category: str,
-    prompt: str,
+    prompt: str | None,
     selected_name: str,
-    options: list[str] | None = None,
+    options: list | None = None,
 ) -> list[dict]:
     """Insert or replace a canonical name entry for a session."""
     normalized_category = category.strip().lower()
-    normalized_prompt = prompt.strip()
+    normalized_prompt = (prompt or "").strip()
     normalized_name = selected_name.strip()
-    trimmed_options = [opt.strip() for opt in (options or []) if opt and opt.strip()]
+    serialized_options: list = []
+    for opt in (options or []):
+        if hasattr(opt, "model_dump"):
+            serialized_options.append(opt.model_dump())
+        elif isinstance(opt, dict):
+            serialized_options.append(opt)
+        elif isinstance(opt, str) and opt.strip():
+            serialized_options.append({"name": opt.strip(), "description": ""})
     updated_at = datetime.now(timezone.utc).isoformat()
 
     entry = {
         "category": normalized_category,
         "prompt": normalized_prompt,
         "selected_name": normalized_name,
-        "options": trimmed_options,
+        "options": serialized_options,
         "updated_at": updated_at,
     }
 
