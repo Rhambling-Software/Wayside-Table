@@ -30,65 +30,15 @@ frontend still relies mostly on manual verification. That makes UI refactors,
 state-heavy pages, and auth-sensitive flows riskier than they need to be.
 
 **Scope:**
-- Add a frontend test stack using Vitest and React Testing Library.
-- Cover the highest-value pages first: login/auth guard behavior, dashboard,
-  campaign detail, session detail, profile, and admin.
+- Expand the frontend test stack that now uses Vitest and React Testing Library.
+- Extend coverage beyond the first shipped page tests for dashboard, campaign
+  detail, and session detail into login/auth guard behavior, profile, and admin.
 - Add focused tests around API error states, loading states, and permission-based UI.
 - Wire the frontend tests into the normal local and CI workflows.
 
 **Notes:**
 - This should stay pragmatic: prioritize confidence around core journeys rather
   than chasing exhaustive component-level coverage.
-
----
-
-### Session Completion Flow Reliability
-
-**Priority:** `P1`
-
-**Why it matters:**
-Completing a session is one of the most important GM actions in the whole app.
-If that flow breaks, it blocks milestone generation, attendance follow-up,
-campaign history accuracy, and any end-of-session workflows that depend on a
-session reaching the completed state.
-
-**Scope:**
-- Verify the frontend still exposes a clear, working control to mark eligible
-  sessions as completed.
-- Confirm the backend completion endpoint and any required preconditions still
-  line up with the UI state.
-- Make failure states visible to the GM instead of silently failing or hiding
-  the action.
-- Add targeted regression coverage around the session completion flow.
-
-**Notes:**
-- This was reported during the latest dev-server frontend walkthrough.
-
----
-
-### Campaign Archive and Restore UX
-
-**Priority:** `P1`
-
-**Why it matters:**
-Campaign archive mode exists in the roadmap, but the current frontend did not
-make the archive action obvious during testing. If GMs cannot find or use the
-archive flow confidently, the feature is effectively missing even if parts of
-the backend support already exist.
-
-**Scope:**
-- Add a clear archive entry point in the campaign UI for authorized users.
-- Add an obvious restore path for admins so accidental archive actions are easy
-  to undo.
-- Label archived campaigns clearly and make their lifecycle understandable from
-  the UI alone.
-- Add frontend coverage or at least manual verification notes for archive and
-  restore flows.
-
-**Notes:**
-- This item captures the gap found during the latest dev-server walkthrough.
-- If archive mode is only partially implemented today, finish the missing UI
-  rather than treating it as a hidden admin-only capability.
 
 ---
 
@@ -111,30 +61,6 @@ before they become canonical.
 - Transcript and summary pipeline
 - Campaign wiki
 - Lore entry version history
-
----
-
-### Campaign Archive Mode
-
-**Priority:** `P2`
-
-**Why it matters:**
-Completed campaigns should be easy to get out of the day-to-day dashboard
-without losing their history. At the same time, accidental archiving should be
-recoverable so a GM does not effectively hide a live campaign by mistake.
-
-**Scope:**
-- Add an archived state for campaigns that removes them from the default active
-  views without deleting any underlying data.
-- Preserve access to notes, lore, exports, analytics, transcripts, and member history.
-- Let GMs archive their own campaigns.
-- Let admins restore archived campaigns in case of mistakes or disputes.
-- Provide clear UI labeling so archived campaigns are distinguishable from active ones.
-
-**Notes:**
-- Prefer a soft-state flag over any destructive archive workflow.
-- Decide explicitly whether archived campaigns remain read-only for normal
-  members or still allow limited viewing and export actions.
 
 ---
 
@@ -313,6 +239,9 @@ The following are no longer tracked here because they are complete:
 
 - lore full-text search
 - campaign export
+- campaign archive mode and archive / restore UX
+- session completion flow reliability
+- initial frontend page test coverage via Vitest and React Testing Library
 - recording dashboard base implementation
 - `/ask` campaign lore context
 - lore entry version history

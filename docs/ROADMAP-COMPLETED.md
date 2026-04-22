@@ -18,7 +18,10 @@ It is intentionally selective.
 - Vote, direct, and tentative scheduling modes
 - Voting grid, score calculation, best-slot highlighting, and vote auto-close
 - Configurable reminders and automatic session completion
+- Session detail completion controls with backend-aligned eligibility handling
 - Calendar exports and next-session countdowns
+- Campaign archive mode with GM archive, admin restore, archived dashboard
+  separation, and clear archived-state labeling
 
 ### Notifications and Bot Foundations
 
@@ -46,6 +49,12 @@ It is intentionally selective.
 - Scheduled database backups and backup log UI
 - Security hardening for verified Discord links, backup path scoping, audio path
   validation, reduced bot secret exposure, and proxy-aware rate limiting
+
+### Frontend Quality and Regression Coverage
+
+- Vitest + React Testing Library frontend test stack
+- Initial page regression coverage for dashboard, campaign detail, and session
+  detail flows
 
 ---
 
