@@ -42,6 +42,39 @@ state-heavy pages, and auth-sensitive flows riskier than they need to be.
 
 ---
 
+### On-the-Fly Name Generator
+
+**Priority:** `P2`
+
+**Why it matters:**
+Running a session often means inventing names for NPCs, places, taverns,
+factions, shops, items, or one-off background details with almost no warning.
+That kind of improvisation is exactly where many GMs lose momentum. A fast
+name generator would make Quest Board more useful during actual play, not just
+between sessions.
+
+**Scope:**
+- Add a lightweight generator that can return several name options at once.
+- Support common categories such as people, locations, factions, settlements,
+  taverns, shops, and items.
+- Let the user provide optional context such as tone, culture, campaign,
+  game system, or a short prompt like "ancient ruined city" or "friendly dwarf blacksmith."
+- Make the results easy to reuse in existing workflows, especially lore,
+  session notes, and NPC creation.
+- Let the GM explicitly select a generated name during a session and treat that
+  choice as canonical session context for downstream recap and summary flows.
+- Prefer fast iteration over single-answer generation so the GM can pick from a list.
+
+**Notes:**
+- This should optimise for live use at the table: quick, low-friction, and
+  good at giving multiple usable options instead of one "perfect" name.
+- If lore or campaign context is available, the generator should avoid obvious
+  collisions with existing names where practical.
+- Selected names should feed back into transcript/summary generation so the
+  recap uses the chosen canonical name instead of hallucinating or drifting.
+
+---
+
 ### FoundryVTT Character Sheet Integration
 
 **Priority:** `P2`
