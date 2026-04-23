@@ -173,9 +173,6 @@ class MilestoneResponse(BaseModel):
     created_at: datetime
     milestone_date: datetime | None
     icon: str | None = None
-    generated: bool = False
-    source_npc_id: uuid.UUID | None = None
-
     model_config = {"from_attributes": True}
 
 

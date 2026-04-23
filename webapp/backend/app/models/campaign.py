@@ -75,9 +75,6 @@ class Campaign(Base):
     lore_entries: Mapped[list["LoreEntry"]] = relationship(  # noqa: F821
         back_populates="campaign", cascade="all, delete-orphan"
     )
-    npcs: Mapped[list["NPC"]] = relationship(  # noqa: F821
-        back_populates="campaign", cascade="all, delete-orphan"
-    )
 
 
 class CampaignMember(Base):
