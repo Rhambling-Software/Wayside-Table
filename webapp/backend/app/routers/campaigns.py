@@ -37,7 +37,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
-from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, session_note_service, session_service
+from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, relationship_service, session_note_service, session_service
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -104,6 +104,43 @@ class LoreEntryResponse(BaseModel):
     updated_at: datetime
     proposed_by_bot: bool = False
     bot_proposed_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+# ── Relationship schemas (inline) ─────────────────────────────────────────────
+
+class LoreRelationshipCreate(BaseModel):
+    from_entry_id: uuid.UUID
+    to_entry_id: uuid.UUID
+    relation_label: str = Field(max_length=200)
+    inverse_label: str | None = Field(default=None, max_length=200)
+
+    @field_validator("relation_label")
+    @classmethod
+    def validate_relation_label(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("relation_label must not be blank")
+        return v
+
+
+class LoreRelationshipUpdate(BaseModel):
+    relation_label: str | None = Field(default=None, max_length=200)
+    inverse_label: str | None = Field(default=None, max_length=200)
+
+
+class LoreRelationshipResponse(BaseModel):
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    from_entry_id: uuid.UUID
+    to_entry_id: uuid.UUID
+    relation_label: str
+    inverse_label: str | None = None
+    proposed_by_bot: bool = False
+    bot_proposed_at: datetime | None = None
+    created_by: uuid.UUID | None = None
+    created_at: datetime
 
     model_config = {"from_attributes": True}
 
@@ -696,6 +733,112 @@ async def create_lore_entry(
         entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
     return _lore_response(entry, is_gm=True)
 
+
+# ── Lore relationships (literal paths — must precede /{entry_id}) ──────────────
+
+@router.get("/{campaign_id}/lore/relationships", response_model=list[LoreRelationshipResponse])
+async def list_lore_relationships(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID | None = Query(default=None),
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[LoreRelationshipResponse]:
+    """Return approved relationships for a campaign, optionally filtered to a single entry."""
+    return await relationship_service.list_relationships(db, campaign_id, entry_id=entry_id)
+
+
+@router.get("/{campaign_id}/lore/relationships/proposals", response_model=list[LoreRelationshipResponse])
+async def list_relationship_proposals(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[LoreRelationshipResponse]:
+    """Return pending bot-proposed relationships (GM only)."""
+    return await relationship_service.list_bot_proposals(db, campaign_id)
+
+
+@router.post(
+    "/{campaign_id}/lore/relationships",
+    response_model=LoreRelationshipResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_lore_relationship(
+    campaign_id: uuid.UUID,
+    data: LoreRelationshipCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreRelationshipResponse:
+    """Create a directed relationship between two lore entries (GM only)."""
+    from_entry = await lore_service.get_lore_entry(db, data.from_entry_id, campaign_id)
+    to_entry = await lore_service.get_lore_entry(db, data.to_entry_id, campaign_id)
+    if from_entry is None or to_entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or both lore entries not found in this campaign")
+    if data.from_entry_id == data.to_entry_id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A lore entry cannot have a relationship with itself")
+    return await relationship_service.create_relationship(
+        db,
+        campaign_id=campaign_id,
+        from_entry_id=data.from_entry_id,
+        to_entry_id=data.to_entry_id,
+        relation_label=data.relation_label,
+        inverse_label=data.inverse_label,
+        creator_id=current_user.id,
+    )
+
+
+@router.patch("/{campaign_id}/lore/relationships/{relationship_id}", response_model=LoreRelationshipResponse)
+async def update_lore_relationship(
+    campaign_id: uuid.UUID,
+    relationship_id: uuid.UUID,
+    data: LoreRelationshipUpdate,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreRelationshipResponse:
+    """Update a relationship's labels (GM only)."""
+    rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
+    if rel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+    updates = data.model_dump(exclude_unset=True)
+    if not updates:
+        return rel
+    if "relation_label" in updates:
+        updates["relation_label"] = updates["relation_label"].strip()
+    if "inverse_label" in updates and updates["inverse_label"]:
+        updates["inverse_label"] = updates["inverse_label"].strip() or None
+    return await relationship_service.update_relationship(db, rel, updates)
+
+
+@router.delete("/{campaign_id}/lore/relationships/{relationship_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_lore_relationship(
+    campaign_id: uuid.UUID,
+    relationship_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a relationship (GM only)."""
+    rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
+    if rel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+    await relationship_service.delete_relationship(db, rel)
+
+
+@router.post("/{campaign_id}/lore/relationships/{relationship_id}/approve", response_model=LoreRelationshipResponse)
+async def approve_relationship_proposal(
+    campaign_id: uuid.UUID,
+    relationship_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreRelationshipResponse:
+    """Approve a bot-proposed relationship (GM only)."""
+    rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
+    if rel is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+    if not rel.proposed_by_bot:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This relationship is not a proposal")
+    return await relationship_service.approve_relationship_proposal(db, rel)
+
+
+# ── Lore entry proposals and parameterised routes ──────────────────────────────
 
 @router.get("/{campaign_id}/lore/proposals", response_model=list[LoreEntryResponse])
 async def list_lore_proposals(

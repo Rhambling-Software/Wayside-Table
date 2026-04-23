@@ -3,6 +3,7 @@
  * Two-column layout: sidebar navigation by type, main content area.
  * GMs see gm_notes (private, locked-icon section). Players see only body.
  * NPC view (?type=npc) renders a compact card grid with appearance counts.
+ * Relationships: inline per-entry directed links with optional inverse labels.
  */
 
 import { useEffect, useState, useCallback } from "react";
@@ -20,6 +21,12 @@ import {
   deleteLoreEntry,
   approveLoreEntry,
   regenerateLoreSummary,
+  fetchRelationships,
+  fetchRelationshipProposals,
+  createRelationship,
+  updateRelationship,
+  deleteRelationship,
+  approveRelationship,
 } from "../api/campaigns.js";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
@@ -65,6 +72,8 @@ const TYPE_COLOURS = {
 const BLANK_FORM = {
   entry_type: "npc", title: "", pronouns: "", body: "", gm_notes: "", linked_session_id: "",
 };
+
+const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
@@ -162,6 +171,28 @@ function EntryForm({ form, setForm, onSubmit, onCancel, error, submitting, submi
   );
 }
 
+// ── Relationship chip ──────────────────────────────────────────────────────────
+
+function RelChip({ label, targetTitle, targetType, isGm, onDelete }) {
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-2.5 py-1 text-xs">
+      <span className="text-gray-500">{label}:</span>
+      <span className={`font-medium ${TYPE_COLOURS[targetType]?.split(" ")[0] ?? "text-gray-300"}`}>
+        {targetTitle}
+      </span>
+      {isGm && (
+        <button
+          onClick={onDelete}
+          className="ml-0.5 text-gray-600 hover:text-red-400 transition leading-none"
+          title="Remove relationship"
+        >
+          ×
+        </button>
+      )}
+    </span>
+  );
+}
+
 // ── NPC tracker card view ──────────────────────────────────────────────────────
 
 function NpcCard({ entry, isGm, onEdit, onDelete, onExpand, expanded }) {
@@ -224,6 +255,14 @@ export default function CampaignWiki() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  // Relationships
+  const [relationships, setRelationships] = useState([]);
+  const [relProposals, setRelProposals] = useState([]);
+  const [addingRelForId, setAddingRelForId] = useState(null);
+  const [relForm, setRelForm] = useState(BLANK_REL_FORM);
+  const [relFormError, setRelFormError] = useState(null);
+  const [submittingRel, setSubmittingRel] = useState(null);
+
   const [searchTerm, setSearchTerm] = useState("");
 
   // create
@@ -257,11 +296,13 @@ export default function CampaignWiki() {
       fetchCampaign(campaignId),
       fetchLoreEntries(campaignId),
       fetchMembers(campaignId),
+      fetchRelationships(campaignId),
     ])
-      .then(([c, e, m]) => {
+      .then(([c, e, m, r]) => {
         setCampaign(c);
         setEntries(e);
         setMembers(m);
+        setRelationships(r);
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -272,7 +313,11 @@ export default function CampaignWiki() {
   useEffect(() => {
     if (!isGm) return;
     fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
+    fetchRelationshipProposals(campaignId).then(setRelProposals).catch(() => {});
   }, [campaignId, isGm]);
+
+  // Build entry lookup for relationship display
+  const entryById = Object.fromEntries(entries.map((e) => [e.id, e]));
 
   const searchLower = searchTerm.toLowerCase();
   const filtered = entries.filter(
@@ -303,7 +348,79 @@ export default function CampaignWiki() {
     );
   }
 
-  // ── Handlers ────────────────────────────────────────────────────────────────
+  // ── Relationship helpers ─────────────────────────────────────────────────────
+
+  function relationsForEntry(entryId) {
+    const outgoing = relationships
+      .filter((r) => r.from_entry_id === entryId)
+      .map((r) => ({
+        rel: r,
+        label: r.relation_label,
+        targetId: r.to_entry_id,
+        direction: "out",
+      }));
+    const incoming = relationships
+      .filter((r) => r.to_entry_id === entryId)
+      .map((r) => ({
+        rel: r,
+        label: r.inverse_label || `← ${r.relation_label}`,
+        targetId: r.from_entry_id,
+        direction: "in",
+      }));
+    return [...outgoing, ...incoming];
+  }
+
+  async function handleAddRelationship(e) {
+    e.preventDefault();
+    setRelFormError(null);
+    setSubmittingRel(addingRelForId);
+    try {
+      const created = await createRelationship(campaignId, {
+        from_entry_id: addingRelForId,
+        to_entry_id: relForm.to_entry_id,
+        relation_label: relForm.relation_label.trim(),
+        inverse_label: relForm.inverse_label.trim() || null,
+      });
+      setRelationships((prev) => [...prev, created]);
+      setAddingRelForId(null);
+      setRelForm(BLANK_REL_FORM);
+    } catch (err) {
+      setRelFormError(err.message);
+    } finally {
+      setSubmittingRel(null);
+    }
+  }
+
+  async function handleDeleteRelationship(relId) {
+    try {
+      await deleteRelationship(campaignId, relId);
+      setRelationships((prev) => prev.filter((r) => r.id !== relId));
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleApproveRelProposal(rel) {
+    try {
+      const approved = await approveRelationship(campaignId, rel.id);
+      setRelProposals((prev) => prev.filter((r) => r.id !== rel.id));
+      setRelationships((prev) => [...prev, approved]);
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  async function handleDiscardRelProposal(relId) {
+    if (!confirm("Discard this relationship proposal?")) return;
+    try {
+      await deleteRelationship(campaignId, relId);
+      setRelProposals((prev) => prev.filter((r) => r.id !== relId));
+    } catch (err) {
+      alert(err.message);
+    }
+  }
+
+  // ── Entry handlers ────────────────────────────────────────────────────────────
 
   async function handleCreate(e) {
     e.preventDefault();
@@ -372,6 +489,7 @@ export default function CampaignWiki() {
     try {
       await deleteLoreEntry(campaignId, id);
       setEntries((prev) => prev.filter((e) => e.id !== id));
+      setRelationships((prev) => prev.filter((r) => r.from_entry_id !== id && r.to_entry_id !== id));
       if (editingId === id) setEditingId(null);
     } catch (err) {
       alert(err.message);
@@ -498,6 +616,7 @@ export default function CampaignWiki() {
   }
 
   const isNpcView = activeType === "npc";
+  const totalProposals = proposals.length + relProposals.length;
 
   // ── Render ──────────────────────────────────────────────────────────────────
 
@@ -556,10 +675,10 @@ export default function CampaignWiki() {
               colour={TYPE_COLOURS[t]}
             />
           ))}
-          {isGm && proposals.length > 0 && (
+          {isGm && totalProposals > 0 && (
             <div className="mt-4 px-2">
               <span className="inline-flex items-center gap-1 text-xs text-amber-400">
-                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-white font-medium">{proposals.length}</span>
+                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-white font-medium">{totalProposals}</span>
                 pending proposals
               </span>
             </div>
@@ -615,11 +734,11 @@ export default function CampaignWiki() {
             </div>
           )}
 
-          {/* Bot proposals (GM only) */}
+          {/* Bot entry proposals (GM only) */}
           {isGm && proposals.length > 0 && (
             <div className="rounded-xl border border-amber-700 bg-amber-950/30 p-5">
               <h2 className="font-semibold mb-1 text-amber-300">
-                Bot Proposals
+                Entry Proposals
                 <span className="ml-2 rounded-full bg-amber-600 px-2 py-0.5 text-xs text-white">
                   {proposals.length}
                 </span>
@@ -667,6 +786,41 @@ export default function CampaignWiki() {
             </div>
           )}
 
+          {/* Relationship proposals (GM only) */}
+          {isGm && relProposals.length > 0 && (
+            <div className="rounded-xl border border-violet-700 bg-violet-950/20 p-5">
+              <h2 className="font-semibold mb-1 text-violet-300">
+                Relationship Proposals
+                <span className="ml-2 rounded-full bg-violet-600 px-2 py-0.5 text-xs text-white">
+                  {relProposals.length}
+                </span>
+              </h2>
+              <p className="text-xs text-violet-400 mb-4">
+                AI-suggested connections between wiki entries. Approve to add, or discard.
+              </p>
+              <div className="space-y-2">
+                {relProposals.map((r) => {
+                  const fromEntry = entryById[r.from_entry_id];
+                  const toEntry = entryById[r.to_entry_id];
+                  return (
+                    <div key={r.id} className="rounded-lg border border-violet-800 bg-gray-900 px-4 py-3 flex items-center gap-3 flex-wrap">
+                      <span className="font-medium text-sm text-gray-200">{fromEntry?.title ?? r.from_entry_id}</span>
+                      <span className="rounded-full border border-violet-700 bg-violet-950 px-2 py-0.5 text-xs text-violet-300">{r.relation_label}</span>
+                      <span className="font-medium text-sm text-gray-200">{toEntry?.title ?? r.to_entry_id}</span>
+                      {r.inverse_label && (
+                        <span className="text-xs text-gray-500">(reverse: {r.inverse_label})</span>
+                      )}
+                      <div className="ml-auto flex gap-2 shrink-0">
+                        <button onClick={() => handleApproveRelProposal(r)} className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-xs font-medium transition">Approve</button>
+                        <button onClick={() => handleDiscardRelProposal(r.id)} className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-2.5 py-1 text-xs font-medium transition">Discard</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* NPC tracker view */}
           {isNpcView && filtered.length > 0 ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -710,108 +864,199 @@ export default function CampaignWiki() {
           ) : (
             /* Standard entry list */
             <div className="space-y-3">
-              {filtered.map((entry) => (
-                <div
-                  key={entry.id}
-                  className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden"
-                >
-                  {editingId === entry.id ? (
-                    <div className="p-5">
-                      <EntryForm
-                        form={editForm}
-                        setForm={setEditForm}
-                        onSubmit={handleSave}
-                        onCancel={() => setEditingId(null)}
-                        error={editError}
-                        submitting={saving}
-                        submitLabel="Save"
-                        showGmNotes={isGm}
-                      />
-                    </div>
-                  ) : (
-                    <>
-                      <button
-                        onClick={() => toggleExpand(entry.id)}
-                        className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-gray-200/40 dark:hover:bg-gray-800/40 transition"
-                      >
-                        <TypeBadge type={entry.entry_type} />
-                        <span className="flex-1 font-medium">{entry.title}</span>
-                        {(entry.entry_type === "npc" || entry.entry_type === "player_character") && entry.pronouns && (
-                          <span className="text-xs text-gray-500 font-normal">({entry.pronouns})</span>
-                        )}
-                        {entry.session_appearance_ids?.length > 0 && (
-                          <span className="text-xs text-gray-600 font-normal">
-                            {entry.session_appearance_ids.length} session{entry.session_appearance_ids.length !== 1 ? "s" : ""}
+              {filtered.map((entry) => {
+                const entryRels = relationsForEntry(entry.id);
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden"
+                  >
+                    {editingId === entry.id ? (
+                      <div className="p-5">
+                        <EntryForm
+                          form={editForm}
+                          setForm={setEditForm}
+                          onSubmit={handleSave}
+                          onCancel={() => setEditingId(null)}
+                          error={editError}
+                          submitting={saving}
+                          submitLabel="Save"
+                          showGmNotes={isGm}
+                        />
+                      </div>
+                    ) : (
+                      <>
+                        <button
+                          onClick={() => toggleExpand(entry.id)}
+                          className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-gray-200/40 dark:hover:bg-gray-800/40 transition"
+                        >
+                          <TypeBadge type={entry.entry_type} />
+                          <span className="flex-1 font-medium">{entry.title}</span>
+                          {(entry.entry_type === "npc" || entry.entry_type === "player_character") && entry.pronouns && (
+                            <span className="text-xs text-gray-500 font-normal">({entry.pronouns})</span>
+                          )}
+                          {entry.session_appearance_ids?.length > 0 && (
+                            <span className="text-xs text-gray-600 font-normal">
+                              {entry.session_appearance_ids.length} session{entry.session_appearance_ids.length !== 1 ? "s" : ""}
+                            </span>
+                          )}
+                          {entryRels.length > 0 && (
+                            <span className="text-xs text-violet-500 font-normal">
+                              {entryRels.length} link{entryRels.length !== 1 ? "s" : ""}
+                            </span>
+                          )}
+                          <span className="text-gray-500 dark:text-gray-600 text-sm">
+                            {expandedIds.has(entry.id) ? "▲" : "▼"}
                           </span>
-                        )}
-                        <span className="text-gray-500 dark:text-gray-600 text-sm">
-                          {expandedIds.has(entry.id) ? "▲" : "▼"}
-                        </span>
-                      </button>
+                        </button>
 
-                      {expandedIds.has(entry.id) && (
-                        <div className="border-t border-gray-200 dark:border-gray-800 px-5 pb-5 pt-4 space-y-4">
-                          {/* Summary (if available) */}
-                          {entry.summary && (
-                            <p className="text-sm text-gray-500 dark:text-gray-400 italic">{entry.summary}</p>
-                          )}
+                        {expandedIds.has(entry.id) && (
+                          <div className="border-t border-gray-200 dark:border-gray-800 px-5 pb-5 pt-4 space-y-4">
+                            {/* Summary (if available) */}
+                            {entry.summary && (
+                              <p className="text-sm text-gray-500 dark:text-gray-400 italic">{entry.summary}</p>
+                            )}
 
-                          {/* Public body */}
-                          <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
+                            {/* Public body */}
+                            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
 
-                          {/* GM notes (private) */}
-                          {isGm && entry.gm_notes && (
-                            <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3">
-                              <p className="text-xs font-medium text-red-400 mb-1">🔒 GM notes</p>
-                              <p className="text-sm text-gray-300 whitespace-pre-wrap">{entry.gm_notes}</p>
-                            </div>
-                          )}
-
-                          {/* GM controls */}
-                          {isGm && (
-                            <>
-                              <div className="flex flex-wrap gap-3">
-                                <button onClick={() => startEdit(entry)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
-                                <button onClick={() => handleToggleVersions(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
-                                  {versionsEntryId === entry.id ? "Hide history" : "History"}
-                                </button>
-                                <button onClick={() => handleRegenerateSummary(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
-                                  Regenerate summary
-                                </button>
-                                <button onClick={() => handleDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
-                              </div>
-
-                              {/* Version history */}
-                              {versionsEntryId === entry.id && (
-                                <div className="border-t border-gray-200 dark:border-gray-800 pt-3">
-                                  {versionsLoading ? (
-                                    <p className="text-xs text-gray-500">Loading…</p>
-                                  ) : versions.length === 0 ? (
-                                    <p className="text-xs text-gray-500">No edit history yet.</p>
-                                  ) : (
-                                    <div className="space-y-2">
-                                      <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Edit history</p>
-                                      {versions.map((v) => (
-                                        <div key={v.id} className="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
-                                          <div className="flex items-center justify-between mb-1">
-                                            <span className="text-xs text-gray-500">{new Date(v.created_at).toLocaleString()}</span>
-                                            <button onClick={() => handleRestoreVersion(entry.id, v)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Restore</button>
-                                          </div>
-                                          <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-3 whitespace-pre-wrap">{v.body}</p>
-                                        </div>
-                                      ))}
+                            {/* Relationships */}
+                            {(entryRels.length > 0 || (isGm && addingRelForId === entry.id)) && (
+                              <div className="space-y-2">
+                                <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Relationships</p>
+                                {entryRels.length > 0 && (
+                                  <div className="flex flex-wrap gap-2">
+                                    {entryRels.map(({ rel, label, targetId }) => {
+                                      const target = entryById[targetId];
+                                      return (
+                                        <RelChip
+                                          key={`${rel.id}-${targetId}`}
+                                          label={label}
+                                          targetTitle={target?.title ?? targetId}
+                                          targetType={target?.entry_type ?? "concept"}
+                                          isGm={isGm}
+                                          onDelete={() => handleDeleteRelationship(rel.id)}
+                                        />
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                                {isGm && addingRelForId === entry.id && (
+                                  <form onSubmit={handleAddRelationship} className="rounded-lg border border-violet-800 bg-violet-950/20 p-3 space-y-2 mt-2">
+                                    <div className="flex gap-2 flex-wrap">
+                                      <div className="flex-[2] min-w-32">
+                                        <label className="block text-xs text-gray-500 mb-1">Target entry</label>
+                                        <select
+                                          required
+                                          value={relForm.to_entry_id}
+                                          onChange={(e) => setRelForm((f) => ({ ...f, to_entry_id: e.target.value }))}
+                                          className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
+                                        >
+                                          <option value="">Select entry…</option>
+                                          {entries
+                                            .filter((e) => e.id !== entry.id)
+                                            .sort((a, b) => a.title.localeCompare(b.title))
+                                            .map((e) => (
+                                              <option key={e.id} value={e.id}>{e.title} ({TYPE_LABELS[e.entry_type] ?? e.entry_type})</option>
+                                            ))}
+                                        </select>
+                                      </div>
+                                      <div className="flex-1 min-w-28">
+                                        <label className="block text-xs text-gray-500 mb-1">Label (e.g. "member of")</label>
+                                        <input
+                                          required
+                                          type="text"
+                                          value={relForm.relation_label}
+                                          onChange={(e) => setRelForm((f) => ({ ...f, relation_label: e.target.value }))}
+                                          className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
+                                          placeholder="member of"
+                                        />
+                                      </div>
+                                      <div className="flex-1 min-w-28">
+                                        <label className="block text-xs text-gray-500 mb-1">Inverse (e.g. "has member")</label>
+                                        <input
+                                          type="text"
+                                          value={relForm.inverse_label}
+                                          onChange={(e) => setRelForm((f) => ({ ...f, inverse_label: e.target.value }))}
+                                          className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1.5 text-sm"
+                                          placeholder="has member (optional)"
+                                        />
+                                      </div>
                                     </div>
-                                  )}
+                                    {relFormError && <p className="text-xs text-red-400">{relFormError}</p>}
+                                    <div className="flex gap-2 justify-end">
+                                      <button type="button" onClick={() => { setAddingRelForId(null); setRelForm(BLANK_REL_FORM); setRelFormError(null); }} className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition">Cancel</button>
+                                      <button type="submit" disabled={!!submittingRel} className="rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition">Add</button>
+                                    </div>
+                                  </form>
+                                )}
+                              </div>
+                            )}
+
+                            {/* GM notes (private) */}
+                            {isGm && entry.gm_notes && (
+                              <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3">
+                                <p className="text-xs font-medium text-red-400 mb-1">🔒 GM notes</p>
+                                <p className="text-sm text-gray-300 whitespace-pre-wrap">{entry.gm_notes}</p>
+                              </div>
+                            )}
+
+                            {/* GM controls */}
+                            {isGm && (
+                              <>
+                                <div className="flex flex-wrap gap-3">
+                                  <button onClick={() => startEdit(entry)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
+                                  <button
+                                    onClick={() => {
+                                      setAddingRelForId(addingRelForId === entry.id ? null : entry.id);
+                                      setRelForm(BLANK_REL_FORM);
+                                      setRelFormError(null);
+                                    }}
+                                    className="text-xs text-violet-400 hover:text-violet-300 transition"
+                                  >
+                                    {addingRelForId === entry.id ? "Cancel relationship" : "+ Relationship"}
+                                  </button>
+                                  <button onClick={() => handleToggleVersions(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
+                                    {versionsEntryId === entry.id ? "Hide history" : "History"}
+                                  </button>
+                                  <button onClick={() => handleRegenerateSummary(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
+                                    Regenerate summary
+                                  </button>
+                                  <button onClick={() => handleDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
                                 </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              ))}
+
+                                {/* Version history */}
+                                {versionsEntryId === entry.id && (
+                                  <div className="border-t border-gray-200 dark:border-gray-800 pt-3">
+                                    {versionsLoading ? (
+                                      <p className="text-xs text-gray-500">Loading…</p>
+                                    ) : versions.length === 0 ? (
+                                      <p className="text-xs text-gray-500">No edit history yet.</p>
+                                    ) : (
+                                      <div className="space-y-2">
+                                        <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Edit history</p>
+                                        {versions.map((v) => (
+                                          <div key={v.id} className="rounded-lg border border-gray-200 dark:border-gray-800 p-3">
+                                            <div className="flex items-center justify-between mb-1">
+                                              <span className="text-xs text-gray-500">{new Date(v.created_at).toLocaleString()}</span>
+                                              <button onClick={() => handleRestoreVersion(entry.id, v)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Restore</button>
+                                            </div>
+                                            <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-3 whitespace-pre-wrap">{v.body}</p>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </main>

@@ -11,6 +11,59 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database import Base
 
 
+class LoreRelationship(Base):
+    """A directed relationship between two lore entries ("Kira" → "Merchant's Guild", label="member of")."""
+
+    __tablename__ = "lore_relationships"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    from_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    to_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    relation_label: Mapped[str] = mapped_column(Text, nullable=False)
+    inverse_label: Mapped[str | None] = mapped_column(Text, nullable=True)
+    proposed_by_bot: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    bot_proposed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    from_entry: Mapped["LoreEntry"] = relationship(
+        foreign_keys="LoreRelationship.from_entry_id",
+        back_populates="outgoing_relationships",
+    )
+    to_entry: Mapped["LoreEntry"] = relationship(
+        foreign_keys="LoreRelationship.to_entry_id",
+        back_populates="incoming_relationships",
+    )
+
+
 class LoreSessionAppearance(Base):
     """Tracks which sessions a lore entry appeared in (many-to-many)."""
 
@@ -110,4 +163,14 @@ class LoreEntry(Base):
     campaign: Mapped["Campaign"] = relationship(back_populates="lore_entries")  # noqa: F821
     session_appearances: Mapped[list["LoreSessionAppearance"]] = relationship(
         back_populates="lore_entry", cascade="all, delete-orphan"
+    )
+    outgoing_relationships: Mapped[list["LoreRelationship"]] = relationship(
+        foreign_keys="LoreRelationship.from_entry_id",
+        back_populates="from_entry",
+        cascade="all, delete-orphan",
+    )
+    incoming_relationships: Mapped[list["LoreRelationship"]] = relationship(
+        foreign_keys="LoreRelationship.to_entry_id",
+        back_populates="to_entry",
+        cascade="all, delete-orphan",
     )

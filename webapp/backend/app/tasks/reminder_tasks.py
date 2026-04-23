@@ -376,6 +376,8 @@ def generate_lore_proposals(self, session_id: str) -> None:
                             await lore_service.generate_session_lore_proposals(db, session)
                             session.lore_generation_status = LoreGenerationStatus.ready
                             session.lore_generation_error = None
+                            await db.commit()
+                            propose_lore_relationships.delay(session_id)
                         except Exception as exc:
                             logger.error(
                                 "generate_lore_proposals (single-pass) failed: session=%s error=%s",
@@ -383,7 +385,7 @@ def generate_lore_proposals(self, session_id: str) -> None:
                             )
                             session.lore_generation_status = LoreGenerationStatus.failed
                             session.lore_generation_error = str(exc)
-                        await db.commit()
+                            await db.commit()
                     else:
                         # ── Multi-pass ────────────────────────────────────
                         # Clear any previous cache rows for this session.
@@ -838,6 +840,9 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
                         "lore_consolidate_proposals: session=%s done — %d proposals, %d skipped",
                         session_id, len(valid_proposals), skipped,
                     )
+
+                    # Fire relationship proposal task after entry proposals are ready.
+                    propose_lore_relationships.delay(session_id)
 
             loop.run_until_complete(_run())
         finally:
@@ -1925,3 +1930,155 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
                 logger.info("generate_lore_entry_summary: updated summary for entry %s", entry_id)
         except Exception as exc:
             logger.error("generate_lore_entry_summary: LLM call failed for entry %s: %s", entry_id, exc)
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.propose_lore_relationships",
+    bind=True,
+    max_retries=2,
+    default_retry_delay=60,
+)
+def propose_lore_relationships(self, session_id: str) -> None:
+    """Propose lore relationships between entries that co-appear in the same session.
+
+    Runs after generate_lore_proposals completes. Asks the LLM to identify
+    relationships between approved entries linked to the session, then stores
+    proposals for GM review.
+    """
+    import asyncio
+    asyncio.run(_propose_lore_relationships_async(session_id))
+
+
+async def _propose_lore_relationships_async(session_id: str) -> None:
+    import logging
+    import uuid as _uuid
+
+    from app.database import AsyncSessionLocal
+    from app.services import settings_service
+    from app.services.relationship_service import create_bot_relationship_proposals
+
+    logger = logging.getLogger(__name__)
+
+    try:
+        sid = _uuid.UUID(session_id)
+    except ValueError:
+        logger.error("propose_lore_relationships: invalid session_id %s", session_id)
+        return
+
+    async with AsyncSessionLocal() as db:
+        from app.models.session import Session
+        from app.models.lore_entry import LoreEntry, LoreSessionAppearance
+        from sqlalchemy import select
+
+        session = await db.get(Session, sid)
+        if session is None:
+            logger.warning("propose_lore_relationships: session %s not found", session_id)
+            return
+
+        llm_cfg = await settings_service.get_llm_config(db)
+        if llm_cfg is None:
+            logger.warning("propose_lore_relationships: LLM not configured, skipping session %s", session_id)
+            return
+
+        # Load all approved lore entries for the campaign, with their session appearances.
+        from sqlalchemy.orm import selectinload
+        entries = list(
+            (
+                await db.execute(
+                    select(LoreEntry)
+                    .options(selectinload(LoreEntry.session_appearances))
+                    .where(
+                        LoreEntry.campaign_id == session.campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
+                    )
+                )
+            ).scalars().all()
+        )
+
+        if len(entries) < 2:
+            logger.info("propose_lore_relationships: session %s — fewer than 2 entries, skipping", session_id)
+            return
+
+        # Build a concise entry list for the prompt, flagging which appeared in this session.
+        session_entry_ids = {
+            a.lore_entry_id
+            for e in entries
+            for a in e.session_appearances
+            if a.session_id == sid
+        }
+        entry_lines = []
+        for e in entries:
+            appeared = e.id in session_entry_ids
+            entry_lines.append(
+                f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
+                + (" [appeared this session]" if appeared else "")
+            )
+
+        prompt = (
+            f"Campaign: {session.campaign_id}\n"
+            f"Session title: {session.title or 'Untitled'}\n\n"
+            "The following are wiki entries for a tabletop RPG campaign. "
+            "Entries marked [appeared this session] are featured in this session.\n\n"
+            + "\n\n".join(entry_lines)
+            + "\n\nPropose directed relationships between these entries where a real narrative "
+            "connection exists (e.g. membership, location, ownership, alliance, opposition). "
+            "Prioritise pairs where at least one entry appeared this session. "
+            "Do not invent connections not implied by the entry types and titles.\n\n"
+            "Return JSON only:\n"
+            '{"proposals": [{"from_entry_id": "<uuid>", "to_entry_id": "<uuid>", '
+            '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
+        )
+
+        from app.services.audio_service import generate_structured_text, extract_json_object
+        try:
+            raw = await generate_structured_text(
+                prompt,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key,
+                llm_cfg.model,
+            )
+            payload = extract_json_object(raw)
+        except Exception as exc:
+            logger.error("propose_lore_relationships: LLM call failed for session %s: %s", session_id, exc)
+            return
+
+        raw_proposals = payload.get("proposals")
+        if not isinstance(raw_proposals, list):
+            logger.warning("propose_lore_relationships: session %s — no proposals array in response", session_id)
+            return
+
+        entry_id_set = {str(e.id) for e in entries}
+        valid_proposals = []
+        for p in raw_proposals:
+            if not isinstance(p, dict):
+                continue
+            from_id = str(p.get("from_entry_id") or "")
+            to_id = str(p.get("to_entry_id") or "")
+            label = (p.get("relation_label") or "").strip()
+            inverse = (p.get("inverse_label") or "").strip() or None
+            if not from_id or not to_id or not label:
+                continue
+            if from_id not in entry_id_set or to_id not in entry_id_set:
+                continue
+            if from_id == to_id:
+                continue
+            try:
+                valid_proposals.append({
+                    "from_entry_id": _uuid.UUID(from_id),
+                    "to_entry_id": _uuid.UUID(to_id),
+                    "relation_label": label,
+                    "inverse_label": inverse,
+                })
+            except ValueError:
+                continue
+
+        created = await create_bot_relationship_proposals(
+            db,
+            campaign_id=session.campaign_id,
+            session_id=sid,
+            proposals=valid_proposals,
+        )
+        logger.info(
+            "propose_lore_relationships: session %s — %d relationship proposals created",
+            session_id, len(created),
+        )

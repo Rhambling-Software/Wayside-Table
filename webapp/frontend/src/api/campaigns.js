@@ -163,6 +163,36 @@ export const fetchLoreVersions = (campaignId, entryId) =>
 export const regenerateLoreSummary = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/regenerate-summary`, { method: "POST" });
 
+// Lore relationships
+
+export const fetchRelationships = (campaignId, { entryId } = {}) => {
+  const params = new URLSearchParams();
+  if (entryId) params.set("entry_id", entryId);
+  const qs = params.toString();
+  return request(`${BASE}/${campaignId}/lore/relationships${qs ? `?${qs}` : ""}`);
+};
+
+export const fetchRelationshipProposals = (campaignId) =>
+  request(`${BASE}/${campaignId}/lore/relationships/proposals`);
+
+export const createRelationship = (campaignId, data) =>
+  request(`${BASE}/${campaignId}/lore/relationships`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateRelationship = (campaignId, relationshipId, data) =>
+  request(`${BASE}/${campaignId}/lore/relationships/${relationshipId}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const deleteRelationship = (campaignId, relationshipId) =>
+  request(`${BASE}/${campaignId}/lore/relationships/${relationshipId}`, { method: "DELETE" });
+
+export const approveRelationship = (campaignId, relationshipId) =>
+  request(`${BASE}/${campaignId}/lore/relationships/${relationshipId}/approve`, { method: "POST" });
+
 /**
  * Download a campaign data export as a zip file.
  * Triggers a browser download rather than returning parsed JSON.
