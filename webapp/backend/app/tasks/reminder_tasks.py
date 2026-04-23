@@ -2104,11 +2104,7 @@ def update_campaign_storyline(self, session_id: str, full_regenerate: bool = Fal
     full_regenerate=True (set on the task kwargs by the regenerate endpoint).
     """
     import asyncio
-    loop = asyncio.new_event_loop()
-    try:
-        loop.run_until_complete(_update_campaign_storyline_async(session_id, full_regenerate=full_regenerate))
-    finally:
-        loop.close()
+    asyncio.run(_update_campaign_storyline_async(session_id, full_regenerate=full_regenerate))
 
 
 async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: bool = False) -> None:
