@@ -2116,7 +2116,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
     import uuid as _uuid
     from datetime import datetime, timezone
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.services import settings_service
 
     logger = logging.getLogger(__name__)
@@ -2127,7 +2127,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
         logger.error("update_campaign_storyline: invalid session_id %s", session_id)
         return
 
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         from sqlalchemy import select
         from app.models.session import Session, SessionStatus
         from app.models.campaign import Campaign, CampaignMember
