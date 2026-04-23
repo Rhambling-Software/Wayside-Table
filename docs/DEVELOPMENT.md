@@ -286,6 +286,7 @@ All files use a private `request()` helper that:
 /campaigns/:id/notes          → CampaignNotes.jsx   (protected)
 /campaigns/:id/analytics      → CampaignAnalytics.jsx (protected)
 /campaigns/:id/wiki           → CampaignWiki.jsx    (protected)
+/campaigns/:id/wiki/:entryId  → WikiArticle.jsx     (protected)
 /sessions/:id                 → SessionDetail.jsx   (protected)
 /sessions/:id/recording       → RecordingDashboard.jsx (protected, GM only)
 *                             → redirect to /dashboard
@@ -455,6 +456,20 @@ The PKCE state token has a 10-minute TTL. If the user takes longer than 10 minut
 2. Check the Celery worker logs for HTTP errors.
 3. Confirm the worker is connected to the correct Redis broker.
 4. Ensure the campaign has a webhook configured, or `DEFAULT_DISCORD_WEBHOOK_URL` is set.
+
+### Vite dev server blocks requests from a custom hostname
+
+Vite 8 enforces an `allowedHosts` allowlist. If you access the dev server via a
+custom domain (reverse proxy, tunnel, or a named host) and see "Blocked request.
+This host is not allowed", set `VITE_ALLOWED_HOSTS` in `.env`:
+
+```
+VITE_ALLOWED_HOSTS=questboard-dev.example.com
+```
+
+Multiple hosts are comma-separated. The value is passed into the frontend
+container via `docker-compose.dev.yml` and read by `vite.config.js`. Never
+commit hostnames directly into `vite.config.js`.
 
 ### Bot not receiving notifications
 

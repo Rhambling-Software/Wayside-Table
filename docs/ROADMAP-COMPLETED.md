@@ -55,6 +55,14 @@ It is intentionally selective.
   directed labelled edges and optional inverse labels, GM CRUD inline on each
   wiki entry, bot auto-proposes relationships after the lore pipeline runs,
   GM review queue for relationship proposals alongside entry proposals
+- Lore pipeline Step 4d (Wikipedia-style article view): per-entry URL routing
+  at `/campaigns/:id/wiki/:entryId`, three-column layout (collapsible left
+  category browser, article body, right infobox), `[[Entry Title]]` inline link
+  syntax rendering as React Router links between articles, infobox with GM-editable
+  image URL, type, pronouns, labelled relationship links, and session appearance
+  links; `image_url` column on `lore_entries`; single-entry API endpoint bundling
+  entry + relationship stubs + session stubs; entry titles in list and NPC card
+  views link directly to article pages
 - NPC tracker removal: standalone NPC tracker replaced by `entry_type=npc`
   lore entries; `npcs` and `npc_appearances` tables dropped
 - Lore full-text search
