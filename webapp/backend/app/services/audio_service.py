@@ -36,6 +36,7 @@ log = logging.getLogger(__name__)
 
 _TRANSCRIBE_TIMEOUT = 600.0   # 10 minutes — large files take a while
 _LLM_TIMEOUT = 300.0          # 5 minutes
+_PROSE_TIMEOUT = 600.0        # 10 minutes — narrative prose can be much longer than JSON
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
@@ -1033,12 +1034,13 @@ async def generate_structured_text(
     system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
     max_tokens: int = 2048,
     json_mode: bool = True,
+    timeout: float = _LLM_TIMEOUT,
 ) -> str:
     """Return a text completion for the given prompt.
 
     By default requests JSON output (json_mode=True) as required by lore
     proposal tasks.  Pass json_mode=False for prose outputs such as the
-    campaign storyline.
+    campaign storyline.  Pass timeout=_PROSE_TIMEOUT for long-form prose.
     """
     if "anthropic.com" in endpoint_url:
         return await _structured_anthropic(
@@ -1049,6 +1051,7 @@ async def generate_structured_text(
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
+            timeout=timeout,
         )
     if "openai.com" in endpoint_url:
         return await _structured_openai(
@@ -1059,6 +1062,7 @@ async def generate_structured_text(
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
+            timeout=timeout,
         )
     if _is_ollama_url(endpoint_url):
         return await _structured_ollama(
@@ -1067,6 +1071,7 @@ async def generate_structured_text(
             model,
             system_prompt=system_prompt,
             json_mode=json_mode,
+            timeout=timeout,
         )
     # llama.cpp / OpenAI-compatible: omit max_tokens so the server allocates
     # its own completion budget relative to the actual context window.
@@ -1078,6 +1083,7 @@ async def generate_structured_text(
         system_prompt=system_prompt,
         max_tokens=None,
         json_mode=json_mode,
+        timeout=timeout,
     )
 
 
@@ -1088,6 +1094,7 @@ async def _structured_ollama(
     *,
     system_prompt: str,
     json_mode: bool = True,
+    timeout: float = _LLM_TIMEOUT,
 ) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
@@ -1098,7 +1105,7 @@ async def _structured_ollama(
     }
     if json_mode:
         body["format"] = "json"
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
@@ -1114,6 +1121,7 @@ async def _structured_llamacpp(
     system_prompt: str,
     max_tokens: int | None,
     json_mode: bool = True,
+    timeout: float = _LLM_TIMEOUT,
 ) -> str:
     if not model:
         raise RuntimeError(
@@ -1132,7 +1140,7 @@ async def _structured_llamacpp(
         body["response_format"] = {"type": "json_object"}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
@@ -1164,6 +1172,7 @@ async def _structured_anthropic(
     system_prompt: str,
     max_tokens: int,
     json_mode: bool = True,
+    timeout: float = _LLM_TIMEOUT,
 ) -> str:
     headers = {
         "x-api-key": api_key,
@@ -1180,7 +1189,7 @@ async def _structured_anthropic(
         "system": system_prompt,
         "messages": messages,
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
@@ -1200,6 +1209,7 @@ async def _structured_openai(
     system_prompt: str,
     max_tokens: int,
     json_mode: bool = True,
+    timeout: float = _LLM_TIMEOUT,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     body = {
@@ -1212,7 +1222,7 @@ async def _structured_openai(
     }
     if json_mode:
         body["response_format"] = {"type": "json_object"}
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")

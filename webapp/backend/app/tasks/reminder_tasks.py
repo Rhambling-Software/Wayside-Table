@@ -2244,7 +2244,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             "Plain paragraphs only. Make the story engaging and immersive."
         )
 
-        from app.services.audio_service import generate_structured_text
+        from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
         try:
             raw = await generate_structured_text(
                 prompt,
@@ -2253,6 +2253,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 llm_cfg.model,
                 system_prompt=_STORYLINE_SYSTEM_PROMPT,
                 json_mode=False,
+                timeout=_PROSE_TIMEOUT,
             )
             new_text = raw.strip()
         except Exception as exc:
