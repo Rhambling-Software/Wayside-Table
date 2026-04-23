@@ -285,7 +285,7 @@ All files use a private `request()` helper that:
 /campaigns/:id                → CampaignDetail.jsx  (protected)
 /campaigns/:id/notes          → CampaignNotes.jsx   (protected)
 /campaigns/:id/analytics      → CampaignAnalytics.jsx (protected)
-/campaigns/:id/lore           → CampaignLore.jsx    (protected)
+/campaigns/:id/wiki           → CampaignWiki.jsx    (protected)
 /sessions/:id                 → SessionDetail.jsx   (protected)
 /sessions/:id/recording       → RecordingDashboard.jsx (protected, GM only)
 *                             → redirect to /dashboard

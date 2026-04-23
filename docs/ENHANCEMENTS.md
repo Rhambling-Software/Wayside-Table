@@ -96,42 +96,6 @@ their own notes being pushed down.
 
 ## Wiki and Lore
 
-### Lore Pipeline Step 4b: Entry Relationships
-
-**Priority:** `P2`
-
-**Depends on:** ~~Step 4 (Wiki Redesign)~~ — shipped.
-
-**Why it matters:**
-The wiki becomes dramatically more useful when entries reference each other: an NPC
-belongs to a guild, a settlement sits in a region, an artifact was found in an event.
-This is the cross-reference layer that makes it feel like Wikipedia rather than a list.
-
-**Data model:**
-- New `LoreRelationship` table: `id`, `campaign_id`, `from_entry_id` (FK → lore_entries),
-  `to_entry_id` (FK → lore_entries), `relation_label` (text — e.g. "member of",
-  "located in", "wielded by", "participated in"), `created_by_bot` (bool),
-  `created_at`.
-- No enforced taxonomy on `relation_label` — free text kept short, normalized by
-  convention. Avoids a rigid ontology that won't fit every campaign.
-
-**Backend:**
-- CRUD endpoints for `LoreRelationship` scoped to a campaign.
-- GM can add, edit, and delete relationships manually.
-
-**Step 3 Connect phase (4b-auto):**
-- After the lore pipeline extracts and matches entries, a final LLM pass proposes
-  relationships between newly created/updated entries and existing lore.
-- Proposed relationships enter a GM review queue (same pattern as bot lore proposals).
-- Relationships are stored as metadata, not embedded in body text.
-
-**Frontend:**
-- Entry detail page shows outgoing and incoming relationships as linked tags or a
-  small graph-adjacent list ("Member of: Merchant's Guild", "Located in: Thornwick").
-- GM sees an "Add relationship" control on each entry.
-
----
-
 ### Lore Pipeline Step 4c: Player-Editable Entries
 
 **Priority:** `P3`
@@ -354,6 +318,7 @@ The following are no longer tracked here because they are complete:
 - name generator bug fix: 500 error on generation resolved
 - expand lore categories from 6 to 13 (player_character, npc, settlement, country, geography, organization, deity, business, historical_event, artifact, creature, concept, document)
 - lore pipeline step 4 (wiki redesign): dedicated /wiki route with sidebar type nav, gm_notes fully invisible to players, per-entry LLM summary, LoreSessionAppearance join table, NPC tracker merged into lore entries as entry_type=npc card grid
+- lore pipeline step 4b (entry relationships): LoreRelationship table, directed labelled edges with optional inverse label, GM CRUD, bot auto-proposal after lore pipeline runs, GM review queue for relationship proposals, relationship chips shown inline on each wiki entry
 
 See `docs/ROADMAP-COMPLETED.md` for the condensed completed roadmap archive and
 `CHANGELOG.md` for release detail.

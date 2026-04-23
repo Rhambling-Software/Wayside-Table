@@ -47,6 +47,16 @@ It is intentionally selective.
   consolidation; intermediate results checkpointed in `lore_extract_cache` so
   no work is lost on failure; admin toggle for single-pass fallback;
   `extracting`/`matching` sub-states visible to the GM
+- Lore pipeline Step 4 (wiki redesign): dedicated `/campaigns/:id/wiki` route
+  with Wikipedia-style sidebar category navigation, GM notes fully invisible to
+  players, per-entry AI summary, `LoreSessionAppearance` join table, NPC
+  tracker merged into lore as `entry_type=npc`
+- Lore pipeline Step 4b (entry relationships): `LoreRelationship` table with
+  directed labelled edges and optional inverse labels, GM CRUD inline on each
+  wiki entry, bot auto-proposes relationships after the lore pipeline runs,
+  GM review queue for relationship proposals alongside entry proposals
+- NPC tracker removal: standalone NPC tracker replaced by `entry_type=npc`
+  lore entries; `npcs` and `npc_appearances` tables dropped
 - Lore full-text search
 - Lore entry version history and restore flow
 - Campaign export

@@ -134,6 +134,8 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 27. `o5p6q7r8s9t0` — lore generation status (lore_generation_status, lore_generation_error on sessions)
 28. `p6q7r8s9t0u1` — expand lore types from 6 to 13 categories (replaces loretype enum)
 29. `q7r8s9t0u1v2` — multi-pass lore pipeline (extracting/matching enum values, lore_extract_cache table)
+30. `r8s9t0u1v2w3` — wiki redesign phase 1 (lore_session_appearances table, gm_notes/summary/pronouns on lore_entries, drops npcs and npc_appearances tables)
+31. `s9t0u1v2w3x4` — lore relationships (lore_relationships table)
 
 ---
 
