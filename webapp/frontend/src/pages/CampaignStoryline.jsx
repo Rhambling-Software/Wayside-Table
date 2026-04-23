@@ -20,6 +20,7 @@ import {
   regenerateStoryline,
   appendStorylineChapter,
 } from "../api/campaigns.js";
+import { fetchSessions } from "../api/sessions.js";
 
 // ── Constants (shared with WikiArticle) ───────────────────────────────────────
 
@@ -113,6 +114,7 @@ export default function CampaignStoryline() {
   const [campaign, setCampaign] = useState(null);
   const [members, setMembers] = useState([]);
   const [allEntries, setAllEntries] = useState([]);
+  const [sessions, setSessions] = useState([]);
   const [storyline, setStoryline] = useState(null); // null = not found yet
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -154,16 +156,18 @@ export default function CampaignStoryline() {
       fetchCampaign(campaignId),
       fetchMembers(campaignId),
       fetchLoreEntries(campaignId),
+      fetchSessions(campaignId),
       fetchStoryline(campaignId).catch((e) => {
         // 404 = no storyline yet; anything else is a real error
         if (e.message?.includes("404") || e.message?.includes("No storyline")) return null;
         throw e;
       }),
     ])
-      .then(([c, m, entries, sl]) => {
+      .then(([c, m, entries, sess, sl]) => {
         setCampaign(c);
         setMembers(m);
         setAllEntries(entries);
+        setSessions(sess ?? []);
         setStoryline(sl);
       })
       .catch((e) => setError(e.message))
@@ -171,6 +175,11 @@ export default function CampaignStoryline() {
   }, [campaignId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  // Can only generate if there's at least one completed session with a summary.
+  const hasGeneratableSessions = sessions.some(
+    (s) => s.status === "completed" && s.summary
+  );
 
   // Group entries by type for sidebar
   const byType = {};
@@ -312,16 +321,18 @@ export default function CampaignStoryline() {
                       Edit
                     </button>
                     <button
-                      disabled={actionBusy}
+                      disabled={actionBusy || !hasGeneratableSessions}
+                      title={!hasGeneratableSessions ? "No completed sessions with summaries yet" : undefined}
                       onClick={() => doAction(() => appendStorylineChapter(campaignId), "Chapter append queued — refresh in a moment.")}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 transition"
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed transition"
                     >
                       {actionBusy ? "Working…" : "Append chapter"}
                     </button>
                     <button
-                      disabled={actionBusy}
+                      disabled={actionBusy || !hasGeneratableSessions}
+                      title={!hasGeneratableSessions ? "No completed sessions with summaries yet" : undefined}
                       onClick={() => doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.")}
-                      className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 transition"
+                      className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 disabled:cursor-not-allowed transition"
                     >
                       {actionBusy ? "Working…" : "Full regenerate"}
                     </button>
@@ -391,10 +402,17 @@ export default function CampaignStoryline() {
               <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 px-8 py-12 text-center">
                 <p className="text-gray-500 mb-2">No campaign story yet.</p>
                 {isGm ? (
-                  <p className="text-sm text-gray-400">
-                    Complete a session and the story will be generated automatically,
-                    or use <span className="font-medium">Append chapter</span> / <span className="font-medium">Full regenerate</span> above.
-                  </p>
+                  hasGeneratableSessions ? (
+                    <p className="text-sm text-gray-400">
+                      Use <span className="font-medium">Append chapter</span> or <span className="font-medium">Full regenerate</span> above to generate the first chapter,
+                      or complete a session and it will be generated automatically.
+                    </p>
+                  ) : (
+                    <p className="text-sm text-gray-400">
+                      The story is generated from session summaries. Complete a session recording first —
+                      once a summary is available, the story will generate automatically.
+                    </p>
+                  )
                 ) : (
                   <p className="text-sm text-gray-400">Check back after the first session is completed.</p>
                 )}
