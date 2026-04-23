@@ -2092,7 +2092,7 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
     max_retries=2,
     default_retry_delay=60,
 )
-def update_campaign_storyline(self, session_id: str) -> None:
+def update_campaign_storyline(self, session_id: str, full_regenerate: bool = False) -> None:
     """Append a new chapter to the campaign storyline after a session is summarised.
 
     Triggered automatically by process_audio after summarisation completes.
@@ -2104,8 +2104,11 @@ def update_campaign_storyline(self, session_id: str) -> None:
     full_regenerate=True (set on the task kwargs by the regenerate endpoint).
     """
     import asyncio
-    full_regenerate = self.request.kwargs.get("full_regenerate", False) if self.request else False
-    asyncio.run(_update_campaign_storyline_async(session_id, full_regenerate=full_regenerate))
+    loop = asyncio.new_event_loop()
+    try:
+        loop.run_until_complete(_update_campaign_storyline_async(session_id, full_regenerate=full_regenerate))
+    finally:
+        loop.close()
 
 
 async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: bool = False) -> None:
