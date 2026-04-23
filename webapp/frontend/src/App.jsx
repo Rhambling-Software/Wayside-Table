@@ -14,6 +14,7 @@ import CampaignNotes from "./pages/CampaignNotes.jsx";
 import CampaignAnalytics from "./pages/CampaignAnalytics.jsx";
 import CampaignLore from "./pages/CampaignLore.jsx";
 import CampaignWiki from "./pages/CampaignWiki.jsx";
+import WikiArticle from "./pages/WikiArticle.jsx";
 import PublicAnalytics from "./pages/PublicAnalytics.jsx";
 
 export default function App() {
@@ -98,6 +99,14 @@ export default function App() {
             element={
               <AuthGuard>
                 <CampaignWiki />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/campaigns/:id/wiki/:entryId"
+            element={
+              <AuthGuard>
+                <WikiArticle />
               </AuthGuard>
             }
           />

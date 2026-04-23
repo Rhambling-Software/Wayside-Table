@@ -136,6 +136,9 @@ export const fetchLoreEntries = (campaignId, { search, entryType } = {}) => {
   return request(`${BASE}/${campaignId}/lore${qs ? `?${qs}` : ""}`);
 };
 
+export const fetchLoreEntry = (campaignId, entryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}`);
+
 export const createLoreEntry = (campaignId, data) =>
   request(`${BASE}/${campaignId}/lore`, {
     method: "POST",

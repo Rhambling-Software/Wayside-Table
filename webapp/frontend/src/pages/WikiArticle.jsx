@@ -1,0 +1,528 @@
+/**
+ * WikiArticle — Wikipedia-style article view for a single lore entry.
+ *
+ * Layout:
+ *   Left sidebar  — collapsible category browser (shared with CampaignWiki)
+ *   Main area     — title, body with [[link]] syntax rendered as clickable links
+ *   Right infobox — image, quick facts, relationships, session appearances
+ *
+ * URL: /campaigns/:id/wiki/:entryId
+ */
+
+import { useEffect, useState, useCallback } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth.jsx";
+import NavBar from "../components/NavBar.jsx";
+import {
+  fetchCampaign,
+  fetchMembers,
+  fetchLoreEntry,
+  fetchLoreEntries,
+  updateLoreEntry,
+} from "../api/campaigns.js";
+
+// ── Constants (mirrored from CampaignWiki) ─────────────────────────────────────
+
+const LORE_TYPES = [
+  "player_character", "npc", "settlement", "country", "geography",
+  "organization", "deity", "business", "historical_event", "artifact",
+  "creature", "concept", "document",
+];
+
+const TYPE_LABELS = {
+  player_character: "Player Character",
+  npc:              "NPC",
+  settlement:       "Settlement",
+  country:          "Country",
+  geography:        "Geography",
+  organization:     "Organization",
+  deity:            "Deity",
+  business:         "Business",
+  historical_event: "Historical Event",
+  artifact:         "Artifact",
+  creature:         "Creature",
+  concept:          "Concept",
+  document:         "Document",
+};
+
+const TYPE_COLOURS = {
+  player_character: "text-cyan-400 bg-cyan-950 border-cyan-800",
+  npc:              "text-sky-400 bg-sky-950 border-sky-800",
+  settlement:       "text-emerald-400 bg-emerald-950 border-emerald-800",
+  country:          "text-teal-400 bg-teal-950 border-teal-800",
+  geography:        "text-green-400 bg-green-950 border-green-800",
+  organization:     "text-violet-400 bg-violet-950 border-violet-800",
+  deity:            "text-yellow-400 bg-yellow-950 border-yellow-800",
+  business:         "text-orange-400 bg-orange-950 border-orange-800",
+  historical_event: "text-rose-400 bg-rose-950 border-rose-800",
+  artifact:         "text-amber-400 bg-amber-950 border-amber-800",
+  creature:         "text-red-400 bg-red-950 border-red-800",
+  concept:          "text-gray-400 bg-gray-900 border-gray-700",
+  document:         "text-slate-400 bg-slate-900 border-slate-700",
+};
+
+// ── [[link]] body renderer ─────────────────────────────────────────────────────
+
+/**
+ * Parse body text for [[Entry Title]] tokens and render as React Router Links.
+ * Unresolved tokens render as dimmed text. Falls back to plain text if no tokens.
+ */
+function BodyWithLinks({ body, entryByTitle, campaignId }) {
+  if (!body) return null;
+
+  const parts = body.split(/(\[\[[^\]]+\]\])/g);
+  if (parts.length === 1) {
+    return <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{body}</p>;
+  }
+
+  return (
+    <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">
+      {parts.map((part, i) => {
+        const match = part.match(/^\[\[(.+)\]\]$/);
+        if (!match) return part;
+        const raw = match[1];
+        // Support [[entry_id|Display Text]] or [[Entry Title]]
+        const [ref, display] = raw.includes("|") ? raw.split("|", 2) : [raw, raw];
+        const target = entryByTitle[ref.trim()] ?? entryByTitle[display?.trim()];
+        if (target) {
+          const colour = TYPE_COLOURS[target.entry_type]?.split(" ")[0] ?? "text-indigo-400";
+          return (
+            <Link
+              key={i}
+              to={`/campaigns/${campaignId}/wiki/${target.id}`}
+              className={`${colour} hover:underline font-medium`}
+            >
+              {display ?? ref}
+            </Link>
+          );
+        }
+        return (
+          <span key={i} className="text-gray-500 dark:text-gray-600" title="No matching wiki entry">
+            {display ?? ref}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
+// ── Infobox ────────────────────────────────────────────────────────────────────
+
+function InfoRow({ label, children }) {
+  return (
+    <tr className="border-b border-gray-200 dark:border-gray-700 last:border-0">
+      <th className="py-1.5 pr-3 text-xs font-medium text-gray-500 dark:text-gray-400 text-left align-top whitespace-nowrap w-28">
+        {label}
+      </th>
+      <td className="py-1.5 text-sm text-gray-800 dark:text-gray-200 align-top">{children}</td>
+    </tr>
+  );
+}
+
+function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageUrlSave }) {
+  const [editingImage, setEditingImage] = useState(false);
+  const [imageInput, setImageInput] = useState(entry.image_url ?? "");
+  const [savingImage, setSavingImage] = useState(false);
+  const [imageError, setImageError] = useState(null);
+
+  const outgoing = relationships.filter((r) => r.from_entry_id === entry.id);
+  const incoming = relationships.filter((r) => r.to_entry_id === entry.id);
+
+  async function handleSaveImage(e) {
+    e.preventDefault();
+    setSavingImage(true);
+    setImageError(null);
+    try {
+      await onImageUrlSave(imageInput.trim() || null);
+      setEditingImage(false);
+    } catch (err) {
+      setImageError(err.message);
+    } finally {
+      setSavingImage(false);
+    }
+  }
+
+  return (
+    <aside className="shrink-0 w-64 xl:w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 overflow-hidden self-start sticky top-6">
+      {/* Image */}
+      {entry.image_url ? (
+        <div className="relative group">
+          <img
+            src={entry.image_url}
+            alt={entry.title}
+            className="w-full object-cover max-h-64"
+            onError={(e) => { e.target.style.display = "none"; }}
+          />
+          {isGm && (
+            <button
+              onClick={() => { setEditingImage(true); setImageInput(entry.image_url ?? ""); }}
+              className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 rounded bg-black/60 px-2 py-1 text-xs text-white transition"
+            >
+              Change image
+            </button>
+          )}
+        </div>
+      ) : isGm ? (
+        <div className="border-b border-gray-200 dark:border-gray-700 px-4 py-3">
+          {editingImage ? null : (
+            <button
+              onClick={() => { setEditingImage(true); setImageInput(""); }}
+              className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+            >
+              + Add image URL
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {/* Image URL editor */}
+      {isGm && editingImage && (
+        <form onSubmit={handleSaveImage} className="border-b border-gray-200 dark:border-gray-700 px-4 py-3 space-y-2">
+          <label className="block text-xs text-gray-500 mb-1">Image URL</label>
+          <input
+            type="url"
+            value={imageInput}
+            onChange={(e) => setImageInput(e.target.value)}
+            className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-xs"
+            placeholder="https://example.com/art.jpg"
+            autoFocus
+          />
+          {imageError && <p className="text-xs text-red-400">{imageError}</p>}
+          <div className="flex gap-2 justify-end">
+            <button type="button" onClick={() => setEditingImage(false)} className="text-xs text-gray-500 hover:text-gray-300 transition">Cancel</button>
+            <button type="submit" disabled={savingImage} className="rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition">
+              {savingImage ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {/* Title bar */}
+      <div className="bg-gray-200 dark:bg-gray-800 px-4 py-2 border-b border-gray-300 dark:border-gray-700">
+        <span className="text-xs font-semibold text-gray-600 dark:text-gray-300 uppercase tracking-wide">
+          {TYPE_LABELS[entry.entry_type] ?? entry.entry_type}
+        </span>
+      </div>
+
+      {/* Quick facts table */}
+      <div className="px-4 py-3">
+        <table className="w-full border-collapse">
+          <tbody>
+            {entry.pronouns && <InfoRow label="Pronouns">{entry.pronouns}</InfoRow>}
+
+            {/* Outgoing relationships */}
+            {outgoing.map((r) => {
+              const colour = TYPE_COLOURS[r.to_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+              return (
+                <InfoRow key={r.id} label={r.relation_label}>
+                  <Link
+                    to={`/campaigns/${campaignId}/wiki/${r.to_entry_id}`}
+                    className={`${colour} hover:underline`}
+                  >
+                    {r.to_entry_title}
+                  </Link>
+                </InfoRow>
+              );
+            })}
+
+            {/* Incoming relationships */}
+            {incoming.map((r) => {
+              const label = r.inverse_label || `← ${r.relation_label}`;
+              const colour = TYPE_COLOURS[r.from_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+              return (
+                <InfoRow key={`in-${r.id}`} label={label}>
+                  <Link
+                    to={`/campaigns/${campaignId}/wiki/${r.from_entry_id}`}
+                    className={`${colour} hover:underline`}
+                  >
+                    {r.from_entry_title}
+                  </Link>
+                </InfoRow>
+              );
+            })}
+
+            {/* Session appearances */}
+            {sessions.length > 0 && (
+              <InfoRow label="Sessions">
+                <ul className="space-y-0.5">
+                  {sessions.map((s) => (
+                    <li key={s.id}>
+                      <Link
+                        to={`/sessions/${s.id}`}
+                        className="text-indigo-400 hover:underline"
+                      >
+                        {s.canonical_name ?? s.title ?? "Untitled session"}
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </InfoRow>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </aside>
+  );
+}
+
+// ── Sidebar ────────────────────────────────────────────────────────────────────
+
+function SidebarSection({ type, entries, campaignId, activeEntryId, isOpen, onToggle }) {
+  return (
+    <div>
+      <button
+        onClick={onToggle}
+        className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
+      >
+        <span className="font-medium">{TYPE_LABELS[type] ?? type}</span>
+        <span className="flex items-center gap-1.5">
+          <span className="text-xs text-gray-500">{entries.length}</span>
+          <span className="text-xs text-gray-500">{isOpen ? "▲" : "▼"}</span>
+        </span>
+      </button>
+      {isOpen && (
+        <ul className="mt-0.5 ml-2 space-y-0.5">
+          {entries.map((e) => (
+            <li key={e.id}>
+              <Link
+                to={`/campaigns/${campaignId}/wiki/${e.id}`}
+                className={`block rounded px-2 py-1 text-xs transition truncate ${
+                  e.id === activeEntryId
+                    ? "bg-indigo-600 text-white"
+                    : "text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800"
+                }`}
+              >
+                {e.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ── GM notes ──────────────────────────────────────────────────────────────────
+
+function GmNotesBox({ notes }) {
+  if (!notes) return null;
+  return (
+    <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3">
+      <p className="text-xs font-medium text-red-400 mb-1">GM notes</p>
+      <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+    </div>
+  );
+}
+
+// ── Main page ──────────────────────────────────────────────────────────────────
+
+export default function WikiArticle() {
+  const { id: campaignId, entryId } = useParams();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+
+  const [campaign, setCampaign] = useState(null);
+  const [article, setArticle] = useState(null); // { entry, relationships, sessions }
+  const [allEntries, setAllEntries] = useState([]);
+  const [members, setMembers] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Sidebar: which type sections are open
+  const [openSections, setOpenSections] = useState(() => {
+    try {
+      const stored = sessionStorage.getItem("wikiSidebarOpen");
+      return stored ? new Set(JSON.parse(stored)) : new Set(LORE_TYPES);
+    } catch {
+      return new Set(LORE_TYPES);
+    }
+  });
+
+  function toggleSection(type) {
+    setOpenSections((prev) => {
+      const next = new Set(prev);
+      next.has(type) ? next.delete(type) : next.add(type);
+      try { sessionStorage.setItem("wikiSidebarOpen", JSON.stringify([...next])); } catch {}
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    Promise.all([
+      fetchCampaign(campaignId),
+      fetchLoreEntry(campaignId, entryId),
+      fetchLoreEntries(campaignId),
+      fetchMembers(campaignId),
+    ])
+      .then(([c, art, entries, m]) => {
+        setCampaign(c);
+        setArticle(art);
+        setAllEntries(entries);
+        setMembers(m);
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [campaignId, entryId]);
+
+  const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  // Build lookup by title (and by id) for [[link]] rendering
+  const entryByTitle = Object.fromEntries(
+    allEntries.map((e) => [e.title, e])
+  );
+  // Also index by id so [[uuid|Display]] works
+  const entryById = Object.fromEntries(allEntries.map((e) => [e.id, e]));
+  // Merge both into the lookup so [[uuid]] also resolves
+  const entryLookup = { ...entryByTitle, ...entryById };
+
+  // Group entries by type for sidebar
+  const byType = {};
+  for (const e of allEntries) {
+    if (!byType[e.entry_type]) byType[e.entry_type] = [];
+    byType[e.entry_type].push(e);
+  }
+  for (const type of LORE_TYPES) {
+    if (byType[type]) byType[type].sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  const handleImageUrlSave = useCallback(async (url) => {
+    const updated = await updateLoreEntry(campaignId, entryId, { image_url: url });
+    setArticle((prev) => prev ? { ...prev, entry: { ...prev.entry, image_url: updated.image_url } } : prev);
+  }, [campaignId, entryId]);
+
+  // ── Loading / error ──────────────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
+        <p className="text-gray-500">Loading article…</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
+        <p className="text-red-400">{error}</p>
+      </div>
+    );
+  }
+
+  const { entry, relationships, sessions } = article;
+
+  // ── Render ───────────────────────────────────────────────────────────────────
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+
+      {/* Header */}
+      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-sm flex-wrap">
+          <Link
+            to={`/campaigns/${campaignId}`}
+            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            {campaign?.name ?? "Campaign"}
+          </Link>
+          <span className="text-gray-400 dark:text-gray-700">/</span>
+          <Link
+            to={`/campaigns/${campaignId}/wiki`}
+            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            Wiki
+          </Link>
+          <span className="text-gray-400 dark:text-gray-700">/</span>
+          <span className="font-semibold truncate max-w-xs">{entry.title}</span>
+        </div>
+        <div className="flex items-center gap-3">
+          {isGm && (
+            <Link
+              to={`/campaigns/${campaignId}/wiki?edit=${entry.id}`}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+            >
+              Edit entry
+            </Link>
+          )}
+          <NavBar />
+        </div>
+      </header>
+
+      <div className="flex min-h-[calc(100vh-61px)]">
+
+        {/* Left sidebar — category browser */}
+        <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Categories</p>
+          <Link
+            to={`/campaigns/${campaignId}/wiki`}
+            className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
+          >
+            <span>All entries</span>
+            <span className="text-xs text-gray-500">{allEntries.length}</span>
+          </Link>
+          {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
+            <SidebarSection
+              key={t}
+              type={t}
+              entries={byType[t]}
+              campaignId={campaignId}
+              activeEntryId={entryId}
+              isOpen={openSections.has(t)}
+              onToggle={() => toggleSection(t)}
+            />
+          ))}
+        </aside>
+
+        {/* Article area */}
+        <main className="flex-1 min-w-0 px-6 py-8">
+          <div className="flex gap-8 max-w-5xl">
+
+            {/* Article body */}
+            <article className="flex-1 min-w-0 space-y-5">
+              {/* Title */}
+              <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
+                <div className="flex items-center gap-3 flex-wrap mb-1">
+                  <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[entry.entry_type] ?? TYPE_COLOURS.concept}`}>
+                    {TYPE_LABELS[entry.entry_type] ?? entry.entry_type}
+                  </span>
+                  {entry.pronouns && (
+                    <span className="text-sm text-gray-500">({entry.pronouns})</span>
+                  )}
+                </div>
+                <h1 className="text-2xl font-bold">{entry.title}</h1>
+              </div>
+
+              {/* Summary */}
+              {entry.summary && (
+                <p className="text-sm text-gray-500 dark:text-gray-400 italic border-l-2 border-gray-300 dark:border-gray-700 pl-3">
+                  {entry.summary}
+                </p>
+              )}
+
+              {/* Body with [[link]] rendering */}
+              <BodyWithLinks
+                body={entry.body}
+                entryByTitle={entryLookup}
+                campaignId={campaignId}
+              />
+
+              {/* GM notes */}
+              {isGm && <GmNotesBox notes={entry.gm_notes} />}
+            </article>
+
+            {/* Right infobox */}
+            <Infobox
+              entry={entry}
+              relationships={relationships}
+              sessions={sessions}
+              campaignId={campaignId}
+              isGm={isGm}
+              onImageUrlSave={handleImageUrlSave}
+            />
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}

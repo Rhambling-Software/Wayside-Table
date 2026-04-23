@@ -152,6 +152,7 @@ class LoreEntry(Base):
     )
     gm_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     proposed_by_bot: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )

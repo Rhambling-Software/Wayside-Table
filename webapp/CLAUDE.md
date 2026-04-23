@@ -136,6 +136,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 29. `q7r8s9t0u1v2` — multi-pass lore pipeline (extracting/matching enum values, lore_extract_cache table)
 30. `r8s9t0u1v2w3` — wiki redesign phase 1 (lore_session_appearances table, gm_notes/summary/pronouns on lore_entries, drops npcs and npc_appearances tables)
 31. `s9t0u1v2w3x4` — lore relationships (lore_relationships table)
+32. `t0u1v2w3x4y5` — lore entry image_url (nullable image_url column on lore_entries)
 
 ---
 

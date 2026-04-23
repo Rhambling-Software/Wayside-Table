@@ -96,6 +96,104 @@ their own notes being pushed down.
 
 ## Wiki and Lore
 
+### ~~Wikipedia-Style Article View (Step 4d)~~ — shipped
+
+**Priority:** `P2`
+
+**Depends on:** ~~Step 4 (Wiki Redesign)~~ — shipped. ~~Step 4b (Entry Relationships)~~ — shipped.
+
+**Why it matters:**
+The current wiki is a filterable card list. The goal is a true campaign encyclopedia where every lore entry is a navigable article — with an infobox, clickable cross-references, and a collapsible category browser — so players and GMs can explore the campaign world the way they'd explore Wikipedia.
+
+**Scope:**
+
+1. **Per-entry URL routing** — each lore entry gets its own addressable route, e.g. `/campaigns/:id/wiki/:entry_id`. Navigating to an entry renders the article view. The sidebar category browser remains the primary way to enter the wiki; clicking an entry navigates to its article URL instead of expanding a card.
+
+2. **Article layout** — three-column Wikipedia-style layout:
+   - **Left sidebar**: collapsible sections for each lore type (NPC, Business, Country, Geography, etc.) listing all entries of that type. Acts as a category browser / table of contents for the wiki. Currently active article is highlighted.
+   - **Main content area**: the entry's `body` rendered with inline hyperlinks (see point 4). Title, pronouns, and type badge at the top.
+   - **Right infobox**: a callout box (Wikipedia sidebar panel) showing art/image if available, quick facts (type, pronouns, location, organization, etc.), relationships (labelled edges to/from this entry with clickable names), and the list of sessions this entry appeared in (linked to session pages).
+
+3. **Image/art support** — add an optional `image_url` (or file upload) field to `LoreEntry` so GMs can attach art or a reference image to any entry. Shown at the top of the right infobox. Backend migration + new upload or URL field. Start with URL input; consider file upload as a follow-on.
+
+4. **Inline hyperlinks in body text** — body text is currently plain prose. Add a lightweight link syntax (e.g. `[[Entry Title]]` or `[[entry_id|Display Text]]`) that the frontend resolves into clickable links pointing to the linked entry's article URL. When an NPC's body mentions a business they own, the GM can link it; clicking it navigates to that business's article. Unresolved links (entry not found) render as plain text or a dimmed "stub" style. Consider a GM-facing link picker to avoid manual ID entry.
+
+5. **Relationship display in infobox** — the infobox shows outgoing and incoming relationships grouped by label. Each related entry name is a clickable link to that entry's article. This is the primary way relationships become navigable (e.g. "Owner of → The Rusty Flagon" is clickable).
+
+6. **Session appearance links** — the infobox lists sessions this entry appeared in. Each session title is linked to that session's detail page.
+
+7. **Back-navigation and breadcrumbs** — browser back works naturally since each article is a real URL. Add a breadcrumb or "← All [Type]" link at the top of the article view to return to the category list.
+
+**Backend changes:**
+- New `image_url` (nullable text) column on `lore_entries` (one migration).
+- New `GET /api/campaigns/{id}/lore/{entry_id}` single-entry endpoint that returns full entry + relationships + session appearances + related entry titles in one response (avoids N+1 on link rendering).
+- Existing endpoints are otherwise unchanged.
+
+**Frontend changes:**
+- New route `/campaigns/:id/wiki/:entry_id` → `WikiArticle` component (or page).
+- `CampaignWiki` sidebar refactored to navigate to article URLs instead of expanding cards.
+- `WikiArticle` component: header, body renderer (link syntax → `<Link>` elements), right infobox, left sidebar (shared with list view).
+- Body renderer: parse `[[...]]` tokens, resolve against a fetched entry map, render as React Router `<Link>` or plain text if unresolved.
+
+**Notes:**
+- The card list view can remain as the default landing when no entry is selected — it's still useful for browsing.
+- The `[[Entry Title]]` link syntax is a GM-authored convention; the bot's lore pipeline does not need to produce links initially. Links can be added manually as the wiki matures.
+- Image support ships as a plain `image_url` field (GM can enter a URL in the infobox). Full upload pipeline is tracked under Lore Entry Image Upload below.
+- Mobile: infobox collapses below the article body; left sidebar becomes a drawer or top-of-page dropdown.
+
+---
+
+### Lore Entry Image Upload
+
+**Priority:** `P2`
+
+**Depends on:** Wikipedia-Style Article View (Step 4d) — for the infobox surface where images are shown.
+
+**Why it matters:**
+GMs want to attach character art, location artwork, and reference images to lore entries. Images make the wiki feel like a real campaign encyclopedia rather than a text database. Supporting both file upload and URL import means GMs aren't locked into one workflow.
+
+**Scope:**
+
+1. **Storage backend** — store uploaded images on the server filesystem (or an S3-compatible bucket if configured). Each image is stored under a campaign-scoped path (`/media/campaigns/{campaign_id}/lore/{entry_id}/{filename}`) to keep files organized and make access control straightforward. Add a `MEDIA_ROOT` / `MEDIA_URL` config pair to the env template.
+
+2. **Upload path (file from disk):**
+   - New endpoint: `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image` — accepts `multipart/form-data`, GM-only.
+   - Backend validates MIME type against an allowlist (`image/jpeg`, `image/png`, `image/webp`, `image/gif`) using `python-magic` (reads file header bytes, not just the extension) to prevent extension-spoofing attacks.
+   - Enforce a max file size (e.g. 8 MB) before reading the body.
+   - Strip EXIF metadata from uploaded images using `Pillow` before saving, to avoid leaking GPS coordinates or device info embedded in photos.
+   - Re-encode the image through `Pillow` rather than saving raw bytes, so malformed or polyglot files (e.g. an image with embedded scripts) are neutralized.
+   - Respond with the stored `image_url` so the frontend can update the entry record immediately.
+
+3. **URL import path (download from external URL):**
+   - New endpoint: `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image/from-url` — accepts `{"url": "..."}`, GM-only.
+   - Backend fetches the URL server-side (never passes the URL to the browser to fetch). Uses an allowlist of permitted schemes (`https` only — no `http`, `file`, `data`, `ftp`).
+   - Enforce a timeout and max response size before reading the body.
+   - Validate the resolved IP of the target host against an SSRF blocklist: reject RFC 1918 ranges (10.x, 172.16–31.x, 192.168.x), loopback (127.x), link-local (169.254.x), and the Docker bridge network range. Resolve the hostname before connecting and check again after to guard against DNS rebinding.
+   - Once downloaded, apply the same MIME validation, EXIF strip, and Pillow re-encode pipeline as the upload path before saving.
+   - Respond with the stored `image_url`.
+
+4. **Delete path:** `DELETE /api/campaigns/{campaign_id}/lore/{entry_id}/image` — removes the stored file and clears `image_url` on the entry. GM-only.
+
+5. **`lore_entries` schema** — `image_url` is already noted in Step 4d as a nullable text column. This item owns that migration and the serving URL. The column stores the internal media URL, not the original external URL.
+
+6. **Static file serving** — serve `/media/` through the backend (or nginx in production) with a `Content-Disposition: inline` header and a strict `Content-Security-Policy` that prevents the browser from executing any scripts embedded in a served file.
+
+7. **Frontend** — image picker UI in the lore entry edit form: two tabs — "Upload from computer" (file input) and "Import from URL" (text field + fetch button). Show a thumbnail preview after upload. Show a remove button if an image is already set.
+
+**Security summary (non-negotiable):**
+- MIME type checked by file header (`python-magic`), not file extension.
+- Pillow re-encode breaks polyglot/embedded-script files.
+- EXIF strip before save.
+- URL import: `https`-only, SSRF IP blocklist (RFC 1918 + loopback + link-local), max size + timeout, post-download same pipeline as upload.
+- Files served with restrictive CSP; no user-controlled filenames in served paths.
+- GM-only write access; campaign-scoped storage paths.
+
+**Notes:**
+- If S3-compatible storage is configured, the upload and URL-import endpoints write to the bucket instead of disk; the delete endpoint removes from the bucket. Keep the local-disk path as the default so the feature works without external dependencies.
+- Animated GIFs are supported (Pillow preserves frames on re-encode). SVG is explicitly excluded — SVG is XML and can contain embedded scripts; it cannot be safely neutralized by Pillow.
+
+---
+
 ### Lore Pipeline Step 4c: Player-Editable Entries
 
 **Priority:** `P3`
@@ -319,6 +417,7 @@ The following are no longer tracked here because they are complete:
 - expand lore categories from 6 to 13 (player_character, npc, settlement, country, geography, organization, deity, business, historical_event, artifact, creature, concept, document)
 - lore pipeline step 4 (wiki redesign): dedicated /wiki route with sidebar type nav, gm_notes fully invisible to players, per-entry LLM summary, LoreSessionAppearance join table, NPC tracker merged into lore entries as entry_type=npc card grid
 - lore pipeline step 4b (entry relationships): LoreRelationship table, directed labelled edges with optional inverse label, GM CRUD, bot auto-proposal after lore pipeline runs, GM review queue for relationship proposals, relationship chips shown inline on each wiki entry
+- lore pipeline step 4d (Wikipedia-style article view): per-entry URL routing at /wiki/:entryId, three-column layout (left category browser, article body, right infobox), [[Entry Title]] inline link syntax, infobox with image URL, relationships, session appearances, collapsible sidebar sections
 
 See `docs/ROADMAP-COMPLETED.md` for the condensed completed roadmap archive and
 `CHANGELOG.md` for release detail.

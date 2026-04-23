@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState, useCallback } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
@@ -195,17 +195,17 @@ function RelChip({ label, targetTitle, targetType, isGm, onDelete }) {
 
 // ── NPC tracker card view ──────────────────────────────────────────────────────
 
-function NpcCard({ entry, isGm, onEdit, onDelete, onExpand, expanded }) {
+function NpcCard({ entry, isGm, onEdit, onDelete, onExpand, expanded, campaignId }) {
   return (
     <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 flex flex-col gap-2">
       <div className="flex items-start justify-between gap-2">
         <div>
-          <button
-            onClick={() => onExpand(entry.id)}
-            className="font-medium text-left hover:text-indigo-400 transition"
+          <Link
+            to={`/campaigns/${campaignId}/wiki/${entry.id}`}
+            className="font-medium hover:text-indigo-400 transition"
           >
             {entry.title}
-          </button>
+          </Link>
           {entry.pronouns && (
             <span className="ml-2 text-xs text-gray-500">({entry.pronouns})</span>
           )}
@@ -243,10 +243,13 @@ function NpcCard({ entry, isGm, onEdit, onDelete, onExpand, expanded }) {
 export default function CampaignWiki() {
   const { id: campaignId } = useParams();
   const { user } = useAuth();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
   const activeType = searchParams.get("type") ?? "all";
   const setActiveType = (t) => setSearchParams(t === "all" ? {} : { type: t });
+  // ?edit=<entryId> comes from the article page's "Edit entry" button
+  const editParamId = searchParams.get("edit");
 
   const [campaign, setCampaign] = useState(null);
   const [entries, setEntries] = useState([]);
@@ -315,6 +318,21 @@ export default function CampaignWiki() {
     fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
     fetchRelationshipProposals(campaignId).then(setRelProposals).catch(() => {});
   }, [campaignId, isGm]);
+
+  // Open edit form when redirected from article view with ?edit=<id>
+  useEffect(() => {
+    if (!editParamId || entries.length === 0) return;
+    const target = entries.find((e) => e.id === editParamId);
+    if (target && editingId !== target.id) {
+      startEdit(target);
+      // Remove the param so refreshing doesn't re-open the form
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete("edit");
+        return next;
+      }, { replace: true });
+    }
+  }, [editParamId, entries]);
 
   // Build entry lookup for relationship display
   const entryById = Object.fromEntries(entries.map((e) => [e.id, e]));
@@ -847,6 +865,7 @@ export default function CampaignWiki() {
                     onDelete={handleDelete}
                     onExpand={toggleExpand}
                     expanded={expandedIds.has(entry.id)}
+                    campaignId={campaignId}
                   />
                 )
               )}
@@ -886,29 +905,35 @@ export default function CampaignWiki() {
                       </div>
                     ) : (
                       <>
-                        <button
-                          onClick={() => toggleExpand(entry.id)}
-                          className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-gray-200/40 dark:hover:bg-gray-800/40 transition"
-                        >
-                          <TypeBadge type={entry.entry_type} />
-                          <span className="flex-1 font-medium">{entry.title}</span>
+                        <div className="w-full flex items-center gap-3 px-5 py-4">
+                          <Link
+                            to={`/campaigns/${campaignId}/wiki/${entry.id}`}
+                            className="flex items-center gap-3 flex-1 min-w-0 hover:text-indigo-400 transition"
+                          >
+                            <TypeBadge type={entry.entry_type} />
+                            <span className="flex-1 font-medium truncate">{entry.title}</span>
+                          </Link>
                           {(entry.entry_type === "npc" || entry.entry_type === "player_character") && entry.pronouns && (
-                            <span className="text-xs text-gray-500 font-normal">({entry.pronouns})</span>
+                            <span className="text-xs text-gray-500 font-normal shrink-0">({entry.pronouns})</span>
                           )}
                           {entry.session_appearance_ids?.length > 0 && (
-                            <span className="text-xs text-gray-600 font-normal">
+                            <span className="text-xs text-gray-600 font-normal shrink-0">
                               {entry.session_appearance_ids.length} session{entry.session_appearance_ids.length !== 1 ? "s" : ""}
                             </span>
                           )}
                           {entryRels.length > 0 && (
-                            <span className="text-xs text-violet-500 font-normal">
+                            <span className="text-xs text-violet-500 font-normal shrink-0">
                               {entryRels.length} link{entryRels.length !== 1 ? "s" : ""}
                             </span>
                           )}
-                          <span className="text-gray-500 dark:text-gray-600 text-sm">
+                          <button
+                            onClick={() => toggleExpand(entry.id)}
+                            className="text-gray-500 dark:text-gray-600 text-sm hover:text-gray-300 transition shrink-0 px-1"
+                            title={expandedIds.has(entry.id) ? "Collapse" : "Quick preview"}
+                          >
                             {expandedIds.has(entry.id) ? "▲" : "▼"}
-                          </span>
-                        </button>
+                          </button>
+                        </div>
 
                         {expandedIds.has(entry.id) && (
                           <div className="border-t border-gray-200 dark:border-gray-800 px-5 pb-5 pt-4 space-y-4">

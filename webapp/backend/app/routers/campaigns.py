@@ -83,6 +83,7 @@ class LoreEntryUpdate(BaseModel):
     pronouns: str | None = Field(default=None, max_length=100)
     body: str | None = Field(default=None, max_length=100000)
     gm_notes: str | None = Field(default=None, max_length=100000)
+    image_url: str | None = Field(default=None, max_length=2048)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
 
@@ -96,6 +97,7 @@ class LoreEntryResponse(BaseModel):
     body: str
     gm_notes: str | None = None
     summary: str | None = None
+    image_url: str | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
     linked_session_id: uuid.UUID | None
     proposed_for_entry_id: uuid.UUID | None = None
@@ -106,6 +108,35 @@ class LoreEntryResponse(BaseModel):
     bot_proposed_at: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class SessionStub(BaseModel):
+    id: uuid.UUID
+    title: str | None = None
+    canonical_name: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class LoreRelationshipWithTitles(BaseModel):
+    id: uuid.UUID
+    from_entry_id: uuid.UUID
+    from_entry_title: str
+    from_entry_type: str
+    to_entry_id: uuid.UUID
+    to_entry_title: str
+    to_entry_type: str
+    relation_label: str
+    inverse_label: str | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class LoreArticleResponse(BaseModel):
+    """Rich single-entry response for the article view — includes relationships with titles and session stubs."""
+    entry: LoreEntryResponse
+    relationships: list[LoreRelationshipWithTitles]
+    sessions: list[SessionStub]
 
 
 # ── Relationship schemas (inline) ─────────────────────────────────────────────
@@ -193,6 +224,7 @@ def _lore_response(entry, is_gm: bool = True) -> "LoreEntryResponse":
         body=entry.body,
         gm_notes=entry.gm_notes if is_gm else None,
         summary=entry.summary,
+        image_url=entry.image_url,
         session_appearance_ids=appearance_ids,
         linked_session_id=entry.linked_session_id,
         proposed_for_entry_id=entry.proposed_for_entry_id,
@@ -846,6 +878,81 @@ async def list_lore_proposals(
     """Return pending bot-proposed lore entries (GM only)."""
     entries = await lore_service.list_bot_proposals(db, campaign_id)
     return [_lore_response(e, is_gm=True) for e in entries]
+
+
+@router.get("/{campaign_id}/lore/{entry_id}", response_model=LoreArticleResponse)
+async def get_lore_entry(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> LoreArticleResponse:
+    """Return a single lore entry with relationships (titles included) and session stubs."""
+    from app.models.campaign import CampaignMember
+    from app.models.lore_entry import LoreRelationship
+    from app.models.session import Session as SessionModel
+    from sqlalchemy import select as sel
+    from sqlalchemy.orm import selectinload
+
+    member = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = member is not None and member.role == "gm"
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+
+    # Fetch all approved relationships touching this entry, with both sides eagerly loaded
+    rels_result = await db.execute(
+        sel(LoreRelationship)
+        .options(
+            selectinload(LoreRelationship.from_entry),
+            selectinload(LoreRelationship.to_entry),
+        )
+        .where(
+            LoreRelationship.campaign_id == campaign_id,
+            LoreRelationship.proposed_by_bot == False,  # noqa: E712
+            (LoreRelationship.from_entry_id == entry_id) | (LoreRelationship.to_entry_id == entry_id),
+        )
+    )
+    rels = rels_result.scalars().all()
+
+    rel_stubs = [
+        LoreRelationshipWithTitles(
+            id=r.id,
+            from_entry_id=r.from_entry_id,
+            from_entry_title=r.from_entry.title if r.from_entry else str(r.from_entry_id),
+            from_entry_type=r.from_entry.entry_type.value if r.from_entry and hasattr(r.from_entry.entry_type, "value") else str(r.from_entry.entry_type) if r.from_entry else "concept",
+            to_entry_id=r.to_entry_id,
+            to_entry_title=r.to_entry.title if r.to_entry else str(r.to_entry_id),
+            to_entry_type=r.to_entry.entry_type.value if r.to_entry and hasattr(r.to_entry.entry_type, "value") else str(r.to_entry.entry_type) if r.to_entry else "concept",
+            relation_label=r.relation_label,
+            inverse_label=r.inverse_label,
+        )
+        for r in rels
+    ]
+
+    # Fetch session stubs for appearances
+    appearance_ids = [a.session_id for a in entry.session_appearances]
+    session_stubs: list[SessionStub] = []
+    if appearance_ids:
+        sessions_result = await db.execute(
+            sel(SessionModel).where(SessionModel.id.in_(appearance_ids))
+        )
+        session_stubs = [
+            SessionStub(id=s.id, title=s.title, canonical_name=getattr(s, "canonical_name", None))
+            for s in sessions_result.scalars().all()
+        ]
+
+    return LoreArticleResponse(
+        entry=_lore_response(entry, is_gm=is_gm),
+        relationships=rel_stubs,
+        sessions=session_stubs,
+    )
 
 
 @router.get("/{campaign_id}/lore/{entry_id}/versions")
