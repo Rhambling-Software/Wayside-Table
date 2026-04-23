@@ -1554,6 +1554,8 @@ def process_audio(
                 send_recap_email.delay(session_id_str)
                 # Fire async lore proposal generation.
                 generate_lore_proposals.delay(session_id_str)
+                # Append a new chapter to the campaign storyline.
+                update_campaign_storyline.delay(session_id_str)
 
                 word_count = len(transcript.split())
                 title = session.title or "Untitled Session"
@@ -2081,4 +2083,188 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
         logger.info(
             "propose_lore_relationships: session %s — %d relationship proposals created",
             session_id, len(created),
+        )
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.update_campaign_storyline",
+    bind=True,
+    max_retries=2,
+    default_retry_delay=60,
+)
+def update_campaign_storyline(self, session_id: str) -> None:
+    """Append a new chapter to the campaign storyline after a session is summarised.
+
+    Triggered automatically by process_audio after summarisation completes.
+    Can also be triggered manually via POST /campaigns/{id}/storyline/regenerate
+    (full_regenerate=True) or the append endpoint.
+
+    Does not regenerate the full text by default — only appends one new chapter
+    based on the latest session.  Full regeneration is triggered by passing
+    full_regenerate=True (set on the task kwargs by the regenerate endpoint).
+    """
+    import asyncio
+    full_regenerate = self.request.kwargs.get("full_regenerate", False) if self.request else False
+    asyncio.run(_update_campaign_storyline_async(session_id, full_regenerate=full_regenerate))
+
+
+async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: bool = False) -> None:
+    import logging
+    import uuid as _uuid
+    from datetime import datetime, timezone
+
+    from app.database import AsyncSessionLocal
+    from app.services import settings_service
+
+    logger = logging.getLogger(__name__)
+
+    try:
+        sid = _uuid.UUID(session_id)
+    except ValueError:
+        logger.error("update_campaign_storyline: invalid session_id %s", session_id)
+        return
+
+    async with AsyncSessionLocal() as db:
+        from sqlalchemy import select
+        from app.models.session import Session, SessionStatus
+        from app.models.campaign import Campaign, CampaignMember
+        from app.models.campaign_storyline import CampaignStoryline
+        from app.models.lore_entry import LoreEntry, LoreSessionAppearance
+
+        session = await db.get(Session, sid)
+        if session is None:
+            logger.warning("update_campaign_storyline: session %s not found", session_id)
+            return
+
+        campaign_id = session.campaign_id
+
+        # Fetch all completed sessions for this campaign, ordered chronologically.
+        completed_sessions = list(
+            (
+                await db.execute(
+                    select(Session)
+                    .where(
+                        Session.campaign_id == campaign_id,
+                        Session.status == SessionStatus.completed,
+                        Session.summary.isnot(None),
+                    )
+                    .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
+                )
+            ).scalars().all()
+        )
+
+        if not completed_sessions:
+            logger.info("update_campaign_storyline: no completed sessions for campaign %s", campaign_id)
+            return
+
+        # PC names from campaign members.
+        members = list(
+            (
+                await db.execute(
+                    select(CampaignMember).where(CampaignMember.campaign_id == campaign_id)
+                )
+            ).scalars().all()
+        )
+        pc_names = [m.character_name for m in members if m.character_name]
+
+        # Lore entries linked to sessions (approved only).
+        session_ids = [s.id for s in completed_sessions]
+        lore_rows = list(
+            (
+                await db.execute(
+                    select(LoreEntry)
+                    .join(LoreSessionAppearance, LoreSessionAppearance.lore_entry_id == LoreEntry.id)
+                    .where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.proposed_by_bot == False,  # noqa: E712
+                        LoreSessionAppearance.session_id.in_(session_ids),
+                    )
+                    .distinct()
+                )
+            ).scalars().all()
+        )
+
+        llm_cfg = await settings_service.get_llm_config(db)
+        if llm_cfg is None:
+            logger.warning("update_campaign_storyline: LLM not configured, skipping campaign %s", campaign_id)
+            return
+
+        # Fetch or create the storyline record.
+        storyline = await db.scalar(
+            select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+        )
+        if storyline is None:
+            storyline = CampaignStoryline(campaign_id=campaign_id)
+            db.add(storyline)
+            await db.flush()
+
+        narrative_style = storyline.narrative_style or "epic fantasy prose"
+        existing_body = storyline.body or ""
+
+        # Build the LLM prompt.
+        pc_block = ", ".join(pc_names) if pc_names else "Unknown adventurers"
+        lore_block = "\n".join(
+            f"- {e.title} ({e.entry_type.value}): {e.summary or e.body[:200]}"
+            for e in lore_rows
+        ) if lore_rows else "No notable lore entries."
+
+        if full_regenerate or not existing_body:
+            session_summaries = "\n\n".join(
+                f"Session {i+1} — {s.title or 'Untitled'}:\n{s.summary}"
+                for i, s in enumerate(completed_sessions)
+            )
+            prompt = (
+                f"You are a campaign chronicler writing in {narrative_style} style.\n\n"
+                f"Party members: {pc_block}\n\n"
+                f"Key lore entries:\n{lore_block}\n\n"
+                f"Session summaries:\n{session_summaries}\n\n"
+                "Write a complete campaign storyline narrative in flowing prose. "
+                "Each session should correspond to a chapter. "
+                "Use the PC names and lore entries naturally. "
+                "Do not use headings or markdown — plain prose paragraphs only. "
+                "The tone should match the narrative style specified."
+            )
+        else:
+            # Append-only: only send the latest session.
+            latest = completed_sessions[-1]
+            prompt = (
+                f"You are a campaign chronicler writing in {narrative_style} style.\n\n"
+                f"Party members: {pc_block}\n\n"
+                f"Key lore entries:\n{lore_block}\n\n"
+                f"Story so far:\n{existing_body}\n\n"
+                f"Latest session — {latest.title or 'Untitled'}:\n{latest.summary}\n\n"
+                "Append one new chapter to the story based on the latest session. "
+                "Continue seamlessly from where the story left off. "
+                "Do not repeat the prior story — only write the new chapter. "
+                "Do not use headings or markdown — plain prose paragraphs only."
+            )
+
+        from app.services.audio_service import generate_structured_text
+        try:
+            raw = await generate_structured_text(
+                prompt,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key,
+                llm_cfg.model,
+            )
+            new_text = raw.strip()
+        except Exception as exc:
+            logger.error("update_campaign_storyline: LLM call failed for campaign %s: %s", campaign_id, exc)
+            return
+
+        if not new_text:
+            logger.warning("update_campaign_storyline: empty LLM response for campaign %s", campaign_id)
+            return
+
+        if full_regenerate or not existing_body:
+            storyline.body = new_text
+        else:
+            storyline.body = existing_body.rstrip() + "\n\n" + new_text
+
+        storyline.last_updated_session_id = session.id
+        storyline.generated_at = datetime.now(timezone.utc)
+        await db.commit()
+        logger.info(
+            "update_campaign_storyline: campaign %s updated (full_regenerate=%s)",
+            campaign_id, full_regenerate,
         )

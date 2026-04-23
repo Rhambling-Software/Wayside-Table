@@ -216,7 +216,7 @@ the wiki collaborative without giving players unilateral write access to campaig
 
 ---
 
-### Full Campaign Summary/Storyline
+### ~~Full Campaign Summary/Storyline~~ — shipped
 
 **Priority:** `P1` (blocker shipped — wiki redesign is done)
 
@@ -238,12 +238,14 @@ After every session the campaign builds a living "epic tale" — a prose narrati
 
 4. **Narrative style:** GM can choose and change a style (e.g. epic fantasy, neutral chronicle, in-world historian). Stored on the `CampaignStoryline` record. Changing style triggers a full regeneration prompt.
 
-5. **Frontend (wiki tab):** A dedicated section in the wiki redesign. Clean readable prose layout. All campaign members can read. GM sees "Edit", "Regenerate chapter" (append next session), and "Full regenerate" (rebuild from scratch) controls.
+5. **Frontend — wiki landing page:** The storyline replaces the current card list as the default view when navigating to `/campaigns/:id/wiki`. The left category sidebar remains so users can browse to individual article pages, but the main content area on landing shows the storyline prose rather than a grid of entry cards. Entry cards are retired from the wiki entirely — the category sidebar links navigate directly to article URLs (Step 4d style), and there is no intermediate card list step.
+
+6. **Frontend — storyline layout:** Clean readable prose, similar to the article body view. All campaign members can read. GM sees "Edit", "Regenerate chapter" (append next session), and "Full regenerate" (rebuild from scratch) controls. If no storyline exists yet, show a placeholder prompt for the GM to generate the first one.
 
 **Notes:**
 - Append-only is the default to keep LLM costs low on long campaigns; full regenerate is available for when the GM wants a fresh pass or changes the narrative style.
 - GM edits are freeform — the next append will incorporate the edited text as-is as the "prior story so far."
-- Implementation blocked on the wiki redesign (Step 4) since this lives inside the wiki.
+- Retiring the card list is intentional — the article view (Step 4d) and the category sidebar together replace the browsing role the cards used to serve. The search bar can move into the sidebar or the storyline landing header.
 
 ---
 
@@ -418,6 +420,7 @@ The following are no longer tracked here because they are complete:
 - lore pipeline step 4 (wiki redesign): dedicated /wiki route with sidebar type nav, gm_notes fully invisible to players, per-entry LLM summary, LoreSessionAppearance join table, NPC tracker merged into lore entries as entry_type=npc card grid
 - lore pipeline step 4b (entry relationships): LoreRelationship table, directed labelled edges with optional inverse label, GM CRUD, bot auto-proposal after lore pipeline runs, GM review queue for relationship proposals, relationship chips shown inline on each wiki entry
 - lore pipeline step 4d (Wikipedia-style article view): per-entry URL routing at /wiki/:entryId, three-column layout (left category browser, article body, right infobox), [[Entry Title]] inline link syntax, infobox with image URL, relationships, session appearances, collapsible sidebar sections
+- full campaign summary/storyline: CampaignStoryline model + Alembic migration, update_campaign_storyline Celery task (append-only by default, full-regenerate on demand), GM narrative style picker, GM edit/regenerate/append controls, storyline replaces card list as wiki landing at /wiki, /wiki/entries for entry browser, auto-triggered after process_audio summarisation
 
 See `docs/ROADMAP-COMPLETED.md` for the condensed completed roadmap archive and
 `CHANGELOG.md` for release detail.

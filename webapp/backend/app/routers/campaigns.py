@@ -1075,6 +1075,148 @@ async def regenerate_lore_summary(
     return {"status": "queued"}
 
 
+# ── Campaign storyline ──────────────────────────────────────────────────────────
+
+
+class StorylineResponse(BaseModel):
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    body: str | None
+    narrative_style: str | None
+    last_updated_session_id: uuid.UUID | None
+    generated_at: datetime | None
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class StorylineUpdate(BaseModel):
+    body: str | None = None
+    narrative_style: str | None = None
+
+
+@router.get("/{campaign_id}/storyline", response_model=StorylineResponse)
+async def get_storyline(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> StorylineResponse:
+    """Return the campaign storyline (all members)."""
+    from sqlalchemy import select as sel
+    from app.models.campaign_storyline import CampaignStoryline
+
+    storyline = await db.scalar(
+        sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+    )
+    if storyline is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No storyline yet.")
+    return StorylineResponse.model_validate(storyline)
+
+
+@router.patch("/{campaign_id}/storyline", response_model=StorylineResponse)
+async def patch_storyline(
+    campaign_id: uuid.UUID,
+    body: StorylineUpdate,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> StorylineResponse:
+    """GM edit of storyline body and/or narrative style."""
+    from sqlalchemy import select as sel
+    from app.models.campaign_storyline import CampaignStoryline
+
+    storyline = await db.scalar(
+        sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+    )
+    if storyline is None:
+        # Create stub so the GM can set a style before the first generation.
+        storyline = CampaignStoryline(campaign_id=campaign_id)
+        db.add(storyline)
+        await db.flush()
+
+    if body.body is not None:
+        storyline.body = body.body
+    if body.narrative_style is not None:
+        storyline.narrative_style = body.narrative_style
+    await db.commit()
+    await db.refresh(storyline)
+    return StorylineResponse.model_validate(storyline)
+
+
+@router.post("/{campaign_id}/storyline/regenerate", status_code=status.HTTP_202_ACCEPTED)
+async def regenerate_storyline(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Trigger a full storyline regeneration from scratch (GM only).
+
+    Finds the most recently completed session and queues the task with
+    full_regenerate=True so the task rebuilds the entire narrative.
+    """
+    from sqlalchemy import select as sel
+    from app.models.session import Session, SessionStatus
+
+    latest = await db.scalar(
+        sel(Session)
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.status == SessionStatus.completed,
+            Session.summary.isnot(None),
+        )
+        .order_by(Session.confirmed_time.desc().nulls_last(), Session.created_at.desc())
+        .limit(1)
+    )
+    if latest is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No completed sessions with summaries found.",
+        )
+
+    from app.tasks.reminder_tasks import update_campaign_storyline
+    update_campaign_storyline.apply_async(
+        args=[str(latest.id)],
+        kwargs={"full_regenerate": True},
+    )
+    return {"detail": "Full storyline regeneration queued."}
+
+
+@router.post("/{campaign_id}/storyline/append", status_code=status.HTTP_202_ACCEPTED)
+async def append_storyline_chapter(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Append the next unincorporated session as a new chapter (GM only)."""
+    from sqlalchemy import select as sel
+    from app.models.session import Session, SessionStatus
+    from app.models.campaign_storyline import CampaignStoryline
+
+    storyline = await db.scalar(
+        sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+    )
+
+    # Find the latest completed session with a summary.
+    latest = await db.scalar(
+        sel(Session)
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.status == SessionStatus.completed,
+            Session.summary.isnot(None),
+        )
+        .order_by(Session.confirmed_time.desc().nulls_last(), Session.created_at.desc())
+        .limit(1)
+    )
+    if latest is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="No completed sessions with summaries found.",
+        )
+
+    from app.tasks.reminder_tasks import update_campaign_storyline
+    update_campaign_storyline.delay(str(latest.id))
+    return {"detail": "Storyline chapter append queued."}
+
+
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
 def _safe_filename(text: str, max_len: int = 60) -> str:

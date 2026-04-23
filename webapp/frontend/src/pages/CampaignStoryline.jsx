@@ -1,0 +1,416 @@
+/**
+ * CampaignStoryline — the living campaign narrative.
+ *
+ * Layout mirrors WikiArticle: left category sidebar, main prose area.
+ * The storyline replaces the card list as the wiki landing page default.
+ *
+ * URL: /campaigns/:id/wiki  (the default wiki landing)
+ */
+
+import { useEffect, useState, useCallback } from "react";
+import { Link, useParams } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth.jsx";
+import NavBar from "../components/NavBar.jsx";
+import {
+  fetchCampaign,
+  fetchMembers,
+  fetchLoreEntries,
+  fetchStoryline,
+  updateStoryline,
+  regenerateStoryline,
+  appendStorylineChapter,
+} from "../api/campaigns.js";
+
+// ── Constants (shared with WikiArticle) ───────────────────────────────────────
+
+const LORE_TYPES = [
+  "player_character", "npc", "settlement", "country", "geography",
+  "organization", "deity", "business", "historical_event", "artifact",
+  "creature", "concept", "document",
+];
+
+const TYPE_LABELS = {
+  player_character: "Player Character",
+  npc:              "NPC",
+  settlement:       "Settlement",
+  country:          "Country",
+  geography:        "Geography",
+  organization:     "Organization",
+  deity:            "Deity",
+  business:         "Business",
+  historical_event: "Historical Event",
+  artifact:         "Artifact",
+  creature:         "Creature",
+  concept:          "Concept",
+  document:         "Document",
+};
+
+// ── Sidebar section (same as WikiArticle) ─────────────────────────────────────
+
+function SidebarSection({ type, entries, campaignId, isOpen, onToggle }) {
+  return (
+    <div>
+      <button
+        onClick={onToggle}
+        className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
+      >
+        <span className="font-medium">{TYPE_LABELS[type] ?? type}</span>
+        <span className="text-xs text-gray-500">{isOpen ? "▴" : "▾"} {entries.length}</span>
+      </button>
+      {isOpen && (
+        <ul className="mt-0.5 ml-2 space-y-0.5">
+          {entries.map((e) => (
+            <li key={e.id}>
+              <Link
+                to={`/campaigns/${campaignId}/wiki/${e.id}`}
+                className="block rounded px-2 py-1 text-xs text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white truncate transition"
+              >
+                {e.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// ── Narrative style picker ─────────────────────────────────────────────────────
+
+const STYLE_PRESETS = [
+  "epic fantasy prose",
+  "neutral chronicle",
+  "in-world historian",
+  "bardic tale",
+  "newspaper report",
+];
+
+function StylePicker({ value, onChange }) {
+  return (
+    <div className="flex flex-col gap-1.5">
+      <label className="text-xs text-gray-500 font-medium">Narrative style</label>
+      <input
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        list="style-presets"
+        className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        placeholder="e.g. epic fantasy prose"
+      />
+      <datalist id="style-presets">
+        {STYLE_PRESETS.map((s) => <option key={s} value={s} />)}
+      </datalist>
+    </div>
+  );
+}
+
+// ── Main page ─────────────────────────────────────────────────────────────────
+
+export default function CampaignStoryline() {
+  const { id: campaignId } = useParams();
+  const { user } = useAuth();
+
+  const [campaign, setCampaign] = useState(null);
+  const [members, setMembers] = useState([]);
+  const [allEntries, setAllEntries] = useState([]);
+  const [storyline, setStoryline] = useState(null); // null = not found yet
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  // Edit mode state
+  const [editing, setEditing] = useState(false);
+  const [editBody, setEditBody] = useState("");
+  const [editStyle, setEditStyle] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+
+  // Action feedback
+  const [actionMsg, setActionMsg] = useState(null);
+  const [actionBusy, setActionBusy] = useState(false);
+
+  // Sidebar
+  const [openSections, setOpenSections] = useState(() => {
+    try {
+      const stored = sessionStorage.getItem("wikiSidebarOpen");
+      return stored ? new Set(JSON.parse(stored)) : new Set(LORE_TYPES);
+    } catch {
+      return new Set(LORE_TYPES);
+    }
+  });
+
+  function toggleSection(type) {
+    setOpenSections((prev) => {
+      const next = new Set(prev);
+      next.has(type) ? next.delete(type) : next.add(type);
+      try { sessionStorage.setItem("wikiSidebarOpen", JSON.stringify([...next])); } catch {}
+      return next;
+    });
+  }
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    Promise.all([
+      fetchCampaign(campaignId),
+      fetchMembers(campaignId),
+      fetchLoreEntries(campaignId),
+      fetchStoryline(campaignId).catch((e) => {
+        // 404 = no storyline yet; anything else is a real error
+        if (e.message?.includes("404") || e.message?.includes("No storyline")) return null;
+        throw e;
+      }),
+    ])
+      .then(([c, m, entries, sl]) => {
+        setCampaign(c);
+        setMembers(m);
+        setAllEntries(entries);
+        setStoryline(sl);
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [campaignId]);
+
+  const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  // Group entries by type for sidebar
+  const byType = {};
+  for (const e of allEntries) {
+    if (!byType[e.entry_type]) byType[e.entry_type] = [];
+    byType[e.entry_type].push(e);
+  }
+  for (const type of LORE_TYPES) {
+    if (byType[type]) byType[type].sort((a, b) => a.title.localeCompare(b.title));
+  }
+
+  function openEdit() {
+    setEditBody(storyline?.body ?? "");
+    setEditStyle(storyline?.narrative_style ?? "");
+    setSaveError(null);
+    setEditing(true);
+  }
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const updated = await updateStoryline(campaignId, {
+        body: editBody,
+        narrative_style: editStyle || null,
+      });
+      setStoryline(updated);
+      setEditing(false);
+    } catch (err) {
+      setSaveError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const doAction = useCallback(async (fn, successMsg) => {
+    setActionBusy(true);
+    setActionMsg(null);
+    try {
+      await fn();
+      setActionMsg({ type: "ok", text: successMsg });
+    } catch (err) {
+      setActionMsg({ type: "err", text: err.message });
+    } finally {
+      setActionBusy(false);
+    }
+  }, []);
+
+  // ── Loading / error ────────────────────────────────────────────────────────
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center">
+        <p className="text-gray-500">Loading storyline…</p>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center">
+        <p className="text-red-400">{error}</p>
+      </div>
+    );
+  }
+
+  // ── Render ─────────────────────────────────────────────────────────────────
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+
+      {/* Header */}
+      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-2 text-sm flex-wrap">
+          <Link
+            to={`/campaigns/${campaignId}`}
+            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            {campaign?.name ?? "Campaign"}
+          </Link>
+          <span className="text-gray-400 dark:text-gray-700">/</span>
+          <span className="font-semibold">Wiki</span>
+        </div>
+        <NavBar />
+      </header>
+
+      <div className="flex min-h-[calc(100vh-61px)]">
+
+        {/* Left sidebar */}
+        <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Wiki</p>
+
+          {/* Storyline — current page */}
+          <div className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 mb-1 cursor-default">
+            <span>Campaign Story</span>
+          </div>
+
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
+          <Link
+            to={`/campaigns/${campaignId}/wiki/entries`}
+            className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
+          >
+            <span>All entries</span>
+            <span className="text-xs text-gray-500">{allEntries.length}</span>
+          </Link>
+          {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
+            <SidebarSection
+              key={t}
+              type={t}
+              entries={byType[t]}
+              campaignId={campaignId}
+              isOpen={openSections.has(t)}
+              onToggle={() => toggleSection(t)}
+            />
+          ))}
+        </aside>
+
+        {/* Main content */}
+        <main className="flex-1 min-w-0 px-6 py-8 max-w-4xl mx-auto">
+
+          {/* Title + controls */}
+          <div className="border-b border-gray-200 dark:border-gray-700 pb-4 mb-6 flex items-start justify-between gap-4 flex-wrap">
+            <div>
+              <h1 className="text-2xl font-bold">Campaign Story</h1>
+              {storyline?.narrative_style && (
+                <p className="text-sm text-gray-500 mt-0.5 italic">{storyline.narrative_style}</p>
+              )}
+            </div>
+
+            {isGm && (
+              <div className="flex flex-wrap gap-2 shrink-0">
+                {!editing && (
+                  <>
+                    <button
+                      onClick={openEdit}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      disabled={actionBusy}
+                      onClick={() => doAction(() => appendStorylineChapter(campaignId), "Chapter append queued — refresh in a moment.")}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 transition"
+                    >
+                      {actionBusy ? "Working…" : "Append chapter"}
+                    </button>
+                    <button
+                      disabled={actionBusy}
+                      onClick={() => doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.")}
+                      className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 transition"
+                    >
+                      {actionBusy ? "Working…" : "Full regenerate"}
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Action feedback */}
+          {actionMsg && (
+            <div className={`mb-4 rounded-lg px-4 py-2 text-sm ${actionMsg.type === "ok" ? "bg-green-950/30 text-green-400" : "bg-red-950/30 text-red-400"}`}>
+              {actionMsg.text}
+            </div>
+          )}
+
+          {/* Edit form */}
+          {editing && (
+            <form onSubmit={handleSave} className="mb-8 space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
+              <StylePicker
+                value={editStyle}
+                onChange={setEditStyle}
+              />
+              <div className="flex flex-col gap-1.5">
+                <label className="text-xs text-gray-500 font-medium">Narrative text</label>
+                <textarea
+                  value={editBody}
+                  onChange={(e) => setEditBody(e.target.value)}
+                  rows={20}
+                  className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed font-mono focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+                  placeholder="The story begins…"
+                />
+              </div>
+              {saveError && <p className="text-xs text-red-400">{saveError}</p>}
+              <div className="flex gap-3 justify-end">
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  className="text-sm text-gray-500 hover:text-gray-300 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-4 py-1.5 text-sm font-medium transition"
+                >
+                  {saving ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Storyline body or placeholder */}
+          {!editing && (
+            storyline?.body ? (
+              <div className="prose prose-sm dark:prose-invert max-w-none">
+                {storyline.body.split("\n\n").map((para, i) => (
+                  para.trim() ? (
+                    <p key={i} className="text-base text-gray-800 dark:text-gray-200 leading-loose mb-5 whitespace-pre-wrap">
+                      {para.trim()}
+                    </p>
+                  ) : null
+                ))}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 px-8 py-12 text-center">
+                <p className="text-gray-500 mb-2">No campaign story yet.</p>
+                {isGm ? (
+                  <p className="text-sm text-gray-400">
+                    Complete a session and the story will be generated automatically,
+                    or use <span className="font-medium">Append chapter</span> / <span className="font-medium">Full regenerate</span> above.
+                  </p>
+                ) : (
+                  <p className="text-sm text-gray-400">Check back after the first session is completed.</p>
+                )}
+              </div>
+            )
+          )}
+
+          {/* Metadata footer */}
+          {storyline?.generated_at && !editing && (
+            <p className="mt-8 text-xs text-gray-400 dark:text-gray-600">
+              Last updated {new Date(storyline.generated_at).toLocaleString()}
+              {storyline.narrative_style ? ` · ${storyline.narrative_style}` : ""}
+            </p>
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}

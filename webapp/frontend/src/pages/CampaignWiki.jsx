@@ -651,7 +651,14 @@ export default function CampaignWiki() {
             ← {campaign?.name ?? "Campaign"}
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">Wiki</span>
+          <Link
+            to={`/campaigns/${campaignId}/wiki`}
+            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm"
+          >
+            Wiki
+          </Link>
+          <span className="text-gray-400 dark:text-gray-700">/</span>
+          <span className="font-semibold">Entries</span>
           {activeType !== "all" && (
             <>
               <span className="text-gray-400 dark:text-gray-700">/</span>
@@ -676,7 +683,14 @@ export default function CampaignWiki() {
 
         {/* Sidebar */}
         <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 min-h-[calc(100vh-61px)] py-6 px-3 gap-1">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Categories</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Wiki</p>
+          <Link
+            to={`/campaigns/${campaignId}/wiki`}
+            className="w-full flex items-center rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
+          >
+            Campaign Story
+          </Link>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2 mt-3">Categories</p>
           <SidebarLink
             label="All entries"
             count={entries.length}

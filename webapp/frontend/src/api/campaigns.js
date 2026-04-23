@@ -196,6 +196,23 @@ export const deleteRelationship = (campaignId, relationshipId) =>
 export const approveRelationship = (campaignId, relationshipId) =>
   request(`${BASE}/${campaignId}/lore/relationships/${relationshipId}/approve`, { method: "POST" });
 
+// Campaign storyline
+
+export const fetchStoryline = (campaignId) =>
+  request(`${BASE}/${campaignId}/storyline`);
+
+export const updateStoryline = (campaignId, data) =>
+  request(`${BASE}/${campaignId}/storyline`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const regenerateStoryline = (campaignId) =>
+  request(`${BASE}/${campaignId}/storyline/regenerate`, { method: "POST" });
+
+export const appendStorylineChapter = (campaignId) =>
+  request(`${BASE}/${campaignId}/storyline/append`, { method: "POST" });
+
 /**
  * Download a campaign data export as a zip file.
  * Triggers a browser download rather than returning parsed JSON.

@@ -439,7 +439,7 @@ export default function WikiArticle() {
         <div className="flex items-center gap-3">
           {isGm && (
             <Link
-              to={`/campaigns/${campaignId}/wiki?edit=${entry.id}`}
+              to={`/campaigns/${campaignId}/wiki/entries?edit=${entry.id}`}
               className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
             >
               Edit entry
@@ -453,9 +453,16 @@ export default function WikiArticle() {
 
         {/* Left sidebar — category browser */}
         <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Categories</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Wiki</p>
           <Link
             to={`/campaigns/${campaignId}/wiki`}
+            className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
+          >
+            <span>Campaign Story</span>
+          </Link>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
+          <Link
+            to={`/campaigns/${campaignId}/wiki/entries`}
             className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
           >
             <span>All entries</span>
