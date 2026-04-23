@@ -2239,6 +2239,12 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 "Do not use headings or markdown — plain prose paragraphs only."
             )
 
+        _STORYLINE_SYSTEM_PROMPT = (
+            "You are a creative writer crafting a campaign chronicle for a tabletop RPG group. "
+            "Write in flowing narrative prose — no JSON, no bullet points, no headings, no markdown. "
+            "Plain paragraphs only. Make the story engaging and immersive."
+        )
+
         from app.services.audio_service import generate_structured_text
         try:
             raw = await generate_structured_text(
@@ -2246,6 +2252,8 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 llm_cfg.endpoint_url,
                 llm_cfg.api_key,
                 llm_cfg.model,
+                system_prompt=_STORYLINE_SYSTEM_PROMPT,
+                max_tokens=4096,
             )
             new_text = raw.strip()
         except Exception as exc:
