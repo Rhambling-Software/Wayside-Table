@@ -1546,7 +1546,7 @@ export default function CampaignDetail() {
                 {contentTab === "wiki" && (
                   <div className="flex items-center gap-2 my-2">
                     <Link
-                      to={`/campaigns/${campaignId}/wiki`}
+                      to={`/campaigns/${id}/wiki`}
                       className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
                     >
                       Open full wiki →
