@@ -46,6 +46,8 @@ services:
       - ./webapp/frontend:/app
       - /app/node_modules
     command: npm run dev -- --host 0.0.0.0
+    environment:
+      - VITE_ALLOWED_HOSTS
     ports: !override
       - "${FRONTEND_PORT:-5173}:5173"
 

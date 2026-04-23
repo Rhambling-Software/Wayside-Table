@@ -10,6 +10,9 @@ export default defineConfig({
   },
   server: {
     port: 5173,
+    allowedHosts: process.env.VITE_ALLOWED_HOSTS
+      ? process.env.VITE_ALLOWED_HOSTS.split(",").map((h) => h.trim())
+      : [],
     proxy: {
       // Proxy API requests and concrete backend auth endpoints in development.
       // Keep frontend routes like /auth-error in the SPA instead of sending
