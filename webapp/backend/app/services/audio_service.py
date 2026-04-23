@@ -1032,8 +1032,14 @@ async def generate_structured_text(
     *,
     system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
     max_tokens: int = 2048,
+    json_mode: bool = True,
 ) -> str:
-    """Return a free-form text completion for a structured-output style prompt."""
+    """Return a text completion for the given prompt.
+
+    By default requests JSON output (json_mode=True) as required by lore
+    proposal tasks.  Pass json_mode=False for prose outputs such as the
+    campaign storyline.
+    """
     if "anthropic.com" in endpoint_url:
         return await _structured_anthropic(
             prompt,
@@ -1058,9 +1064,10 @@ async def generate_structured_text(
             endpoint_url,
             model,
             system_prompt=system_prompt,
+            json_mode=json_mode,
         )
-    # llama.cpp: omit max_tokens so the server allocates its own completion budget
-    # relative to the actual context window rather than using our arbitrary cap.
+    # llama.cpp / OpenAI-compatible: omit max_tokens so the server allocates
+    # its own completion budget relative to the actual context window.
     return await _structured_llamacpp(
         prompt,
         endpoint_url,
@@ -1068,6 +1075,7 @@ async def generate_structured_text(
         model,
         system_prompt=system_prompt,
         max_tokens=None,
+        json_mode=json_mode,
     )
 
 
@@ -1077,6 +1085,7 @@ async def _structured_ollama(
     model: str,
     *,
     system_prompt: str,
+    json_mode: bool = True,
 ) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
@@ -1084,8 +1093,9 @@ async def _structured_ollama(
         "system": system_prompt,
         "prompt": prompt,
         "stream": False,
-        "format": "json",
     }
+    if json_mode:
+        body["format"] = "json"
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
@@ -1101,6 +1111,7 @@ async def _structured_llamacpp(
     *,
     system_prompt: str,
     max_tokens: int | None,
+    json_mode: bool = True,
 ) -> str:
     if not model:
         raise RuntimeError(
@@ -1114,8 +1125,9 @@ async def _structured_llamacpp(
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "response_format": {"type": "json_object"},
     }
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:

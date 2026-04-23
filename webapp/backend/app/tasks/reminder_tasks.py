@@ -2257,6 +2257,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 llm_cfg.model,
                 system_prompt=_STORYLINE_SYSTEM_PROMPT,
                 max_tokens=4096,
+                json_mode=False,
             )
             new_text = raw.strip()
         except Exception as exc:
