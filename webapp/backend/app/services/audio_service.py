@@ -1073,15 +1073,13 @@ async def generate_structured_text(
             json_mode=json_mode,
             timeout=timeout,
         )
-    # llama.cpp / OpenAI-compatible: omit max_tokens so the server allocates
-    # its own completion budget relative to the actual context window.
     return await _structured_llamacpp(
         prompt,
         endpoint_url,
         api_key,
         model,
         system_prompt=system_prompt,
-        max_tokens=None,
+        max_tokens=max_tokens,
         json_mode=json_mode,
         timeout=timeout,
     )
