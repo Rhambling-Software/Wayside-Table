@@ -1048,6 +1048,7 @@ async def generate_structured_text(
             model,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
+            json_mode=json_mode,
         )
     if "openai.com" in endpoint_url:
         return await _structured_openai(
@@ -1057,6 +1058,7 @@ async def generate_structured_text(
             model,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
+            json_mode=json_mode,
         )
     if _is_ollama_url(endpoint_url):
         return await _structured_ollama(
@@ -1161,20 +1163,22 @@ async def _structured_anthropic(
     *,
     system_prompt: str,
     max_tokens: int,
+    json_mode: bool = True,
 ) -> str:
     headers = {
         "x-api-key": api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
+    messages = [{"role": "user", "content": prompt}]
+    if json_mode:
+        # Prefill with "{" to steer the model toward a JSON response.
+        messages.append({"role": "assistant", "content": "{"})
     body = {
         "model": model or "claude-haiku-4-5-20251001",
         "max_tokens": max_tokens,
         "system": system_prompt,
-        "messages": [
-            {"role": "user", "content": prompt},
-            {"role": "assistant", "content": "{"},
-        ],
+        "messages": messages,
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
@@ -1184,7 +1188,7 @@ async def _structured_anthropic(
     text = "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
-    return "{" + text
+    return ("{" + text) if json_mode else text
 
 
 async def _structured_openai(
@@ -1195,6 +1199,7 @@ async def _structured_openai(
     *,
     system_prompt: str,
     max_tokens: int,
+    json_mode: bool = True,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     body = {
@@ -1204,8 +1209,9 @@ async def _structured_openai(
             {"role": "user", "content": prompt},
         ],
         "max_tokens": max_tokens,
-        "response_format": {"type": "json_object"},
     }
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
