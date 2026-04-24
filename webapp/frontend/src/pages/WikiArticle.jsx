@@ -19,6 +19,9 @@ import {
   fetchLoreEntry,
   fetchLoreEntries,
   updateLoreEntry,
+  uploadLoreImage,
+  importLoreImageFromUrl,
+  deleteLoreImage,
 } from "../api/campaigns.js";
 
 // ── Constants (mirrored from CampaignWiki) ─────────────────────────────────────
@@ -119,32 +122,73 @@ function InfoRow({ label, children }) {
   );
 }
 
-function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageUrlSave }) {
+function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageSave, onImageDelete }) {
   const [editingImage, setEditingImage] = useState(false);
-  const [imageInput, setImageInput] = useState(entry.image_url ?? "");
-  const [savingImage, setSavingImage] = useState(false);
+  const [imageTab, setImageTab] = useState("upload"); // "upload" | "url"
+  const [urlInput, setUrlInput] = useState("");
+  const [fileInput, setFileInput] = useState(null);
+  const [preview, setPreview] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [imageError, setImageError] = useState(null);
 
   const outgoing = relationships.filter((r) => r.from_entry_id === entry.id);
   const incoming = relationships.filter((r) => r.to_entry_id === entry.id);
 
-  async function handleSaveImage(e) {
+  function openEditor() {
+    setImageTab("upload");
+    setUrlInput("");
+    setFileInput(null);
+    setPreview(null);
+    setImageError(null);
+    setEditingImage(true);
+  }
+
+  function handleFileChange(e) {
+    const f = e.target.files?.[0];
+    if (!f) return;
+    setFileInput(f);
+    const reader = new FileReader();
+    reader.onload = (ev) => setPreview(ev.target.result);
+    reader.readAsDataURL(f);
+  }
+
+  async function handleSave(e) {
     e.preventDefault();
-    setSavingImage(true);
+    setSaving(true);
     setImageError(null);
     try {
-      await onImageUrlSave(imageInput.trim() || null);
+      if (imageTab === "upload") {
+        if (!fileInput) { setImageError("Please select a file."); setSaving(false); return; }
+        await onImageSave({ type: "upload", file: fileInput });
+      } else {
+        if (!urlInput.trim()) { setImageError("Please enter a URL."); setSaving(false); return; }
+        await onImageSave({ type: "url", url: urlInput.trim() });
+      }
       setEditingImage(false);
     } catch (err) {
       setImageError(err.message);
     } finally {
-      setSavingImage(false);
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!confirm("Remove this image?")) return;
+    setSaving(true);
+    setImageError(null);
+    try {
+      await onImageDelete();
+      setEditingImage(false);
+    } catch (err) {
+      setImageError(err.message);
+    } finally {
+      setSaving(false);
     }
   }
 
   return (
     <aside className="shrink-0 w-64 xl:w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 overflow-hidden self-start sticky top-6">
-      {/* Image */}
+      {/* Image display */}
       {entry.image_url ? (
         <div className="relative group">
           <img
@@ -153,48 +197,103 @@ function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageUrlS
             className="w-full object-cover max-h-64"
             onError={(e) => { e.target.style.display = "none"; }}
           />
-          {isGm && (
+          {isGm && !editingImage && (
             <button
-              onClick={() => { setEditingImage(true); setImageInput(entry.image_url ?? ""); }}
+              onClick={openEditor}
               className="absolute bottom-2 right-2 opacity-0 group-hover:opacity-100 rounded bg-black/60 px-2 py-1 text-xs text-white transition"
             >
               Change image
             </button>
           )}
         </div>
-      ) : isGm ? (
+      ) : isGm && !editingImage ? (
         <div className="border-b border-gray-200 dark:border-gray-700 px-4 py-3">
-          {editingImage ? null : (
-            <button
-              onClick={() => { setEditingImage(true); setImageInput(""); }}
-              className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-            >
-              + Add image URL
-            </button>
-          )}
+          <button
+            onClick={openEditor}
+            className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+          >
+            + Add image
+          </button>
         </div>
       ) : null}
 
-      {/* Image URL editor */}
+      {/* Image editor */}
       {isGm && editingImage && (
-        <form onSubmit={handleSaveImage} className="border-b border-gray-200 dark:border-gray-700 px-4 py-3 space-y-2">
-          <label className="block text-xs text-gray-500 mb-1">Image URL</label>
-          <input
-            type="url"
-            value={imageInput}
-            onChange={(e) => setImageInput(e.target.value)}
-            className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-xs"
-            placeholder="https://example.com/art.jpg"
-            autoFocus
-          />
-          {imageError && <p className="text-xs text-red-400">{imageError}</p>}
-          <div className="flex gap-2 justify-end">
-            <button type="button" onClick={() => setEditingImage(false)} className="text-xs text-gray-500 hover:text-gray-300 transition">Cancel</button>
-            <button type="submit" disabled={savingImage} className="rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition">
-              {savingImage ? "Saving…" : "Save"}
-            </button>
+        <div className="border-b border-gray-200 dark:border-gray-700 px-4 py-3 space-y-3">
+          {/* Tabs */}
+          <div className="flex gap-1 rounded-lg bg-gray-200 dark:bg-gray-800 p-0.5">
+            {["upload", "url"].map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => { setImageTab(tab); setImageError(null); }}
+                className={`flex-1 rounded-md px-2 py-1 text-xs font-medium transition ${
+                  imageTab === tab
+                    ? "bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm"
+                    : "text-gray-500 hover:text-gray-700 dark:hover:text-gray-300"
+                }`}
+              >
+                {tab === "upload" ? "Upload file" : "Import URL"}
+              </button>
+            ))}
           </div>
-        </form>
+
+          <form onSubmit={handleSave} className="space-y-2">
+            {imageTab === "upload" ? (
+              <div className="space-y-2">
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
+                  onChange={handleFileChange}
+                  className="w-full text-xs text-gray-500 file:mr-2 file:rounded file:border-0 file:bg-indigo-600 file:px-2 file:py-1 file:text-xs file:text-white file:cursor-pointer hover:file:bg-indigo-500"
+                />
+                {preview && (
+                  <img src={preview} alt="Preview" className="w-full rounded object-cover max-h-32" />
+                )}
+              </div>
+            ) : (
+              <input
+                type="url"
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                placeholder="https://example.com/art.jpg"
+                className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-xs"
+                autoFocus
+              />
+            )}
+
+            {imageError && <p className="text-xs text-red-400">{imageError}</p>}
+
+            <div className="flex gap-2 justify-between">
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingImage(false)}
+                  className="text-xs text-gray-500 hover:text-gray-300 transition"
+                >
+                  Cancel
+                </button>
+                {entry.image_url && (
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    disabled={saving}
+                    className="text-xs text-red-500 hover:text-red-400 disabled:opacity-50 transition"
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+              >
+                {saving ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Title bar */}
@@ -387,9 +486,19 @@ export default function WikiArticle() {
     if (byType[type]) byType[type].sort((a, b) => a.title.localeCompare(b.title));
   }
 
-  const handleImageUrlSave = useCallback(async (url) => {
-    const updated = await updateLoreEntry(campaignId, entryId, { image_url: url });
-    setArticle((prev) => prev ? { ...prev, entry: { ...prev.entry, image_url: updated.image_url } } : prev);
+  const handleImageSave = useCallback(async ({ type, file, url }) => {
+    let result;
+    if (type === "upload") {
+      result = await uploadLoreImage(campaignId, entryId, file);
+    } else {
+      result = await importLoreImageFromUrl(campaignId, entryId, url);
+    }
+    setArticle((prev) => prev ? { ...prev, entry: { ...prev.entry, image_url: result.image_url } } : prev);
+  }, [campaignId, entryId]);
+
+  const handleImageDelete = useCallback(async () => {
+    await deleteLoreImage(campaignId, entryId);
+    setArticle((prev) => prev ? { ...prev, entry: { ...prev.entry, image_url: null } } : prev);
   }, [campaignId, entryId]);
 
   // ── Loading / error ──────────────────────────────────────────────────────────
@@ -525,7 +634,8 @@ export default function WikiArticle() {
               sessions={sessions}
               campaignId={campaignId}
               isGm={isGm}
-              onImageUrlSave={handleImageUrlSave}
+              onImageSave={handleImageSave}
+              onImageDelete={handleImageDelete}
             />
           </div>
         </main>

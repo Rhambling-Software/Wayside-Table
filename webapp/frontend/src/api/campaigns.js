@@ -166,6 +166,31 @@ export const fetchLoreVersions = (campaignId, entryId) =>
 export const regenerateLoreSummary = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/regenerate-summary`, { method: "POST" });
 
+export const uploadLoreImage = async (campaignId, entryId, file) => {
+  const form = new FormData();
+  form.append("file", file);
+  // Don't set Content-Type — the browser sets it automatically with the boundary.
+  const response = await fetch(`${BASE}/${campaignId}/lore/${entryId}/image`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Request failed: ${response.status}`);
+  }
+  return response.json();
+};
+
+export const importLoreImageFromUrl = (campaignId, entryId, url) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/image/from-url`, {
+    method: "POST",
+    body: JSON.stringify({ url }),
+  });
+
+export const deleteLoreImage = (campaignId, entryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/image`, { method: "DELETE" });
+
 // Lore relationships
 
 export const fetchRelationships = (campaignId, { entryId } = {}) => {

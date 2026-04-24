@@ -67,6 +67,15 @@ class Settings(BaseSettings):
     # Shared volume path — must match the bot's AUDIO_TEMP_DIR mount.
     audio_temp_dir: str = "/tmp/questboard-audio"
 
+    # ── Media storage ──────────────────────────────────────────────────────────
+    # Filesystem root for uploaded images. Served at MEDIA_URL by the backend.
+    media_root: str = "/app/media"
+    # URL prefix at which /media/ files are publicly reachable.
+    # Must end with a slash. In production this is proxied by nginx.
+    media_url: str = "/media/"
+    # Maximum upload size in bytes (default 8 MB).
+    media_max_upload_bytes: int = 8 * 1024 * 1024
+
     # ── Session ────────────────────────────────────────────────────────────────
     session_ttl_seconds: int = 8 * 3600  # 8 hours
     metrics_token: str = ""

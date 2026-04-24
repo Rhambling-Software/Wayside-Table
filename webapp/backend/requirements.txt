@@ -33,5 +33,9 @@ python-json-logger==3.3.0
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
 cryptography==44.0.3
 
+# ── Image processing ───────────────────────────────────────────────────────────
+Pillow==11.2.1
+python-magic==0.4.27
+
 # ── Observability ──────────────────────────────────────────────────────────────
 prometheus-client==0.21.1

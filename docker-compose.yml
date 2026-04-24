@@ -45,6 +45,7 @@ services:
     volumes:
       - audio_temp:/tmp/questboard-audio
       - backups:/app/backups
+      - media:/app/media
     depends_on:
       db:
         condition: service_healthy
@@ -98,7 +99,8 @@ services:
       dockerfile: Dockerfile
       target: frontend-prod
     env_file: .env
-    volumes: []
+    volumes:
+      - media:/app/media:ro
     ports:
       - "${FRONTEND_HTTP_PORT:-80}:80"
     command: ["nginx", "-g", "daemon off;"]
@@ -132,3 +134,4 @@ volumes:
   redis_data:
   audio_temp:
   backups:
+  media:

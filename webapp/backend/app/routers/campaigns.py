@@ -9,8 +9,8 @@ import re
 import uuid
 import zipfile
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import JSONResponse, StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -1026,6 +1026,102 @@ async def delete_lore_entry(
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
     await lore_service.delete_lore_entry(db, entry)
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/image",
+    status_code=status.HTTP_200_OK,
+)
+async def upload_lore_image(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    file: UploadFile = File(...),
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Upload an image file for a lore entry (GM only).
+
+    Validates MIME type via file header, re-encodes through Pillow to strip
+    EXIF and neutralise polyglot files, then saves to the media volume.
+    Returns the public URL stored on the entry.
+    """
+    from app.models.lore_entry import LoreEntry
+    from app.services.image_service import ImageError, save_uploaded_image
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found.")
+
+    data = await file.read()
+    try:
+        image_url = save_uploaded_image(data, campaign_id, entry_id)
+    except ImageError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+    entry.image_url = image_url
+    await db.commit()
+    return {"image_url": image_url}
+
+
+class _ImageFromUrlRequest(BaseModel):
+    url: str
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/image/from-url",
+    status_code=status.HTTP_200_OK,
+)
+async def import_lore_image_from_url(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    body: _ImageFromUrlRequest,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Fetch a remote image by URL and store it for a lore entry (GM only).
+
+    Only https:// URLs are accepted. The resolved IP is checked against an
+    SSRF blocklist (RFC 1918, loopback, link-local) both before and after
+    the request to guard against DNS rebinding. The downloaded bytes go
+    through the same Pillow re-encode pipeline as file uploads.
+    Returns the public URL stored on the entry.
+    """
+    from app.services.image_service import ImageError, import_image_from_url
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found.")
+
+    try:
+        image_url = await import_image_from_url(body.url, campaign_id, entry_id)
+    except ImageError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+    entry.image_url = image_url
+    await db.commit()
+    return {"image_url": image_url}
+
+
+@router.delete(
+    "/{campaign_id}/lore/{entry_id}/image",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_lore_image(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Remove the stored image for a lore entry (GM only)."""
+    from app.services.image_service import delete_image
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found.")
+
+    delete_image(campaign_id, entry_id)
+    entry.image_url = None
+    await db.commit()
 
 
 @router.post("/{campaign_id}/lore/{entry_id}/approve", response_model=LoreEntryResponse)

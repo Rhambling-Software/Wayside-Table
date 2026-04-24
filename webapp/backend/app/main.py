@@ -16,6 +16,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
@@ -35,6 +36,10 @@ async def lifespan(app: FastAPI):
     """Application lifespan: configure logging on startup, flush DB pool on shutdown."""
     configure_logging()
     logger.info("Quest Board starting up")
+
+    # Ensure the media directory exists so StaticFiles doesn't error on startup.
+    import os
+    os.makedirs(settings.media_root, exist_ok=True)
 
     # Verify DB connectivity at startup so a misconfigured DATABASE_URL fails fast.
     from sqlalchemy import text
@@ -91,6 +96,15 @@ app.include_router(bot.router, prefix="/api", tags=["bot"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(public.router, prefix="/public", tags=["public"])
 app.include_router(metrics_router, tags=["observability"])
+
+# ── Media file serving ─────────────────────────────────────────────────────────
+# Serves uploaded images at /media/. In production nginx serves this path
+# directly from the shared volume; this mount covers the dev stack.
+app.mount(
+    settings.media_url.rstrip("/"),
+    StaticFiles(directory=settings.media_root),
+    name="media",
+)
 
 
 # ── Global exception handler ───────────────────────────────────────────────────
