@@ -69,10 +69,12 @@ It is intentionally selective.
   approved embed without feedback reactions; `NotFound`/`Forbidden` handled
   gracefully
 - Campaign journal auto-update: `generate_journal_entry` Celery task produces
-  a 2–3 paragraph public `SessionNote` (attributed to the GM) via LLM after
+  a single-paragraph public `SessionNote` (attributed to the GM) via LLM after
   transcript approval; idempotent (skips if public note already exists);
   `backfill_journal_entries` task queued on worker startup catches sessions
-  summarised before this feature shipped
+  summarised before this feature shipped; `journal_entry_enabled` boolean on
+  `Campaign` (default false) gates generation; GM toggles it in campaign
+  settings; backfill respects the flag (migration `w3x4y5z6a7b8`)
 - Full campaign summary/storyline: `CampaignStoryline` model (one row per
   campaign) with `body`, `narrative_style`, `last_updated_session_id`, and
   `generated_at`; `update_campaign_storyline` Celery task (append-only by

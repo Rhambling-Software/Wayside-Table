@@ -60,12 +60,11 @@ recording visibility and reduce unnecessary polling traffic.
 
 ## Wiki and Lore
 
-
 ### Lore Entry Image Upload
 
 **Priority:** `P2`
 
-**Depends on:** Wikipedia-Style Article View (Step 4d) — for the infobox surface where images are shown.
+**Depends on:** Wikipedia-Style Article View (Step 4d) — shipped.
 
 **Why it matters:**
 GMs want to attach character art, location artwork, and reference images to lore entries. Images make the wiki feel like a real campaign encyclopedia rather than a text database. Supporting both file upload and URL import means GMs aren't locked into one workflow.
@@ -92,7 +91,7 @@ GMs want to attach character art, location artwork, and reference images to lore
 
 4. **Delete path:** `DELETE /api/campaigns/{campaign_id}/lore/{entry_id}/image` — removes the stored file and clears `image_url` on the entry. GM-only.
 
-5. **`lore_entries` schema** — `image_url` is already noted in Step 4d as a nullable text column. This item owns that migration and the serving URL. The column stores the internal media URL, not the original external URL.
+5. **`lore_entries` schema** — `image_url` is already a nullable text column (migration `t0u1v2w3x4y5`). This item owns the serving URL and upload pipeline. The column stores the internal media URL, not the original external URL.
 
 6. **Static file serving** — serve `/media/` through the backend (or nginx in production) with a `Content-Disposition: inline` header and a strict `Content-Security-Policy` that prevents the browser from executing any scripts embedded in a served file.
 
@@ -116,7 +115,7 @@ GMs want to attach character art, location artwork, and reference images to lore
 
 **Priority:** `P3`
 
-**Depends on:** ~~Step 4 (Wiki Redesign)~~ — shipped.
+**Depends on:** Step 4 (Wiki Redesign) — shipped.
 
 **Why it matters:**
 Players often know things about their own characters and shared world-building that the

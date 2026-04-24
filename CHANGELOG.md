@@ -10,6 +10,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Campaign memory and AI features
+
+- **[webapp+bot] Re-post approved summary to Discord** — when the GM approves a
+  session transcript, the bot's draft summary embed (with 👍/⚠️/❌ feedback
+  reactions) is deleted and a clean approved embed is reposted with a footer
+  reading "Approved by the GM"; `summary_discord_message_id` stored on the
+  session so the bot can find and delete the draft; `NotFound`/`Forbidden`
+  handled gracefully if the message was already removed
+
+- **[webapp] Campaign journal auto-update** — after transcript approval,
+  `generate_journal_entry` Celery task calls the configured LLM to produce a
+  single short paragraph summarising the session and saves it as a public
+  `SessionNote` attributed to the GM; idempotent — skips if a public note
+  already exists; `backfill_journal_entries` runs on worker startup to catch
+  sessions summarised before this feature shipped
+
+- **[webapp] Per-campaign journal entry toggle** — `journal_entry_enabled`
+  boolean on `Campaign` (default `false`) gates journal auto-generation; GM
+  enables it in campaign settings; startup backfill respects the flag and only
+  queues sessions from enabled campaigns (migration `w3x4y5z6a7b8`)
+
 ### Enhancements
 
 - **[webapp] Milestone graphical indicators** — each milestone on the campaign

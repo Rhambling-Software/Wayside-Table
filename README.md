@@ -23,9 +23,14 @@ This project has been created with the assistance of Claude Code, which is an AI
 - **Campaign journal** — aggregated view of all sessions with notes, ordered chronologically
 - **Attendance tracking** — GM marks who attended on completed sessions
 - **Campaign milestones** — GM-managed milestone log (level-ups, major events) with optional session links and dates
-- **Campaign wiki** — GM-editable lore entries (locations, factions, NPCs, items, events, other) filterable by type
-- **Session transcripts** — recording URL, transcript, and AI-generated summary surfaced in session detail (populated by the Discord bot)
-- **Campaign analytics** — player attendance rates, session frequency, vote participation rates
+- **Campaign wiki** — Wikipedia-style lore encyclopedia with 13 entry types (characters, NPCs, settlements, countries, geography, organizations, deities, businesses, historical events, artifacts, creatures, concepts, documents); per-entry article pages with sidebar category browser, infobox, labelled relationship links, and session appearance history; GM notes invisible to players; `[[Entry Title]]` inline links between articles
+- **Lore pipeline** — after each recording is approved the bot auto-proposes new lore entries and relationship links extracted from the transcript; GM reviews proposals in a dedicated queue; bot also proposes relationship updates between existing entries
+- **Campaign storyline** — LLM-generated running narrative of the whole campaign, shown on the wiki landing page; GM can set a narrative style, append a new chapter, or trigger a full regeneration
+- **Campaign journal** — auto-generated single-paragraph session summaries (GM-controlled toggle) added to the journal after each transcript is approved; players can still read the full AI summary at the top of the session page; all public GM notes aggregate into the journal view
+- **Session transcripts** — recording URL, attributed transcript (per-speaker with timestamps), and AI-generated summary surfaced in session detail; party members give 👍/⚠️/❌ feedback before GM approval; approved summary reposted to Discord as a clean embed
+- **Lore full-text search** — search across all lore entry titles and body text within a campaign
+- **Lore version history** — every edit to a lore entry is snapshotted; GMs and players can browse history and restore any previous version
+- **Campaign analytics** — player attendance rates, session frequency, vote participation rates; shareable public link for the analytics page
 - **Invite-code gating** — optional `INVITE_CODE` env var controls who can register
 - **User profiles** — display name override and timezone selector
 - **Character names** — per-campaign character name set by each player
@@ -41,7 +46,8 @@ This project has been created with the assistance of Claude Code, which is an AI
 - **Attendance RSVP** — ✅/❌ reactions on confirmed-session embeds write to the attendance table
 - **Account linking** — `/link` / `/unlink` slash commands connect Discord identities to Quest Board accounts
 - **Session commands** — `/next`, `/recap`, `/note`, `/ask` for quick access to session info from Discord
-- **Voice recording** — `/record start|stop` captures session audio, transcribes with Whisper, summarises with an LLM, and uploads to Quest Board
+- **Voice recording** — `/record start|stop` captures session audio, transcribes with Whisper, summarises with an LLM, and uploads to Quest Board; party members give emoji feedback on the draft embed; approved summary is reposted as a clean embed
+- **Lore proposals** — bot proposes new lore entries and relationship links after each session is processed; GM reviews and approves from the wiki interface
 
 ---
 
