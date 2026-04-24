@@ -106,6 +106,7 @@ class CampaignMember(Base):
         SAEnum(MemberRole, name="memberrole"), nullable=False
     )
     character_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    character_pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
     character_sheet_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     character_sheet_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     joined_at: Mapped[datetime] = mapped_column(

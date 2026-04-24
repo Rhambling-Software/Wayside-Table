@@ -225,12 +225,14 @@ export default function CampaignDetail() {
   // ── Member / character ─────────────────────────────────────────────────────
   const [editingCharName, setEditingCharName]       = useState(false);
   const [charNameInput, setCharNameInput]           = useState("");
+  const [charPronounsInput, setCharPronounsInput]   = useState("");
   const [charSheetUrlInput, setCharSheetUrlInput]   = useState("");
   const [charSheetNotesInput, setCharSheetNotesInput] = useState("");
   const [savingCharName, setSavingCharName]         = useState(false);
   // GM editing another member's character name: stores the target user_id or null
   const [gmEditingCharNameFor, setGmEditingCharNameFor] = useState(null);
   const [gmCharNameInput, setGmCharNameInput]           = useState("");
+  const [gmCharPronounsInput, setGmCharPronounsInput]   = useState("");
   const [gmSavingCharName, setGmSavingCharName]         = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -309,6 +311,7 @@ export default function CampaignDetail() {
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
+        setCharPronounsInput(myMember?.character_pronouns ?? "");
         setCharSheetUrlInput(myMember?.character_sheet_url ?? "");
         setCharSheetNotesInput(myMember?.character_sheet_notes ?? "");
       })
@@ -371,6 +374,7 @@ export default function CampaignDetail() {
     try {
       const updated = await updateMember(id, user.id, {
         character_name: charNameInput.trim() || null,
+        character_pronouns: charPronounsInput.trim() || null,
         character_sheet_url: charSheetUrlInput.trim() || null,
         character_sheet_notes: charSheetNotesInput.trim() || null,
       });
@@ -378,6 +382,7 @@ export default function CampaignDetail() {
         prev.map((m) => m.user_id === user.id ? {
           ...m,
           character_name: updated.character_name,
+          character_pronouns: updated.character_pronouns,
           character_sheet_url: updated.character_sheet_url,
           character_sheet_notes: updated.character_sheet_notes,
         } : m)
@@ -395,9 +400,14 @@ export default function CampaignDetail() {
     try {
       const updated = await updateMember(id, targetUserId, {
         character_name: gmCharNameInput.trim() || null,
+        character_pronouns: gmCharPronounsInput.trim() || null,
       });
       setMembers((prev) =>
-        prev.map((m) => m.user_id === targetUserId ? { ...m, character_name: updated.character_name } : m)
+        prev.map((m) => m.user_id === targetUserId ? {
+          ...m,
+          character_name: updated.character_name,
+          character_pronouns: updated.character_pronouns,
+        } : m)
       );
       setGmEditingCharNameFor(null);
     } catch (e) {
@@ -1081,7 +1091,10 @@ export default function CampaignDetail() {
                               <div className="min-w-0">
                                 <span className="text-sm">{m.display_name}</span>
                                 {m.character_name && (
-                                  <span className="ml-1.5 text-xs text-indigo-400">as {m.character_name}</span>
+                                  <span className="ml-1.5 text-xs text-indigo-400">
+                                    as {m.character_name}
+                                    {m.character_pronouns && <span className="text-gray-500"> ({m.character_pronouns})</span>}
+                                  </span>
                                 )}
                                 {m.character_sheet_url && (
                                   <a
@@ -1113,6 +1126,12 @@ export default function CampaignDetail() {
                                       placeholder="Character name"
                                       value={charNameInput}
                                       onChange={(e) => setCharNameInput(e.target.value)}
+                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                    />
+                                    <input
+                                      placeholder="Pronouns (e.g. she/her)"
+                                      value={charPronounsInput}
+                                      onChange={(e) => setCharPronounsInput(e.target.value)}
                                       className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                     />
                                     <input
@@ -1157,7 +1176,14 @@ export default function CampaignDetail() {
                                         value={gmCharNameInput}
                                         onChange={(e) => setGmCharNameInput(e.target.value)}
                                         onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
-                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-32 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-28 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                      />
+                                      <input
+                                        placeholder="Pronouns"
+                                        value={gmCharPronounsInput}
+                                        onChange={(e) => setGmCharPronounsInput(e.target.value)}
+                                        onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
+                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-24 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                       />
                                       <button
                                         onClick={() => handleGmSaveCharName(m.user_id)}
@@ -1175,7 +1201,7 @@ export default function CampaignDetail() {
                                     </div>
                                   ) : (
                                     <button
-                                      onClick={() => { setGmEditingCharNameFor(m.user_id); setGmCharNameInput(m.character_name ?? ""); }}
+                                      onClick={() => { setGmEditingCharNameFor(m.user_id); setGmCharNameInput(m.character_name ?? ""); setGmCharPronounsInput(m.character_pronouns ?? ""); }}
                                       className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
                                     >
                                       {m.character_name ? "Edit character" : "Set character"}

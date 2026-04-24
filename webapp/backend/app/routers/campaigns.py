@@ -465,8 +465,8 @@ async def update_member(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update your own member record",
             )
-        # GMs may only set character_name on behalf of other members.
-        data = MemberUpdate(character_name=data.character_name)
+        # GMs may only set character_name and character_pronouns on behalf of other members.
+        data = MemberUpdate(character_name=data.character_name, character_pronouns=data.character_pronouns)
     member = await campaign_service.update_member(db, campaign_id, user_id, data)
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")

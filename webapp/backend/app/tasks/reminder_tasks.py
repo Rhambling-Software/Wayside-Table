@@ -2167,6 +2167,11 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             ).scalars().all()
         )
         pc_names = [m.character_name for m in members if m.character_name]
+        pc_pronouns = [
+            f"{m.character_name} ({m.character_pronouns})"
+            for m in members
+            if m.character_name and m.character_pronouns
+        ]
 
         # Lore entries linked to sessions (approved only).
         session_ids = [s.id for s in completed_sessions]
@@ -2204,6 +2209,10 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
 
         # Build the LLM prompt.
         pc_block = ", ".join(pc_names) if pc_names else "Unknown adventurers"
+        pronouns_block = (
+            "Character pronouns: " + "; ".join(pc_pronouns)
+            if pc_pronouns else ""
+        )
         lore_block = "\n".join(
             f"- {e.title} ({e.entry_type.value}): {e.summary or e.body[:200]}"
             for e in lore_rows
@@ -2214,31 +2223,43 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 f"Session {i+1} — {s.title or 'Untitled'}:\n{s.summary}"
                 for i, s in enumerate(completed_sessions)
             )
-            prompt = (
-                f"You are a campaign chronicler writing in {narrative_style} style.\n\n"
-                f"Party members: {pc_block}\n\n"
-                f"Key lore entries:\n{lore_block}\n\n"
-                f"Session summaries:\n{session_summaries}\n\n"
+            prompt_parts = [
+                f"You are a campaign chronicler writing in {narrative_style} style.",
+                f"Party members: {pc_block}",
+            ]
+            if pronouns_block:
+                prompt_parts.append(pronouns_block)
+            prompt_parts += [
+                f"Key lore entries:\n{lore_block}",
+                f"Session summaries:\n{session_summaries}",
                 "Write a complete campaign storyline narrative in flowing prose. "
                 "Each session should correspond to a chapter. "
                 "Use the PC names and lore entries naturally. "
+                "Use the correct pronouns for each character throughout. "
                 "Do not use headings or markdown — plain prose paragraphs only. "
-                "The tone should match the narrative style specified."
-            )
+                "The tone should match the narrative style specified.",
+            ]
+            prompt = "\n\n".join(prompt_parts)
         else:
             # Append-only: only send the latest session.
             latest = completed_sessions[-1]
-            prompt = (
-                f"You are a campaign chronicler writing in {narrative_style} style.\n\n"
-                f"Party members: {pc_block}\n\n"
-                f"Key lore entries:\n{lore_block}\n\n"
-                f"Story so far:\n{existing_body}\n\n"
-                f"Latest session — {latest.title or 'Untitled'}:\n{latest.summary}\n\n"
+            prompt_parts = [
+                f"You are a campaign chronicler writing in {narrative_style} style.",
+                f"Party members: {pc_block}",
+            ]
+            if pronouns_block:
+                prompt_parts.append(pronouns_block)
+            prompt_parts += [
+                f"Key lore entries:\n{lore_block}",
+                f"Story so far:\n{existing_body}",
+                f"Latest session — {latest.title or 'Untitled'}:\n{latest.summary}",
                 "Append one new chapter to the story based on the latest session. "
                 "Continue seamlessly from where the story left off. "
                 "Do not repeat the prior story — only write the new chapter. "
-                "Do not use headings or markdown — plain prose paragraphs only."
-            )
+                "Use the correct pronouns for each character throughout. "
+                "Do not use headings or markdown — plain prose paragraphs only.",
+            ]
+            prompt = "\n\n".join(prompt_parts)
 
         _STORYLINE_SYSTEM_PROMPT = (
             "You are a creative writer crafting a campaign chronicle for a tabletop RPG group. "
@@ -2313,7 +2334,7 @@ async def _generate_journal_entry_async(session_id: str) -> None:
     from sqlalchemy import select
 
     from app.database import task_session
-    from app.models.campaign import Campaign
+    from app.models.campaign import Campaign, CampaignMember
     from app.models.session import Session
     from app.models.session_note import NoteVisibility, SessionNote
     from app.services import settings_service
@@ -2363,15 +2384,34 @@ async def _generate_journal_entry_async(session_id: str) -> None:
             return
         campaign_name = campaign.name
 
+        # Fetch member pronouns to guide the LLM.
+        members = list(
+            (
+                await db.execute(
+                    select(CampaignMember).where(CampaignMember.campaign_id == session.campaign_id)
+                )
+            ).scalars().all()
+        )
+        pc_pronouns = [
+            f"{m.character_name} ({m.character_pronouns})"
+            for m in members
+            if m.character_name and m.character_pronouns
+        ]
+
         # Truncate long summaries so the prompt stays well within context limits.
         summary_words = session.summary.split()
         summary_excerpt = " ".join(summary_words[:800])
 
-        prompt = (
-            f"Session title: {session.title or 'Untitled Session'}\n\n"
-            f"{summary_excerpt}\n\n"
-            "Write one short paragraph summarising this session."
-        )
+        prompt_parts = [
+            f"Session title: {session.title or 'Untitled Session'}",
+        ]
+        if pc_pronouns:
+            prompt_parts.append("Character pronouns: " + "; ".join(pc_pronouns))
+        prompt_parts += [
+            summary_excerpt,
+            "Write one short paragraph summarising this session. Use the correct pronouns for each character.",
+        ]
+        prompt = "\n\n".join(prompt_parts)
 
         from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
         try:
