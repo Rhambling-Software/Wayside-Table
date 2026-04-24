@@ -2282,10 +2282,8 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
 # ── Campaign journal auto-entry ───────────────────────────────────────────────
 
 _JOURNAL_SYSTEM_PROMPT = (
-    "You are a campaign scribe writing a short journal entry for a tabletop RPG group. "
-    "Write 2–3 plain prose paragraphs summarising the key events of the session. "
-    "Be concise — this entry will appear alongside player notes in a shared journal. "
-    "No headings, no bullet points, no markdown. Plain paragraphs only."
+    "You are a campaign scribe. Write a short journal entry (2-3 paragraphs, plain prose, "
+    "no headings or bullet points) summarising the key events of the session described."
 )
 
 
@@ -2358,14 +2356,11 @@ async def _generate_journal_entry_async(session_id: str) -> None:
 
         # Truncate long summaries so the prompt stays well within context limits.
         summary_words = session.summary.split()
-        summary_excerpt = " ".join(summary_words[:1500])
+        summary_excerpt = " ".join(summary_words[:800])
 
         prompt = (
-            f"Campaign: {campaign_name}\n"
-            f"Session: {session.title or 'Untitled Session'}\n\n"
-            f"Session summary:\n{summary_excerpt}\n\n"
-            "Write a short 2–3 paragraph journal entry that captures the key events "
-            "of this session for the campaign journal. Keep it concise and engaging."
+            f"Session title: {session.title or 'Untitled Session'}\n\n"
+            f"{summary_excerpt}"
         )
 
         from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
