@@ -2352,7 +2352,14 @@ async def _generate_journal_entry_async(session_id: str) -> None:
             return
 
         campaign = await db.get(Campaign, session.campaign_id)
-        campaign_name = campaign.name if campaign else "the campaign"
+        if campaign is None or not campaign.journal_entry_enabled:
+            logger.info(
+                "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
+                session.campaign_id,
+                session_id,
+            )
+            return
+        campaign_name = campaign.name
 
         # Truncate long summaries so the prompt stays well within context limits.
         summary_words = session.summary.split()
@@ -2413,15 +2420,20 @@ async def _backfill_journal_entries_async() -> None:
     from sqlalchemy import select, exists
 
     from app.database import task_session
-    from app.models.session import Session, AudioProcessingStatus
+    from app.models.campaign import Campaign
+    from app.models.session import Session
     from app.models.session_note import NoteVisibility, SessionNote
 
     async with task_session() as db:
-        # Find sessions with a summary but no public note yet.
+        # Find sessions with a summary but no public note yet, on campaigns
+        # where journal entry generation is enabled.
         missing = list(
             (
                 await db.execute(
-                    select(Session.id).where(
+                    select(Session.id)
+                    .join(Campaign, Campaign.id == Session.campaign_id)
+                    .where(
+                        Campaign.journal_entry_enabled.is_(True),
                         Session.summary.isnot(None),
                         ~exists().where(
                             SessionNote.session_id == Session.id,

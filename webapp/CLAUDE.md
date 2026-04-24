@@ -137,6 +137,9 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 30. `r8s9t0u1v2w3` — wiki redesign phase 1 (lore_session_appearances table, gm_notes/summary/pronouns on lore_entries, drops npcs and npc_appearances tables)
 31. `s9t0u1v2w3x4` — lore relationships (lore_relationships table)
 32. `t0u1v2w3x4y5` — lore entry image_url (nullable image_url column on lore_entries)
+33. `u1v2w3x4y5z6` — campaign storyline (campaign_storylines table)
+34. `v2w3x4y5z6a7` — session summary_discord_message_id (nullable text on sessions)
+35. `w3x4y5z6a7b8` — campaign journal_entry_enabled (boolean toggle on campaigns)
 
 ---
 

@@ -305,6 +305,7 @@ export default function CampaignDetail() {
           vote_notification_mode: c.vote_notification_mode ?? "",
           vote_auto_close_hours: c.vote_auto_close_hours ?? "",
           recap_email_enabled: c.recap_email_enabled ?? false,
+          journal_entry_enabled: c.journal_entry_enabled ?? false,
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
@@ -340,6 +341,7 @@ export default function CampaignDetail() {
         vote_notification_mode: editForm.vote_notification_mode || null,
         vote_auto_close_hours: autoCloseHours > 0 ? autoCloseHours : null,
         recap_email_enabled: editForm.recap_email_enabled,
+        journal_entry_enabled: editForm.journal_entry_enabled,
       });
       setCampaign(updated);
       setEditing(false);
@@ -1359,6 +1361,18 @@ export default function CampaignDetail() {
                     <div>
                       <label htmlFor="recap_email_enabled" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Send post-session recap emails</label>
                       <p className="text-xs text-gray-500 mt-0.5">Emails attendees a summary when the bot uploads a transcript (requires user opt-in in profile).</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 pt-1">
+                    <input
+                      id="journal_entry_enabled" type="checkbox"
+                      checked={editForm.journal_entry_enabled}
+                      onChange={(e) => setEditForm((f) => ({ ...f, journal_entry_enabled: e.target.checked }))}
+                      className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                    />
+                    <div>
+                      <label htmlFor="journal_entry_enabled" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Auto-generate session journal entries</label>
+                      <p className="text-xs text-gray-500 mt-0.5">Adds a short paragraph to the campaign journal after each session is approved (requires bot and LLM to be configured).</p>
                     </div>
                   </div>
                   {editError && <p className="text-sm text-red-400">{editError}</p>}
