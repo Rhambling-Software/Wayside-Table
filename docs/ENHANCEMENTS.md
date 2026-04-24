@@ -96,52 +96,6 @@ their own notes being pushed down.
 
 ## Wiki and Lore
 
-### ~~Wikipedia-Style Article View (Step 4d)~~ — shipped
-
-**Priority:** `P2`
-
-**Depends on:** ~~Step 4 (Wiki Redesign)~~ — shipped. ~~Step 4b (Entry Relationships)~~ — shipped.
-
-**Why it matters:**
-The current wiki is a filterable card list. The goal is a true campaign encyclopedia where every lore entry is a navigable article — with an infobox, clickable cross-references, and a collapsible category browser — so players and GMs can explore the campaign world the way they'd explore Wikipedia.
-
-**Scope:**
-
-1. **Per-entry URL routing** — each lore entry gets its own addressable route, e.g. `/campaigns/:id/wiki/:entry_id`. Navigating to an entry renders the article view. The sidebar category browser remains the primary way to enter the wiki; clicking an entry navigates to its article URL instead of expanding a card.
-
-2. **Article layout** — three-column Wikipedia-style layout:
-   - **Left sidebar**: collapsible sections for each lore type (NPC, Business, Country, Geography, etc.) listing all entries of that type. Acts as a category browser / table of contents for the wiki. Currently active article is highlighted.
-   - **Main content area**: the entry's `body` rendered with inline hyperlinks (see point 4). Title, pronouns, and type badge at the top.
-   - **Right infobox**: a callout box (Wikipedia sidebar panel) showing art/image if available, quick facts (type, pronouns, location, organization, etc.), relationships (labelled edges to/from this entry with clickable names), and the list of sessions this entry appeared in (linked to session pages).
-
-3. **Image/art support** — add an optional `image_url` (or file upload) field to `LoreEntry` so GMs can attach art or a reference image to any entry. Shown at the top of the right infobox. Backend migration + new upload or URL field. Start with URL input; consider file upload as a follow-on.
-
-4. **Inline hyperlinks in body text** — body text is currently plain prose. Add a lightweight link syntax (e.g. `[[Entry Title]]` or `[[entry_id|Display Text]]`) that the frontend resolves into clickable links pointing to the linked entry's article URL. When an NPC's body mentions a business they own, the GM can link it; clicking it navigates to that business's article. Unresolved links (entry not found) render as plain text or a dimmed "stub" style. Consider a GM-facing link picker to avoid manual ID entry.
-
-5. **Relationship display in infobox** — the infobox shows outgoing and incoming relationships grouped by label. Each related entry name is a clickable link to that entry's article. This is the primary way relationships become navigable (e.g. "Owner of → The Rusty Flagon" is clickable).
-
-6. **Session appearance links** — the infobox lists sessions this entry appeared in. Each session title is linked to that session's detail page.
-
-7. **Back-navigation and breadcrumbs** — browser back works naturally since each article is a real URL. Add a breadcrumb or "← All [Type]" link at the top of the article view to return to the category list.
-
-**Backend changes:**
-- New `image_url` (nullable text) column on `lore_entries` (one migration).
-- New `GET /api/campaigns/{id}/lore/{entry_id}` single-entry endpoint that returns full entry + relationships + session appearances + related entry titles in one response (avoids N+1 on link rendering).
-- Existing endpoints are otherwise unchanged.
-
-**Frontend changes:**
-- New route `/campaigns/:id/wiki/:entry_id` → `WikiArticle` component (or page).
-- `CampaignWiki` sidebar refactored to navigate to article URLs instead of expanding cards.
-- `WikiArticle` component: header, body renderer (link syntax → `<Link>` elements), right infobox, left sidebar (shared with list view).
-- Body renderer: parse `[[...]]` tokens, resolve against a fetched entry map, render as React Router `<Link>` or plain text if unresolved.
-
-**Notes:**
-- The card list view can remain as the default landing when no entry is selected — it's still useful for browsing.
-- The `[[Entry Title]]` link syntax is a GM-authored convention; the bot's lore pipeline does not need to produce links initially. Links can be added manually as the wiki matures.
-- Image support ships as a plain `image_url` field (GM can enter a URL in the infobox). Full upload pipeline is tracked under Lore Entry Image Upload below.
-- Mobile: infobox collapses below the article body; left sidebar becomes a drawer or top-of-page dropdown.
-
----
 
 ### Lore Entry Image Upload
 
@@ -216,38 +170,6 @@ the wiki collaborative without giving players unilateral write access to campaig
 
 ---
 
-### ~~Full Campaign Summary/Storyline~~ — shipped
-
-**Priority:** `P1` (blocker shipped — wiki redesign is done)
-
-**Depends on:** ~~Lore Pipeline Step 4: Campaign Wiki Redesign~~ — shipped.
-
-**Why it matters:**
-After every session the campaign builds a living "epic tale" — a prose narrative that tells the story the party is writing. It draws from session summaries, PC names, and lore entries linked to those sessions, and grows one chapter at a time as the campaign progresses.
-
-**Scope:**
-
-1. **New model: `CampaignStoryline`** — one row per campaign. Fields: `body` (full narrative text), `narrative_style` (GM-chosen enum or free text), `last_updated_session_id` (FK), `generated_at`.
-
-2. **Celery task: `update_campaign_storyline`** — triggered after a session summary is approved (same hook as the lore pipeline). Sends the LLM the existing storyline, all completed session summaries in order, PC names from `CampaignMember`, and lore entries linked to those sessions, then appends a new chapter. Does not regenerate the full text unless explicitly requested.
-
-3. **Backend endpoints:**
-   - `GET /campaigns/{id}/storyline` — returns body, style, and metadata.
-   - `POST /campaigns/{id}/storyline/regenerate` — GM-only; triggers a full regeneration from scratch.
-   - `PATCH /campaigns/{id}/storyline` — GM edit of body and/or narrative style.
-
-4. **Narrative style:** GM can choose and change a style (e.g. epic fantasy, neutral chronicle, in-world historian). Stored on the `CampaignStoryline` record. Changing style triggers a full regeneration prompt.
-
-5. **Frontend — wiki landing page:** The storyline replaces the current card list as the default view when navigating to `/campaigns/:id/wiki`. The left category sidebar remains so users can browse to individual article pages, but the main content area on landing shows the storyline prose rather than a grid of entry cards. Entry cards are retired from the wiki entirely — the category sidebar links navigate directly to article URLs (Step 4d style), and there is no intermediate card list step.
-
-6. **Frontend — storyline layout:** Clean readable prose, similar to the article body view. All campaign members can read. GM sees "Edit", "Regenerate chapter" (append next session), and "Full regenerate" (rebuild from scratch) controls. If no storyline exists yet, show a placeholder prompt for the GM to generate the first one.
-
-**Notes:**
-- Append-only is the default to keep LLM costs low on long campaigns; full regenerate is available for when the GM wants a fresh pass or changes the narrative style.
-- GM edits are freeform — the next append will incorporate the edited text as-is as the "prior story so far."
-- Retiring the card list is intentional — the article view (Step 4d) and the category sidebar together replace the browsing role the cards used to serve. The search bar can move into the sidebar or the storyline landing header.
-
----
 
 ## Frontend
 
@@ -397,30 +319,5 @@ more portable for groups that do not use Discord.
 
 ---
 
-## Roadmap Hygiene
-
-The following are no longer tracked here because they are complete:
-
-- lore full-text search
-- campaign export
-- campaign archive mode and archive / restore UX
-- session completion flow reliability
-- initial frontend page test coverage via Vitest and React Testing Library
-- bot-proposed lore updates from session summaries and transcripts
-- recording dashboard base implementation
-- `/ask` campaign lore context
-- lore entry version history
-- attendance summary in session-completed notifications
-- prior Discord bot backlog items
-- lore pipeline step 1: async celery task, auto-triggered after summarisation, 202 endpoint, frontend status polling
-- lore pipeline step 2: inline proposal editing before approval
-- name generator v2: optional prompt, per-category descriptions with pronouns/layout/flavor, re-roll description, auto-create lore entry on selection
-- name generator bug fix: 500 error on generation resolved
-- expand lore categories from 6 to 13 (player_character, npc, settlement, country, geography, organization, deity, business, historical_event, artifact, creature, concept, document)
-- lore pipeline step 4 (wiki redesign): dedicated /wiki route with sidebar type nav, gm_notes fully invisible to players, per-entry LLM summary, LoreSessionAppearance join table, NPC tracker merged into lore entries as entry_type=npc card grid
-- lore pipeline step 4b (entry relationships): LoreRelationship table, directed labelled edges with optional inverse label, GM CRUD, bot auto-proposal after lore pipeline runs, GM review queue for relationship proposals, relationship chips shown inline on each wiki entry
-- lore pipeline step 4d (Wikipedia-style article view): per-entry URL routing at /wiki/:entryId, three-column layout (left category browser, article body, right infobox), [[Entry Title]] inline link syntax, infobox with image URL, relationships, session appearances, collapsible sidebar sections
-- full campaign summary/storyline: CampaignStoryline model + Alembic migration, update_campaign_storyline Celery task (append-only by default, full-regenerate on demand), GM narrative style picker, GM edit/regenerate/append controls, storyline replaces card list as wiki landing at /wiki, /wiki/entries for entry browser, auto-triggered after process_audio summarisation
-
-See `docs/ROADMAP-COMPLETED.md` for the condensed completed roadmap archive and
+See `docs/ROADMAP-COMPLETED.md` for the completed roadmap archive and
 `CHANGELOG.md` for release detail.

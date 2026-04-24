@@ -28,8 +28,10 @@ extra fields by event_type:
     session_cancelled   — title: str, campaign_name: str
     session_completed   — title: str, campaign_name: str,
                           attended: list[str], absent: list[str]
-    session_summarised  — title: str, campaign_name: str, summary: str
-    vote_update         — (no extra fields required; bot fetches from API)
+    session_summarised      — title: str, campaign_name: str, summary: str
+    session_summary_approved — title: str, campaign_name: str, summary: str,
+                               summary_discord_message_id: str | None
+    vote_update             — (no extra fields required; bot fetches from API)
 """
 
 import asyncio
@@ -167,6 +169,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_cancelled": self._handle_cancelled,
             "session_completed": self._handle_session_completed,
             "session_summarised": self._handle_session_summarised,
+            "session_summary_approved": self._handle_summary_approved,
             "vote_update": self._handle_vote_update,
             "test": self._handle_test,
         }
@@ -440,6 +443,50 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         log.info(
             "Posted session_summarised (session_id=%s message_id=%d)", session_id, message.id
         )
+
+        # Store the message ID on the backend so it can be deleted+reposted on approval.
+        try:
+            import uuid as _uuid
+            await self.bot.api.post_summary_message_id(
+                _uuid.UUID(session_id), message.id
+            )
+        except Exception as exc:
+            log.warning(
+                "Failed to store summary_message_id for session %s: %s", session_id, exc
+            )
+
+    async def _handle_summary_approved(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Delete the draft session_summarised embed and repost the approved summary.
+
+        The approved post has no feedback reactions — the GM has already reviewed it.
+        """
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+        summary = extra.get("summary") or ""
+        old_message_id = extra.get("summary_discord_message_id")
+
+        # Delete the original draft embed if we have its message ID.
+        if old_message_id:
+            try:
+                old_message = await channel.fetch_message(int(old_message_id))
+                await old_message.delete()
+            except (discord.NotFound, discord.Forbidden, ValueError) as exc:
+                log.warning(
+                    "Could not delete draft summary message %s for session %s: %s",
+                    old_message_id, session_id, exc,
+                )
+
+        embed = discord.Embed(
+            title=f"✅ Session Summary Approved — {title}",
+            description=summary[:4000] if summary else "No summary was generated.",
+            color=_COLOR_SUMMARISED,
+        )
+        embed.set_footer(text=f"{campaign_name} • Approved by the GM")
+
+        await channel.send(embed=embed)
+        log.info("Posted approved summary (session_id=%s)", session_id)
 
     async def _handle_test(
         self, channel: discord.TextChannel, session_id: str, extra: dict

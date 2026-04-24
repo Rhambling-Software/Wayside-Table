@@ -708,6 +708,37 @@ async def bot_upload_audio(
     return {"detail": "processing queued"}
 
 
+# ── Summary message ID ────────────────────────────────────────────────────────
+
+class SummaryMessageIdRequest(BaseModel):
+    message_id: str
+
+
+@router.post(
+    "/bot/sessions/{session_id}/summary-message-id",
+    status_code=status.HTTP_200_OK,
+)
+@limiter.limit("30/minute")
+async def bot_set_summary_message_id(
+    request: Request,
+    session_id: uuid.UUID,
+    data: SummaryMessageIdRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Store the Discord message ID of the session_summarised embed.
+
+    Called by the bot immediately after posting the embed so Quest Board can
+    tell the bot which message to delete when the GM approves the transcript.
+    """
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    session.summary_discord_message_id = data.message_id
+    await db.commit()
+    return {"detail": "ok"}
+
+
 # ── Transcript feedback ────────────────────────────────────────────────────────
 
 class TranscriptFeedbackRequest(BaseModel):

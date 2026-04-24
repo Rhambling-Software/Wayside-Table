@@ -270,6 +270,18 @@ class QuestBoardClient:
         resp.raise_for_status()
         return resp.json()
 
+    async def post_summary_message_id(
+        self,
+        session_id: uuid.UUID,
+        message_id: int,
+    ) -> None:
+        """Store the Discord message ID of the session_summarised embed."""
+        resp = await self._http.post(
+            f"/api/bot/sessions/{session_id}/summary-message-id",
+            json={"message_id": str(message_id)},
+        )
+        resp.raise_for_status()
+
     async def ask_question(self, guild_id: str, question: str) -> dict:
         """Ask a Q&A question answered by the backend using session summaries.
 

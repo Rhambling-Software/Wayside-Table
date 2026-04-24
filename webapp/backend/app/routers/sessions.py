@@ -436,7 +436,46 @@ async def approve_audio(
     session.audio_processing_status = AudioProcessingStatus.trashed
     session.audio_trashed_at = datetime.now(timezone.utc)
     session.audio_trashed_by_id = current_user.id
+
+    # Snapshot fields needed for the bot notify before commit clears lazy state.
+    summary_msg_id = session.summary_discord_message_id
+    session_title = session.title
+    session_summary = session.summary
+    campaign_id = session.campaign_id
+
     await db.commit()
+
+    # Fire-and-forget: ask the bot to delete the draft embed and repost the
+    # approved summary (without the feedback-reaction prompt).
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    bot_url = await get_bot_url(db)
+    bot_key = await get_bot_api_key(db) or ""
+    campaign = await db.get(Campaign, campaign_id)
+    if bot_url and campaign and campaign.guild_id and campaign.notification_channel_id:
+        try:
+            httpx.post(
+                f"{bot_url}/notify",
+                json={
+                    "event_type": "session_summary_approved",
+                    "session_id": str(session_id),
+                    "guild_id": campaign.guild_id,
+                    "channel_id": campaign.notification_channel_id,
+                    "title": session_title or "Untitled Session",
+                    "campaign_name": campaign.name,
+                    "summary": session_summary or "",
+                    "summary_discord_message_id": summary_msg_id,
+                },
+                headers={"X-Bot-Key": bot_key},
+                timeout=10.0,
+            )
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning(
+                "Failed to notify bot of session_summary_approved (session=%s): %s",
+                session_id, exc,
+            )
+
     return {"detail": "Audio approved and moved to trash."}
 
 

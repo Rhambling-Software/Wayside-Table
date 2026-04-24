@@ -63,6 +63,16 @@ It is intentionally selective.
   links; `image_url` column on `lore_entries`; single-entry API endpoint bundling
   entry + relationship stubs + session stubs; entry titles in list and NPC card
   views link directly to article pages
+- Full campaign summary/storyline: `CampaignStoryline` model (one row per
+  campaign) with `body`, `narrative_style`, `last_updated_session_id`, and
+  `generated_at`; `update_campaign_storyline` Celery task (append-only by
+  default, full-regenerate on demand, `max_tokens=4096`, 10-minute prose
+  timeout); GM narrative style picker, edit, append-chapter, and full-regenerate
+  controls; `json_mode=False` + `timeout` parameter threaded through all four
+  LLM backends (llamacpp, Ollama, Anthropic, OpenAI); storyline replaces card
+  list as wiki landing at `/campaigns/:id/wiki`; entry browser moved to
+  `/campaigns/:id/wiki/entries`; auto-triggered after session summarisation
+  alongside the lore pipeline
 - NPC tracker removal: standalone NPC tracker replaced by `entry_type=npc`
   lore entries; `npcs` and `npc_appearances` tables dropped
 - Lore full-text search

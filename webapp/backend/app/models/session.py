@@ -135,6 +135,11 @@ class Session(Base):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
 
+    # Discord message ID of the session_summarised embed posted by the bot.
+    # Written back by the bot after posting; used to delete+repost the approved
+    # summary so Discord reflects the GM-edited version, not the raw draft.
+    summary_discord_message_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # ── Lore generation pipeline ───────────────────────────────────────────────
     lore_generation_status: Mapped[LoreGenerationStatus | None] = mapped_column(
         SAEnum(LoreGenerationStatus, name="loregenerationstatus"), nullable=True
