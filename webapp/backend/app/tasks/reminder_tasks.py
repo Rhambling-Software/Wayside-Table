@@ -2137,14 +2137,16 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
 
         campaign_id = session.campaign_id
 
-        # Fetch all completed sessions for this campaign, ordered chronologically.
+        # Fetch all sessions with a summary for this campaign, ordered chronologically.
+        # Include confirmed sessions — process_audio fires before auto_complete_sessions
+        # runs, so a recently recorded session may still be in the confirmed state.
         completed_sessions = list(
             (
                 await db.execute(
                     select(Session)
                     .where(
                         Session.campaign_id == campaign_id,
-                        Session.status == SessionStatus.completed,
+                        Session.status.in_([SessionStatus.completed, SessionStatus.confirmed]),
                         Session.summary.isnot(None),
                     )
                     .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
@@ -2153,7 +2155,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
         )
 
         if not completed_sessions:
-            logger.info("update_campaign_storyline: no completed sessions for campaign %s", campaign_id)
+            logger.info("update_campaign_storyline: no summarised sessions for campaign %s", campaign_id)
             return
 
         # PC names from campaign members.

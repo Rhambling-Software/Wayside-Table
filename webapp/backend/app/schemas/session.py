@@ -76,8 +76,15 @@ class SessionListItem(BaseModel):
     confirmed_time: datetime | None
     end_time: datetime | None = None
     created_at: datetime
+    has_summary: bool = False
 
     model_config = {"from_attributes": True}
+
+    @classmethod
+    def from_session(cls, session: object) -> "SessionListItem":
+        data = cls.model_validate(session)
+        data.has_summary = bool(session.summary)
+        return data
 
 
 class TranscriptFeedbackCounts(BaseModel):

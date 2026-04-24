@@ -178,7 +178,7 @@ export default function CampaignStoryline() {
 
   // Can only generate if there's at least one completed session with a summary.
   const hasGeneratableSessions = sessions.some(
-    (s) => s.status === "completed" && s.summary
+    (s) => s.status === "completed" && s.has_summary
   );
 
   // Group entries by type for sidebar

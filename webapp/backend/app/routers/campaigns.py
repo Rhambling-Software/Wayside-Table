@@ -1150,8 +1150,9 @@ async def regenerate_storyline(
 ) -> dict:
     """Trigger a full storyline regeneration from scratch (GM only).
 
-    Finds the most recently completed session and queues the task with
-    full_regenerate=True so the task rebuilds the entire narrative.
+    Finds the most recently completed or confirmed session with a summary and
+    queues the task with full_regenerate=True so the task rebuilds the entire
+    narrative.
     """
     from sqlalchemy import select as sel
     from app.models.session import Session, SessionStatus
@@ -1160,7 +1161,7 @@ async def regenerate_storyline(
         sel(Session)
         .where(
             Session.campaign_id == campaign_id,
-            Session.status == SessionStatus.completed,
+            Session.status.in_([SessionStatus.completed, SessionStatus.confirmed]),
             Session.summary.isnot(None),
         )
         .order_by(Session.confirmed_time.desc().nulls_last(), Session.created_at.desc())
@@ -1169,7 +1170,7 @@ async def regenerate_storyline(
     if latest is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="No completed sessions with summaries found.",
+            detail="No sessions with summaries found.",
         )
 
     from app.tasks.reminder_tasks import update_campaign_storyline
@@ -1195,12 +1196,12 @@ async def append_storyline_chapter(
         sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
     )
 
-    # Find the latest completed session with a summary.
+    # Find the latest completed or confirmed session with a summary.
     latest = await db.scalar(
         sel(Session)
         .where(
             Session.campaign_id == campaign_id,
-            Session.status == SessionStatus.completed,
+            Session.status.in_([SessionStatus.completed, SessionStatus.confirmed]),
             Session.summary.isnot(None),
         )
         .order_by(Session.confirmed_time.desc().nulls_last(), Session.created_at.desc())
@@ -1209,7 +1210,7 @@ async def append_storyline_chapter(
     if latest is None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="No completed sessions with summaries found.",
+            detail="No sessions with summaries found.",
         )
 
     from app.tasks.reminder_tasks import update_campaign_storyline

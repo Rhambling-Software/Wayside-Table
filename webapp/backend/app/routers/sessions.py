@@ -60,7 +60,8 @@ async def list_sessions(
     db: AsyncSession = Depends(get_db),
 ) -> list[SessionListItem]:
     """List all sessions for a campaign (members only)."""
-    return await session_service.list_campaign_sessions(db, campaign_id)
+    sessions = await session_service.list_campaign_sessions(db, campaign_id)
+    return [SessionListItem.from_session(s) for s in sessions]
 
 
 @router.post(
