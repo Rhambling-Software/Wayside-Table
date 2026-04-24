@@ -296,19 +296,19 @@ function AudioStatusSection({ session, isGm, onAction }) {
         </div>
       )}
 
-      {/* Summary — visible to all members; editable by GM before approval */}
-      {session.summary && (
+      {/* Summary — visible to all members when present; GMs can always add/edit */}
+      {(session.summary || showForGm) && (
         <div>
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
               Session Summary
             </p>
-            {isGm && status === "ready" && !editingSummary && (
+            {isGm && !editingSummary && (
               <button
-                onClick={() => { setSummaryDraft(session.summary); setEditingSummary(true); }}
+                onClick={() => { setSummaryDraft(session.summary || ""); setEditingSummary(true); }}
                 className="text-xs text-gray-500 hover:text-gray-300 transition"
               >
-                Edit
+                {session.summary ? "Edit" : "Add summary"}
               </button>
             )}
           </div>
@@ -318,6 +318,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
                 value={summaryDraft}
                 onChange={(e) => setSummaryDraft(e.target.value)}
                 rows={10}
+                placeholder="Write a summary of what happened this session…"
                 className="w-full rounded-lg bg-gray-800 border border-gray-700 px-3 py-2 text-sm text-gray-200 font-sans resize-y focus:outline-none focus:border-blue-500"
               />
               <div className="flex gap-2">
@@ -337,8 +338,10 @@ function AudioStatusSection({ session, isGm, onAction }) {
                 </button>
               </div>
             </div>
-          ) : (
+          ) : session.summary ? (
             <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.summary}</p>
+          ) : (
+            <p className="text-sm text-gray-500 dark:text-gray-600 italic">No summary yet.</p>
           )}
         </div>
       )}

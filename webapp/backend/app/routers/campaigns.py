@@ -1082,7 +1082,6 @@ class StorylineResponse(BaseModel):
     id: uuid.UUID
     campaign_id: uuid.UUID
     body: str | None
-    narrative_style: str | None
     last_updated_session_id: uuid.UUID | None
     generated_at: datetime | None
     updated_at: datetime
@@ -1092,7 +1091,6 @@ class StorylineResponse(BaseModel):
 
 class StorylineUpdate(BaseModel):
     body: str | None = None
-    narrative_style: str | None = None
 
 
 @router.get("/{campaign_id}/storyline", response_model=StorylineResponse)
@@ -1120,7 +1118,7 @@ async def patch_storyline(
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> StorylineResponse:
-    """GM edit of storyline body and/or narrative style."""
+    """GM manual edit of the storyline body."""
     from sqlalchemy import select as sel
     from app.models.campaign_storyline import CampaignStoryline
 
@@ -1128,15 +1126,12 @@ async def patch_storyline(
         sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
     )
     if storyline is None:
-        # Create stub so the GM can set a style before the first generation.
         storyline = CampaignStoryline(campaign_id=campaign_id)
         db.add(storyline)
         await db.flush()
 
     if body.body is not None:
         storyline.body = body.body
-    if body.narrative_style is not None:
-        storyline.narrative_style = body.narrative_style
     await db.commit()
     await db.refresh(storyline)
     return StorylineResponse.model_validate(storyline)

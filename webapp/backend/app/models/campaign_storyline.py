@@ -26,7 +26,6 @@ class CampaignStoryline(Base):
         index=True,
     )
     body: Mapped[str | None] = mapped_column(Text, nullable=True)
-    narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
     last_updated_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="SET NULL"),
