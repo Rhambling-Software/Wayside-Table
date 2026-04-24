@@ -2282,8 +2282,8 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
 # ── Campaign journal auto-entry ───────────────────────────────────────────────
 
 _JOURNAL_SYSTEM_PROMPT = (
-    "You are a campaign scribe. Write a short journal entry (2-3 paragraphs, plain prose, "
-    "no headings or bullet points) summarising the key events of the session described."
+    "You are a campaign scribe. Write a single short paragraph (3-5 sentences) summarising "
+    "the key events of the session. Plain prose only — no headings, no bullet points."
 )
 
 
@@ -2360,7 +2360,8 @@ async def _generate_journal_entry_async(session_id: str) -> None:
 
         prompt = (
             f"Session title: {session.title or 'Untitled Session'}\n\n"
-            f"{summary_excerpt}"
+            f"{summary_excerpt}\n\n"
+            "Write one short paragraph summarising this session."
         )
 
         from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
