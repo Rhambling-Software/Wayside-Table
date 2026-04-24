@@ -362,6 +362,11 @@ async def update_session(
     for field, value in updates.items():
         setattr(session, field, value)
     await db.commit()
+
+    if "summary" in updates:
+        from app.tasks.reminder_tasks import update_campaign_storyline
+        update_campaign_storyline.delay(str(session.id))
+
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 

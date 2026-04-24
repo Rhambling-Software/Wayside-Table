@@ -2113,7 +2113,6 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
     from datetime import datetime, timezone
 
     from app.database import task_session
-    from app.services import settings_service
 
     logger = logging.getLogger(__name__)
 
@@ -2126,9 +2125,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
     async with task_session() as db:
         from sqlalchemy import select
         from app.models.session import Session, SessionStatus
-        from app.models.campaign import Campaign, CampaignMember
         from app.models.campaign_storyline import CampaignStoryline
-        from app.models.lore_entry import LoreEntry, LoreSessionAppearance
 
         session = await db.get(Session, sid)
         if session is None:
@@ -2136,11 +2133,9 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             return
 
         campaign_id = session.campaign_id
-        campaign = await db.get(Campaign, campaign_id)
 
-        # Fetch all sessions with a summary for this campaign, ordered chronologically.
-        # Include confirmed sessions — process_audio fires before auto_complete_sessions
-        # runs, so a recently recorded session may still be in the confirmed state.
+        # All summarised sessions for this campaign in chronological order.
+        # Include confirmed — process_audio fires before auto_complete_sessions.
         completed_sessions = list(
             (
                 await db.execute(
@@ -2159,44 +2154,23 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             logger.info("update_campaign_storyline: no summarised sessions for campaign %s", campaign_id)
             return
 
-        # PC names from campaign members.
-        members = list(
-            (
-                await db.execute(
-                    select(CampaignMember).where(CampaignMember.campaign_id == campaign_id)
-                )
-            ).scalars().all()
-        )
-        pc_names = [m.character_name for m in members if m.character_name]
-        pc_pronouns = [
-            f"{m.character_name} ({m.character_pronouns})"
-            for m in members
-            if m.character_name and m.character_pronouns
-        ]
+        # Build body: one chapter per session, title + summary concatenated.
+        def _chapter(i: int, s: Session) -> str:
+            title = s.title or f"Session {i + 1}"
+            return f"Chapter {i + 1} — {title}\n\n{s.summary or ''}"
 
-        # Lore entries linked to sessions (approved only).
-        session_ids = [s.id for s in completed_sessions]
-        lore_rows = list(
-            (
-                await db.execute(
-                    select(LoreEntry)
-                    .join(LoreSessionAppearance, LoreSessionAppearance.lore_entry_id == LoreEntry.id)
-                    .where(
-                        LoreEntry.campaign_id == campaign_id,
-                        LoreEntry.proposed_by_bot == False,  # noqa: E712
-                        LoreSessionAppearance.session_id.in_(session_ids),
-                    )
-                    .distinct()
-                )
-            ).scalars().all()
-        )
+        if full_regenerate:
+            new_body = "\n\n---\n\n".join(
+                _chapter(i, s) for i, s in enumerate(completed_sessions)
+            )
+        else:
+            # Append only the sessions not yet in the existing body by rebuilding
+            # from scratch — cheaper than diffing and guarantees correct numbering
+            # if any earlier summaries were edited.
+            new_body = "\n\n---\n\n".join(
+                _chapter(i, s) for i, s in enumerate(completed_sessions)
+            )
 
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.warning("update_campaign_storyline: LLM not configured, skipping campaign %s", campaign_id)
-            return
-
-        # Fetch or create the storyline record.
         storyline = await db.scalar(
             select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
         )
@@ -2205,108 +2179,13 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             db.add(storyline)
             await db.flush()
 
-        narrative_style = (campaign.narrative_style if campaign else None) or "epic fantasy prose"
-        existing_body = storyline.body or ""
-
-        # Build the LLM prompt.
-        pc_block = ", ".join(pc_names) if pc_names else "Unknown adventurers"
-        pronouns_block = (
-            "Character pronouns: " + "; ".join(pc_pronouns)
-            if pc_pronouns else ""
-        )
-        lore_block = "\n".join(
-            f"- {e.title} ({e.entry_type.value}): {e.summary or e.body[:200]}"
-            for e in lore_rows
-        ) if lore_rows else "No notable lore entries."
-
-        def _chapter_block(i: int, s: Session) -> str:
-            title = s.title or f"Session {i + 1}"
-            return f"Chapter {i + 1} — {title}:\n{s.summary or ''}"
-
-        if full_regenerate or not existing_body:
-            session_blocks = "\n\n".join(
-                _chapter_block(i, s) for i, s in enumerate(completed_sessions)
-            )
-            prompt_parts = [
-                f"You are a campaign chronicler writing in {narrative_style} style.",
-                f"Party members: {pc_block}",
-            ]
-            if pronouns_block:
-                prompt_parts.append(pronouns_block)
-            prompt_parts += [
-                f"Key lore entries:\n{lore_block}",
-                f"Session summaries:\n{session_blocks}",
-                "Write a complete campaign storyline narrative in flowing prose. "
-                "Write one chapter per session, titled exactly 'Chapter N — <Session Title>'. "
-                "Separate chapters with a blank line. "
-                "Use the PC names and lore entries naturally. "
-                "Use the correct pronouns for each character throughout. "
-                "Do not add any other headings or markdown beyond the chapter titles. "
-                "The tone should match the narrative style specified.",
-            ]
-            prompt = "\n\n".join(prompt_parts)
-        else:
-            # Append-only: only send the latest session.
-            latest = completed_sessions[-1]
-            chapter_num = len(completed_sessions)
-            prompt_parts = [
-                f"You are a campaign chronicler writing in {narrative_style} style.",
-                f"Party members: {pc_block}",
-            ]
-            if pronouns_block:
-                prompt_parts.append(pronouns_block)
-            prompt_parts += [
-                f"Key lore entries:\n{lore_block}",
-                f"Story so far:\n{existing_body}",
-                _chapter_block(chapter_num - 1, latest),
-                "Append one new chapter to the story based on the session summary above. "
-                f"Title it exactly 'Chapter {chapter_num} — {latest.title or f'Session {chapter_num}'}'. "
-                "Continue seamlessly from where the story left off. "
-                "Do not repeat the prior story — only write the new chapter. "
-                "Use the correct pronouns for each character throughout. "
-                "Do not add any other headings or markdown beyond the chapter title.",
-            ]
-            prompt = "\n\n".join(prompt_parts)
-
-        _STORYLINE_SYSTEM_PROMPT = (
-            "You are a creative writer crafting a campaign chronicle for a tabletop RPG group. "
-            "Write in flowing narrative prose. No JSON, no bullet points, no markdown formatting. "
-            "The only allowed structural elements are chapter titles in the exact format "
-            "'Chapter N — Title'. Make the story engaging and immersive."
-        )
-
-        from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
-        try:
-            raw = await generate_structured_text(
-                prompt,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-                system_prompt=_STORYLINE_SYSTEM_PROMPT,
-                max_tokens=4096,
-                json_mode=False,
-                timeout=_PROSE_TIMEOUT,
-            )
-            new_text = raw.strip()
-        except Exception as exc:
-            logger.error("update_campaign_storyline: LLM call failed for campaign %s: %s", campaign_id, exc)
-            return
-
-        if not new_text:
-            logger.warning("update_campaign_storyline: empty LLM response for campaign %s", campaign_id)
-            return
-
-        if full_regenerate or not existing_body:
-            storyline.body = new_text
-        else:
-            storyline.body = existing_body.rstrip() + "\n\n" + new_text
-
+        storyline.body = new_body
         storyline.last_updated_session_id = session.id
         storyline.generated_at = datetime.now(timezone.utc)
         await db.commit()
         logger.info(
-            "update_campaign_storyline: campaign %s updated (full_regenerate=%s)",
-            campaign_id, full_regenerate,
+            "update_campaign_storyline: campaign %s updated (%d chapters)",
+            campaign_id, len(completed_sessions),
         )
 
 
