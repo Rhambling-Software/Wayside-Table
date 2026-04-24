@@ -44,7 +44,7 @@ campaign member list much richer and reduce duplication.
 
 ### Recording Dashboard Refinements
 
-**Priority:** `P3`
+**Priority:** `P2`
 
 **Why it matters:**
 The recording dashboard exists and is useful today, but two parts of the
@@ -62,7 +62,7 @@ recording visibility and reduce unnecessary polling traffic.
 
 ### Lore Entry Image Upload
 
-**Priority:** `P2`
+**Priority:** `P1`
 
 **Depends on:** Wikipedia-Style Article View (Step 4d) — shipped.
 
@@ -113,7 +113,7 @@ GMs want to attach character art, location artwork, and reference images to lore
 
 ### Lore Pipeline Step 4c: Player-Editable Entries
 
-**Priority:** `P3`
+**Priority:** `P2`
 
 **Depends on:** Step 4 (Wiki Redesign) — shipped.
 
@@ -155,7 +155,7 @@ space is wasted and the information density is unnecessarily low.
 
 ### Campaign Import and Restore Tooling
 
-**Priority:** `P2`
+**Priority:** `P1`
 
 **Why it matters:**
 Campaign export now exists, but portability is still one-way. Import and
@@ -179,7 +179,7 @@ disaster recovery rather than just archival.
 
 ### Weekly Email Digest
 
-**Priority:** `P3`
+**Priority:** `P4`
 
 **Why it matters:**
 Recap emails already exist for recorded sessions, but there is still no
@@ -196,7 +196,7 @@ their upcoming and recently completed sessions.
 
 ### Notification Preference Granularity
 
-**Priority:** `P3`
+**Priority:** `P2`
 
 **Why it matters:**
 Notification behavior is growing across reminders, recap emails, weekly digests,
