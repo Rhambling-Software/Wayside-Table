@@ -308,6 +308,7 @@ export default function CampaignDetail() {
           vote_auto_close_hours: c.vote_auto_close_hours ?? "",
           recap_email_enabled: c.recap_email_enabled ?? false,
           journal_entry_enabled: c.journal_entry_enabled ?? false,
+          narrative_style: c.narrative_style ?? "",
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
@@ -345,6 +346,7 @@ export default function CampaignDetail() {
         vote_auto_close_hours: autoCloseHours > 0 ? autoCloseHours : null,
         recap_email_enabled: editForm.recap_email_enabled,
         journal_entry_enabled: editForm.journal_entry_enabled,
+        narrative_style: editForm.narrative_style || null,
       });
       setCampaign(updated);
       setEditing(false);
@@ -1400,6 +1402,23 @@ export default function CampaignDetail() {
                       <label htmlFor="journal_entry_enabled" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Auto-generate session journal entries</label>
                       <p className="text-xs text-gray-500 mt-0.5">Adds a short paragraph to the campaign journal after each session is approved (requires bot and LLM to be configured).</p>
                     </div>
+                  </div>
+                  <div>
+                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Campaign story narrative style</label>
+                    <input
+                      type="text"
+                      list="narrative-style-presets"
+                      value={editForm.narrative_style}
+                      onChange={(e) => setEditForm((f) => ({ ...f, narrative_style: e.target.value }))}
+                      placeholder="e.g. epic fantasy prose"
+                      className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <datalist id="narrative-style-presets">
+                      {["epic fantasy prose", "neutral chronicle", "in-world historian", "bardic tale", "newspaper report"].map((s) => (
+                        <option key={s} value={s} />
+                      ))}
+                    </datalist>
+                    <p className="text-xs text-gray-500 mt-0.5">Sets the tone used when auto-generating the campaign story. Leave blank for the default (epic fantasy prose).</p>
                   </div>
                   {editError && <p className="text-sm text-red-400">{editError}</p>}
                   <div className="flex gap-2 justify-end">

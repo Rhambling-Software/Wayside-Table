@@ -2136,6 +2136,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             return
 
         campaign_id = session.campaign_id
+        campaign = await db.get(Campaign, campaign_id)
 
         # Fetch all sessions with a summary for this campaign, ordered chronologically.
         # Include confirmed sessions — process_audio fires before auto_complete_sessions
@@ -2204,7 +2205,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             db.add(storyline)
             await db.flush()
 
-        narrative_style = storyline.narrative_style or "epic fantasy prose"
+        narrative_style = (campaign.narrative_style if campaign else None) or "epic fantasy prose"
         existing_body = storyline.body or ""
 
         # Build the LLM prompt.
@@ -2218,10 +2219,17 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             for e in lore_rows
         ) if lore_rows else "No notable lore entries."
 
+        def _session_source(s: Session) -> str:
+            """Return transcript if available, otherwise summary."""
+            return s.transcript or s.summary or ""
+
+        def _chapter_block(i: int, s: Session) -> str:
+            title = s.title or f"Session {i + 1}"
+            return f"Chapter {i + 1} — {title}:\n{_session_source(s)}"
+
         if full_regenerate or not existing_body:
-            session_summaries = "\n\n".join(
-                f"Session {i+1} — {s.title or 'Untitled'}:\n{s.summary}"
-                for i, s in enumerate(completed_sessions)
+            session_blocks = "\n\n".join(
+                _chapter_block(i, s) for i, s in enumerate(completed_sessions)
             )
             prompt_parts = [
                 f"You are a campaign chronicler writing in {narrative_style} style.",
@@ -2231,18 +2239,20 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 prompt_parts.append(pronouns_block)
             prompt_parts += [
                 f"Key lore entries:\n{lore_block}",
-                f"Session summaries:\n{session_summaries}",
+                f"Session material:\n{session_blocks}",
                 "Write a complete campaign storyline narrative in flowing prose. "
-                "Each session should correspond to a chapter. "
+                "Write one chapter per session, titled exactly 'Chapter N — <Session Title>'. "
+                "Separate chapters with a blank line. "
                 "Use the PC names and lore entries naturally. "
                 "Use the correct pronouns for each character throughout. "
-                "Do not use headings or markdown — plain prose paragraphs only. "
+                "Do not add any other headings or markdown beyond the chapter titles. "
                 "The tone should match the narrative style specified.",
             ]
             prompt = "\n\n".join(prompt_parts)
         else:
             # Append-only: only send the latest session.
             latest = completed_sessions[-1]
+            chapter_num = len(completed_sessions)
             prompt_parts = [
                 f"You are a campaign chronicler writing in {narrative_style} style.",
                 f"Party members: {pc_block}",
@@ -2252,19 +2262,21 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             prompt_parts += [
                 f"Key lore entries:\n{lore_block}",
                 f"Story so far:\n{existing_body}",
-                f"Latest session — {latest.title or 'Untitled'}:\n{latest.summary}",
-                "Append one new chapter to the story based on the latest session. "
+                _chapter_block(chapter_num - 1, latest),
+                "Append one new chapter to the story based on the session material above. "
+                f"Title it exactly 'Chapter {chapter_num} — {latest.title or f'Session {chapter_num}'}'. "
                 "Continue seamlessly from where the story left off. "
                 "Do not repeat the prior story — only write the new chapter. "
                 "Use the correct pronouns for each character throughout. "
-                "Do not use headings or markdown — plain prose paragraphs only.",
+                "Do not add any other headings or markdown beyond the chapter title.",
             ]
             prompt = "\n\n".join(prompt_parts)
 
         _STORYLINE_SYSTEM_PROMPT = (
             "You are a creative writer crafting a campaign chronicle for a tabletop RPG group. "
-            "Write in flowing narrative prose — no JSON, no bullet points, no headings, no markdown. "
-            "Plain paragraphs only. Make the story engaging and immersive."
+            "Write in flowing narrative prose. No JSON, no bullet points, no markdown formatting. "
+            "The only allowed structural elements are chapter titles in the exact format "
+            "'Chapter N — Title'. Make the story engaging and immersive."
         )
 
         from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT

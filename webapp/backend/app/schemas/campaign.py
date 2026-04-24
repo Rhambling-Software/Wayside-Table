@@ -44,6 +44,7 @@ class CampaignCreate(BaseModel):
     vote_auto_close_hours: int | None = None
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
+    narrative_style: str | None = Field(default=None, max_length=200)
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -76,6 +77,7 @@ class CampaignUpdate(BaseModel):
     vote_auto_close_hours: int | None = None
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
+    narrative_style: str | None = Field(default=None, max_length=200)
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -133,6 +135,7 @@ class CampaignResponse(BaseModel):
     vote_auto_close_hours: int | None
     recap_email_enabled: bool
     journal_entry_enabled: bool
+    narrative_style: str | None
     analytics_share_token: str | None
     is_archived: bool = False
     archived_at: datetime | None = None

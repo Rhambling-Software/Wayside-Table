@@ -52,6 +52,7 @@ class Campaign(Base):
     journal_entry_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
     analytics_share_token: Mapped[str | None] = mapped_column(
         Text, unique=True, nullable=True
     )

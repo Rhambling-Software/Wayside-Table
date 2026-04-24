@@ -122,7 +122,6 @@ export default function CampaignStoryline() {
   // Edit mode state
   const [editing, setEditing] = useState(false);
   const [editBody, setEditBody] = useState("");
-  const [editStyle, setEditStyle] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState(null);
 
@@ -193,7 +192,6 @@ export default function CampaignStoryline() {
 
   function openEdit() {
     setEditBody(storyline?.body ?? "");
-    setEditStyle(storyline?.narrative_style ?? "");
     setSaveError(null);
     setEditing(true);
   }
@@ -205,7 +203,6 @@ export default function CampaignStoryline() {
     try {
       const updated = await updateStoryline(campaignId, {
         body: editBody,
-        narrative_style: editStyle || null,
       });
       setStoryline(updated);
       setEditing(false);
@@ -305,9 +302,6 @@ export default function CampaignStoryline() {
           <div className="border-b border-gray-200 dark:border-gray-700 pb-4 mb-6 flex items-start justify-between gap-4 flex-wrap">
             <div>
               <h1 className="text-2xl font-bold">Campaign Story</h1>
-              {storyline?.narrative_style && (
-                <p className="text-sm text-gray-500 mt-0.5 italic">{storyline.narrative_style}</p>
-              )}
             </div>
 
             {isGm && (
@@ -352,10 +346,6 @@ export default function CampaignStoryline() {
           {/* Edit form */}
           {editing && (
             <form onSubmit={handleSave} className="mb-8 space-y-4 rounded-xl border border-gray-200 dark:border-gray-700 p-5">
-              <StylePicker
-                value={editStyle}
-                onChange={setEditStyle}
-              />
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs text-gray-500 font-medium">Narrative text</label>
                 <textarea
@@ -390,13 +380,20 @@ export default function CampaignStoryline() {
           {!editing && (
             storyline?.body ? (
               <div className="prose prose-sm dark:prose-invert max-w-none">
-                {storyline.body.split("\n\n").map((para, i) => (
-                  para.trim() ? (
+                {storyline.body.split("\n\n").map((para, i) => {
+                  const trimmed = para.trim();
+                  if (!trimmed) return null;
+                  const isChapter = /^Chapter\s+\d+\s+[—–-]/i.test(trimmed);
+                  return isChapter ? (
+                    <h2 key={i} className="text-lg font-semibold text-gray-900 dark:text-gray-100 mt-8 mb-3 first:mt-0">
+                      {trimmed}
+                    </h2>
+                  ) : (
                     <p key={i} className="text-base text-gray-800 dark:text-gray-200 leading-loose mb-5 whitespace-pre-wrap">
-                      {para.trim()}
+                      {trimmed}
                     </p>
-                  ) : null
-                ))}
+                  );
+                })}
               </div>
             ) : (
               <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 px-8 py-12 text-center">
@@ -424,7 +421,6 @@ export default function CampaignStoryline() {
           {storyline?.generated_at && !editing && (
             <p className="mt-8 text-xs text-gray-400 dark:text-gray-600">
               Last updated {new Date(storyline.generated_at).toLocaleString()}
-              {storyline.narrative_style ? ` · ${storyline.narrative_style}` : ""}
             </p>
           )}
         </main>
