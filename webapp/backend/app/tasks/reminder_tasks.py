@@ -2219,13 +2219,9 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             for e in lore_rows
         ) if lore_rows else "No notable lore entries."
 
-        def _session_source(s: Session) -> str:
-            """Return transcript if available, otherwise summary."""
-            return s.transcript or s.summary or ""
-
         def _chapter_block(i: int, s: Session) -> str:
             title = s.title or f"Session {i + 1}"
-            return f"Chapter {i + 1} — {title}:\n{_session_source(s)}"
+            return f"Chapter {i + 1} — {title}:\n{s.summary or ''}"
 
         if full_regenerate or not existing_body:
             session_blocks = "\n\n".join(
@@ -2239,7 +2235,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 prompt_parts.append(pronouns_block)
             prompt_parts += [
                 f"Key lore entries:\n{lore_block}",
-                f"Session material:\n{session_blocks}",
+                f"Session summaries:\n{session_blocks}",
                 "Write a complete campaign storyline narrative in flowing prose. "
                 "Write one chapter per session, titled exactly 'Chapter N — <Session Title>'. "
                 "Separate chapters with a blank line. "
@@ -2263,7 +2259,7 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                 f"Key lore entries:\n{lore_block}",
                 f"Story so far:\n{existing_body}",
                 _chapter_block(chapter_num - 1, latest),
-                "Append one new chapter to the story based on the session material above. "
+                "Append one new chapter to the story based on the session summary above. "
                 f"Title it exactly 'Chapter {chapter_num} — {latest.title or f'Session {chapter_num}'}'. "
                 "Continue seamlessly from where the story left off. "
                 "Do not repeat the prior story — only write the new chapter. "
