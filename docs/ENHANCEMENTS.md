@@ -60,57 +60,6 @@ recording visibility and reduce unnecessary polling traffic.
 
 ## Wiki and Lore
 
-### Lore Entry Image Upload
-
-**Priority:** `P1`
-
-**Depends on:** Wikipedia-Style Article View (Step 4d) — shipped.
-
-**Why it matters:**
-GMs want to attach character art, location artwork, and reference images to lore entries. Images make the wiki feel like a real campaign encyclopedia rather than a text database. Supporting both file upload and URL import means GMs aren't locked into one workflow.
-
-**Scope:**
-
-1. **Storage backend** — store uploaded images on the server filesystem (or an S3-compatible bucket if configured). Each image is stored under a campaign-scoped path (`/media/campaigns/{campaign_id}/lore/{entry_id}/{filename}`) to keep files organized and make access control straightforward. Add a `MEDIA_ROOT` / `MEDIA_URL` config pair to the env template.
-
-2. **Upload path (file from disk):**
-   - New endpoint: `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image` — accepts `multipart/form-data`, GM-only.
-   - Backend validates MIME type against an allowlist (`image/jpeg`, `image/png`, `image/webp`, `image/gif`) using `python-magic` (reads file header bytes, not just the extension) to prevent extension-spoofing attacks.
-   - Enforce a max file size (e.g. 8 MB) before reading the body.
-   - Strip EXIF metadata from uploaded images using `Pillow` before saving, to avoid leaking GPS coordinates or device info embedded in photos.
-   - Re-encode the image through `Pillow` rather than saving raw bytes, so malformed or polyglot files (e.g. an image with embedded scripts) are neutralized.
-   - Respond with the stored `image_url` so the frontend can update the entry record immediately.
-
-3. **URL import path (download from external URL):**
-   - New endpoint: `POST /api/campaigns/{campaign_id}/lore/{entry_id}/image/from-url` — accepts `{"url": "..."}`, GM-only.
-   - Backend fetches the URL server-side (never passes the URL to the browser to fetch). Uses an allowlist of permitted schemes (`https` only — no `http`, `file`, `data`, `ftp`).
-   - Enforce a timeout and max response size before reading the body.
-   - Validate the resolved IP of the target host against an SSRF blocklist: reject RFC 1918 ranges (10.x, 172.16–31.x, 192.168.x), loopback (127.x), link-local (169.254.x), and the Docker bridge network range. Resolve the hostname before connecting and check again after to guard against DNS rebinding.
-   - Once downloaded, apply the same MIME validation, EXIF strip, and Pillow re-encode pipeline as the upload path before saving.
-   - Respond with the stored `image_url`.
-
-4. **Delete path:** `DELETE /api/campaigns/{campaign_id}/lore/{entry_id}/image` — removes the stored file and clears `image_url` on the entry. GM-only.
-
-5. **`lore_entries` schema** — `image_url` is already a nullable text column (migration `t0u1v2w3x4y5`). This item owns the serving URL and upload pipeline. The column stores the internal media URL, not the original external URL.
-
-6. **Static file serving** — serve `/media/` through the backend (or nginx in production) with a `Content-Disposition: inline` header and a strict `Content-Security-Policy` that prevents the browser from executing any scripts embedded in a served file.
-
-7. **Frontend** — image picker UI in the lore entry edit form: two tabs — "Upload from computer" (file input) and "Import from URL" (text field + fetch button). Show a thumbnail preview after upload. Show a remove button if an image is already set.
-
-**Security summary (non-negotiable):**
-- MIME type checked by file header (`python-magic`), not file extension.
-- Pillow re-encode breaks polyglot/embedded-script files.
-- EXIF strip before save.
-- URL import: `https`-only, SSRF IP blocklist (RFC 1918 + loopback + link-local), max size + timeout, post-download same pipeline as upload.
-- Files served with restrictive CSP; no user-controlled filenames in served paths.
-- GM-only write access; campaign-scoped storage paths.
-
-**Notes:**
-- If S3-compatible storage is configured, the upload and URL-import endpoints write to the bucket instead of disk; the delete endpoint removes from the bucket. Keep the local-disk path as the default so the feature works without external dependencies.
-- Animated GIFs are supported (Pillow preserves frames on re-encode). SVG is explicitly excluded — SVG is XML and can contain embedded scripts; it cannot be safely neutralized by Pillow.
-
----
-
 ### Lore Pipeline Step 4c: Player-Editable Entries
 
 **Priority:** `P2`

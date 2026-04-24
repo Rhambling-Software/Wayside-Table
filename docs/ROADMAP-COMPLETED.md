@@ -13,7 +13,7 @@ It is intentionally selective.
 
 ### Core Scheduling and Campaign Management
 
-- OIDC authentication and invite-code-gated registration
+- OIDC authentication (invite-code gate removed — access controlled via provider)
 - Campaign CRUD, membership, GM/player roles, and leave-campaign flow
 - Vote, direct, and tentative scheduling modes
 - Voting grid, score calculation, best-slot highlighting, and vote auto-close
@@ -75,16 +75,25 @@ It is intentionally selective.
   summarised before this feature shipped; `journal_entry_enabled` boolean on
   `Campaign` (default false) gates generation; GM toggles it in campaign
   settings; backfill respects the flag (migration `w3x4y5z6a7b8`)
-- Full campaign summary/storyline: `CampaignStoryline` model (one row per
-  campaign) with `body`, `narrative_style`, `last_updated_session_id`, and
-  `generated_at`; `update_campaign_storyline` Celery task (append-only by
-  default, full-regenerate on demand, `max_tokens=4096`, 10-minute prose
-  timeout); GM narrative style picker, edit, append-chapter, and full-regenerate
-  controls; `json_mode=False` + `timeout` parameter threaded through all four
-  LLM backends (llamacpp, Ollama, Anthropic, OpenAI); storyline replaces card
-  list as wiki landing at `/campaigns/:id/wiki`; entry browser moved to
-  `/campaigns/:id/wiki/entries`; auto-triggered after session summarisation
-  alongside the lore pipeline
+- Full campaign storyline: `CampaignStoryline` model (one row per campaign)
+  with `body`, `last_updated_session_id`, and `generated_at`; storyline is
+  built by concatenating session summaries in chronological order, each
+  formatted as `Chapter N — Title`; no LLM call — reliable at any session
+  count; auto-rebuilt whenever a session summary is saved (manually or via
+  the audio pipeline); GM can manually edit or trigger a full regenerate;
+  `narrative_style` on `Campaign` reserved for future summary-generation
+  tone control; storyline replaces card list as wiki landing at
+  `/campaigns/:id/wiki`; entry browser at `/campaigns/:id/wiki/entries`
+- Lore entry image upload: GM can attach images to wiki entries via file
+  upload or URL import directly from the article infobox; two-tab picker
+  (Upload file / Import URL) with preview and Remove button; file upload
+  validates MIME type via `python-magic` (header bytes, not extension),
+  re-encodes through Pillow (strips EXIF, neutralises polyglot files), GIF
+  animation preserved; URL import is `https`-only with RFC 1918/loopback
+  SSRF blocklist and DNS rebinding guard (resolved before and after fetch);
+  files stored under campaign-scoped paths on a shared Docker volume; nginx
+  serves `/media/` with `default-src 'none'` CSP and immutable cache
+  headers; `MEDIA_ROOT` / `MEDIA_URL` / `MEDIA_MAX_UPLOAD_BYTES` config
 - NPC tracker removal: standalone NPC tracker replaced by `entry_type=npc`
   lore entries; `npcs` and `npc_appearances` tables dropped
 - Lore full-text search
