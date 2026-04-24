@@ -2356,10 +2356,14 @@ async def _generate_journal_entry_async(session_id: str) -> None:
         campaign = await db.get(Campaign, session.campaign_id)
         campaign_name = campaign.name if campaign else "the campaign"
 
+        # Truncate long summaries so the prompt stays well within context limits.
+        summary_words = session.summary.split()
+        summary_excerpt = " ".join(summary_words[:1500])
+
         prompt = (
             f"Campaign: {campaign_name}\n"
             f"Session: {session.title or 'Untitled Session'}\n\n"
-            f"Full summary:\n{session.summary}\n\n"
+            f"Session summary:\n{summary_excerpt}\n\n"
             "Write a short 2–3 paragraph journal entry that captures the key events "
             "of this session for the campaign journal. Keep it concise and engaging."
         )
@@ -2372,7 +2376,7 @@ async def _generate_journal_entry_async(session_id: str) -> None:
                 llm_cfg.api_key,
                 llm_cfg.model,
                 system_prompt=_JOURNAL_SYSTEM_PROMPT,
-                max_tokens=1024,
+                max_tokens=2048,
                 json_mode=False,
                 timeout=_PROSE_TIMEOUT,
             )
