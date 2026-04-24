@@ -63,6 +63,16 @@ It is intentionally selective.
   links; `image_url` column on `lore_entries`; single-entry API endpoint bundling
   entry + relationship stubs + session stubs; entry titles in list and NPC card
   views link directly to article pages
+- Re-post approved summary to Discord: `summary_discord_message_id` stored on
+  session after bot posts the draft embed; `approve_audio` fires
+  `session_summary_approved` bot event; bot deletes draft and reposts clean
+  approved embed without feedback reactions; `NotFound`/`Forbidden` handled
+  gracefully
+- Campaign journal auto-update: `generate_journal_entry` Celery task produces
+  a 2–3 paragraph public `SessionNote` (attributed to the GM) via LLM after
+  transcript approval; idempotent (skips if public note already exists);
+  `backfill_journal_entries` task queued on worker startup catches sessions
+  summarised before this feature shipped
 - Full campaign summary/storyline: `CampaignStoryline` model (one row per
   campaign) with `body`, `narrative_style`, `last_updated_session_id`, and
   `generated_at`; `update_campaign_storyline` Celery task (append-only by

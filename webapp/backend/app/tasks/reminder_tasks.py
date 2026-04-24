@@ -2277,3 +2277,175 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             "update_campaign_storyline: campaign %s updated (full_regenerate=%s)",
             campaign_id, full_regenerate,
         )
+
+
+# ── Campaign journal auto-entry ───────────────────────────────────────────────
+
+_JOURNAL_SYSTEM_PROMPT = (
+    "You are a campaign scribe writing a short journal entry for a tabletop RPG group. "
+    "Write 2–3 plain prose paragraphs summarising the key events of the session. "
+    "Be concise — this entry will appear alongside player notes in a shared journal. "
+    "No headings, no bullet points, no markdown. Plain paragraphs only."
+)
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.generate_journal_entry",
+    bind=True,
+    max_retries=2,
+    default_retry_delay=60,
+)
+def generate_journal_entry(self, session_id: str) -> None:
+    """Generate a short public journal entry from an approved session summary.
+
+    Creates a public SessionNote attributed to the session creator (the GM).
+    Skips silently if a public note already exists for this session so the
+    task is safe to call multiple times (e.g. from the backfill on startup).
+    """
+    import asyncio
+    asyncio.run(_generate_journal_entry_async(session_id))
+
+
+async def _generate_journal_entry_async(session_id: str) -> None:
+    import uuid as _uuid
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.session import Session
+    from app.models.session_note import NoteVisibility, SessionNote
+    from app.services import settings_service
+
+    try:
+        sid = _uuid.UUID(session_id)
+    except ValueError:
+        logger.error("generate_journal_entry: invalid session_id %s", session_id)
+        return
+
+    async with task_session() as db:
+        session = await db.get(Session, sid)
+        if session is None:
+            logger.warning("generate_journal_entry: session %s not found", session_id)
+            return
+
+        if not session.summary:
+            logger.info("generate_journal_entry: session %s has no summary, skipping", session_id)
+            return
+
+        # Skip if a public note already exists for this session.
+        existing = await db.scalar(
+            select(SessionNote).where(
+                SessionNote.session_id == sid,
+                SessionNote.visibility == NoteVisibility.public,
+            )
+        )
+        if existing is not None:
+            logger.info(
+                "generate_journal_entry: public note already exists for session %s, skipping",
+                session_id,
+            )
+            return
+
+        llm_cfg = await settings_service.get_llm_config(db)
+        if llm_cfg is None:
+            logger.warning("generate_journal_entry: LLM not configured, skipping session %s", session_id)
+            return
+
+        campaign = await db.get(Campaign, session.campaign_id)
+        campaign_name = campaign.name if campaign else "the campaign"
+
+        prompt = (
+            f"Campaign: {campaign_name}\n"
+            f"Session: {session.title or 'Untitled Session'}\n\n"
+            f"Full summary:\n{session.summary}\n\n"
+            "Write a short 2–3 paragraph journal entry that captures the key events "
+            "of this session for the campaign journal. Keep it concise and engaging."
+        )
+
+        from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
+        try:
+            raw = await generate_structured_text(
+                prompt,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key,
+                llm_cfg.model,
+                system_prompt=_JOURNAL_SYSTEM_PROMPT,
+                max_tokens=1024,
+                json_mode=False,
+                timeout=_PROSE_TIMEOUT,
+            )
+            entry_text = raw.strip()
+        except Exception as exc:
+            logger.error("generate_journal_entry: LLM call failed for session %s: %s", session_id, exc)
+            return
+
+        if not entry_text:
+            logger.warning("generate_journal_entry: empty LLM response for session %s", session_id)
+            return
+
+        note = SessionNote(
+            session_id=sid,
+            user_id=session.created_by,
+            content=entry_text,
+            visibility=NoteVisibility.public,
+        )
+        db.add(note)
+        await db.commit()
+        logger.info("generate_journal_entry: journal entry created for session %s", session_id)
+
+
+# ── Startup backfill ──────────────────────────────────────────────────────────
+
+@celery_app.task(name="app.tasks.reminder_tasks.backfill_journal_entries")
+def backfill_journal_entries() -> None:
+    """Queue generate_journal_entry for any session that has a summary but no public note.
+
+    Called once on worker startup so test/dev sessions created before this
+    feature shipped are automatically caught up.
+    """
+    import asyncio
+    asyncio.run(_backfill_journal_entries_async())
+
+
+async def _backfill_journal_entries_async() -> None:
+    from sqlalchemy import select, exists
+
+    from app.database import task_session
+    from app.models.session import Session, AudioProcessingStatus
+    from app.models.session_note import NoteVisibility, SessionNote
+
+    async with task_session() as db:
+        # Find sessions with a summary but no public note yet.
+        missing = list(
+            (
+                await db.execute(
+                    select(Session.id).where(
+                        Session.summary.isnot(None),
+                        ~exists().where(
+                            SessionNote.session_id == Session.id,
+                            SessionNote.visibility == NoteVisibility.public,
+                        ),
+                    )
+                )
+            ).scalars().all()
+        )
+
+    if not missing:
+        logger.info("backfill_journal_entries: nothing to backfill")
+        return
+
+    logger.info("backfill_journal_entries: queuing %d session(s)", len(missing))
+    for sid in missing:
+        generate_journal_entry.delay(str(sid))
+
+
+try:
+    from celery.signals import worker_ready
+
+    @worker_ready.connect
+    def _on_worker_ready(sender, **kwargs):
+        backfill_journal_entries.delay()
+except Exception:
+    pass

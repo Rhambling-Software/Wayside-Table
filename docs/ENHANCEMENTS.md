@@ -58,42 +58,6 @@ recording visibility and reduce unnecessary polling traffic.
 
 ---
 
-## Session Summary and Discord
-
-### Re-Post Approved Summary to Discord
-
-**Priority:** `P2` - After lore pipeline work
-
-**Why it matters:**
-The GM may edit the auto-generated summary before approving it. The Discord post made at
-transcription time reflects the raw output, not the final approved version. After approval the
-Discord channel should show the edited summary, not the original.
-
-**Scope:**
-- Store the Discord message ID of the auto-posted summary on the session record.
-- When the GM approves the summary, call the bot to delete the old message and re-post the
-  approved version.
-- Handle the case where the original message was deleted or the bot lost access gracefully.
-
----
-
-### Campaign Journal Auto-Update After Session
-
-**Priority:** `P2` - After lore pipeline work
-
-**Why it matters:**
-After a session is summarized, the campaign journal should automatically gain a short entry
-(a condensed version of the session summary) so players can see recent events at a glance without
-their own notes being pushed down.
-
-**Scope:**
-- After a summary is approved, produce a short condensed version via LLM.
-- Append it to the campaign journal as a new entry attributed to the session.
-- Keep the condensed entry short enough that it does not dominate player-written journal entries.
-- Make the auto-entry editable by the GM like any other journal entry.
-
----
-
 ## Wiki and Lore
 
 
