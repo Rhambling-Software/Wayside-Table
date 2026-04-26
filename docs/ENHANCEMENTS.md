@@ -24,21 +24,8 @@ Priority scale:
 
 **Priority:** `P3`
 
-**Why it matters:**
-Character sheet URLs and notes already exist, but groups using Foundry still
-have to manage those links manually. Direct Foundry integration would make the
-campaign member list much richer and reduce duplication.
-
-**Scope:**
-1. Add per-campaign Foundry server URL and API key settings.
-2. Fetch actor data by character name from a Foundry API endpoint.
-3. Store retrieved sheet payloads on campaign members.
-4. Render key stats or deep links from the stored sheet data.
-5. Keep the existing manual URL + notes fallback for non-Foundry groups.
-
-**Dependencies:**
-- Existing `character_sheet_url` / `character_sheet_notes` fields
-- A network-accessible Foundry instance with an API module or equivalent endpoint
+**Superseded by:** FoundryVTT Bidirectional Integration (see Long-Term section).
+This item is retained as the minimum viable slice of the larger project.
 
 ---
 
@@ -105,30 +92,6 @@ space is wasted and the information density is unnecessarily low.
 ---
 
 ## Platform and Delivery
-
-### Campaign Import and Restore Tooling
-
-**Priority:** `P1`
-
-**Why it matters:**
-Campaign export now exists, but portability is still one-way. Import and
-restore tooling would make exports actually useful for migrations, backups, and
-disaster recovery rather than just archival.
-
-**Scope:**
-1. Define a stable import format that matches the existing export structure as
-   closely as practical.
-2. Add an admin- or GM-scoped import flow for restoring campaigns from an
-   exported bundle.
-3. Validate imports carefully and surface partial-failure errors clearly.
-4. Decide whether imports always create a new campaign or can restore over an
-   existing archived campaign.
-
-**Notes:**
-- Start with restore-to-new-campaign if overwrite semantics would be too risky.
-- This should be treated as a data-integrity feature, not just a convenience feature.
-
----
 
 ### Weekly Email Digest
 
@@ -261,6 +224,117 @@ more portable for groups that do not use Discord.
 
 **Notes:**
 - This remains a long-term research item, especially for voice recording.
+
+---
+
+### FoundryVTT Bidirectional Integration
+
+**Priority:** `P3`
+
+**Why it matters:**
+Quest Board already stores character sheet URLs and notes, but groups using
+Foundry still manage those links manually and have no way to push content the
+other direction. A proper bidirectional integration would let Quest Board pull
+live character data into the campaign member list, push AI-generated NPCs
+directly into Foundry, sync lore entries to Foundry journals, and eventually
+trigger scene or playlist changes from session events — all without leaving
+Quest Board. Because tabletop systems vary enormously in their data models,
+the integration is built around a per-campaign system adapter so that PF2e,
+Honey Heist, Ryuutama, and the Discworld RPG can each be wired in on their
+own terms without touching shared code.
+
+**Architecture:**
+
+```
+Quest Board data model
+        ↕  (adapter interface)
+System adapter (pf2e / generic / …)
+        ↕  (HTTP + API key)
+foundryvtt-rest-api module on the Foundry instance
+```
+
+Each campaign stores a Foundry server URL, an API key, and a system identifier.
+The system identifier selects an adapter that translates between Quest Board's
+internal representation and the target system's Foundry actor/journal schema.
+Unimplemented adapter operations return `None`; the UI hides the corresponding
+buttons rather than showing disabled controls.
+
+New backend package `webapp/backend/app/foundry/`:
+- `client.py` — authenticated HTTP calls to the Foundry REST API
+- `adapters/base.py` — abstract base class / protocol defining the interface
+- `adapters/pf2e.py` — first concrete adapter
+- `adapters/generic.py` — raw JSON passthrough for unknown systems
+- `registry.py` — maps system identifier strings to adapter classes
+
+**Adapter interface** (each method is optional; return `None` to declare unsupported):
+- `actor_to_member(foundry_actor)` — pull actor data onto a CampaignMember
+- `member_to_actor(campaign_member)` — push a member's sheet back to Foundry
+- `npc_to_actor(generated_npc)` — push a Quest Board-generated NPC to Foundry
+- `journal_to_entry(lore_entry)` — push a lore entry to a Foundry journal page
+- `item_to_item(item)` — push a generated item (treasure, custom gear, spells)
+  to Foundry's Items directory; needed when the item doesn't already exist in a
+  compendium and can't be resolved by name during an NPC or loot push
+
+**Scope:**
+
+*Phase 1 — Foundation (minimum viable slice of the old character sheet item):*
+1. Install and configure the **ThreeHats/foundryvtt-rest-api** module on the
+   Foundry instance. Document the required module version, API key setup, and
+   the Foundry core version the integration is tested against.
+2. Add per-campaign settings: Foundry server URL, API key, system selector.
+3. Add a connection health check in campaign settings: a lightweight API call
+   that verifies the URL and API key are valid and surfaces a clear error before
+   any real operation is attempted.
+4. Implement `pf2e` adapter: `actor_to_member` only.
+5. Fetch actor data by character name and store the payload on CampaignMember,
+   recording a `foundry_synced_at` timestamp alongside it.
+6. Show "last synced" timestamp and a manual refresh action in the member list
+   so stale data is visible and recoverable.
+7. Render key stats and a deep link from the stored payload in the member list.
+8. Keep the existing manual `character_sheet_url` / `character_sheet_notes`
+   fallback for non-Foundry campaigns.
+
+*Phase 2 — NPC push:*
+7. Extend the `pf2e` adapter with `npc_to_actor`.
+8. Add a "Send to Foundry" button on the NPC generation UI.
+9. POST the generated stat block to Foundry's actor directory via the REST API.
+10. Add `generic` passthrough adapter so other system users can still attempt
+    a push with raw JSON.
+
+*Phase 3 — Lore sync and deeper pulls:*
+11. Extend `pf2e` adapter with `journal_to_entry`; add a "Push to Foundry"
+    action on lore entries.
+12. Add `member_to_actor` push (e.g. write XP or milestone level-ups back
+    after a session is marked complete).
+13. Add adapters for additional systems as campaigns using them are active and
+    can be tested against a real Foundry instance (Ryuutama, Honey Heist,
+    Discworld RPG likely differ significantly — implement only after playing).
+
+*Phase 4 — Operational hooks (speculative):*
+14. Trigger a Foundry macro when a Quest Board session is marked "started"
+    (auto-load scene, activate playlist, etc.).
+15. Pull active scene or combat state into the session dashboard.
+
+**Implementation notes:**
+- All system-specific logic must stay behind the adapter boundary. No
+  system-specific branches in API routes or the campaign model.
+- The `generic` adapter enables passthrough for systems without a named
+  adapter; it is not a substitute for a real adapter.
+- Foundry is often hosted locally or behind a VPN. The per-campaign URL
+  field is intentional — every group's network setup will differ.
+- The Foundry API key is a credential. Store it encrypted at rest, never log
+  it, and never include it in API responses — treat it the same as `BOT_API_KEY`.
+- The foundryvtt-rest-api module has historically been sensitive to Foundry
+  core version upgrades. Document the tested module + core version pair and
+  flag compatibility as a maintenance concern when either is updated.
+- Phase 3 and 4 items depend on operating experience with the Phase 1/2
+  surface. Do not commit to their scope until Phase 2 is stable.
+
+**Dependencies:**
+- Existing `character_sheet_url` / `character_sheet_notes` fields on CampaignMember
+- ThreeHats/foundryvtt-rest-api module installed and reachable from the backend
+- NPC generation feature (for Phase 2)
+- Lore entry storage (for Phase 3)
 
 ---
 

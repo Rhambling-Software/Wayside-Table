@@ -99,6 +99,12 @@ It is intentionally selective.
 - Lore full-text search
 - Lore entry version history and restore flow
 - Campaign export
+- Campaign import and restore: lossless zip format (`data.json` + human-readable
+  Markdown); always creates a new campaign; importing user becomes GM; original
+  members restored as unlinked stubs the GM assigns to real accounts; covers all
+  content (sessions, notes, attendance, lore with gm_notes/relationships/appearances,
+  NPCs, milestones, storyline); atomic failure with descriptive errors; available
+  to any GM from the Dashboard and to admins from the Admin panel
 - Campaign analytics, including public share links
 
 ### Admin and Operations
