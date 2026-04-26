@@ -82,6 +82,12 @@ class Campaign(Base):
     storyline: Mapped["CampaignStoryline | None"] = relationship(  # noqa: F821
         back_populates="campaign", cascade="all, delete-orphan", uselist=False
     )
+    unlinked_members: Mapped[list["UnlinkedMember"]] = relationship(  # noqa: F821
+        back_populates="campaign", cascade="all, delete-orphan"
+    )
+    npcs: Mapped[list["NPC"]] = relationship(  # noqa: F821
+        back_populates="campaign", cascade="all, delete-orphan"
+    )
 
 
 class CampaignMember(Base):

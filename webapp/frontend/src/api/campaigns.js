@@ -32,6 +32,25 @@ async function request(path, options = {}) {
 
 export const fetchCampaigns = () => request(BASE);
 
+/**
+ * Import a campaign from a Quest Board export zip.
+ * Returns { id, name, unlinked_member_count }.
+ */
+export async function importCampaign(file) {
+  const form = new FormData();
+  form.append("file", file);
+  const response = await fetch(`${BASE}/import`, {
+    method: "POST",
+    credentials: "include",
+    body: form,
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Import failed: ${response.status}`);
+  }
+  return response.json();
+}
+
 export const fetchCampaign = (id) => request(`${BASE}/${id}`);
 
 export const createCampaign = (data) =>

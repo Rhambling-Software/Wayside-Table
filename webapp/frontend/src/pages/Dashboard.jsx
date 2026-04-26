@@ -14,6 +14,7 @@ import {
   createCampaign,
   fetchCampaigns,
   fetchNextSession,
+  importCampaign,
   joinCampaign,
 } from "../api/campaigns.js";
 
@@ -116,6 +117,12 @@ export default function Dashboard() {
   const [joinError, setJoinError] = useState(null);
   const [joining, setJoining] = useState(false);
 
+  const [showImport, setShowImport] = useState(false);
+  const [importFile, setImportFile] = useState(null);
+  const [importError, setImportError] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState(null);
+
   useEffect(() => {
     fetchCampaigns()
       .then(setCampaigns)
@@ -165,6 +172,25 @@ export default function Dashboard() {
     }
   };
 
+  const handleImport = async (e) => {
+    e.preventDefault();
+    if (!importFile) return;
+    setImporting(true);
+    setImportError(null);
+    setImportResult(null);
+    try {
+      const result = await importCampaign(importFile);
+      setImportResult(result);
+      // Refresh campaign list so the new campaign appears.
+      const updated = await fetchCampaigns();
+      setCampaigns(updated);
+    } catch (e) {
+      setImportError(e.message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
   const activeCampaigns = campaigns.filter((c) => !c.is_archived);
   const archivedCampaigns = campaigns.filter((c) => c.is_archived);
 
@@ -180,13 +206,19 @@ export default function Dashboard() {
           <h2 className="text-lg font-semibold">Your Campaigns</h2>
           <div className="flex gap-2">
             <button
-              onClick={() => { setShowJoin(true); setShowCreate(false); }}
+              onClick={() => { setShowImport((v) => !v); setShowJoin(false); setShowCreate(false); setImportResult(null); setImportError(null); setImportFile(null); }}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
+            >
+              Import
+            </button>
+            <button
+              onClick={() => { setShowJoin(true); setShowCreate(false); setShowImport(false); }}
               className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
             >
               Join
             </button>
             <button
-              onClick={() => { setShowCreate(true); setShowJoin(false); }}
+              onClick={() => { setShowCreate(true); setShowJoin(false); setShowImport(false); }}
               className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 transition"
             >
               New Campaign
@@ -270,6 +302,63 @@ export default function Dashboard() {
                 {joining ? "Joining..." : "Join"}
               </button>
             </div>
+          </form>
+        )}
+
+        {showImport && (
+          <form
+            onSubmit={handleImport}
+            className="mb-6 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-3"
+          >
+            <h3 className="font-medium">Import Campaign from Backup</h3>
+            <p className="text-sm text-gray-500 dark:text-gray-400">
+              Upload a Quest Board export zip. A new campaign will be created and you will become its GM.
+              Existing members will appear as unlinked stubs — assign them to accounts in campaign settings.
+            </p>
+            {importResult ? (
+              <div className="rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 px-4 py-3 space-y-1">
+                <p className="text-sm font-medium text-green-700 dark:text-green-300">
+                  Import successful: <span className="font-bold">{importResult.name}</span>
+                </p>
+                {importResult.unlinked_member_count > 0 && (
+                  <p className="text-xs text-green-600 dark:text-green-400">
+                    {importResult.unlinked_member_count} member stub{importResult.unlinked_member_count !== 1 ? "s" : ""} imported — assign them in campaign settings.
+                  </p>
+                )}
+              </div>
+            ) : (
+              <>
+                <input
+                  type="file"
+                  accept=".zip"
+                  required
+                  onChange={(e) => setImportFile(e.target.files?.[0] ?? null)}
+                  className="block w-full text-sm text-gray-600 dark:text-gray-400
+                    file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0
+                    file:text-sm file:font-medium
+                    file:bg-gray-200 dark:file:bg-gray-700
+                    file:text-gray-700 dark:file:text-gray-200
+                    hover:file:bg-gray-300 dark:hover:file:bg-gray-600 file:cursor-pointer"
+                />
+                {importError && <p className="text-sm text-red-400">{importError}</p>}
+                <div className="flex gap-2 justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setShowImport(false)}
+                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={importing || !importFile}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                  >
+                    {importing ? "Importing..." : "Import"}
+                  </button>
+                </div>
+              </>
+            )}
           </form>
         )}
 

@@ -8,11 +8,12 @@
  *             and SMTP for email notifications.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import { fetchAdminUsers, setAdminStatus } from "../api/auth.js";
+import { importCampaign } from "../api/campaigns.js";
 import {
   adminRestoreAudio,
   adminRetryAudio,
@@ -1200,6 +1201,85 @@ function LorePipelineSection() {
 }
 
 
+// ── Admin import section ───────────────────────────────────────────────────────
+
+function AdminImportSection() {
+  const [importFile, setImportFile] = useState(null);
+  const [importing, setImporting] = useState(false);
+  const [importError, setImportError] = useState(null);
+  const [importResult, setImportResult] = useState(null);
+  const fileRef = useRef(null);
+
+  const handleImport = async (e) => {
+    e.preventDefault();
+    if (!importFile) return;
+    setImporting(true);
+    setImportError(null);
+    setImportResult(null);
+    try {
+      const result = await importCampaign(importFile);
+      setImportResult(result);
+      setImportFile(null);
+      if (fileRef.current) fileRef.current.value = "";
+    } catch (err) {
+      setImportError(err.message);
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="text-base font-semibold">Import Campaign from Backup</h2>
+        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+          Upload a Quest Board export zip to restore it as a new campaign.
+          You (the admin) become the GM. Existing members import as unlinked stubs
+          — the GM assigns them to accounts from campaign settings.
+        </p>
+      </div>
+
+      {importResult && (
+        <div className="rounded-lg bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-800 px-4 py-3 space-y-1">
+          <p className="text-sm font-medium text-green-700 dark:text-green-300">
+            Import successful: <span className="font-bold">{importResult.name}</span>
+          </p>
+          {importResult.unlinked_member_count > 0 && (
+            <p className="text-xs text-green-600 dark:text-green-400">
+              {importResult.unlinked_member_count} member stub{importResult.unlinked_member_count !== 1 ? "s" : ""} imported — assign them in campaign settings.
+            </p>
+          )}
+        </div>
+      )}
+
+      <form onSubmit={handleImport} className="space-y-3">
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".zip"
+          required
+          onChange={(e) => { setImportFile(e.target.files?.[0] ?? null); setImportResult(null); setImportError(null); }}
+          className="block w-full text-sm text-gray-600 dark:text-gray-400
+            file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border-0
+            file:text-sm file:font-medium
+            file:bg-gray-200 dark:file:bg-gray-700
+            file:text-gray-700 dark:file:text-gray-200
+            hover:file:bg-gray-300 dark:hover:file:bg-gray-600 file:cursor-pointer"
+        />
+        {importError && <p className="text-sm text-red-400">{importError}</p>}
+        <button
+          type="submit"
+          disabled={importing || !importFile}
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+        >
+          {importing ? "Importing..." : "Import Campaign"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
+
 // ── Main Admin page ────────────────────────────────────────────────────────────
 
 export default function Admin() {
@@ -1211,7 +1291,7 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup" | "lore"
+  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup" | "lore" | "import"
 
   // Redirect non-admins
   useEffect(() => {
@@ -1258,7 +1338,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"], ["import", "Import Campaign"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -1392,6 +1472,13 @@ export default function Admin() {
         {activeTab === "lore" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <LorePipelineSection />
+          </div>
+        )}
+
+        {/* Import campaign tab */}
+        {activeTab === "import" && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <AdminImportSection />
           </div>
         )}
       </main>

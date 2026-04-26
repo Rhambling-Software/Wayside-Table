@@ -259,6 +259,64 @@ async def create_campaign(
     return await campaign_service.create_campaign(db, current_user, data)
 
 
+# ── Import (literal path — must precede /{campaign_id}) ───────────────────────
+
+class ImportResponse(BaseModel):
+    id: uuid.UUID
+    name: str
+    unlinked_member_count: int
+
+
+@router.post("/import", response_model=ImportResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("5/minute")
+async def import_campaign_endpoint(
+    request: Request,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ImportResponse:
+    """Import a campaign from a Quest Board export zip (any authenticated user or admin).
+
+    Always creates a brand-new campaign; never overwrites existing data.
+    The importing user becomes the GM.  Existing campaign members are
+    imported as unlinked stubs pending GM assignment.
+    """
+    from app.services.import_service import ImportError as ImportErr, import_campaign
+
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Uploaded file must be a .zip archive.",
+        )
+
+    MAX_BYTES = 100 * 1024 * 1024  # 100 MB
+    zip_bytes = await file.read(MAX_BYTES + 1)
+    if len(zip_bytes) > MAX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Export file exceeds the 100 MB import limit.",
+        )
+
+    try:
+        campaign = await import_campaign(zip_bytes, current_user, db)
+    except ImportErr as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+
+    await db.commit()
+    await db.refresh(campaign)
+
+    from sqlalchemy import select as sel, func as sqlfunc
+    from app.models.unlinked_member import UnlinkedMember as UnlinkedMemberModel
+    stub_count = (
+        await db.scalar(
+            sel(sqlfunc.count()).select_from(UnlinkedMemberModel)
+            .where(UnlinkedMemberModel.campaign_id == campaign.id)
+        )
+    ) or 0
+
+    return ImportResponse(id=campaign.id, name=campaign.name, unlinked_member_count=stub_count)
+
+
 # ── Join (literal path — must precede /{campaign_id}) ─────────────────────────
 
 @router.post("/join", response_model=CampaignResponse)
@@ -1311,11 +1369,17 @@ async def append_storyline_chapter(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
+EXPORT_SCHEMA_VERSION = "2"
+
 def _safe_filename(text: str, max_len: int = 60) -> str:
     """Sanitise a string for use as a filename component."""
     text = re.sub(r"[^\w\s\-]", "", text, flags=re.UNICODE).strip()
     text = re.sub(r"[\s]+", "_", text)
     return text[:max_len] or "untitled"
+
+
+def _iso(dt) -> str | None:
+    return dt.isoformat() if dt is not None else None
 
 
 @router.get("/{campaign_id}/export")
@@ -1324,50 +1388,55 @@ async def export_campaign(
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> StreamingResponse:
-    """Download a zip archive of all campaign data (GM only)."""
+    """Download a zip archive of all campaign data (GM only).
+
+    The archive contains:
+    - data.json  — complete lossless export used by the import endpoint
+    - README.md  — human-readable campaign overview
+    - sessions/  — one Markdown file per non-cancelled session
+    - wiki/      — one Markdown file per approved lore entry
+    - npcs.md    — NPC roster
+    - milestones.md
+    - members.md
+    """
+    import json
     from sqlalchemy import select as sel
     from app.models.campaign import Campaign, CampaignMember
     from app.models.session import Session, SessionStatus
-    from app.models.session_note import SessionNote, NoteVisibility
+    from app.models.session_note import SessionNote
+    from app.models.session_attendance import SessionAttendance
     from app.models.milestone import Milestone
-    from app.models.lore_entry import LoreEntry
+    from app.models.lore_entry import LoreEntry, LoreRelationship, LoreSessionAppearance
+    from app.models.npc import NPC, NPCAppearance
+    from app.models.campaign_storyline import CampaignStoryline
     from app.models.user import User as UserModel
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
     if campaign is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
 
-    # Fetch all data in parallel-friendly sequential queries.
+    # ── Fetch all data ────────────────────────────────────────────────────────
+
     sessions = list(
         (
             await db.execute(
                 sel(Session)
-                .where(
-                    Session.campaign_id == campaign_id,
-                    Session.status != SessionStatus.cancelled,
-                )
+                .where(Session.campaign_id == campaign_id)
                 .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
             )
         ).scalars().all()
     )
+    all_session_ids = [s.id for s in sessions]
+    # Stable string keys for cross-referencing within the export (index-based).
+    session_key: dict[uuid.UUID, str] = {s.id: str(i) for i, s in enumerate(sessions)}
 
-    session_ids = [s.id for s in sessions]
-
-    # Public notes keyed by session_id.
-    public_notes: dict[uuid.UUID, list[SessionNote]] = {}
-    if session_ids:
-        note_rows = list(
-            (
-                await db.execute(
-                    sel(SessionNote).where(
-                        SessionNote.session_id.in_(session_ids),
-                        SessionNote.visibility == NoteVisibility.public,
-                    )
-                )
-            ).scalars().all()
-        )
-        for note in note_rows:
-            public_notes.setdefault(note.session_id, []).append(note)
+    notes_by_session: dict[uuid.UUID, list[SessionNote]] = {}
+    attendance_by_session: dict[uuid.UUID, list] = {}
+    if all_session_ids:
+        for note in (await db.execute(sel(SessionNote).where(SessionNote.session_id.in_(all_session_ids)))).scalars().all():
+            notes_by_session.setdefault(note.session_id, []).append(note)
+        for att in (await db.execute(sel(SessionAttendance).where(SessionAttendance.session_id.in_(all_session_ids)))).scalars().all():
+            attendance_by_session.setdefault(att.session_id, []).append(att)
 
     milestones = list(
         (
@@ -1378,6 +1447,7 @@ async def export_campaign(
             )
         ).scalars().all()
     )
+    milestone_key: dict[uuid.UUID, str] = {m.id: str(i) for i, m in enumerate(milestones)}
 
     lore_entries = list(
         (
@@ -1391,6 +1461,47 @@ async def export_campaign(
             )
         ).scalars().all()
     )
+    lore_key: dict[uuid.UUID, str] = {e.id: str(i) for i, e in enumerate(lore_entries)}
+
+    lore_ids = [e.id for e in lore_entries]
+    relationships: list[LoreRelationship] = []
+    lore_appearances: dict[uuid.UUID, list[str]] = {}  # lore_id → [session_key]
+    if lore_ids:
+        relationships = list(
+            (
+                await db.execute(
+                    sel(LoreRelationship).where(
+                        LoreRelationship.campaign_id == campaign_id,
+                        LoreRelationship.from_entry_id.in_(lore_ids),
+                        LoreRelationship.proposed_by_bot == False,  # noqa: E712
+                    )
+                )
+            ).scalars().all()
+        )
+        for app_ in (await db.execute(sel(LoreSessionAppearance).where(LoreSessionAppearance.lore_entry_id.in_(lore_ids)))).scalars().all():
+            sk = session_key.get(app_.session_id)
+            if sk is not None:
+                lore_appearances.setdefault(app_.lore_entry_id, []).append(sk)
+
+    npcs = list(
+        (
+            await db.execute(
+                sel(NPC)
+                .where(NPC.campaign_id == campaign_id)
+                .order_by(NPC.name)
+            )
+        ).scalars().all()
+    )
+    npc_key: dict[uuid.UUID, str] = {n.id: str(i) for i, n in enumerate(npcs)}
+    npc_ids = [n.id for n in npcs]
+    npc_appearances: dict[uuid.UUID, list[str]] = {}  # npc_id → [session_key]
+    if npc_ids:
+        for app_ in (await db.execute(sel(NPCAppearance).where(NPCAppearance.npc_id.in_(npc_ids)))).scalars().all():
+            sk = session_key.get(app_.session_id)
+            if sk is not None:
+                npc_appearances.setdefault(app_.npc_id, []).append(sk)
+
+    storyline = await db.scalar(sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id))
 
     members_rows = list(
         (
@@ -1402,68 +1513,231 @@ async def export_campaign(
             )
         ).all()
     )
+    # member key by user_id for attendance cross-referencing
+    member_key: dict[uuid.UUID, str] = {
+        member.user_id: str(i) for i, (member, _) in enumerate(members_rows)
+    }
+
+    # ── Build data.json ───────────────────────────────────────────────────────
+
+    data: dict = {
+        "schema_version": EXPORT_SCHEMA_VERSION,
+        "exported_at": datetime.utcnow().isoformat() + "Z",
+        "campaign": {
+            "name": campaign.name,
+            "game_system": campaign.game_system,
+            "description": campaign.description,
+            "timezone": campaign.timezone,
+            "reminder_offsets_minutes": campaign.reminder_offsets_minutes,
+            "vote_notification_mode": campaign.vote_notification_mode,
+            "vote_auto_close_hours": campaign.vote_auto_close_hours,
+            "recap_email_enabled": campaign.recap_email_enabled,
+            "journal_entry_enabled": campaign.journal_entry_enabled,
+            "narrative_style": campaign.narrative_style,
+        },
+        "members": [
+            {
+                "key": member_key[member.user_id],
+                "display_name": user_obj.effective_display_name,
+                "role": member.role.value,
+                "character_name": member.character_name,
+                "character_pronouns": member.character_pronouns,
+                "character_sheet_url": member.character_sheet_url,
+                "character_sheet_notes": member.character_sheet_notes,
+                "joined_at": _iso(member.joined_at),
+            }
+            for member, user_obj in members_rows
+        ],
+        "sessions": [
+            {
+                "key": session_key[s.id],
+                "title": s.title,
+                "description": s.description,
+                "scheduling_mode": s.scheduling_mode.value,
+                "status": s.status.value,
+                "confirmed_time": _iso(s.confirmed_time),
+                "end_time": _iso(s.end_time),
+                "session_notes": s.session_notes,
+                "recording_url": s.recording_url,
+                "transcript": s.transcript,
+                "summary": s.summary,
+                "canonical_names": s.canonical_names or [],
+                "transcript_updated_at": _iso(s.transcript_updated_at),
+                "created_at": _iso(s.created_at),
+                "notes": [
+                    {
+                        "author_member_key": member_key.get(n.user_id),
+                        "content": n.content,
+                        "visibility": n.visibility.value,
+                        "created_at": _iso(n.created_at),
+                        "updated_at": _iso(n.updated_at),
+                    }
+                    for n in notes_by_session.get(s.id, [])
+                ],
+                "attendance": [
+                    {
+                        "member_key": member_key.get(a.user_id),
+                        "attended": a.attended,
+                        "noted_at": _iso(a.noted_at),
+                    }
+                    for a in attendance_by_session.get(s.id, [])
+                    if member_key.get(a.user_id) is not None
+                ],
+            }
+            for s in sessions
+        ],
+        "milestones": [
+            {
+                "key": milestone_key[m.id],
+                "title": m.title,
+                "description": m.description,
+                "icon": m.icon,
+                "milestone_date": _iso(m.milestone_date),
+                "session_key": session_key.get(m.session_id) if m.session_id else None,
+                "created_at": _iso(m.created_at),
+            }
+            for m in milestones
+        ],
+        "lore_entries": [
+            {
+                "key": lore_key[e.id],
+                "entry_type": e.entry_type.value,
+                "title": e.title,
+                "pronouns": e.pronouns,
+                "body": e.body,
+                "gm_notes": e.gm_notes,
+                "summary": e.summary,
+                "image_url": e.image_url,
+                "created_at": _iso(e.created_at),
+                "updated_at": _iso(e.updated_at),
+                "session_appearances": lore_appearances.get(e.id, []),
+            }
+            for e in lore_entries
+        ],
+        "lore_relationships": [
+            {
+                "from_key": lore_key.get(r.from_entry_id),
+                "to_key": lore_key.get(r.to_entry_id),
+                "relation_label": r.relation_label,
+                "inverse_label": r.inverse_label,
+            }
+            for r in relationships
+            if lore_key.get(r.from_entry_id) is not None and lore_key.get(r.to_entry_id) is not None
+        ],
+        "npcs": [
+            {
+                "key": npc_key[n.id],
+                "name": n.name,
+                "pronouns": n.pronouns,
+                "description": n.description,
+                "tags": n.tags or [],
+                "created_at": _iso(n.created_at),
+                "session_appearances": npc_appearances.get(n.id, []),
+            }
+            for n in npcs
+        ],
+        "storyline": {
+            "body": storyline.body,
+            "generated_at": _iso(storyline.generated_at),
+        } if storyline and storyline.body else None,
+    }
 
     # ── Build zip in memory ───────────────────────────────────────────────────
+
+    non_cancelled = [s for s in sessions if s.status.value != "cancelled"]
+    approved_lore = lore_entries  # already filtered above
+
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
 
+        # data.json — machine-readable, used by import
+        zf.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=2))
+
         # README.md
-        readme_lines = [
-            f"# {campaign.name}",
-            "",
-        ]
+        readme_lines = [f"# {campaign.name}", ""]
         if campaign.game_system:
             readme_lines.append(f"**System:** {campaign.game_system}  ")
         if campaign.description:
             readme_lines += ["", campaign.description, ""]
         readme_lines += [
             "",
-            f"Exported from Quest Board — {len(sessions)} session(s), "
-            f"{len(lore_entries)} wiki entry/entries, {len(milestones)} milestone(s).",
+            f"Exported from Quest Board — {len(non_cancelled)} session(s), "
+            f"{len(approved_lore)} wiki entry/entries, {len(milestones)} milestone(s), "
+            f"{len(npcs)} NPC(s).",
+            "",
+            "_This archive contains a `data.json` file that can be imported back into Quest Board._",
         ]
         zf.writestr("README.md", "\n".join(readme_lines))
 
         # sessions/<date>_<title>.md
-        for s in sessions:
-            date_prefix = (
-                s.confirmed_time.strftime("%Y-%m-%d") if s.confirmed_time else "undated"
-            )
+        public_notes_by_session: dict[uuid.UUID, list[SessionNote]] = {
+            sid: [n for n in notes if n.visibility.value == "public"]
+            for sid, notes in notes_by_session.items()
+        }
+        for s in non_cancelled:
+            date_prefix = s.confirmed_time.strftime("%Y-%m-%d") if s.confirmed_time else "undated"
             fname = f"sessions/{date_prefix}_{_safe_filename(s.title or 'untitled')}.md"
-
             lines = [f"# {s.title or 'Untitled Session'}"]
             if s.confirmed_time:
                 lines.append(f"\n**Date:** {s.confirmed_time.strftime('%Y-%m-%d %H:%M UTC')}")
             lines.append(f"**Status:** {s.status.value}")
+            if s.description:
+                lines += ["", s.description]
             if s.summary:
                 lines += ["", "## Summary", "", s.summary]
             if s.transcript:
                 lines += ["", "## Transcript", "", s.transcript]
-            notes_for_session = public_notes.get(s.id, [])
-            if notes_for_session:
+            pub_notes = public_notes_by_session.get(s.id, [])
+            if pub_notes:
                 lines += ["", "## GM Notes", ""]
-                for note in notes_for_session:
+                for note in pub_notes:
                     lines.append(f"- {note.content}")
             zf.writestr(fname, "\n".join(lines))
 
         # wiki/<type>_<title>.md
-        for entry in lore_entries:
-            fname = f"wiki/{entry.entry_type}_{_safe_filename(entry.title)}.md"
+        for entry in approved_lore:
+            fname = f"wiki/{entry.entry_type.value}_{_safe_filename(entry.title)}.md"
             lines = [
                 f"# {entry.title}",
-                f"\n**Type:** {entry.entry_type}",
-                "",
-                entry.body or "",
+                f"\n**Type:** {entry.entry_type.value}",
             ]
+            if entry.pronouns:
+                lines.append(f"**Pronouns:** {entry.pronouns}")
+            lines += ["", entry.body or ""]
+            if entry.gm_notes:
+                lines += ["", "## GM Notes", "", entry.gm_notes]
+            if entry.summary:
+                lines += ["", "## Summary", "", entry.summary]
             zf.writestr(fname, "\n".join(lines))
+
+        # npcs.md
+        if npcs:
+            lines = ["# NPCs", ""]
+            for n in npcs:
+                pronouns = f" ({n.pronouns})" if n.pronouns else ""
+                lines.append(f"## {n.name}{pronouns}")
+                if n.tags:
+                    lines.append(f"**Tags:** {', '.join(n.tags)}")
+                if n.description:
+                    lines += ["", n.description]
+                appeared_in = npc_appearances.get(n.id, [])
+                if appeared_in:
+                    session_titles = []
+                    for sk in appeared_in:
+                        idx = int(sk)
+                        if 0 <= idx < len(sessions):
+                            session_titles.append(sessions[idx].title or "Untitled Session")
+                    if session_titles:
+                        lines.append(f"**Appeared in:** {', '.join(session_titles)}")
+                lines.append("")
+            zf.writestr("npcs.md", "\n".join(lines))
 
         # milestones.md
         if milestones:
             lines = ["# Milestones", ""]
             for m in milestones:
                 icon = f"{m.icon} " if m.icon else ""
-                date_str = ""
-                if m.milestone_date:
-                    date_str = f" — {m.milestone_date.strftime('%Y-%m-%d')}"
+                date_str = f" — {m.milestone_date.strftime('%Y-%m-%d')}" if m.milestone_date else ""
                 lines.append(f"## {icon}{m.title}{date_str}")
                 if m.description:
                     lines += ["", m.description]
@@ -1474,12 +1748,14 @@ async def export_campaign(
         if members_rows:
             lines = ["# Campaign Members", ""]
             for member, user_obj in members_rows:
-                display_name = user_obj.effective_display_name
-                role_label = "GM" if member.role == "gm" else "Player"
+                role_label = "GM" if member.role.value == "gm" else "Player"
                 char_info = f" — *{member.character_name}*" if member.character_name else ""
-                lines.append(f"- **{display_name}** ({role_label}){char_info}")
+                pronouns = f" ({member.character_pronouns})" if member.character_pronouns else ""
+                lines.append(f"- **{user_obj.effective_display_name}** ({role_label}){char_info}{pronouns}")
                 if member.character_sheet_url:
                     lines.append(f"  - Sheet: {member.character_sheet_url}")
+                if member.character_sheet_notes:
+                    lines.append(f"  - Notes: {member.character_sheet_notes}")
             zf.writestr("members.md", "\n".join(lines))
 
     buf.seek(0)

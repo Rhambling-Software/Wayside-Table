@@ -564,6 +564,366 @@ async def test_export_campaign_includes_npcs_md(
     assert "Confirmed Session" in text
 
 
+# ── Export (data.json completeness) ────────────────────────────────────────────
+
+async def test_export_contains_data_json(gm_client: AsyncClient, campaign: Campaign):
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    assert resp.status_code == 200
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    assert "data.json" in zf.namelist()
+
+
+async def test_export_data_json_schema_version(gm_client: AsyncClient, campaign: Campaign):
+    import json
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(zf.read("data.json"))
+    assert data["schema_version"] == "2"
+    assert "exported_at" in data
+
+
+async def test_export_data_json_campaign_fields(gm_client: AsyncClient, campaign: Campaign, db: AsyncSession):
+    import json
+    campaign.timezone = "America/Chicago"
+    campaign.reminder_offsets_minutes = [60, 1440]
+    campaign.narrative_style = "Epic fantasy"
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(zf.read("data.json"))
+    c = data["campaign"]
+    assert c["name"] == "Test Campaign"
+    assert c["timezone"] == "America/Chicago"
+    assert c["reminder_offsets_minutes"] == [60, 1440]
+    assert c["narrative_style"] == "Epic fantasy"
+
+
+async def test_export_data_json_includes_lore_gm_notes(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    import json
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Mira",
+        body="A mysterious figure.",
+        gm_notes="Actually a spy.",
+        pronouns="she/her",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(zf.read("data.json"))
+    lore = data["lore_entries"]
+    assert len(lore) == 1
+    assert lore[0]["gm_notes"] == "Actually a spy."
+    assert lore[0]["pronouns"] == "she/her"
+
+    # Also check wiki Markdown includes gm_notes
+    wiki_text = zf.read(f"wiki/npc_{lore[0]['key']}_Mira.md".replace(lore[0]["key"] + "_", "")).decode()
+    # The wiki file path uses entry_type + safe title, not the key
+    wiki_files = [n for n in zf.namelist() if n.startswith("wiki/")]
+    assert len(wiki_files) == 1
+    wiki_text = zf.read(wiki_files[0]).decode()
+    assert "Actually a spy." in wiki_text
+    assert "she/her" in wiki_text
+
+
+async def test_export_data_json_includes_members_with_character_info(
+    gm_client: AsyncClient, campaign: Campaign, campaign_with_player: Campaign,
+    db: AsyncSession, player_user: User
+):
+    import json
+    from app.models.campaign import CampaignMember
+    member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.user_id == player_user.id,
+        )
+    )
+    member.character_name = "Zara"
+    member.character_pronouns = "they/them"
+    member.character_sheet_notes = "Level 5 Rogue"
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(zf.read("data.json"))
+    members = data["members"]
+    player_export = next((m for m in members if m["display_name"] == "Test Player"), None)
+    assert player_export is not None
+    assert player_export["character_name"] == "Zara"
+    assert player_export["character_pronouns"] == "they/them"
+    assert player_export["character_sheet_notes"] == "Level 5 Rogue"
+    assert player_export["role"] == "player"
+
+
+async def test_export_data_json_includes_session_notes(
+    gm_client: AsyncClient, campaign: Campaign, confirmed_session: Session,
+    db: AsyncSession, gm_user: User
+):
+    import json
+    from app.models.session_note import SessionNote, NoteVisibility
+    db.add(SessionNote(
+        session_id=confirmed_session.id,
+        user_id=gm_user.id,
+        content="Private note",
+        visibility=NoteVisibility.private,
+    ))
+    db.add(SessionNote(
+        session_id=confirmed_session.id,
+        user_id=gm_user.id,
+        content="Public note",
+        visibility=NoteVisibility.public,
+    ))
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(zf.read("data.json"))
+    session_export = data["sessions"][0]
+    visibilities = {n["visibility"] for n in session_export["notes"]}
+    assert "private" in visibilities
+    assert "public" in visibilities
+    contents = {n["content"] for n in session_export["notes"]}
+    assert "Private note" in contents
+    assert "Public note" in contents
+
+
+async def test_export_data_json_includes_lore_relationships(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    import json
+    from app.models.lore_entry import LoreRelationship
+    a = LoreEntry(campaign_id=campaign.id, entry_type=LoreType.npc, title="Kira", body="", created_by=gm_user.id)
+    b = LoreEntry(campaign_id=campaign.id, entry_type=LoreType.organization, title="Guild", body="", created_by=gm_user.id)
+    db.add(a)
+    db.add(b)
+    await db.flush()
+    db.add(LoreRelationship(
+        campaign_id=campaign.id,
+        from_entry_id=a.id,
+        to_entry_id=b.id,
+        relation_label="member of",
+        inverse_label="has member",
+        proposed_by_bot=False,
+        created_by=gm_user.id,
+    ))
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(zf.read("data.json"))
+    rels = data["lore_relationships"]
+    assert len(rels) == 1
+    assert rels[0]["relation_label"] == "member of"
+    assert rels[0]["inverse_label"] == "has member"
+
+
+# ── Import round-trip ──────────────────────────────────────────────────────────
+
+async def _export_zip(client: AsyncClient, campaign: Campaign) -> bytes:
+    resp = await client.get(f"/api/campaigns/{campaign.id}/export")
+    assert resp.status_code == 200
+    return resp.content
+
+
+async def test_import_creates_new_campaign(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["name"] == "Test Campaign"
+    assert "id" in data
+
+
+async def test_import_original_campaign_unchanged(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    zip_bytes = await _export_zip(gm_client, campaign)
+    await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    original = await db.get(Campaign, campaign.id)
+    assert original is not None
+    assert original.name == "Test Campaign"
+
+
+async def test_import_restores_sessions(
+    gm_client: AsyncClient, campaign: Campaign, confirmed_session: Session, db: AsyncSession
+):
+    import json as _json
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    new_campaign_id = resp.json()["id"]
+
+    result = await db.execute(
+        select(Session).where(Session.campaign_id == new_campaign_id)
+    )
+    sessions = result.scalars().all()
+    assert len(sessions) == 1
+    assert sessions[0].title == "Confirmed Session"
+
+
+async def test_import_restores_lore_with_gm_notes(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Mira",
+        body="A mysterious figure.",
+        gm_notes="Actually a spy.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    new_campaign_id = resp.json()["id"]
+
+    result = await db.execute(
+        select(LoreEntry).where(LoreEntry.campaign_id == new_campaign_id)
+    )
+    entries = result.scalars().all()
+    assert len(entries) == 1
+    assert entries[0].title == "Mira"
+    assert entries[0].gm_notes == "Actually a spy."
+
+
+async def test_import_creates_member_stubs(
+    gm_client: AsyncClient, campaign: Campaign, campaign_with_player: Campaign,
+    db: AsyncSession, player_user: User
+):
+    from app.models.unlinked_member import UnlinkedMember
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["unlinked_member_count"] == 2  # gm + player become stubs
+
+    new_campaign_id = data["id"]
+    result = await db.execute(
+        select(UnlinkedMember).where(UnlinkedMember.campaign_id == new_campaign_id)
+    )
+    stubs = result.scalars().all()
+    assert len(stubs) == 2
+    names = {s.display_name for s in stubs}
+    assert "Test GM" in names
+    assert "Test Player" in names
+
+
+async def test_import_restores_npcs(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user: User
+):
+    from app.models.npc import NPC
+    npc = NPC(campaign_id=campaign.id, created_by=gm_user.id, name="Archivist", tags=["ally"])
+    db.add(npc)
+    await db.flush()
+
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    new_campaign_id = resp.json()["id"]
+
+    result = await db.execute(
+        select(NPC).where(NPC.campaign_id == new_campaign_id)
+    )
+    npcs = result.scalars().all()
+    assert len(npcs) == 1
+    assert npcs[0].name == "Archivist"
+    assert npcs[0].tags == ["ally"]
+
+
+async def test_import_rejects_non_zip(gm_client: AsyncClient):
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.txt", b"not a zip", "text/plain")},
+    )
+    assert resp.status_code == 422
+
+
+async def test_import_rejects_zip_without_data_json(gm_client: AsyncClient):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("README.md", "# Old export")
+    buf.seek(0)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("old.zip", buf.read(), "application/zip")},
+    )
+    assert resp.status_code == 422
+    assert "data.json" in resp.json()["detail"]
+
+
+async def test_import_rejects_invalid_schema_version(gm_client: AsyncClient):
+    import json
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("data.json", json.dumps({
+            "schema_version": "99",
+            "campaign": {"name": "Future Export"},
+            "members": [], "sessions": [], "milestones": [],
+            "lore_entries": [], "lore_relationships": [], "npcs": [],
+        }))
+    buf.seek(0)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("future.zip", buf.read(), "application/zip")},
+    )
+    assert resp.status_code == 422
+    assert "schema version" in resp.json()["detail"]
+
+
+async def test_import_rejects_missing_campaign_name(gm_client: AsyncClient):
+    import json
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr("data.json", json.dumps({
+            "schema_version": "2",
+            "campaign": {},
+            "members": [], "sessions": [], "milestones": [],
+            "lore_entries": [], "lore_relationships": [], "npcs": [],
+        }))
+    buf.seek(0)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("bad.zip", buf.read(), "application/zip")},
+    )
+    assert resp.status_code == 422
+
+
+async def test_import_requires_auth(anon_client: AsyncClient, campaign: Campaign, gm_client: AsyncClient):
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await anon_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 401
+
+
 # ── Analytics ──────────────────────────────────────────────────────────────────
 
 async def test_get_analytics(gm_client: AsyncClient, campaign: Campaign):

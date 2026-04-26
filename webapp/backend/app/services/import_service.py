@@ -1,0 +1,327 @@
+"""Campaign import service.
+
+Parses a Quest Board export zip (schema_version 2) and atomically restores it
+as a brand-new campaign owned by the requesting user.
+
+Design invariants:
+- All DB writes happen inside a single transaction; on any error the whole import
+  rolls back so no partial data is left behind.
+- Members are created as UnlinkedMember stubs; the GM assigns them to real user
+  accounts from the campaign settings page after import.
+- Session note authorship is preserved by prepending "[Author Name]" to the
+  content, since stubs have no user_id yet.
+- Attendance records reference stubs via the export member key; user_id is set
+  to the importing user as a placeholder (kept consistent with session notes).
+- Discord IDs, invite codes, and analytics tokens are deliberately NOT imported.
+- Bot-proposed lore entries and relationships are not exported, so not imported.
+"""
+
+import io
+import json
+import uuid
+import zipfile
+from datetime import datetime, timezone
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_storyline import CampaignStoryline
+from app.models.lore_entry import LoreEntry, LoreRelationship, LoreSessionAppearance, LoreType
+from app.models.milestone import Milestone
+from app.models.npc import NPC, NPCAppearance
+from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.session_attendance import SessionAttendance
+from app.models.session_note import NoteVisibility, SessionNote
+from app.models.unlinked_member import UnlinkedMember
+from app.models.user import User
+
+SUPPORTED_SCHEMA_VERSIONS = {"2"}
+
+
+class ImportError(Exception):
+    """Raised when the import bundle is invalid or cannot be restored."""
+
+
+def _parse_dt(value: str | None) -> datetime | None:
+    if value is None:
+        return None
+    try:
+        dt = datetime.fromisoformat(value.rstrip("Z"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except (ValueError, AttributeError):
+        return None
+
+
+def _require(obj: dict, key: str, context: str):
+    if key not in obj:
+        raise ImportError(f"Missing required field '{key}' in {context}")
+    return obj[key]
+
+
+async def import_campaign(
+    zip_bytes: bytes,
+    importing_user: User,
+    db: AsyncSession,
+) -> Campaign:
+    """Parse *zip_bytes*, validate, and write a new campaign to *db*.
+
+    The caller is responsible for committing the transaction.  On validation
+    failure an ImportError is raised before any writes occur.
+
+    Returns the newly created Campaign instance.
+    """
+    # ── Parse zip ────────────────────────────────────────────────────────────
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(zip_bytes))
+    except zipfile.BadZipFile:
+        raise ImportError("Uploaded file is not a valid zip archive.")
+
+    if "data.json" not in zf.namelist():
+        raise ImportError(
+            "This archive does not contain a data.json file. "
+            "Only Quest Board exports from schema version 2 or later can be imported. "
+            "Re-export the campaign using the current version of Quest Board."
+        )
+
+    try:
+        data = json.loads(zf.read("data.json").decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ImportError(f"data.json is not valid JSON: {exc}") from exc
+
+    schema_version = str(data.get("schema_version", ""))
+    if schema_version not in SUPPORTED_SCHEMA_VERSIONS:
+        raise ImportError(
+            f"Unsupported export schema version '{schema_version}'. "
+            f"Supported versions: {', '.join(sorted(SUPPORTED_SCHEMA_VERSIONS))}."
+        )
+
+    campaign_data = _require(data, "campaign", "root")
+    members_data: list[dict] = data.get("members", [])
+    sessions_data: list[dict] = data.get("sessions", [])
+    milestones_data: list[dict] = data.get("milestones", [])
+    lore_data: list[dict] = data.get("lore_entries", [])
+    relationships_data: list[dict] = data.get("lore_relationships", [])
+    npcs_data: list[dict] = data.get("npcs", [])
+    storyline_data: dict | None = data.get("storyline")
+
+    name = _require(campaign_data, "name", "campaign")
+    if not isinstance(name, str) or not name.strip():
+        raise ImportError("Campaign name must be a non-empty string.")
+
+    # ── Campaign ──────────────────────────────────────────────────────────────
+    campaign = Campaign(
+        id=uuid.uuid4(),
+        name=name.strip(),
+        game_system=campaign_data.get("game_system"),
+        description=campaign_data.get("description"),
+        timezone=campaign_data.get("timezone"),
+        reminder_offsets_minutes=campaign_data.get("reminder_offsets_minutes"),
+        vote_notification_mode=campaign_data.get("vote_notification_mode"),
+        vote_auto_close_hours=campaign_data.get("vote_auto_close_hours"),
+        recap_email_enabled=bool(campaign_data.get("recap_email_enabled", False)),
+        journal_entry_enabled=bool(campaign_data.get("journal_entry_enabled", False)),
+        narrative_style=campaign_data.get("narrative_style"),
+    )
+    db.add(campaign)
+
+    db.add(CampaignMember(
+        campaign_id=campaign.id,
+        user_id=importing_user.id,
+        role=MemberRole.gm,
+    ))
+
+    # ── Member stubs ──────────────────────────────────────────────────────────
+    stub_by_key: dict[str, UnlinkedMember] = {}
+    for m in members_data:
+        key = str(_require(m, "key", "member"))
+        display_name = _require(m, "display_name", f"member[{key}]")
+        role_str = m.get("role", "player")
+        try:
+            role = MemberRole(role_str)
+        except ValueError:
+            raise ImportError(f"Invalid member role '{role_str}' for member '{display_name}'.")
+        stub = UnlinkedMember(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            display_name=str(display_name),
+            role=role,
+            character_name=m.get("character_name"),
+            character_pronouns=m.get("character_pronouns"),
+            character_sheet_url=m.get("character_sheet_url"),
+            character_sheet_notes=m.get("character_sheet_notes"),
+            original_joined_at=_parse_dt(m.get("joined_at")),
+        )
+        db.add(stub)
+        stub_by_key[key] = stub
+
+    # ── Sessions ──────────────────────────────────────────────────────────────
+    session_by_key: dict[str, Session] = {}
+    for s in sessions_data:
+        key = str(_require(s, "key", "session"))
+        status_str = s.get("status", "proposed")
+        try:
+            sess_status = SessionStatus(status_str)
+        except ValueError:
+            raise ImportError(f"Invalid session status '{status_str}' for session key {key}.")
+        mode_str = s.get("scheduling_mode", "direct")
+        try:
+            sched_mode = SchedulingMode(mode_str)
+        except ValueError:
+            raise ImportError(f"Invalid scheduling_mode '{mode_str}' for session key {key}.")
+
+        session = Session(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            title=s.get("title"),
+            description=s.get("description"),
+            scheduling_mode=sched_mode,
+            status=sess_status,
+            confirmed_time=_parse_dt(s.get("confirmed_time")),
+            end_time=_parse_dt(s.get("end_time")),
+            session_notes=s.get("session_notes"),
+            created_by=importing_user.id,
+            recording_url=s.get("recording_url"),
+            transcript=s.get("transcript"),
+            summary=s.get("summary"),
+            canonical_names=s.get("canonical_names") or [],
+            transcript_updated_at=_parse_dt(s.get("transcript_updated_at")),
+        )
+        db.add(session)
+        session_by_key[key] = session
+
+        # Notes — the unique constraint is (session_id, user_id, visibility), so we
+        # merge all notes of the same visibility into one, attributing each with
+        # "[Author Name]" so authorship survives until stubs are linked.
+        notes_by_vis: dict[NoteVisibility, list[str]] = {}
+        for n in s.get("notes", []):
+            vis_str = n.get("visibility", "private")
+            try:
+                vis = NoteVisibility(vis_str)
+            except ValueError:
+                vis = NoteVisibility.private
+            author_stub = stub_by_key.get(str(n.get("author_member_key", "")))
+            content = str(n.get("content") or "")
+            if author_stub:
+                content = f"[{author_stub.display_name}] {content}"
+            notes_by_vis.setdefault(vis, []).append(content)
+        for vis, parts in notes_by_vis.items():
+            db.add(SessionNote(
+                id=uuid.uuid4(),
+                session_id=session.id,
+                user_id=importing_user.id,
+                content="\n\n".join(parts),
+                visibility=vis,
+            ))
+
+        # Attendance — unique constraint (session_id, user_id) means we can only
+        # store one record per session until stubs are linked to real users.
+        # We write a single record for the importing user reflecting whether
+        # *any* member attended, as a placeholder.
+        attendance_records = s.get("attendance", [])
+        if attendance_records:
+            any_attended = any(bool(a.get("attended", False)) for a in attendance_records)
+            db.add(SessionAttendance(
+                id=uuid.uuid4(),
+                session_id=session.id,
+                user_id=importing_user.id,
+                attended=any_attended,
+            ))
+
+    # ── Milestones ────────────────────────────────────────────────────────────
+    for m in milestones_data:
+        key = str(_require(m, "key", "milestone"))
+        title = _require(m, "title", f"milestone[{key}]")
+        session_key_ref = m.get("session_key")
+        linked_session = session_by_key.get(str(session_key_ref)) if session_key_ref is not None else None
+        db.add(Milestone(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            title=str(title),
+            description=m.get("description"),
+            icon=m.get("icon"),
+            milestone_date=_parse_dt(m.get("milestone_date")),
+            session_id=linked_session.id if linked_session else None,
+            created_by=importing_user.id,
+        ))
+
+    # ── Lore entries ──────────────────────────────────────────────────────────
+    lore_by_key: dict[str, LoreEntry] = {}
+    for e in lore_data:
+        key = str(_require(e, "key", "lore_entry"))
+        title = _require(e, "title", f"lore_entry[{key}]")
+        type_str = _require(e, "entry_type", f"lore_entry[{key}]")
+        try:
+            entry_type = LoreType(type_str)
+        except ValueError:
+            raise ImportError(f"Invalid lore entry_type '{type_str}' for entry '{title}'.")
+        entry = LoreEntry(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            entry_type=entry_type,
+            title=str(title),
+            pronouns=e.get("pronouns"),
+            body=str(e.get("body") or ""),
+            gm_notes=e.get("gm_notes"),
+            summary=e.get("summary"),
+            image_url=e.get("image_url"),
+            proposed_by_bot=False,
+            created_by=importing_user.id,
+        )
+        db.add(entry)
+        lore_by_key[key] = entry
+
+        for sk in e.get("session_appearances", []):
+            linked_session = session_by_key.get(str(sk))
+            if linked_session:
+                db.add(LoreSessionAppearance(
+                    lore_entry_id=entry.id,
+                    session_id=linked_session.id,
+                ))
+
+    # ── Lore relationships ────────────────────────────────────────────────────
+    for r in relationships_data:
+        from_entry = lore_by_key.get(str(r.get("from_key", "")))
+        to_entry = lore_by_key.get(str(r.get("to_key", "")))
+        label = r.get("relation_label")
+        if not from_entry or not to_entry or not label:
+            continue
+        db.add(LoreRelationship(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            from_entry_id=from_entry.id,
+            to_entry_id=to_entry.id,
+            relation_label=str(label),
+            inverse_label=r.get("inverse_label"),
+            proposed_by_bot=False,
+            created_by=importing_user.id,
+        ))
+
+    # ── NPCs ──────────────────────────────────────────────────────────────────
+    for n in npcs_data:
+        key = str(_require(n, "key", "npc"))
+        name = _require(n, "name", f"npc[{key}]")
+        npc = NPC(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            name=str(name),
+            pronouns=n.get("pronouns"),
+            description=n.get("description"),
+            tags=n.get("tags") or [],
+            created_by=importing_user.id,
+        )
+        db.add(npc)
+        for sk in n.get("session_appearances", []):
+            linked_session = session_by_key.get(str(sk))
+            if linked_session:
+                db.add(NPCAppearance(npc_id=npc.id, session_id=linked_session.id))
+
+    # ── Storyline ─────────────────────────────────────────────────────────────
+    if storyline_data and storyline_data.get("body"):
+        db.add(CampaignStoryline(
+            id=uuid.uuid4(),
+            campaign_id=campaign.id,
+            body=storyline_data["body"],
+            generated_at=_parse_dt(storyline_data.get("generated_at")),
+        ))
+
+    return campaign
