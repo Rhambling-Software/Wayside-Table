@@ -1,5 +1,8 @@
 """Tests for the aiohttp HTTP server and bot startup helpers in main.py."""
 
+import io
+import uuid
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -133,3 +136,44 @@ async def test_notify_invalid_json_returns_400(client):
         },
     )
     assert resp.status == 400
+
+
+# ── GET /record/status ────────────────────────────────────────────────────────
+
+
+async def test_record_status_includes_uncaptured_voice_members(mock_bot):
+    captured = SimpleNamespace(id=100, display_name="Speaking Player", bot=False)
+    silent = SimpleNamespace(id=200, display_name="Silent Player", bot=False)
+    bot_member = SimpleNamespace(id=300, display_name="Quest Board", bot=True)
+    audio = io.BytesIO()
+    audio.write(bytes(192_000 * 12))
+
+    rec = SimpleNamespace(
+        session_id=uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
+        session_title="Session One",
+        started_at=0,
+        sink=SimpleNamespace(audio_data={captured.id: audio}),
+        voice_client=SimpleNamespace(
+            channel=SimpleNamespace(members=[captured, silent, bot_member])
+        ),
+    )
+    recording_cog = SimpleNamespace(_active={123: rec})
+    mock_bot.get_cog.return_value = recording_cog
+    mock_bot.get_user.return_value = captured
+    mock_bot.user = SimpleNamespace(id=300)
+
+    app = await _build_web_app(mock_bot)
+    async with TestClient(TestServer(app)) as c:
+        resp = await c.get(
+            "/record/status?guild_id=123",
+            headers={"X-Bot-Key": BOT_API_KEY},
+        )
+
+    assert resp.status == 200
+    data = await resp.json()
+    assert data["speakers"] == [
+        {"display_name": "Speaking Player", "seconds_captured": 12}
+    ]
+    assert data["uncaptured_members"] == [
+        {"display_name": "Silent Player"}
+    ]

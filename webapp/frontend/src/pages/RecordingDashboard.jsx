@@ -170,6 +170,7 @@ export default function RecordingDashboard() {
   const audioStatus = session.audio_processing_status;
   const statusMeta  = AUDIO_STATUS[audioStatus] ?? null;
   const isLive      = live?.active === true;
+  const uncapturedMembers = live?.uncaptured_members ?? [];
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
@@ -248,6 +249,21 @@ export default function RecordingDashboard() {
                 <p className="text-sm text-gray-500 dark:text-gray-600">
                   No audio captured yet — waiting for speakers.
                 </p>
+              )}
+
+              {uncapturedMembers.length > 0 && (
+                <div className="rounded-lg border border-amber-800/60 bg-amber-950/20 px-3 py-3">
+                  <p className="text-xs text-amber-400 uppercase tracking-wide mb-2">
+                    Present, not captured ({uncapturedMembers.length})
+                  </p>
+                  <ul className="space-y-1">
+                    {uncapturedMembers.map((member, i) => (
+                      <li key={`${member.display_name}-${i}`} className="text-sm text-amber-100">
+                        {member.display_name}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </>
           )}

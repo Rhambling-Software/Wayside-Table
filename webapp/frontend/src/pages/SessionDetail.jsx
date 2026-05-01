@@ -869,9 +869,9 @@ export default function SessionDetail() {
         <NavBar />
       </header>
 
-      <main className="mx-auto max-w-3xl px-6 py-8 space-y-6">
+      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-6 py-8 lg:grid-cols-2">
         {actionError && (
-          <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+          <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300 lg:col-span-2">
             {actionError}
           </p>
         )}
@@ -996,7 +996,7 @@ export default function SessionDetail() {
         </section>
 
         {/* Time slots */}
-        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-span-2">
           <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">
             {isVote ? "Proposed Time Slots" : "Scheduled Time"}
           </h3>
