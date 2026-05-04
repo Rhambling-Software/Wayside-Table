@@ -114,13 +114,29 @@ It is intentionally selective.
 - Recording admin console and transcript approval flow
 - Recording dashboard refinements: live status now shows captured speakers and
   voice-channel members who are present but have not produced audio yet.
+- Recording dashboard SSE: live recording status now streams over Server-Sent
+  Events from `GET /api/sessions/{id}/record/stream`, replacing the old
+  2-second dashboard polling loop while keeping a fetch-based reconnect
+  fallback.
 - Redis pub/sub bot messaging: backend notification events publish to Redis
   instead of POSTing to the bot, the bot subscribes and dispatches the same
   notification payloads, and live recording status is published to
   `recording:{guild_id}` with a cached backend status fallback.
 - Scheduled database backups and backup log UI
+- Guarded production migration workflow: `make backup-now` and
+  `make migrate-safe` now run an explicit DB preflight, take an immediate
+  `pg_dump` snapshot, and then apply Alembic migrations.
 - Security hardening for verified Discord links, backup path scoping, audio path
   validation, reduced bot secret exposure, and proxy-aware rate limiting
+
+### Export and Restore Hardening
+
+- Campaign export/import schema `3`: lore/wiki image files are now bundled into
+  the export zip and restored on import instead of preserving only the
+  `image_url` string.
+- NPC tracker schema repair at head: idempotent migration restores
+  `npcs`/`npc_appearances` from lore data if a database reached head without
+  those tables, preventing export/runtime failures on drifted installs.
 
 ### Frontend Quality and Regression Coverage
 

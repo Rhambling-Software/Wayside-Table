@@ -136,26 +136,6 @@ much more valuable during play and prep.
 
 ---
 
-### Recording Dashboard SSE
-
-**Priority:** `P2`
-
-**Depends on:** Redis Pub/Sub — shipped.
-
-**Why it matters:**
-Replacing the 2-second poll with SSE means the dashboard updates the instant
-something changes (new speaker, recording stopped) rather than on a fixed
-interval, and eliminates constant background traffic while nothing is happening.
-
-**Scope:**
-- Add `GET /api/sessions/{id}/record/stream` SSE endpoint; subscribes to the
-  `recording:{guild_id}` Redis channel and streams events to the browser.
-- Replace the `setInterval` poll in `RecordingDashboard.jsx` with an
-  `EventSource`; keep the pull-based status fetch as a fallback for initial
-  page load and reconnects.
-
----
-
 ## Long-Term
 
 ### Matrix / Element Bot Parity
