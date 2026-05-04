@@ -158,6 +158,17 @@ and only the frontend HTTP port exposed by default.
 docker compose exec backend alembic upgrade head
 ```
 
+For production, prefer the guarded workflow:
+
+```bash
+make migrate-safe
+```
+
+This does three things in order:
+- runs a schema sanity preflight and refuses to continue if the database looks stamped-but-empty or is missing core tables
+- writes an immediate `pg_dump` snapshot under `/app/backups`
+- runs `alembic upgrade head`
+
 ### 4. Reverse proxy
 
 TLS termination is handled externally. Point your reverse proxy (Caddy, Nginx, Traefik) at the single frontend container port (`HTTP_PORT`, default **80**). The Nginx container serves the React SPA and proxies all `/api/*` and `/auth/*` traffic to the backend internally — your reverse proxy only needs to talk to one port.
@@ -204,6 +215,13 @@ See `.env.example` for the full annotated list. Key variables:
 | `OLLAMA_MODEL` | No | `llama3` | Ollama model name |
 | `ANTHROPIC_API_KEY` | No | `""` | Required if `SUMMARISER_MODE=api` (Anthropic) |
 | `MAX_RECORDING_HOURS` | No | `6` | Auto-stop after this many hours of recording |
+
+## Operational Safety
+
+- Before production deploys that include migrations, use `make migrate-safe` instead of calling Alembic directly.
+- To take a manual snapshot at any time, run `make backup-now`.
+- The production Postgres data lives in the Docker volume `quest-board_postgres_data`; do not remove or recreate that volume during routine deploys.
+- If `db_preflight` reports a stamped-but-empty database, stop immediately and investigate before running any migration or login flow.
 
 ---
 

@@ -3,6 +3,8 @@
 Usage (from the project root):
     docker compose exec backend python -m app.cli set_admin --email user@example.com
     docker compose exec backend python -m app.cli set_admin --oidc-sub <sub> --oidc-issuer <issuer>
+    docker compose exec backend python -m app.cli db_preflight
+    docker compose exec backend python -m app.cli backup_now
 
 Or via make:
     make set-admin EMAIL=user@example.com
@@ -10,7 +12,114 @@ Or via make:
 
 import argparse
 import asyncio
+import os
+import subprocess
 import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+
+async def _db_preflight() -> None:
+    from sqlalchemy import text
+
+    from app.database import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        public_table_names = [
+            row[0]
+            for row in (
+                await db.execute(
+                    text(
+                        "select tablename from pg_tables "
+                        "where schemaname = 'public' order by tablename"
+                    )
+                )
+            ).fetchall()
+        ]
+        revision_rows = (
+            await db.execute(text("select version_num from alembic_version order by version_num"))
+        ).fetchall()
+        revisions = [row[0] for row in revision_rows]
+        user_count = await db.scalar(text("select count(*) from users")) if "users" in public_table_names else None
+        campaign_count = (
+            await db.scalar(text("select count(*) from campaigns"))
+            if "campaigns" in public_table_names
+            else None
+        )
+
+    print(f"public_tables={public_table_names}")
+    print(f"alembic_revisions={revisions}")
+    print(f"user_count={user_count}")
+    print(f"campaign_count={campaign_count}")
+
+    expected_core_tables = {"users", "campaigns", "campaign_members", "sessions"}
+    present_core_tables = expected_core_tables.intersection(public_table_names)
+    only_alembic_table = public_table_names == ["alembic_version"]
+
+    if only_alembic_table and revisions:
+        print(
+            "ERROR: Database appears to be stamped but empty. "
+            "Refusing to treat this as migration-safe.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if present_core_tables and present_core_tables != expected_core_tables:
+        missing = sorted(expected_core_tables - present_core_tables)
+        print(
+            f"ERROR: Core application tables are missing: {missing}.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    if not public_table_names:
+        print("ERROR: No public tables found in database.", file=sys.stderr)
+        sys.exit(1)
+
+    print("Database preflight passed.")
+
+
+async def _backup_now(destination_subpath: str = "") -> None:
+    from sqlalchemy.engine import make_url
+
+    from app.config import settings
+    from app.services.backup_path_service import resolve_backup_destination
+
+    dest_dir = resolve_backup_destination(destination_subpath)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    db_url = make_url(settings.database_url.replace("+asyncpg", ""))
+    if not db_url.username or not db_url.password or not db_url.database:
+        print("ERROR: Database URL is missing pg_dump connection details.", file=sys.stderr)
+        sys.exit(1)
+
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    dest_path = dest_dir / f"questboard_manual_{timestamp}.dump"
+    env = {
+        **os.environ,
+        "PGPASSWORD": db_url.password,
+    }
+    result = subprocess.run(
+        [
+            "pg_dump",
+            "--format=custom",
+            f"--file={dest_path}",
+            "--host",
+            db_url.host or "localhost",
+            "--port",
+            str(db_url.port or 5432),
+            "--username",
+            db_url.username,
+            db_url.database,
+        ],
+        capture_output=True,
+        env=env,
+        timeout=300,
+    )
+    if result.returncode != 0:
+        print(result.stderr.decode() or "pg_dump exited non-zero", file=sys.stderr)
+        sys.exit(1)
+
+    size = dest_path.stat().st_size
+    print(f"Backup written to {dest_path} ({size} bytes).")
 
 
 async def _set_admin_by_email(email: str) -> None:
@@ -72,6 +181,21 @@ def main() -> None:
         "--oidc-issuer", help="OIDC issuer URL (required with --oidc-sub)"
     )
 
+    subparsers.add_parser(
+        "db_preflight",
+        help="Check that the database schema looks sane before a production migration",
+    )
+
+    backup_parser = subparsers.add_parser(
+        "backup_now",
+        help="Write an immediate pg_dump snapshot under /app/backups",
+    )
+    backup_parser.add_argument(
+        "--destination-subpath",
+        default="",
+        help="Optional relative subpath under /app/backups",
+    )
+
     args = parser.parse_args()
 
     if args.command == "set_admin":
@@ -85,6 +209,10 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(1)
+    elif args.command == "db_preflight":
+        asyncio.run(_db_preflight())
+    elif args.command == "backup_now":
+        asyncio.run(_backup_now(args.destination_subpath))
 
 
 if __name__ == "__main__":

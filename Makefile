@@ -1,6 +1,6 @@
 # Quest Board — convenience targets for common operations
 
-.PHONY: help up down logs migrate set-admin
+.PHONY: help up down logs migrate migrate-safe backup-now set-admin
 
 help:
 	@echo ""
@@ -10,6 +10,8 @@ help:
 	@echo "  make down                    Stop all services"
 	@echo "  make logs                    Tail logs for all services"
 	@echo "  make migrate                 Run Alembic migrations"
+	@echo "  make backup-now              Write an immediate pg_dump snapshot"
+	@echo "  make migrate-safe            Preflight DB, take backup, then run migrations"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
 	@echo ""
 
@@ -23,6 +25,14 @@ logs:
 	docker compose logs -f
 
 migrate:
+	docker compose exec backend alembic upgrade head
+
+backup-now:
+	docker compose exec backend python -m app.cli backup_now
+
+migrate-safe:
+	docker compose exec backend python -m app.cli db_preflight
+	docker compose exec backend python -m app.cli backup_now
 	docker compose exec backend alembic upgrade head
 
 set-admin:
