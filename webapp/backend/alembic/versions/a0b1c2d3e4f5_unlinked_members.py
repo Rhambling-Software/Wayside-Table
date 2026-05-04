@@ -32,7 +32,7 @@ def upgrade() -> None:
             sa.Column("display_name", sa.Text(), nullable=False),
             sa.Column(
                 "role",
-                sa.Enum("gm", "player", name="memberrole", create_type=False),
+                postgresql.ENUM("gm", "player", name="memberrole", create_type=False),
                 nullable=False,
             ),
             sa.Column("character_name", sa.Text(), nullable=True),
