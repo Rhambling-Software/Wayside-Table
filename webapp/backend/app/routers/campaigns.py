@@ -33,7 +33,7 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberUpdate,
 )
-from datetime import datetime
+from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
@@ -1523,7 +1523,7 @@ async def export_campaign(
 
     data: dict = {
         "schema_version": EXPORT_SCHEMA_VERSION,
-        "exported_at": datetime.utcnow().isoformat() + "Z",
+        "exported_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
         "campaign": {
             "name": campaign.name,
             "game_system": campaign.game_system,
