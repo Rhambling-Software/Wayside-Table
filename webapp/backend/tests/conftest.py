@@ -45,6 +45,7 @@ os.environ.setdefault("AUDIO_TEMP_DIR", "/tmp/questboard-audio-test")
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -71,6 +72,7 @@ from app.models.session import (
 )
 from app.models.timeslot import TimeSlot
 from app.models.user import User
+from app.services.image_service import get_entry_image_path
 
 # ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -321,6 +323,51 @@ async def ready_audio_session(db: AsyncSession, campaign: Campaign, gm_user: Use
     db.add(s)
     await db.flush()
     return s
+
+
+@pytest.fixture
+def media_root(tmp_path, monkeypatch):
+    media_dir = tmp_path / "media"
+    media_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("app.config.settings.media_root", str(media_dir))
+    monkeypatch.setattr("app.services.image_service.settings.media_root", str(media_dir))
+    monkeypatch.setattr("app.config.settings.media_url", "/media/")
+    monkeypatch.setattr("app.services.image_service.settings.media_url", "/media/")
+    return media_dir
+
+
+@pytest.fixture
+def tiny_png_bytes() -> bytes:
+    return (
+        b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+        b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\rIDATx\x9cc\xf8\xcf"
+        b"\xc0\xf0\x1f\x00\x05\x00\x01\xff\x89\x99=\x1d\x00\x00\x00\x00IEND\xaeB`\x82"
+    )
+
+
+@pytest.fixture
+def lore_image_file(media_root: Path, campaign: Campaign, db: AsyncSession, gm_user: User, tiny_png_bytes: bytes):
+    from app.models.lore_entry import LoreEntry, LoreType
+    from app.services.image_service import restore_exported_image
+
+    async def _create(title: str = "Illustrated Entry", pronouns: str | None = None) -> LoreEntry:
+        entry = LoreEntry(
+            campaign_id=campaign.id,
+            entry_type=LoreType.npc,
+            title=title,
+            body="Illustrated body.",
+            pronouns=pronouns,
+            created_by=gm_user.id,
+        )
+        db.add(entry)
+        await db.flush()
+        entry.image_url = restore_exported_image(tiny_png_bytes, campaign.id, entry.id)
+        await db.flush()
+        stored_path = get_entry_image_path(campaign.id, entry.id)
+        assert stored_path is not None
+        return entry
+
+    return _create
 
 
 @pytest_asyncio.fixture

@@ -82,6 +82,17 @@ def _media_dir(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path:
     return Path(settings.media_root) / "campaigns" / str(campaign_id) / "lore" / str(entry_id)
 
 
+def get_entry_image_path(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path | None:
+    """Return the stored image path for a lore entry, if one exists."""
+    dest_dir = _media_dir(campaign_id, entry_id)
+    if not dest_dir.exists():
+        return None
+    files = [path for path in dest_dir.iterdir() if path.is_file()]
+    if not files:
+        return None
+    return sorted(files)[0]
+
+
 def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID) -> str:
     """Validate MIME type, re-encode through Pillow, strip EXIF, save, return public URL."""
     if len(data) > settings.media_max_upload_bytes:
@@ -158,6 +169,15 @@ def save_uploaded_image(
     entry_id: uuid.UUID,
 ) -> str:
     """Validate and persist an uploaded image. Returns the public URL."""
+    return _validate_and_save(data, campaign_id, entry_id)
+
+
+def restore_exported_image(
+    data: bytes,
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+) -> str:
+    """Restore an exported lore image into the campaign media store."""
     return _validate_and_save(data, campaign_id, entry_id)
 
 

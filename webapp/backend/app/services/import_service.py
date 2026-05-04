@@ -1,6 +1,6 @@
 """Campaign import service.
 
-Parses a Quest Board export zip (schema_version 2) and atomically restores it
+Parses a Quest Board export zip (schema_version 2 or 3) and atomically restores it
 as a brand-new campaign owned by the requesting user.
 
 Design invariants:
@@ -34,8 +34,9 @@ from app.models.session_attendance import SessionAttendance
 from app.models.session_note import NoteVisibility, SessionNote
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
+from app.services.image_service import ImageError, restore_exported_image
 
-SUPPORTED_SCHEMA_VERSIONS = {"2"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3"}
 
 
 class ImportError(Exception):
@@ -269,6 +270,23 @@ async def import_campaign(
         )
         db.add(entry)
         lore_by_key[key] = entry
+
+        image_asset_path = e.get("image_asset_path")
+        if image_asset_path:
+            if image_asset_path not in zf.namelist():
+                raise ImportError(
+                    f"Lore entry '{title}' references missing image asset '{image_asset_path}'."
+                )
+            try:
+                entry.image_url = restore_exported_image(
+                    zf.read(image_asset_path),
+                    campaign.id,
+                    entry.id,
+                )
+            except ImageError as exc:
+                raise ImportError(
+                    f"Lore entry '{title}' has an invalid bundled image: {exc}"
+                ) from exc
 
         for sk in e.get("session_appearances", []):
             linked_session = session_by_key.get(str(sk))

@@ -1369,7 +1369,7 @@ async def append_storyline_chapter(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "2"
+EXPORT_SCHEMA_VERSION = "3"
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
     """Sanitise a string for use as a filename component."""
@@ -1410,6 +1410,7 @@ async def export_campaign(
     from app.models.npc import NPC, NPCAppearance
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.user import User as UserModel
+    from app.services.image_service import get_entry_image_path
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
     if campaign is None:
@@ -1608,6 +1609,11 @@ async def export_campaign(
                 "gm_notes": e.gm_notes,
                 "summary": e.summary,
                 "image_url": e.image_url,
+                "image_asset_path": (
+                    f"media/lore/{lore_key[e.id]}{image_path.suffix.lower()}"
+                    if (image_path := get_entry_image_path(campaign.id, e.id)) is not None
+                    else None
+                ),
                 "created_at": _iso(e.created_at),
                 "updated_at": _iso(e.updated_at),
                 "session_appearances": lore_appearances.get(e.id, []),
@@ -1652,6 +1658,15 @@ async def export_campaign(
 
         # data.json — machine-readable, used by import
         zf.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=2))
+
+        for entry in lore_entries:
+            image_path = get_entry_image_path(campaign.id, entry.id)
+            if image_path is None:
+                continue
+            zf.writestr(
+                f"media/lore/{lore_key[entry.id]}{image_path.suffix.lower()}",
+                image_path.read_bytes(),
+            )
 
         # README.md
         readme_lines = [f"# {campaign.name}", ""]
