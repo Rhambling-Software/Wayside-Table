@@ -23,3 +23,4 @@ from app.models.session_reminder_sent import SessionReminderSent as SessionRemin
 from app.models.lore_extract_cache import LoreExtractCache as LoreExtractCache  # noqa: F401
 from app.models.campaign_storyline import CampaignStoryline as CampaignStoryline  # noqa: F401
 from app.models.unlinked_member import UnlinkedMember as UnlinkedMember  # noqa: F401
+from app.models.npc import NPC as NPC, NPCAppearance as NPCAppearance  # noqa: F401
