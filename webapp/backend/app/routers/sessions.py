@@ -4,11 +4,13 @@ Campaign-scoped:  POST/GET /api/campaigns/{campaign_id}/sessions
 Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 """
 
+import json
 import uuid
 from datetime import datetime, timedelta, timezone
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -641,6 +643,59 @@ async def session_record_live(
         pass
 
     return {"active": False}
+
+
+@router.get("/sessions/{session_id}/record/stream")
+async def session_record_stream(
+    session_id: uuid.UUID,
+    request: Request,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> StreamingResponse:
+    """Stream live recording updates for this session's guild via SSE."""
+    from app.services.bot_pubsub import (
+        get_cached_recording_status,
+        subscribe_recording_status,
+    )
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if not campaign or not campaign.guild_id:
+        async def empty_stream():
+            yield "event: recording\ndata: {\"active\": false}\n\n"
+
+        return StreamingResponse(
+            empty_stream(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+                "X-Accel-Buffering": "no",
+            },
+        )
+
+    async def event_stream():
+        try:
+            cached = await get_cached_recording_status(campaign.guild_id)
+        except Exception:
+            cached = None
+
+        if cached is not None:
+            yield f"event: recording\ndata: {json.dumps(cached)}\n\n"
+
+        async for payload in subscribe_recording_status(campaign.guild_id):
+            if await request.is_disconnected():
+                break
+            yield f"event: recording\ndata: {json.dumps(payload)}\n\n"
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )
 
 
 @router.post("/sessions/{session_id}/record/start", status_code=status.HTTP_200_OK)

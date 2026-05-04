@@ -1,7 +1,7 @@
 /**
  * RecordingDashboard — live recording monitor and audio processing status for GMs.
  *
- * Polls GET /api/sessions/:id/record/live every 2 seconds to show:
+ * Uses GET /api/sessions/:id/record/stream (SSE) with record/live fallback to show:
  *   - Whether a voice recording is currently active
  *   - Elapsed recording time and per-speaker audio captured
  *   - Voice-channel members who are present but not captured yet
@@ -54,7 +54,9 @@ export default function RecordingDashboard() {
   const [attendance, setAttendanceList] = useState([]);
   const [attendanceBusy, setAttendanceBusy] = useState(null); // user_id being toggled
 
-  const pollRef = useRef(null);
+  const eventSourceRef = useRef(null);
+  const reconnectTimerRef = useRef(null);
+  const liveRef = useRef(null);
 
   // Load session and attendance once on mount
   useEffect(() => {
@@ -64,19 +66,82 @@ export default function RecordingDashboard() {
       .finally(() => setLoading(false));
   }, [id]);
 
-  // Poll live recording status every 2 s
   useEffect(() => {
-    const poll = () =>
-      fetchRecordingLive(id)
-        .then(setLive)
-        .catch(() => setLive({ active: false }));
-
-    poll();
-    pollRef.current = setInterval(poll, 2000);
-    return () => clearInterval(pollRef.current);
-  }, [id]);
+    liveRef.current = live;
+  }, [live]);
 
   const refreshSession = () => fetchSession(id).then(setSession).catch(() => {});
+
+  // Load the latest live status, then subscribe for push updates.
+  useEffect(() => {
+    let cancelled = false;
+
+    const applyLiveUpdate = (nextLive) => {
+      const previousLive = liveRef.current;
+      setLive(nextLive);
+
+      const previousActive = previousLive?.active === true;
+      const nextActive = nextLive?.active === true;
+      if (previousLive && previousActive !== nextActive) {
+        refreshSession();
+      }
+    };
+
+    const loadLive = () =>
+      fetchRecordingLive(id)
+        .then((nextLive) => {
+          if (!cancelled) applyLiveUpdate(nextLive);
+        })
+        .catch(() => {
+          if (!cancelled) setLive({ active: false });
+        });
+
+    const closeStream = () => {
+      if (eventSourceRef.current) {
+        eventSourceRef.current.close();
+        eventSourceRef.current = null;
+      }
+    };
+
+    const connect = () => {
+      if (typeof EventSource === "undefined") return;
+      closeStream();
+
+      const source = new EventSource(`/api/sessions/${id}/record/stream`);
+      eventSourceRef.current = source;
+
+      source.addEventListener("recording", (event) => {
+        try {
+          applyLiveUpdate(JSON.parse(event.data));
+        } catch {
+          // Ignore malformed SSE payloads and wait for the next good event.
+        }
+      });
+
+      source.onerror = () => {
+        closeStream();
+        if (cancelled) return;
+        loadLive();
+        if (reconnectTimerRef.current) {
+          clearTimeout(reconnectTimerRef.current);
+        }
+        reconnectTimerRef.current = setTimeout(connect, 2000);
+      };
+    };
+
+    loadLive().finally(() => {
+      if (!cancelled) connect();
+    });
+
+    return () => {
+      cancelled = true;
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      closeStream();
+    };
+  }, [id]);
 
   const handleStart = async () => {
     setActionBusy("start");

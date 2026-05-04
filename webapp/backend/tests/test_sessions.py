@@ -1,5 +1,6 @@
 """Tests for session lifecycle, notes, attendance, and audio pipeline."""
 
+import asyncio
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -742,3 +743,47 @@ async def test_record_live_uses_cached_redis_status(
     assert resp.status_code == 200
     assert resp.json() == cached_payload
     mock_http.assert_not_called()
+
+
+async def test_record_stream_emits_cached_and_live_updates(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    campaign.guild_id = "guild-123"
+    await db.flush()
+
+    cached_payload = {
+        "active": False,
+    }
+    live_payload = {
+        "active": True,
+        "session_id": str(confirmed_session.id),
+        "elapsed_seconds": 9,
+        "speakers": [{"display_name": "Aster", "seconds_captured": 8}],
+        "uncaptured_members": [],
+    }
+
+    async def fake_subscribe(guild_id: str):
+        assert guild_id == "guild-123"
+        yield live_payload
+
+    with patch(
+        "app.services.bot_pubsub.get_cached_recording_status",
+        new_callable=AsyncMock,
+        return_value=cached_payload,
+    ), patch(
+        "app.services.bot_pubsub.subscribe_recording_status",
+        fake_subscribe,
+    ):
+        response = await asyncio.wait_for(
+            gm_client.get(f"/api/sessions/{confirmed_session.id}/record/stream"),
+            timeout=2.0,
+        )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert 'event: recording' in response.text
+    assert '"active": false' in response.text
+    assert '"active": true' in response.text
