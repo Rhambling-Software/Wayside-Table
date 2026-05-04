@@ -38,6 +38,11 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext import voice_recv
 
+from questboard_bot.services.recording_status import (
+    build_recording_status,
+    inactive_recording_status,
+)
+from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav
 
 log = logging.getLogger(__name__)
@@ -182,6 +187,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         # guild IDs currently going through the setup awaits (between guard check and
         # state insertion) — prevents a second /record start slipping through the gap.
         self._starting: set[int] = set()
+        self._publish_tasks: dict[int, asyncio.Task] = {}
 
     # ── /record group ─────────────────────────────────────────────────────────
 
@@ -289,6 +295,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 started_at=time.monotonic(),
             )
             self._active[guild.id] = rec
+            self._start_status_publisher(guild.id)
 
             # Schedule the auto-stop.
             max_seconds = self.bot.settings.max_recording_hours * 3600
@@ -385,6 +392,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 started_at=time.monotonic(),
             )
             self._active[guild.id] = rec
+            self._start_status_publisher(guild.id)
 
             max_seconds = self.bot.settings.max_recording_hours * 3600
             rec.auto_stop_handle = asyncio.get_event_loop().call_later(
@@ -456,6 +464,9 @@ class RecordingCog(commands.Cog, name="Recording"):
         if rec is None:
             return
 
+        self._stop_status_publisher(guild_id)
+        await self._publish_status(guild_id, inactive_recording_status())
+
         if rec.auto_stop_handle is not None:
             rec.auto_stop_handle.cancel()
 
@@ -479,6 +490,35 @@ class RecordingCog(commands.Cog, name="Recording"):
             self._process(rec, channel, duration_s),
             name=f"process-{rec.session_id}",
         )
+
+    def _start_status_publisher(self, guild_id: int) -> None:
+        self._stop_status_publisher(guild_id)
+        self._publish_tasks[guild_id] = asyncio.create_task(
+            self._status_publisher(guild_id),
+            name=f"recording-status-{guild_id}",
+        )
+
+    def _stop_status_publisher(self, guild_id: int) -> None:
+        task = self._publish_tasks.pop(guild_id, None)
+        if task is not None:
+            task.cancel()
+
+    async def _status_publisher(self, guild_id: int) -> None:
+        try:
+            while guild_id in self._active:
+                rec = self._active[guild_id]
+                await self._publish_status(guild_id, build_recording_status(self.bot, rec))
+                await asyncio.sleep(2)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log.warning("Recording status publisher stopped for guild %s: %s", guild_id, exc)
+
+    async def _publish_status(self, guild_id: int, payload: dict) -> None:
+        try:
+            await publish_recording_status(self.bot.settings.redis_url, guild_id, payload)
+        except Exception as exc:
+            log.warning("Could not publish recording status for guild %s: %s", guild_id, exc)
 
     async def _process(
         self,

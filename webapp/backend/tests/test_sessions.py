@@ -3,7 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from httpx import AsyncClient
@@ -671,3 +671,74 @@ async def test_download_ics_proposed_session_rejected(
 ):
     resp = await gm_client.get(f"/api/sessions/{vote_session.id}/calendar.ics")
     assert resp.status_code == 400
+
+
+# ── Recording dashboard live status ───────────────────────────────────────────
+
+async def test_record_live_passes_uncaptured_members(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    campaign.guild_id = "guild-123"
+    db.add(AppSetting(key="bot_url", value={"url": "http://bot:8080"}))
+    db.add(AppSetting(key="bot_api_key", value={"key": "secret-key"}))
+    await db.flush()
+
+    bot_payload = {
+        "active": True,
+        "session_id": str(confirmed_session.id),
+        "session_title": confirmed_session.title,
+        "elapsed_seconds": 42,
+        "speakers": [
+            {"user_id": "111", "display_name": "Aster", "seconds_captured": 40}
+        ],
+        "uncaptured_members": [
+            {"user_id": "222", "display_name": "Bryn"}
+        ],
+    }
+    mock_response = MagicMock()
+    mock_response.status_code = 200
+    mock_response.json.return_value = bot_payload
+    mock_instance = MagicMock()
+    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
+    mock_instance.__aexit__ = AsyncMock(return_value=None)
+    mock_instance.get = AsyncMock(return_value=mock_response)
+
+    with patch("app.services.bot_pubsub.get_cached_recording_status", new_callable=AsyncMock, return_value=None), \
+         patch("httpx.AsyncClient", return_value=mock_instance):
+        resp = await gm_client.get(f"/api/sessions/{confirmed_session.id}/record/live")
+
+    assert resp.status_code == 200
+    assert resp.json()["uncaptured_members"] == [
+        {"user_id": "222", "display_name": "Bryn"}
+    ]
+
+
+async def test_record_live_uses_cached_redis_status(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    campaign.guild_id = "guild-123"
+    cached_payload = {
+        "active": True,
+        "session_id": str(confirmed_session.id),
+        "elapsed_seconds": 7,
+        "speakers": [],
+        "uncaptured_members": [],
+    }
+    await db.flush()
+
+    with patch(
+        "app.services.bot_pubsub.get_cached_recording_status",
+        new_callable=AsyncMock,
+        return_value=cached_payload,
+    ), patch("httpx.AsyncClient") as mock_http:
+        resp = await gm_client.get(f"/api/sessions/{confirmed_session.id}/record/live")
+
+    assert resp.status_code == 200
+    assert resp.json() == cached_payload
+    mock_http.assert_not_called()

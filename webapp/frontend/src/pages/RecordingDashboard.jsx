@@ -4,6 +4,7 @@
  * Polls GET /api/sessions/:id/record/live every 2 seconds to show:
  *   - Whether a voice recording is currently active
  *   - Elapsed recording time and per-speaker audio captured
+ *   - Voice-channel members who are present but not captured yet
  *   - Audio processing status (processing / ready / failed / approved)
  *   - Approve / Retry transcript actions
  */
@@ -170,6 +171,7 @@ export default function RecordingDashboard() {
   const audioStatus = session.audio_processing_status;
   const statusMeta  = AUDIO_STATUS[audioStatus] ?? null;
   const isLive      = live?.active === true;
+  const speakers    = live?.speakers ?? [];
   const uncapturedMembers = live?.uncaptured_members ?? [];
 
   return (
@@ -227,14 +229,14 @@ export default function RecordingDashboard() {
                 )}
               </div>
 
-              {live.speakers && live.speakers.length > 0 && (
+              {speakers.length > 0 && (
                 <div>
                   <p className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-2">
-                    Speakers ({live.speakers.length})
+                    Speakers ({speakers.length})
                   </p>
                   <ul className="space-y-2">
-                    {live.speakers.map((s, i) => (
-                      <li key={i} className="flex items-center justify-between">
+                    {speakers.map((s, i) => (
+                      <li key={s.user_id ?? i} className="flex items-center justify-between">
                         <span className="text-sm">{s.display_name}</span>
                         <span className="text-xs font-mono text-gray-500 dark:text-gray-400">
                           {fmtDuration(s.seconds_captured)} captured
@@ -245,26 +247,30 @@ export default function RecordingDashboard() {
                 </div>
               )}
 
-              {live.speakers && live.speakers.length === 0 && (
-                <p className="text-sm text-gray-500 dark:text-gray-600">
-                  No audio captured yet — waiting for speakers.
-                </p>
-              )}
-
               {uncapturedMembers.length > 0 && (
-                <div className="rounded-lg border border-amber-800/60 bg-amber-950/20 px-3 py-3">
-                  <p className="text-xs text-amber-400 uppercase tracking-wide mb-2">
-                    Present, not captured ({uncapturedMembers.length})
+                <div>
+                  <p className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-2">
+                    Present, not captured yet ({uncapturedMembers.length})
                   </p>
-                  <ul className="space-y-1">
-                    {uncapturedMembers.map((member, i) => (
-                      <li key={`${member.display_name}-${i}`} className="text-sm text-amber-100">
-                        {member.display_name}
+                  <ul className="space-y-2">
+                    {uncapturedMembers.map((m, i) => (
+                      <li key={m.user_id ?? i} className="flex items-center justify-between">
+                        <span className="text-sm">{m.display_name}</span>
+                        <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-400">
+                          Waiting for audio
+                        </span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
+
+              {speakers.length === 0 && uncapturedMembers.length === 0 && (
+                <p className="text-sm text-gray-500 dark:text-gray-600">
+                  No audio captured yet — waiting for speakers.
+                </p>
+              )}
+
             </>
           )}
 

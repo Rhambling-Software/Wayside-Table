@@ -5,6 +5,7 @@ import logging
 
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
+from app.services.bot_pubsub import publish_bot_event
 from app.tasks.celery_app import celery_app
 
 # All active notification backends — add new ones here as they are implemented.
@@ -75,8 +76,8 @@ def send_session_reminder(
 
     Scheduled with ETAs of 7 days / 24 hours / 1 hour before the session.
     All data is passed as arguments so no DB access is needed in the task.
-    If the campaign has a guild_id and bot_url is set, the notification is
-    routed to the bot instead of the webhook.
+    If the campaign has a guild_id, the notification is published to the bot
+    over Redis instead of routed to the webhook.
     """
     try:
         if not _claim_reminder_delivery(session_id, confirmed_time_iso, hours_until):
@@ -92,12 +93,10 @@ def send_session_reminder(
         )
         title = session_title or "Untitled Session"
 
-        if guild_id and bot_url:
-            import httpx as _httpx
+        if guild_id:
             try:
-                _httpx.post(
-                    f"{bot_url}/notify",
-                    json={
+                publish_bot_event(
+                    {
                         "event_type": "session_reminder",
                         "session_id": session_id,
                         "campaign_id": campaign_id,
@@ -110,10 +109,8 @@ def send_session_reminder(
                             "campaign_name": campaign_name,
                         },
                     },
-                    headers={"X-Bot-Key": bot_key},
-                    timeout=10,
                 )
-                return  # bot reachable — skip webhook to avoid double-posting
+                return  # bot event published; skip webhook to avoid double-posting
             except Exception as exc:
                 logger.warning(
                     "Bot notify (session_reminder) failed, falling back to webhook: %s", exc
@@ -153,8 +150,8 @@ def send_session_confirmed(
 ) -> None:
     """Notify members immediately when a session is confirmed.
 
-    If the campaign has a guild_id and bot_url is set, the notification is
-    routed to the bot instead of the webhook.
+    If the campaign has a guild_id, the notification is published to the bot
+    over Redis instead of routed to the webhook.
     """
     try:
         confirmed_time = datetime.fromisoformat(confirmed_time_iso).replace(
@@ -162,12 +159,10 @@ def send_session_confirmed(
         )
         title = session_title or "Untitled Session"
 
-        if guild_id and bot_url:
-            import httpx as _httpx
+        if guild_id:
             try:
-                _httpx.post(
-                    f"{bot_url}/notify",
-                    json={
+                publish_bot_event(
+                    {
                         "event_type": "session_confirmed",
                         "session_id": session_id,
                         "campaign_id": campaign_id,
@@ -179,10 +174,8 @@ def send_session_confirmed(
                             "campaign_name": campaign_name,
                         },
                     },
-                    headers={"X-Bot-Key": bot_key},
-                    timeout=10,
                 )
-                return  # bot reachable — skip webhook to avoid double-posting
+                return  # bot event published; skip webhook to avoid double-posting
             except Exception as exc:
                 import logging
                 logging.getLogger(__name__).warning(
@@ -897,17 +890,16 @@ def send_vote_notification(
 
     mode="each_vote" — sent after every individual vote cast.
     mode="all_voted"  — sent once when all campaign members have voted.
-    If guild_id and bot_url are set, routes to the bot for a rich embed.
+    If guild_id is set, publishes to the bot for a rich embed.
     """
     import httpx
 
     title = session_title or "Untitled Session"
 
-    if guild_id and bot_url:
+    if guild_id:
         try:
-            httpx.post(
-                f"{bot_url}/notify",
-                json={
+            publish_bot_event(
+                {
                     "event_type": "vote_update",
                     "session_id": session_id,
                     "campaign_id": campaign_id,
@@ -920,10 +912,8 @@ def send_vote_notification(
                         "campaign_name": campaign_name,
                     },
                 },
-                headers={"X-Bot-Key": bot_key},
-                timeout=10,
             )
-            return  # bot reachable — skip webhook
+            return  # bot event published; skip webhook
         except Exception as exc:
             import logging
             logging.getLogger(__name__).warning(
@@ -1039,13 +1029,11 @@ def send_session_completed(
     "session complete" embed, and to check whether a transcript is still needed.
     attended and absent are display-name lists derived from session_attendance rows.
     """
-    if not guild_id or not bot_url:
+    if not guild_id:
         return
-    import httpx as _httpx
     try:
-        resp = _httpx.post(
-            f"{bot_url}/notify",
-            json={
+        publish_bot_event(
+            {
                 "event_type": "session_completed",
                 "session_id": session_id,
                 "campaign_id": campaign_id,
@@ -1058,10 +1046,7 @@ def send_session_completed(
                     "absent": absent or [],
                 },
             },
-            headers={"X-Bot-Key": bot_key},
-            timeout=10,
         )
-        resp.raise_for_status()
     except Exception as exc:
         raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
@@ -1096,7 +1081,6 @@ async def _poll_session_reminders_async() -> None:
     from app.models.session import Session, SessionStatus
     from app.models.session_reminder_sent import SessionReminderSent
     from app.services.session_service import _effective_webhook
-    from app.services.settings_service import get_bot_api_key, get_bot_url
 
     now = datetime.now(timezone.utc)
     # Look ahead 2 minutes to catch tasks the beat scheduler fires slightly early,
@@ -1118,9 +1102,6 @@ async def _poll_session_reminders_async() -> None:
         if not sessions:
             return
 
-        bot_url = await get_bot_url(db)
-        bot_key = await get_bot_api_key(db) or ""
-
         for session in sessions:
             campaign = await db.get(Campaign, session.campaign_id)
             if not campaign:
@@ -1128,7 +1109,7 @@ async def _poll_session_reminders_async() -> None:
 
             offsets_minutes: list[int] = campaign.reminder_offsets_minutes or [7 * 24 * 60, 24 * 60, 60]
 
-            webhook_url = await _effective_webhook(db, campaign) if not (campaign.guild_id and bot_url) else None
+            webhook_url = await _effective_webhook(db, campaign) if not campaign.guild_id else None
 
             confirmed_time = session.confirmed_time.replace(tzinfo=timezone.utc) \
                 if session.confirmed_time.tzinfo is None \
@@ -1160,12 +1141,10 @@ async def _poll_session_reminders_async() -> None:
                 title = session.title or "Untitled Session"
 
                 try:
-                    if campaign.guild_id and bot_url:
-                        import httpx as _httpx
+                    if campaign.guild_id:
                         try:
-                            _httpx.post(
-                                f"{bot_url}/notify",
-                                json={
+                            publish_bot_event(
+                                {
                                     "event_type": "session_reminder",
                                     "session_id": session_id_str,
                                     "campaign_id": str(campaign.id),
@@ -1178,8 +1157,6 @@ async def _poll_session_reminders_async() -> None:
                                         "campaign_name": campaign.name,
                                     },
                                 },
-                                headers={"X-Bot-Key": bot_key},
-                                timeout=10,
                             )
                         except Exception as exc:
                             logger.warning(
@@ -1291,7 +1268,7 @@ async def _auto_complete_sessions_async() -> None:
         # Notify the bot for each newly completed session (if bot-connected)
         for session in finishing:
             campaign = await db.get(Campaign, session.campaign_id)
-            if campaign and campaign.guild_id and bot_url:
+            if campaign and campaign.guild_id:
                 att_rows = (await db.execute(
                     select(SessionAttendance, User)
                     .join(User, User.id == SessionAttendance.user_id)
@@ -1339,13 +1316,11 @@ def send_session_proposed(
     bot_key: str = "",
 ) -> None:
     """Notify the bot when a vote-mode session is proposed."""
-    if not guild_id or not bot_url:
+    if not guild_id:
         return
-    import httpx as _httpx
     try:
-        resp = _httpx.post(
-            f"{bot_url}/notify",
-            json={
+        publish_bot_event(
+            {
                 "event_type": "session_proposed",
                 "session_id": session_id,
                 "campaign_id": campaign_id,
@@ -1357,10 +1332,7 @@ def send_session_proposed(
                     "campaign_name": campaign_name,
                 },
             },
-            headers={"X-Bot-Key": bot_key},
-            timeout=10,
         )
-        resp.raise_for_status()
     except Exception as exc:
         raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
@@ -1600,26 +1572,18 @@ def process_audio(
 
 
 async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra):
-    """POST session_summarised event to the bot's /notify endpoint."""
-    from app.services.settings_service import get_bot_api_key, get_bot_url
-    import httpx as _httpx
-
-    bot_url = await get_bot_url(db)
-    bot_key = await get_bot_api_key(db) or ""
-    if not bot_url or not guild_id:
+    """Publish a session_summarised event for the bot."""
+    if not guild_id:
         return
     try:
-        _httpx.post(
-            f"{bot_url}/notify",
-            json={
+        publish_bot_event(
+            {
                 "event_type": "session_summarised",
                 "session_id": session_id_str,
                 "guild_id": guild_id,
                 "channel_id": channel_id,
                 "extra": extra,
             },
-            headers={"X-Bot-Key": bot_key},
-            timeout=10,
         )
     except Exception as exc:
         import logging
@@ -1727,13 +1691,11 @@ def send_session_cancelled(
     bot_key: str = "",
 ) -> None:
     """Notify the bot when a session is cancelled."""
-    if not guild_id or not bot_url:
+    if not guild_id:
         return
-    import httpx as _httpx
     try:
-        resp = _httpx.post(
-            f"{bot_url}/notify",
-            json={
+        publish_bot_event(
+            {
                 "event_type": "session_cancelled",
                 "session_id": session_id,
                 "campaign_id": campaign_id,
@@ -1741,10 +1703,7 @@ def send_session_cancelled(
                 "channel_id": notification_channel_id,
                 "extra": {"title": session_title, "campaign_name": campaign_name},
             },
-            headers={"X-Bot-Key": bot_key},
-            timeout=10,
         )
-        resp.raise_for_status()
     except Exception as exc:
         raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 

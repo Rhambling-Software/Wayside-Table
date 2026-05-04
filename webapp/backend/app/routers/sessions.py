@@ -448,16 +448,13 @@ async def approve_audio(
 
     # Fire-and-forget: ask the bot to delete the draft embed and repost the
     # approved summary (without the feedback-reaction prompt).
-    from app.services.settings_service import get_bot_api_key, get_bot_url
+    from app.services.bot_pubsub import publish_bot_event_async
 
-    bot_url = await get_bot_url(db)
-    bot_key = await get_bot_api_key(db) or ""
     campaign = await db.get(Campaign, campaign_id)
-    if bot_url and campaign and campaign.guild_id and campaign.notification_channel_id:
+    if campaign and campaign.guild_id and campaign.notification_channel_id:
         try:
-            httpx.post(
-                f"{bot_url}/notify",
-                json={
+            await publish_bot_event_async(
+                {
                     "event_type": "session_summary_approved",
                     "session_id": str(session_id),
                     "guild_id": campaign.guild_id,
@@ -467,8 +464,6 @@ async def approve_audio(
                     "summary": session_summary or "",
                     "summary_discord_message_id": summary_msg_id,
                 },
-                headers={"X-Bot-Key": bot_key},
-                timeout=10.0,
             )
         except Exception as exc:
             import logging
@@ -614,12 +609,23 @@ async def session_record_live(
     is in progress.  Only accessible by GMs of the campaign.
     """
     from app.services.settings_service import get_bot_api_key, get_bot_url
+    from app.services.bot_pubsub import get_cached_recording_status
 
     bot_url = await get_bot_url(db)
     bot_key = await get_bot_api_key(db) or ""
 
     campaign = await db.get(Campaign, session.campaign_id)
-    if not campaign or not campaign.guild_id or not bot_url:
+    if not campaign or not campaign.guild_id:
+        return {"active": False}
+
+    try:
+        cached = await get_cached_recording_status(campaign.guild_id)
+        if cached is not None:
+            return cached
+    except Exception:
+        pass
+
+    if not bot_url:
         return {"active": False}
 
     try:

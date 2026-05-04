@@ -1,6 +1,7 @@
 """Tests for the aiohttp HTTP server and bot startup helpers in main.py."""
 
 import io
+import time
 import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -140,40 +141,35 @@ async def test_notify_invalid_json_returns_400(client):
 
 # ── GET /record/status ────────────────────────────────────────────────────────
 
+async def test_record_status_includes_uncaptured_voice_members(client, mock_bot):
+    guild_id = 123456
+    captured_audio = io.BytesIO(b"\0" * 384_000)
+    captured_audio.seek(0, io.SEEK_END)
 
-async def test_record_status_includes_uncaptured_voice_members(mock_bot):
-    captured = SimpleNamespace(id=100, display_name="Speaking Player", bot=False)
-    silent = SimpleNamespace(id=200, display_name="Silent Player", bot=False)
-    bot_member = SimpleNamespace(id=300, display_name="Quest Board", bot=True)
-    audio = io.BytesIO()
-    audio.write(bytes(192_000 * 12))
-
+    captured_member = SimpleNamespace(id=111, display_name="Aster", bot=False)
+    quiet_member = SimpleNamespace(id=222, display_name="Bryn", bot=False)
+    bot_member = SimpleNamespace(id=333, display_name="Quest Board", bot=True)
+    channel = SimpleNamespace(members=[captured_member, quiet_member, bot_member])
     rec = SimpleNamespace(
         session_id=uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"),
-        session_title="Session One",
-        started_at=0,
-        sink=SimpleNamespace(audio_data={captured.id: audio}),
-        voice_client=SimpleNamespace(
-            channel=SimpleNamespace(members=[captured, silent, bot_member])
-        ),
+        session_title="The Door Opens",
+        started_at=time.monotonic() - 10,
+        voice_client=SimpleNamespace(channel=channel),
+        sink=SimpleNamespace(audio_data={111: captured_audio}),
     )
-    recording_cog = SimpleNamespace(_active={123: rec})
-    mock_bot.get_cog.return_value = recording_cog
-    mock_bot.get_user.return_value = captured
-    mock_bot.user = SimpleNamespace(id=300)
+    mock_bot.get_cog.return_value = SimpleNamespace(_active={guild_id: rec})
 
-    app = await _build_web_app(mock_bot)
-    async with TestClient(TestServer(app)) as c:
-        resp = await c.get(
-            "/record/status?guild_id=123",
-            headers={"X-Bot-Key": BOT_API_KEY},
-        )
+    resp = await client.get(
+        f"/record/status?guild_id={guild_id}",
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
 
     assert resp.status == 200
     data = await resp.json()
+    assert data["active"] is True
     assert data["speakers"] == [
-        {"display_name": "Speaking Player", "seconds_captured": 12}
+        {"user_id": "111", "display_name": "Aster", "seconds_captured": 2}
     ]
     assert data["uncaptured_members"] == [
-        {"display_name": "Silent Player"}
+        {"user_id": "222", "display_name": "Bryn"}
     ]

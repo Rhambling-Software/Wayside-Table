@@ -237,35 +237,8 @@ async def test_admin_bot_ping_connect_error(
 
 # ── Test notify ────────────────────────────────────────────────────────────────
 
-async def test_admin_test_notify_no_bot_url(
-    admin_client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.delenv("QUESTBOARD_BOT_URL", raising=False)
-    resp = await admin_client.post(
-        "/api/admin/settings/bot/test-notify",
-        json={"guild_id": "g1", "channel_id": "c1"},
-    )
-    assert resp.status_code == 200
-    assert resp.json()["ok"] is False
-    assert "No bot URL" in resp.json()["error"]
-
-
-async def test_admin_test_notify_bot_success(
-    admin_client: AsyncClient, db: AsyncSession
-):
-    import httpx
-    db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
-    await db.flush()
-
-    mock_response = MagicMock()
-    mock_response.status_code = 200
-    mock_instance = MagicMock()
-    mock_instance.__aenter__ = AsyncMock(return_value=mock_instance)
-    mock_instance.__aexit__ = AsyncMock(return_value=None)
-    mock_instance.post = AsyncMock(return_value=mock_response)
-
-    with patch("httpx.AsyncClient", return_value=mock_instance):
+async def test_admin_test_notify_publishes_redis_event(admin_client: AsyncClient):
+    with patch("app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock) as mock_publish:
         resp = await admin_client.post(
             "/api/admin/settings/bot/test-notify",
             json={"guild_id": "g1", "channel_id": "c1"},
@@ -273,6 +246,8 @@ async def test_admin_test_notify_bot_success(
 
     assert resp.status_code == 200
     assert resp.json()["ok"] is True
+    mock_publish.assert_awaited_once()
+    assert mock_publish.await_args.args[0]["event_type"] == "test"
 
 
 async def test_admin_test_notify_non_admin_forbidden(gm_client: AsyncClient):

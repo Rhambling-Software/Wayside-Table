@@ -29,26 +29,6 @@ This item is retained as the minimum viable slice of the larger project.
 
 ---
 
-### Recording Dashboard Refinements
-
-**Priority:** `P2`
-
-**Why it matters:**
-The recording dashboard exists and is useful today, but does not show
-voice-channel members who haven't spoken yet — GMs can't tell if someone
-is silently present or simply missing.
-
-**Scope:**
-- Add `uncaptured_members` to the bot's `/record/status` response: voice-channel
-  members present but not yet producing audio (cross-reference
-  `voice_client.channel.members` against `sink.audio`).
-- Pass the field through the backend proxy and display it on the dashboard.
-
-**Note:** Live dashboard SSE is tracked separately below as a follow-on to the
-Redis pub/sub item.
-
----
-
 ## Wiki and Lore
 
 ### Lore Pipeline Step 4c: Player-Editable Entries
@@ -156,40 +136,11 @@ much more valuable during play and prep.
 
 ---
 
-### Redis Pub/Sub: Unified Bot ↔ Backend Messaging
-
-**Priority:** `P2`
-
-**Why it matters:**
-Both notification directions (backend→bot and bot→backend) currently use
-HTTP callbacks. Moving to Redis pub/sub removes the need for the bot to expose
-an HTTP listener for notifications, and establishes the shared channel
-infrastructure that the recording dashboard SSE feature depends on.
-
-**Scope:**
-- **Backend → bot:** publish notification events (session confirmed, reminder,
-  etc.) to a Redis channel instead of POSTing to `/notify`; add a bot-side
-  subscriber coroutine; keep HTTP for direct API calls (start/stop recording,
-  attendance, etc.).
-- **Bot → backend:** publish live recording state updates (new speaker,
-  elapsed time) to a `recording:{guild_id}` Redis channel while a session is
-  active; backend subscribes and caches latest state for the status proxy.
-
-**When to do it:**
-Bot and webapp are already co-deployed against the same Redis instance, so
-there is no deployment blocker. This is the prerequisite for the recording
-dashboard SSE item below.
-
-**Dependencies:** None — bot and backend already share Redis DB 0.
-
----
-
 ### Recording Dashboard SSE
 
 **Priority:** `P2`
 
-**Depends on:** Redis Pub/Sub (above) — bot must be publishing recording state
-to Redis before the backend can stream it to the browser.
+**Depends on:** Redis Pub/Sub — shipped.
 
 **Why it matters:**
 Replacing the 2-second poll with SSE means the dashboard updates the instant

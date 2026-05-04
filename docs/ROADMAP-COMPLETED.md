@@ -112,6 +112,12 @@ It is intentionally selective.
 - Notification settings UI, SMTP configuration, and recap email opt-ins
 - Bot settings UI
 - Recording admin console and transcript approval flow
+- Recording dashboard refinements: live status now shows captured speakers and
+  voice-channel members who are present but have not produced audio yet.
+- Redis pub/sub bot messaging: backend notification events publish to Redis
+  instead of POSTing to the bot, the bot subscribes and dispatches the same
+  notification payloads, and live recording status is published to
+  `recording:{guild_id}` with a cached backend status fallback.
 - Scheduled database backups and backup log UI
 - Security hardening for verified Discord links, backup path scoping, audio path
   validation, reduced bot secret exposure, and proxy-aware rate limiting

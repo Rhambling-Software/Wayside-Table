@@ -50,7 +50,7 @@ def _schedule_reminders(
     # Import here to avoid circular imports at module load time
     from app.tasks.reminder_tasks import send_session_confirmed, send_session_reminder
 
-    use_bot = bool(campaign.guild_id and bot_url)
+    use_bot = bool(campaign.guild_id)
     if not use_bot and not webhook_url:
         return []
 
@@ -191,8 +191,8 @@ async def create_session(
             task_id = _schedule_vote_close(session, campaign)
             if task_id:
                 session.vote_close_task_id = task_id
-            # Notify bot of proposed session if bot routing is configured
-            if campaign.guild_id and bot_url:
+            # Notify bot of proposed session if Discord routing is configured
+            if campaign.guild_id:
                 await db.flush()  # ensure time slots have IDs
                 slots_result = await db.execute(
                     select(TimeSlot)
@@ -428,19 +428,18 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign and campaign.guild_id:
         bot_url = await settings_service.get_bot_url(db)
-        if bot_url:
-            bot_key = await settings_service.get_bot_api_key(db) or ""
-            from app.tasks.reminder_tasks import send_session_cancelled
-            send_session_cancelled.delay(
-                str(session.id),
-                str(session.campaign_id),
-                campaign.name,
-                session.title or "Untitled Session",
-                campaign.guild_id,
-                campaign.notification_channel_id or "",
-                bot_url,
-                bot_key,
-            )
+        bot_key = await settings_service.get_bot_api_key(db) or ""
+        from app.tasks.reminder_tasks import send_session_cancelled
+        send_session_cancelled.delay(
+            str(session.id),
+            str(session.campaign_id),
+            campaign.name,
+            session.title or "Untitled Session",
+            campaign.guild_id,
+            campaign.notification_channel_id or "",
+            bot_url,
+            bot_key,
+        )
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
@@ -461,35 +460,34 @@ async def complete_session(
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign and campaign.guild_id:
         bot_url = await settings_service.get_bot_url(db)
-        if bot_url:
-            bot_key = await settings_service.get_bot_api_key(db) or ""
-            from app.tasks.reminder_tasks import send_session_completed
+        bot_key = await settings_service.get_bot_api_key(db) or ""
+        from app.tasks.reminder_tasks import send_session_completed
 
-            att_rows = (await db.execute(
-                select(SessionAttendance, User)
-                .join(User, User.id == SessionAttendance.user_id)
-                .where(SessionAttendance.session_id == session.id)
-            )).all()
-            attended_names = [
-                (u.display_name_override or u.display_name)
-                for sa_row, u in att_rows if sa_row.attended
-            ]
-            absent_names = [
-                (u.display_name_override or u.display_name)
-                for sa_row, u in att_rows if not sa_row.attended
-            ]
-            send_session_completed.delay(
-                session_id=str(session.id),
-                campaign_id=str(campaign.id),
-                campaign_name=campaign.name,
-                session_title=session.title or "",
-                guild_id=campaign.guild_id,
-                notification_channel_id=campaign.notification_channel_id or "",
-                bot_url=bot_url,
-                bot_key=bot_key,
-                attended=attended_names,
-                absent=absent_names,
-            )
+        att_rows = (await db.execute(
+            select(SessionAttendance, User)
+            .join(User, User.id == SessionAttendance.user_id)
+            .where(SessionAttendance.session_id == session.id)
+        )).all()
+        attended_names = [
+            (u.display_name_override or u.display_name)
+            for sa_row, u in att_rows if sa_row.attended
+        ]
+        absent_names = [
+            (u.display_name_override or u.display_name)
+            for sa_row, u in att_rows if not sa_row.attended
+        ]
+        send_session_completed.delay(
+            session_id=str(session.id),
+            campaign_id=str(campaign.id),
+            campaign_name=campaign.name,
+            session_title=session.title or "",
+            guild_id=campaign.guild_id,
+            notification_channel_id=campaign.notification_channel_id or "",
+            bot_url=bot_url,
+            bot_key=bot_key,
+            attended=attended_names,
+            absent=absent_names,
+        )
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 

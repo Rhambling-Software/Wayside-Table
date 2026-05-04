@@ -3,15 +3,14 @@
 Starts two concurrent services:
   1. Discord gateway client (discord.py) — handles reactions, slash commands,
      voice recording.
-  2. aiohttp HTTP server — receives POST /notify calls from Quest Board's
-     Celery tasks and dispatches them as Discord bot events.
+  2. aiohttp HTTP server — handles direct recording commands and compatibility
+     /notify calls while Redis pub/sub carries normal bot notifications.
 """
 
 import asyncio
 import logging
 import secrets
 import shutil
-import time
 import uuid
 from pathlib import Path
 
@@ -21,6 +20,8 @@ from discord.ext import commands
 
 from questboard_bot.api_client import QuestBoardClient
 from questboard_bot.config import Settings
+from questboard_bot.services.recording_status import build_recording_status
+from questboard_bot.services.redis_bus import listen_for_bot_notifications
 
 log = logging.getLogger(__name__)
 
@@ -44,6 +45,7 @@ class QuestBoardBot(commands.Bot):
     def __init__(self, settings: Settings) -> None:
         self.settings = settings
         self.api = QuestBoardClient(settings.questboard_api_url, settings.bot_api_key)
+        self._redis_listener_task: asyncio.Task | None = None
 
         intents = discord.Intents.default()
         intents.message_content = True  # Privileged — enable in Developer Portal
@@ -60,6 +62,11 @@ class QuestBoardBot(commands.Bot):
         log.info("Logged in as %s (id=%s)", self.user, self.user.id)
         _cleanup_audio_temp(self.settings.audio_temp_dir)
         await self._apply_remote_settings()
+        if self._redis_listener_task is None or self._redis_listener_task.done():
+            self._redis_listener_task = asyncio.create_task(
+                listen_for_bot_notifications(self, self.settings.redis_url),
+                name="redis-bot-notifications",
+            )
 
     async def _apply_remote_settings(self) -> None:
         """Confirm connectivity to Quest Board at startup.
@@ -77,6 +84,12 @@ class QuestBoardBot(commands.Bot):
             )
 
     async def close(self) -> None:
+        if self._redis_listener_task is not None:
+            self._redis_listener_task.cancel()
+            try:
+                await self._redis_listener_task
+            except asyncio.CancelledError:
+                pass
         await self.api.close()
         await super().close()
 
@@ -133,47 +146,7 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
             return web.json_response({"active": False})
 
         rec = recording_cog._active[guild_id]
-        elapsed = int(time.monotonic() - rec.started_at)
-
-        # 48 kHz stereo s16le = 48000 * 2 channels * 2 bytes = 192000 bytes/sec
-        _BYTES_PER_SECOND = 192_000
-
-        audio_data = rec.sink.audio_data
-        speakers = []
-        for user_id, buf in audio_data.items():
-            # user_id is an int (Discord snowflake) — keys come from PerUserPCMSink._buffers
-            seconds_captured = buf.tell() // _BYTES_PER_SECOND
-            try:
-                discord_user = bot.get_user(user_id)
-                display_name = discord_user.display_name if discord_user else str(user_id)
-            except Exception:
-                display_name = str(user_id)
-            speakers.append({
-                "display_name": display_name,
-                "seconds_captured": seconds_captured,
-            })
-
-        captured_ids = set(audio_data)
-        uncaptured_members = []
-        voice_channel = getattr(rec.voice_client, "channel", None)
-        for member in getattr(voice_channel, "members", []) or []:
-            member_id = getattr(member, "id", None)
-            if member_id is None or member_id in captured_ids:
-                continue
-            if getattr(member, "bot", False) or member_id == getattr(bot.user, "id", None):
-                continue
-            uncaptured_members.append({
-                "display_name": getattr(member, "display_name", str(member_id)),
-            })
-
-        return web.json_response({
-            "active": True,
-            "session_id": str(rec.session_id),
-            "session_title": rec.session_title,
-            "elapsed_seconds": elapsed,
-            "speakers": speakers,
-            "uncaptured_members": uncaptured_members,
-        })
+        return web.json_response(build_recording_status(bot, rec))
 
     async def record_start(request: web.Request) -> web.Response:
         """Start a recording from the webapp for a specific session."""

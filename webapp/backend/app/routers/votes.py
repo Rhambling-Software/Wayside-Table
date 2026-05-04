@@ -79,7 +79,7 @@ async def submit_vote(
             or settings.default_discord_webhook_url
             or None
         )
-        if webhook_url:
+        if webhook_url or campaign.guild_id:
             from app.tasks.reminder_tasks import send_vote_notification
 
             mode = campaign.vote_notification_mode
