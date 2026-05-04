@@ -87,7 +87,7 @@ describe("RecordingDashboard", () => {
       );
     });
 
-    expect(await screen.findByText("Present, not captured (1)")).toBeInTheDocument();
+    expect(await screen.findByText("Present, not captured yet (1)")).toBeInTheDocument();
     expect(screen.getByText("Silent Player")).toBeInTheDocument();
     expect(screen.getByText("Speaking Player")).toBeInTheDocument();
   });
