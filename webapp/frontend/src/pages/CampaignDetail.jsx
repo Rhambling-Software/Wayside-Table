@@ -1017,57 +1017,52 @@ export default function CampaignDetail() {
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
               {!editing ? (
                 <div className="p-5">
-                  {/* Header row */}
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="min-w-0">
-                      <h2 className="text-lg font-bold leading-tight">{campaign.name}</h2>
-                      {campaign.game_system && (
-                        <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">{campaign.game_system}</p>
-                      )}
-                      {campaign.description && (
-                        <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{campaign.description}</p>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <Link
-                        to={`/campaigns/${id}/analytics`}
-                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                      >
-                        Analytics
-                      </Link>
-                      {isGm && (
-                        <>
+                  <h2 className="text-lg font-bold leading-tight">{campaign.name}</h2>
+                  {campaign.game_system && (
+                    <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">{campaign.game_system}</p>
+                  )}
+                  {campaign.description && (
+                    <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{campaign.description}</p>
+                  )}
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <Link
+                      to={`/campaigns/${id}/analytics`}
+                      className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                    >
+                      Analytics
+                    </Link>
+                    {isGm && (
+                      <>
+                        <button
+                          onClick={() => setEditing(true)}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={handleExport}
+                          disabled={exportingCampaign}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition disabled:opacity-50"
+                        >
+                          {exportingCampaign ? "Exporting…" : "Export"}
+                        </button>
+                        {!campaign.is_archived && (
                           <button
-                            onClick={() => setEditing(true)}
-                            className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
+                            onClick={handleArchiveCampaign}
+                            disabled={archiveBusy}
+                            className="rounded-lg border border-amber-900 px-2.5 py-1 text-xs text-amber-300 hover:border-amber-700 transition disabled:opacity-50"
                           >
-                            Edit
+                            {archiveBusy ? "Archiving..." : "Archive"}
                           </button>
-                          <button
-                            onClick={handleExport}
-                            disabled={exportingCampaign}
-                            className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition disabled:opacity-50"
-                          >
-                            {exportingCampaign ? "Exporting…" : "Export"}
-                          </button>
-                          {!campaign.is_archived && (
-                            <button
-                              onClick={handleArchiveCampaign}
-                              disabled={archiveBusy}
-                              className="rounded-lg border border-amber-900 px-2.5 py-1 text-xs text-amber-300 hover:border-amber-700 transition disabled:opacity-50"
-                            >
-                              {archiveBusy ? "Archiving..." : "Archive"}
-                            </button>
-                          )}
-                          <button
-                            onClick={handleDelete}
-                            className="rounded-lg border border-red-900 px-2.5 py-1 text-xs text-red-400 hover:border-red-700 transition"
-                          >
-                            Delete
-                          </button>
-                        </>
-                      )}
-                    </div>
+                        )}
+                        <button
+                          onClick={handleDelete}
+                          className="rounded-lg border border-red-900 px-2.5 py-1 text-xs text-red-400 hover:border-red-700 transition"
+                        >
+                          Delete
+                        </button>
+                      </>
+                    )}
                   </div>
 
                   {/* Invite code (collapsible) */}
