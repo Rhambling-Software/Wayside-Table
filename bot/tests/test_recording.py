@@ -40,6 +40,7 @@ def mock_voice_client():
     vc = AsyncMock(spec=discord.VoiceClient)
     vc.stop_recording = MagicMock()
     vc.disconnect = AsyncMock()
+    vc.listen = MagicMock()  # VoiceRecvClient method, not on base VoiceClient spec
     return vc
 
 

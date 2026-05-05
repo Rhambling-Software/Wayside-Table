@@ -2219,12 +2219,20 @@ async def test_import_rejects_missing_campaign_name(gm_client: AsyncClient):
     assert resp.status_code == 422
 
 
-async def test_import_requires_auth(gm_client: AsyncClient, campaign: Campaign, anon_client: AsyncClient):
+async def test_import_requires_auth(gm_client: AsyncClient, campaign: Campaign, db: AsyncSession):
+    from app.auth.dependencies import get_current_user
+    from app.main import app
+    from httpx import ASGITransport
+
     zip_bytes = await _export_zip(gm_client, campaign)
-    resp = await anon_client.post(
-        "/api/campaigns/import",
-        files={"file": ("export.zip", zip_bytes, "application/zip")},
-    )
+
+    # Remove the auth override so the next request hits real 401 logic.
+    app.dependency_overrides.pop(get_current_user, None)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as anon:
+        resp = await anon.post(
+            "/api/campaigns/import",
+            files={"file": ("export.zip", zip_bytes, "application/zip")},
+        )
     assert resp.status_code == 401
 
 
