@@ -1257,7 +1257,7 @@ export default function SessionDetail() {
 
         {/* Attendance — confirmed / in-progress / completed sessions, GM view */}
         {["confirmed", "in_progress", "completed"].includes(session.status) && isGm && (
-          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-span-2 xl:col-span-1 xl:col-start-3">
+          <section className="order-9 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-span-1 xl:col-start-3">
             <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">Attendance</h3>
             {attendance.length === 0 ? (
               <p className="text-sm text-gray-500 dark:text-gray-600">No members found.</p>
