@@ -141,7 +141,7 @@ async def test_get_session_gm_sees_transcript(
             "category": "place",
             "prompt": "smuggler cove",
             "selected_name": "Blackwake",
-            "options": ["Blackwake", "Saltreach"],
+            "options": [{"name": "Blackwake", "description": ""}, {"name": "Saltreach", "description": ""}],
         }
     ]
     await db.flush()

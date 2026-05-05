@@ -2219,7 +2219,7 @@ async def test_import_rejects_missing_campaign_name(gm_client: AsyncClient):
     assert resp.status_code == 422
 
 
-async def test_import_requires_auth(anon_client: AsyncClient, campaign: Campaign, gm_client: AsyncClient):
+async def test_import_requires_auth(gm_client: AsyncClient, campaign: Campaign, anon_client: AsyncClient):
     zip_bytes = await _export_zip(gm_client, campaign)
     resp = await anon_client.post(
         "/api/campaigns/import",

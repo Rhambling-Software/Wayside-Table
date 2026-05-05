@@ -32,6 +32,9 @@ class _PassthroughGroup:
 
 class _AppCommandsShim:
     Group = _PassthroughGroup
+    # Sentinel class so isinstance(value, app_commands.Command) never matches plain functions.
+    class Command:
+        pass
     @staticmethod
     def command(**kwargs):
         return lambda f: f
