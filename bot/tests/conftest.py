@@ -9,20 +9,19 @@ from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import discord
+import discord.ext.commands  # force full discord.ext import before shim is installed
 import pytest
 
-# ── py-cord compatibility shim ────────────────────────────────────────────────
-# The bot cogs were written against the discord.py 2.x app_commands API
-# (from discord import app_commands), but py-cord 2.x exposes slash commands
-# under a different namespace.  At test time we don't exercise the Discord
-# gateway at all, so we just need the decorators to be no-ops so the cog
-# modules can be imported.
+# ── app_commands shim ─────────────────────────────────────────────────────────
+# discord.ext.commands internals (cog.py, hybrid.py) do `from discord import
+# app_commands` at import time. We must let those complete with the REAL module
+# before replacing it, otherwise discord's own metaclass machinery breaks.
+#
+# We force `discord.ext.commands` to import first (above), then replace
+# `discord.app_commands` with a minimal shim so the cog files—imported later—
+# get pass-through decorators and their methods remain plain async functions.
 
-# discord.py 2.x has app_commands, but @app_commands.command() wraps functions
-# in Command objects which are not directly callable in tests. Replace with
-# pass-through decorators so the cog methods remain plain async functions.
 class _PassthroughGroup:
-    """Minimal stand-in for app_commands.Group that lets @record.command work."""
     def __init__(self, **kwargs):
         pass
     def command(self, **kwargs):
@@ -32,9 +31,6 @@ class _PassthroughGroup:
 
 class _AppCommandsShim:
     Group = _PassthroughGroup
-    # Sentinel class so isinstance(value, app_commands.Command) never matches plain functions.
-    class Command:
-        pass
     @staticmethod
     def command(**kwargs):
         return lambda f: f
