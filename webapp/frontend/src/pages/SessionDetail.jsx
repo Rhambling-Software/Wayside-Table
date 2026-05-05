@@ -869,418 +869,414 @@ export default function SessionDetail() {
         <NavBar />
       </header>
 
-      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px]">
+      <main className="mx-auto max-w-7xl px-4 py-6">
         {actionError && (
-          <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300 lg:col-span-2 xl:col-span-3">
+          <p className="mb-6 rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
             {actionError}
           </p>
         )}
 
-        {/* Audio status, summary, and transcript — shown first so GM sees recording controls immediately */}
-        <div className="order-2 min-w-0 lg:col-start-2 xl:col-start-2 xl:row-start-1">
-          <AudioStatusSection
-            session={session}
-            isGm={isGm}
-            onAction={() => fetchSession(id).then(setSession)}
-          />
-        </div>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px] items-start">
 
-        {/* Right rail: Attendance + Name Generator + Calendar — sticky column */}
-        <div className="order-7 space-y-6 lg:col-start-2 xl:col-start-3 xl:row-start-1 xl:sticky xl:top-6">
-          {["confirmed", "in_progress", "completed"].includes(session.status) && isGm && (
-            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
-              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">Attendance</h3>
-              {attendance.length === 0 ? (
-                <p className="text-sm text-gray-500 dark:text-gray-600">No members found.</p>
+          {/* ── LEFT RAIL ────────────────────────────────────────────────── */}
+          <div className="space-y-6 lg:sticky lg:top-6">
+            {/* Session header card */}
+            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+              {editingSession ? (
+                <form onSubmit={handleSaveSession} className="space-y-3">
+                  <input
+                    placeholder="Session title (optional)"
+                    value={editForm.title}
+                    onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
+                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <textarea
+                    placeholder="Description (optional)"
+                    rows={2}
+                    value={editForm.description}
+                    onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
+                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  />
+                  <div className="flex gap-2 justify-end">
+                    <button type="button" onClick={() => setEditingSession(false)} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition">Cancel</button>
+                    <button type="submit" disabled={savingSession} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingSession ? "Saving…" : "Save"}</button>
+                  </div>
+                </form>
               ) : (
-                <ul className="space-y-2">
-                  {attendance.map((a) => (
-                    <li key={a.user_id} className="flex items-center justify-between">
-                      <span className="text-sm text-gray-700 dark:text-gray-300">{a.display_name}</span>
+                <>
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="flex-1">
+                      <h2 className="text-xl font-bold">{session.title ?? "Untitled Session"}</h2>
+                      {session.description && (
+                        <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{session.description}</p>
+                      )}
+                    </div>
+                    <div className="flex flex-col items-end gap-2 shrink-0">
+                      <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_CLASSES[session.status]}`}>
+                        {session.status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
+                      </span>
+                      <span className="rounded-full bg-gray-200 dark:bg-gray-800 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400">
+                        {MODE_LABELS[session.scheduling_mode]}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Confirmed time */}
+                  {session.confirmed_time && (
+                    <p className="mt-4 text-sm text-green-300 font-medium">
+                      {isScheduled ? "Confirmed:" : "Tentative:"} {fmt(session.confirmed_time)}
+                    </p>
+                  )}
+
+                  {/* Reschedule form (confirmed or in-progress sessions) */}
+                  {isGm && (isConfirmed || session.status === "in_progress") && (
+                    <div className="mt-3">
+                      {editingTime ? (
+                        <form onSubmit={handleReschedule} className="flex items-center gap-2 flex-wrap">
+                          <DateTimePicker
+                            value={rescheduleTime}
+                            onChange={setRescheduleTime}
+                          />
+                          <button type="submit" disabled={savingTime} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingTime ? "…" : "Reschedule"}</button>
+                          <button type="button" onClick={() => setEditingTime(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">Cancel</button>
+                        </form>
+                      ) : (
+                        <button onClick={() => setEditingTime(true)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Reschedule</button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* GM actions */}
+                  {isGm && (
+                    <div className="mt-4 flex gap-2 flex-wrap">
                       <button
-                        onClick={() => handleToggleAttendance(a.user_id, a.attended)}
-                        disabled={attendanceBusy === a.user_id}
-                        className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                          a.attended
-                            ? "bg-green-900/50 text-green-300 hover:bg-green-900"
-                            : "bg-gray-200 dark:bg-gray-800 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-300"
-                        } disabled:opacity-50`}
+                        onClick={() => setEditingSession(true)}
+                        className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
                       >
-                        {attendanceBusy === a.user_id ? "…" : a.attended ? "✓ Attended" : "Absent"}
+                        Edit
                       </button>
-                    </li>
-                  ))}
-                </ul>
+                      {isProposed && isTentative && (
+                        <button
+                          onClick={() => handleConfirm(null)}
+                          className="rounded-lg bg-green-700 px-3 py-1.5 text-sm font-medium hover:bg-green-600 transition"
+                        >
+                          Confirm Session
+                        </button>
+                      )}
+                      {(isConfirmed || session.status === "in_progress") && (
+                        <button
+                          onClick={handleComplete}
+                          className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium hover:bg-emerald-600 transition"
+                          title="Mark this session as completed"
+                        >
+                          Complete Session
+                        </button>
+                      )}
+                      {(isProposed || session.status === "in_progress") && (
+                        <button
+                          onClick={handleCancel}
+                          className="rounded-lg border border-red-900 px-3 py-1.5 text-sm text-red-400 hover:border-red-700 transition"
+                        >
+                          Cancel Session
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </>
               )}
             </section>
-          )}
-          <NameGeneratorSection
-            session={session}
-            isGm={isGm}
-            onSessionUpdate={setSession}
-          />
-          {isConfirmed && session.confirmed_time && (
+          </div>
+
+          {/* ── MIDDLE COLUMN ─────────────────────────────────────────────── */}
+          <div className="min-w-0 space-y-6">
+            <AudioStatusSection
+              session={session}
+              isGm={isGm}
+              onAction={() => fetchSession(id).then(setSession).catch(() => {})}
+            />
+
+            {/* Time slots */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
-              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Add to Calendar</h3>
-              <div className="flex flex-wrap gap-3">
-                <a
-                  href={`/api/sessions/${id}/calendar.ics`}
-                  download
-                  className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-                >
-                  Download .ics
-                </a>
-                <a
-                  href={`webcal://${window.location.host}/api/sessions/${id}/calendar.ics`}
-                  className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-                >
-                  Apple Calendar
-                </a>
+              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">
+                {isVote ? "Proposed Time Slots" : "Scheduled Time"}
+              </h3>
+
+              {session.time_slots.length === 0 ? (
+                <p className="text-sm text-gray-500 dark:text-gray-600">No time slots yet.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {session.time_slots.map((slot) => {
+                    const isWinner =
+                      isScheduled &&
+                      session.confirmed_time &&
+                      new Date(slot.proposed_time).getTime() ===
+                        new Date(session.confirmed_time).getTime();
+
+                    return (
+                      <li
+                        key={slot.id}
+                        className={`flex items-center justify-between rounded-lg px-4 py-3 ${
+                          isWinner
+                            ? "border border-green-800 bg-green-900/20"
+                            : "bg-gray-200/40 dark:bg-gray-800/60"
+                        }`}
+                      >
+                        <span className="text-sm">{fmt(slot.proposed_time)}</span>
+                        <div className="flex items-center gap-3">
+                          {isWinner && (
+                            <span className="text-xs text-green-400 font-medium">Confirmed</span>
+                          )}
+                          {isGm && isProposed && isVote && (
+                            <button
+                              onClick={() => handleConfirm(slot.id)}
+                              className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                            >
+                              Confirm this slot
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {/* Voting grid — vote-mode proposed sessions */}
+              {isVote && isProposed && members.length > 0 && (
+                <div className="mt-4 border-t border-gray-200 dark:border-gray-800 pt-4">
+                  <p className="text-xs text-gray-500 dark:text-gray-500 mb-3">
+                    Click your cell to vote &mdash; cycles Yes → Maybe → No → (clear)
+                  </p>
+                  <VotingGrid
+                    session={session}
+                    members={members}
+                    currentUser={user}
+                    initialVotes={votes}
+                  />
+                </div>
+              )}
+            </section>
+
+            {/* Session notes */}
+            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Session Notes</h3>
+                {isGm && !editingNotes && (
+                  <button
+                    onClick={() => setEditingNotes(true)}
+                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                  >
+                    {session.session_notes ? "Edit" : "Add notes"}
+                  </button>
+                )}
+              </div>
+
+              {editingNotes ? (
+                <form onSubmit={handleSaveNotes} className="space-y-2">
+                  <textarea
+                    rows={4}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Post-session notes, recap, highlights…"
+                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                  />
+                  <div className="flex gap-2 justify-end">
+                    <button
+                      type="button"
+                      onClick={() => setEditingNotes(false)}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingNotes}
+                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                    >
+                      {savingNotes ? "Saving…" : "Save"}
+                    </button>
+                  </div>
+                </form>
+              ) : session.session_notes ? (
+                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.session_notes}</p>
+              ) : (
+                <p className="text-sm text-gray-500 dark:text-gray-600">No notes yet.</p>
+              )}
+            </section>
+
+            {/* Per-user notes — private panel (all users) */}
+            {(() => {
+              const privateNote = myNotes.find((n) => n.visibility === "private");
+              return (
+                <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">My Notes
+                      <span className="ml-2 text-xs rounded-full bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-500 px-2 py-0.5">Private</span>
+                    </h3>
+                    {!editingPrivate && (
+                      <button
+                        onClick={() => setEditingPrivate(true)}
+                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                      >
+                        {privateNote ? "Edit" : "Add note"}
+                      </button>
+                    )}
+                  </div>
+                  {editingPrivate ? (
+                    <form
+                      onSubmit={(e) => { e.preventDefault(); handleSaveNote("private", privateInput, setSavingPrivate, setEditingPrivate); }}
+                      className="space-y-2"
+                    >
+                      <textarea
+                        rows={4}
+                        autoFocus
+                        value={privateInput}
+                        onChange={(e) => setPrivateInput(e.target.value)}
+                        placeholder="Your private notes for this session…"
+                        className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                      />
+                      <div className="flex gap-2 justify-end">
+                        <button
+                          type="button"
+                          onClick={() => { setEditingPrivate(false); setPrivateInput(privateNote?.content ?? ""); }}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingPrivate}
+                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                        >
+                          {savingPrivate ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : privateNote?.content ? (
+                    <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{privateNote.content}</p>
+                  ) : (
+                    <p className="text-sm text-gray-500 dark:text-gray-600">No private notes yet.</p>
+                  )}
+                </section>
+              );
+            })()}
+
+            {/* Public note panel — GM only */}
+            {isGm && (() => {
+              const publicNote = myNotes.find((n) => n.visibility === "public");
+              return (
+                <section className="rounded-xl border border-amber-900/40 bg-gray-50 dark:bg-gray-900 p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">GM Notes
+                      <span className="ml-2 text-xs rounded-full bg-amber-900/50 text-amber-300 px-2 py-0.5">Public — shared with players</span>
+                    </h3>
+                    {!editingPublic && (
+                      <button
+                        onClick={() => setEditingPublic(true)}
+                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                      >
+                        {publicNote ? "Edit" : "Add note"}
+                      </button>
+                    )}
+                  </div>
+                  {editingPublic ? (
+                    <form
+                      onSubmit={(e) => { e.preventDefault(); handleSaveNote("public", publicInput, setSavingPublic, setEditingPublic); }}
+                      className="space-y-2"
+                    >
+                      <textarea
+                        rows={4}
+                        autoFocus
+                        value={publicInput}
+                        onChange={(e) => setPublicInput(e.target.value)}
+                        placeholder="Notes to share with all players in the campaign journal…"
+                        className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                      />
+                      <div className="flex gap-2 justify-end">
+                        <button
+                          type="button"
+                          onClick={() => { setEditingPublic(false); setPublicInput(publicNote?.content ?? ""); }}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={savingPublic}
+                          className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium hover:bg-amber-500 disabled:opacity-50 transition"
+                        >
+                          {savingPublic ? "Saving…" : "Save"}
+                        </button>
+                      </div>
+                    </form>
+                  ) : publicNote?.content ? (
+                    <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{publicNote.content}</p>
+                  ) : (
+                    <p className="text-sm text-gray-500 dark:text-gray-600">No public notes yet.</p>
+                  )}
+                </section>
+              );
+            })()}
+          </div>
+
+          {/* ── RIGHT RAIL ────────────────────────────────────────────────── */}
+          <div className="space-y-6 xl:sticky xl:top-6">
+            {/* Attendance — GM only, completed sessions */}
+            {isGm && session.status === "completed" && (
+              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Attendance</h3>
+                {attendance.length === 0 ? (
+                  <p className="text-sm text-gray-500 dark:text-gray-600">No attendance data.</p>
+                ) : (
+                  <ul className="space-y-2">
+                    {attendance.map((a) => {
+                      const member = members.find((m) => m.user_id === a.user_id);
+                      return (
+                        <li key={a.user_id} className="flex items-center justify-between gap-2">
+                          <span className="text-sm truncate">{member?.display_name ?? a.user_id}</span>
+                          <button
+                            onClick={() => handleToggleAttendance(a.user_id, a.attended)}
+                            disabled={attendanceBusy === a.user_id}
+                            className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
+                              a.attended
+                                ? "bg-green-900/50 text-green-300 hover:bg-green-900/70"
+                                : "bg-gray-800 text-gray-500 hover:bg-gray-700"
+                            }`}
+                          >
+                            {attendanceBusy === a.user_id ? "…" : a.attended ? "Present" : "Absent"}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
+
+            {/* Name generator — GM only */}
+            <NameGeneratorSection
+              session={session}
+              isGm={isGm}
+              onSessionUpdate={setSession}
+            />
+
+            {/* Add to calendar — confirmed sessions */}
+            {session.confirmed_time && (
+              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Add to Calendar</h3>
                 <a
                   href={googleCalendarUrl(session)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
                 >
-                  Google Calendar
+                  Google Calendar →
                 </a>
-              </div>
-            </section>
-          )}
-        </div>
-
-        <div className="order-1 space-y-6 lg:row-span-4 lg:sticky lg:top-6">
-          {/* Session header card */}
-          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
-          {editingSession ? (
-            <form onSubmit={handleSaveSession} className="space-y-3">
-              <input
-                placeholder="Session title (optional)"
-                value={editForm.title}
-                onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
-                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <textarea
-                placeholder="Description (optional)"
-                rows={2}
-                value={editForm.description}
-                onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
-                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-              />
-              <div className="flex gap-2 justify-end">
-                <button type="button" onClick={() => setEditingSession(false)} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition">Cancel</button>
-                <button type="submit" disabled={savingSession} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingSession ? "Saving…" : "Save"}</button>
-              </div>
-            </form>
-          ) : (
-            <>
-              <div className="flex items-start justify-between gap-4">
-                <div className="flex-1">
-                  <h2 className="text-xl font-bold">{session.title ?? "Untitled Session"}</h2>
-                  {session.description && (
-                    <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{session.description}</p>
-                  )}
-                </div>
-                <div className="flex flex-col items-end gap-2 shrink-0">
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${STATUS_CLASSES[session.status]}`}>
-                    {session.status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())}
-                  </span>
-                  <span className="rounded-full bg-gray-200 dark:bg-gray-800 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400">
-                    {MODE_LABELS[session.scheduling_mode]}
-                  </span>
-                </div>
-              </div>
-
-              {/* Confirmed time */}
-              {session.confirmed_time && (
-                <p className="mt-4 text-sm text-green-300 font-medium">
-                  {isScheduled ? "Confirmed:" : "Tentative:"} {fmt(session.confirmed_time)}
-                </p>
-              )}
-
-              {/* Reschedule form (confirmed or in-progress sessions) */}
-              {isGm && (isConfirmed || session.status === "in_progress") && (
-                <div className="mt-3">
-                  {editingTime ? (
-                    <form onSubmit={handleReschedule} className="flex items-center gap-2 flex-wrap">
-                      <DateTimePicker
-                        value={rescheduleTime}
-                        onChange={setRescheduleTime}
-                      />
-                      <button type="submit" disabled={savingTime} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingTime ? "…" : "Reschedule"}</button>
-                      <button type="button" onClick={() => setEditingTime(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">Cancel</button>
-                    </form>
-                  ) : (
-                    <button onClick={() => setEditingTime(true)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Reschedule</button>
-                  )}
-                </div>
-              )}
-
-              {/* GM actions */}
-              {isGm && (
-                <div className="mt-4 flex gap-2 flex-wrap">
-                  <button
-                    onClick={() => setEditingSession(true)}
-                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition"
-                  >
-                    Edit
-                  </button>
-                  {isProposed && isTentative && (
-                    <button
-                      onClick={() => handleConfirm(null)}
-                      className="rounded-lg bg-green-700 px-3 py-1.5 text-sm font-medium hover:bg-green-600 transition"
-                    >
-                      Confirm Session
-                    </button>
-                  )}
-                  {(isConfirmed || session.status === "in_progress") && (
-                    <button
-                      onClick={handleComplete}
-                      className="rounded-lg bg-emerald-700 px-3 py-1.5 text-sm font-medium hover:bg-emerald-600 transition"
-                      title="Mark this session as completed"
-                    >
-                      Complete Session
-                    </button>
-                  )}
-                  {(isProposed || session.status === "in_progress") && (
-                    <button
-                      onClick={handleCancel}
-                      className="rounded-lg border border-red-900 px-3 py-1.5 text-sm text-red-400 hover:border-red-700 transition"
-                    >
-                      Cancel Session
-                    </button>
-                  )}
-                </div>
-              )}
-            </>
-          )}
-          </section>
-        </div>
-
-        {/* Time slots */}
-        <section className="order-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
-          <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">
-            {isVote ? "Proposed Time Slots" : "Scheduled Time"}
-          </h3>
-
-          {session.time_slots.length === 0 ? (
-            <p className="text-sm text-gray-500 dark:text-gray-600">No time slots yet.</p>
-          ) : (
-            <ul className="space-y-2">
-              {session.time_slots.map((slot) => {
-                const isWinner =
-                  isScheduled &&
-                  session.confirmed_time &&
-                  new Date(slot.proposed_time).getTime() ===
-                    new Date(session.confirmed_time).getTime();
-
-                return (
-                  <li
-                    key={slot.id}
-                    className={`flex items-center justify-between rounded-lg px-4 py-3 ${
-                      isWinner
-                        ? "border border-green-800 bg-green-900/20"
-                        : "bg-gray-200/40 dark:bg-gray-800/60"
-                    }`}
-                  >
-                    <span className="text-sm">{fmt(slot.proposed_time)}</span>
-                    <div className="flex items-center gap-3">
-                      {isWinner && (
-                        <span className="text-xs text-green-400 font-medium">Confirmed</span>
-                      )}
-                      {/* Vote-mode confirmation: GM selects the winning slot */}
-                      {isGm && isProposed && isVote && (
-                        <button
-                          onClick={() => handleConfirm(slot.id)}
-                          className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                        >
-                          Confirm this slot
-                        </button>
-                      )}
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-
-          {/* Voting grid — vote-mode proposed sessions */}
-          {isVote && isProposed && members.length > 0 && (
-            <div className="mt-4 border-t border-gray-200 dark:border-gray-800 pt-4">
-              <p className="text-xs text-gray-500 dark:text-gray-500 mb-3">
-                Click your cell to vote &mdash; cycles Yes → Maybe → No → (clear)
-              </p>
-              <VotingGrid
-                session={session}
-                members={members}
-                currentUser={user}
-                initialVotes={votes}
-              />
-            </div>
-          )}
-        </section>
-
-        {/* Session notes */}
-        <section className="order-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Session Notes</h3>
-            {isGm && !editingNotes && (
-              <button
-                onClick={() => setEditingNotes(true)}
-                className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-              >
-                {session.session_notes ? "Edit" : "Add notes"}
-              </button>
+              </section>
             )}
           </div>
 
-          {editingNotes ? (
-            <form onSubmit={handleSaveNotes} className="space-y-2">
-              <textarea
-                rows={4}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Post-session notes, recap, highlights…"
-                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-              />
-              <div className="flex gap-2 justify-end">
-                <button
-                  type="button"
-                  onClick={() => setEditingNotes(false)}
-                  className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingNotes}
-                  className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                >
-                  {savingNotes ? "Saving…" : "Save"}
-                </button>
-              </div>
-            </form>
-          ) : session.session_notes ? (
-            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{session.session_notes}</p>
-          ) : (
-            <p className="text-sm text-gray-500 dark:text-gray-600">No notes yet.</p>
-          )}
-        </section>
-
-        {/* Per-user notes — private panel (all users) */}
-        {(() => {
-          const privateNote = myNotes.find((n) => n.visibility === "private");
-          return (
-            <section className="order-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">My Notes
-                  <span className="ml-2 text-xs rounded-full bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-500 px-2 py-0.5">Private</span>
-                </h3>
-                {!editingPrivate && (
-                  <button
-                    onClick={() => setEditingPrivate(true)}
-                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                  >
-                    {privateNote ? "Edit" : "Add note"}
-                  </button>
-                )}
-              </div>
-              {editingPrivate ? (
-                <form
-                  onSubmit={(e) => { e.preventDefault(); handleSaveNote("private", privateInput, setSavingPrivate, setEditingPrivate); }}
-                  className="space-y-2"
-                >
-                  <textarea
-                    rows={4}
-                    autoFocus
-                    value={privateInput}
-                    onChange={(e) => setPrivateInput(e.target.value)}
-                    placeholder="Your private notes for this session…"
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-                  />
-                  <div className="flex gap-2 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => { setEditingPrivate(false); setPrivateInput(privateNote?.content ?? ""); }}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingPrivate}
-                      className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                    >
-                      {savingPrivate ? "Saving…" : "Save"}
-                    </button>
-                  </div>
-                </form>
-              ) : privateNote?.content ? (
-                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{privateNote.content}</p>
-              ) : (
-                <p className="text-sm text-gray-500 dark:text-gray-600">No private notes yet.</p>
-              )}
-            </section>
-          );
-        })()}
-
-        {/* Public note panel — GM only */}
-        {isGm && (() => {
-          const publicNote = myNotes.find((n) => n.visibility === "public");
-          return (
-            <section className="order-6 rounded-xl border border-amber-900/40 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">GM Notes
-                  <span className="ml-2 text-xs rounded-full bg-amber-900/50 text-amber-300 px-2 py-0.5">Public — shared with players</span>
-                </h3>
-                {!editingPublic && (
-                  <button
-                    onClick={() => setEditingPublic(true)}
-                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                  >
-                    {publicNote ? "Edit" : "Add note"}
-                  </button>
-                )}
-              </div>
-              {editingPublic ? (
-                <form
-                  onSubmit={(e) => { e.preventDefault(); handleSaveNote("public", publicInput, setSavingPublic, setEditingPublic); }}
-                  className="space-y-2"
-                >
-                  <textarea
-                    rows={4}
-                    autoFocus
-                    value={publicInput}
-                    onChange={(e) => setPublicInput(e.target.value)}
-                    placeholder="Notes to share with all players in the campaign journal…"
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-                  />
-                  <div className="flex gap-2 justify-end">
-                    <button
-                      type="button"
-                      onClick={() => { setEditingPublic(false); setPublicInput(publicNote?.content ?? ""); }}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingPublic}
-                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-medium hover:bg-amber-500 disabled:opacity-50 transition"
-                    >
-                      {savingPublic ? "Saving…" : "Save"}
-                    </button>
-                  </div>
-                </form>
-              ) : publicNote?.content ? (
-                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{publicNote.content}</p>
-              ) : (
-                <p className="text-sm text-gray-500 dark:text-gray-600">No public notes yet.</p>
-              )}
-            </section>
-          );
-        })()}
-
+        </div>
       </main>
     </div>
   );
