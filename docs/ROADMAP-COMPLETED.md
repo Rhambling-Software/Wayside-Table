@@ -19,6 +19,8 @@ It is intentionally selective.
 - Voting grid, score calculation, best-slot highlighting, and vote auto-close
 - Configurable reminders and automatic session completion
 - Session detail completion controls with backend-aligned eligibility handling
+- Session dashboard responsive layout with mobile single-column fallback and
+  multi-column left/main/right rails on larger screens
 - Calendar exports and next-session countdowns
 - Campaign archive mode with GM archive, admin restore, archived dashboard
   separation, and clear archived-state labeling
