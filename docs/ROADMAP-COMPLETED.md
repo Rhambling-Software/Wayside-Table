@@ -106,6 +106,16 @@ It is intentionally selective.
   NPCs, milestones, storyline); atomic failure with descriptive errors; available
   to any GM from the Dashboard and to admins from the Admin panel
 - Campaign analytics, including public share links
+- Lore pipeline Step 4c (player-editable entries): ownership data model with primary/secondary
+  roles and player-private notes; permission-aware API responses; player and owner editing
+  flows; GM owner-management UI; campaign-page character editor with explicit create/link
+  options; character assignment sync rules (rename vs. relink); private-note history and
+  restore UX; private-note search (GM full, primary-owner self, secondary invisible); owner
+  relationship editing; campaign-page character link discoverability; LLM proposal
+  compatibility for player-character pages; export/import completeness for owner data and
+  private notes; alias and name-history with non-destructive rename and effective
+  date/session ranges; public structured sidebar fields and timeline events with editor
+  support, article rendering, version history, and export/import persistence
 
 ### Admin and Operations
 

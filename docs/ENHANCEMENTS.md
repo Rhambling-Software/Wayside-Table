@@ -31,124 +31,6 @@ This item is retained as the minimum viable slice of the larger project.
 
 ## Wiki and Lore
 
-### Lore Pipeline Step 4c: Player-Editable Entries
-
-**Priority:** `P1`
-
-**Depends on:** Step 4 (Wiki Redesign) — shipped.
-
-**Why it matters:**
-Players often know things about their own characters and shared world-building that the
-GM hasn't written up yet. Letting players propose wiki edits — with GM approval — keeps
-the wiki collaborative without giving players unilateral write access to campaign canon.
-
-**Scope:**
-- Any campaign member can propose an edit to the `body` (public) section of any entry,
-  or propose a new entry entirely.
-- Proposals enter the existing GM review queue (same mechanism as bot proposals —
-  `proposed_by_bot = false`, new `proposed_by_user_id` FK).
-- GM approves or discards from the same proposals UI used for bot proposals.
-- Players cannot propose edits to `gm_notes` — that field is invisible to them.
-- Players cannot approve their own proposals.
-
-**Clarifications for player characters:**
-- `player_character` entries should gain an explicit ownership model.
-- A player-character entry should be able to link to one or more owning campaign members.
-- Ownership should support at least two roles: `primary` and `secondary`.
-- Primary owners can view and edit the public page, relationships, and player-private notes.
-- Secondary owners can edit the public page and relationships, but cannot view or edit
-  player-private notes.
-- Secondary owners should not be told that player-private notes exist.
-- The GM always has full access.
-- If a player leaves the campaign, they should lose access by virtue of no longer being a
-  campaign member.
-- The campaign member's assigned character can act as the default ownership hint, but wiki
-  entry ownership must still be editable directly so unusual cases such as one player running
-  multiple characters remain supported.
-- When the GM assigns or changes a campaign member's character from the main campaign page,
-  that flow should either create a matching `player_character` wiki entry or offer a way to
-  link the member to an existing one.
-- If a new wiki page is created from that flow, it should start with the character name,
-  controlling player, pronouns, and ownership link.
-- The main campaign page should show the assigned character name as a direct link to the linked
-  `player_character` wiki page when one exists.
-- Owners of a `player_character` entry, and the GM, can directly edit that entry's public
-  fields without going through the proposal queue.
-- Direct owner edits should include at least the character page title, pronouns, and public
-  `body`.
-- `player_character` entries should gain a separate player-private notes field visible only to
-  the owning player(s) and the GM.
-- The owning player(s) and the GM can freely edit player-private notes.
-- `gm_notes` remains GM-only and separate from player-private notes.
-- Other players can still propose edits to the public page through the normal review flow, but
-  cannot view or edit player-private notes.
-- Session-driven LLM lore proposals should continue to work for `player_character` entries as
-  well, with proposed updates landing in the public character page content rather than in
-  player-private notes.
-- Owners of a `player_character` entry should be allowed to edit relationships on that entry.
-
-**Character name history:**
-- If an owning player or GM renames a `player_character` entry, the previous public name should
-  be preserved as an alias rather than overwritten without history.
-- Aliases should track the session/date range when that name or title was in use.
-- The initial assumption for a first rename is that the old name covered the first recorded
-  session through the most recent past session, unless an earlier rename already narrowed that
-  range.
-- This same mechanism should support status changes such as new titles, marriages, or other
-  in-world renamings.
-
-**History, search, and export:**
-- All wiki pages should have full edit history, including player-private notes, so accidental
-  deletions or unwanted edits can be recovered.
-- GM search should include player-private character notes.
-- Primary owners should be able to search their own player-private character notes.
-- GM/admin campaign exports should include all private notes and wiki-private content, including
-  player-private character notes.
-
-**Foundry note:**
-- Do not scope Foundry sync into the first implementation, but design ownership and
-  player-private notes so they can later attach cleanly to a Foundry-linked character sheet.
-
-**Implementation slices:**
-- `Done:` Ownership and private-note data model.
-  Includes explicit player-character owners, primary/secondary roles, player-private notes,
-  permission-aware lore responses, and member-to-wiki link storage.
-- `Done:` Player-character editing permissions.
-  Owners can edit their own player-character pages, primary owners can access private notes,
-  and secondary owners remain unable to view those notes.
-- `Done:` GM owner-management UI.
-  GMs can view, add, remove, and re-role primary/secondary owners on player-character pages.
-- `Done:` Campaign member to wiki linking UX.
-  The campaign-page character editor should explicitly support "create new page" versus
-  "link existing page" instead of relying only on automatic matching.
-- `Done:` Character assignment sync rules.
-  Define how member `character_name` and pronouns interact with an already-linked wiki page,
-  and when assignment updates should rename or only relink.
-- `Done:` Private-note history and restore UX.
-  Primary owners should be able to review and recover private-note history without exposing
-  GM-only fields.
-- `Done:` Private-note search behavior.
-  Verify and polish GM search across private notes, primary-owner self-search, and complete
-  invisibility for secondary owners.
-- `Done:` Relationship editing polish for owners.
-  Ensure the owner-facing relationship UI and error handling feel coherent outside a GM-only
-  workflow.
-- `Done:` Campaign-page character link discoverability.
-  Improve the campaign-member UI so linked wiki pages and missing links are both obvious.
-- `Done:` LLM proposal compatibility for player characters.
-  Verify that session-driven lore proposals continue to update public player-character pages
-  cleanly without crossing into private-note content.
-- `Done:` Export and import completeness.
-  Finish the end-to-end behavior for owner data, private notes, and member-to-page links in
-  campaign exports and imports.
-- `Done:` Alias and name-history implementation.
-  Build the non-destructive rename flow, alias storage, and effective date/session ranges.
-- `Done:` Character timeline and structured sidebar follow-on.
-  Add public structured sidebar fields and public timeline events to `player_character`
-  wiki entries, including editor support, article rendering, history, and export/import
-  persistence. Treat this as the first implementation slice rather than the final state of
-  the broader structured-character model.
-
 ### Wiki Enhancement: Auto-suggest linking to other pages
 
 **Priority:** `P2`
@@ -309,59 +191,26 @@ much more valuable during play and prep.
 
 ## Long-Term
 
-### Character Timeline and Structured Sidebar Fields
+### Character Timeline and Structured Sidebar Fields — Visibility and Relationships
 
 **Priority:** `P3`
 
+**Depends on:** Character Timeline and Structured Sidebar Fields (shipped — see ROADMAP-COMPLETED.md).
+
 **Why it matters:**
-Player-character pages will eventually need to represent more than a block of prose.
-Names, titles, allegiances, ranks, offices, marriages, affiliations, and similar
-character facts often change over time, and those changes are easier to browse,
-search, and sync when they are structured instead of buried in narrative text.
-This item is specifically about the campaign wiki representation of player characters,
-not a general-purpose character system for the rest of Quest Board.
+The initial structured sidebar and timeline implementation covers public data only.
+These follow-on slices add visibility control and richer relationship semantics.
 
-**Scope:**
-- Add a structured sidebar or infobox model for `player_character` entries.
-- Support fields such as current title, aliases, affiliations, rank, status, and
-  other campaign-relevant identity markers.
-- Let structured fields carry effective date or session ranges where appropriate.
-- Build on the alias/name-history work so character renames and title changes can
-  become part of a broader character timeline.
-- Allow timeline facts to reference the session, milestone, or manual edit that
-  introduced the change, so provenance is visible later.
-- Support both current-state fields and historical entries, so the sidebar can show
-  who a character is now without losing prior identities or offices.
-- Decide which structured fields are always public, which may be GM-only, and which
-  may eventually support player-private visibility for character-specific secrets.
-- Make structured fields compatible with LLM proposal/review workflows where useful,
-  especially for public facts surfaced in recorded sessions.
-- Keep structured fields and the prose article in sync conceptually without forcing
-  every fact to be duplicated in both places.
-- Consider lightweight relationship-aware fields such as allegiances, memberships,
-  mentors, titles granted by, or offices held under another lore entry.
-- Render the structured data clearly alongside the main wiki article content.
-- Keep the model flexible enough to map into future Foundry character-sheet sync.
-
-**Implementation status:**
-- `Done:` Public structured sidebar fields and public timeline events stored directly on
-  player-character wiki entries.
-- `Done:` Wiki editor support for adding and editing structured sidebar rows and timeline
-  events, including session and milestone provenance links.
-- `Done:` Article rendering, version history snapshots, and export/import persistence for
-  structured sidebar and timeline data.
-- `Later:` Visibility-aware structured fields beyond public wiki data, such as GM-only or
+**Remaining scope:**
+- Visibility-aware structured fields beyond public wiki data, such as GM-only or
   player-private infobox/timeline items.
-- `Later:` Richer relationship-aware sidebar semantics, current-vs-historical field
-  specialization, and deeper Foundry-oriented mapping.
+- Richer relationship-aware sidebar semantics: current-vs-historical field
+  specialization and lightweight relationship-aware fields (allegiances, memberships,
+  mentors, titles granted by, offices held under another lore entry).
+- Deeper Foundry-oriented mapping once Phase 1 of FoundryVTT integration is stable.
 
 **Notes:**
-- This is intentionally a follow-on item after the ownership/private-notes work in
-  Lore Pipeline Step 4c.
-- The likely UI direction is a sidebar/infobox treatment rather than mixing these
-  fields directly into the article body.
-- This should stay scoped to wiki/article presentation and lore structure unless a
-  later roadmap item explicitly expands it into other parts of the app.
+- Keep the model flexible enough to map into future Foundry character-sheet sync.
 - A good long-term shape is "timeline event plus current snapshot" rather than only
   a flat bag of fields, since many character facts change over the life of a campaign.
 
