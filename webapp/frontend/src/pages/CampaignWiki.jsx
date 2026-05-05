@@ -14,6 +14,7 @@ import {
   fetchCampaign,
   fetchMembers,
   fetchLoreEntries,
+  fetchMilestones,
   fetchLoreProposals,
   fetchLoreVersions,
   createLoreEntry,
@@ -28,6 +29,7 @@ import {
   deleteRelationship,
   approveRelationship,
 } from "../api/campaigns.js";
+import { fetchSessions } from "../api/sessions.js";
 
 // ── Constants ──────────────────────────────────────────────────────────────────
 
@@ -70,10 +72,99 @@ const TYPE_COLOURS = {
 };
 
 const BLANK_FORM = {
-  entry_type: "npc", title: "", pronouns: "", body: "", gm_notes: "", player_private_notes: "", linked_session_id: "",
+  entry_type: "npc",
+  title: "",
+  pronouns: "",
+  body: "",
+  gm_notes: "",
+  player_private_notes: "",
+  linked_session_id: "",
+  sidebar_fields: [],
+  timeline_events: [],
 };
 
 const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
+
+function makeClientId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return `tmp-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function blankSidebarField() {
+  return {
+    id: makeClientId(),
+    label: "",
+    value: "",
+    related_entry_id: "",
+    start_session_id: "",
+    end_session_id: "",
+  };
+}
+
+function blankTimelineEvent() {
+  return {
+    id: makeClientId(),
+    title: "",
+    details: "",
+    related_entry_id: "",
+    session_id: "",
+    milestone_id: "",
+    start_session_id: "",
+    end_session_id: "",
+  };
+}
+
+function normaliseSidebarField(field) {
+  return {
+    id: field.id || makeClientId(),
+    label: field.label ?? "",
+    value: field.value ?? "",
+    related_entry_id: field.related_entry_id ?? "",
+    start_session_id: field.start_session_id ?? "",
+    end_session_id: field.end_session_id ?? "",
+  };
+}
+
+function normaliseTimelineEvent(event) {
+  return {
+    id: event.id || makeClientId(),
+    title: event.title ?? "",
+    details: event.details ?? "",
+    related_entry_id: event.related_entry_id ?? "",
+    session_id: event.session_id ?? "",
+    milestone_id: event.milestone_id ?? "",
+    start_session_id: event.start_session_id ?? "",
+    end_session_id: event.end_session_id ?? "",
+  };
+}
+
+function buildSidebarFieldPayload(fields) {
+  return (fields ?? [])
+    .map((field) => ({
+      id: field.id || makeClientId(),
+      label: field.label.trim(),
+      value: field.value.trim(),
+      related_entry_id: field.related_entry_id || null,
+      start_session_id: field.start_session_id || null,
+      end_session_id: field.end_session_id || null,
+    }))
+    .filter((field) => field.label && field.value);
+}
+
+function buildTimelineEventPayload(events) {
+  return (events ?? [])
+    .map((event) => ({
+      id: event.id || makeClientId(),
+      title: event.title.trim(),
+      details: event.details.trim() || null,
+      related_entry_id: event.related_entry_id || null,
+      session_id: event.session_id || null,
+      milestone_id: event.milestone_id || null,
+      start_session_id: event.start_session_id || null,
+      end_session_id: event.end_session_id || null,
+    }))
+    .filter((event) => event.title);
+}
 
 // ── Sub-components ─────────────────────────────────────────────────────────────
 
@@ -85,7 +176,24 @@ function TypeBadge({ type }) {
   );
 }
 
-function EntryForm({ form, setForm, onSubmit, onCancel, error, submitting, submitLabel, showGmNotes, showPrivateNotes }) {
+function EntryForm({
+  form,
+  setForm,
+  onSubmit,
+  onCancel,
+  error,
+  submitting,
+  submitLabel,
+  showGmNotes,
+  showPrivateNotes,
+  entries,
+  sessions,
+  milestones,
+}) {
+  const playerCharacterOptions = (entries ?? [])
+    .filter((entry) => entry.entry_type !== "player_character" || entry.title !== form.title)
+    .sort((a, b) => a.title.localeCompare(b.title));
+
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <div className="flex gap-3">
@@ -163,6 +271,236 @@ function EntryForm({ form, setForm, onSubmit, onCancel, error, submitting, submi
             placeholder="Secrets, plans, and private character context…"
           />
         </div>
+      )}
+      {form.entry_type === "player_character" && (
+        <>
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Structured Sidebar</p>
+                <p className="text-xs text-gray-500">Current public facts for the character infobox.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, sidebar_fields: [...(f.sidebar_fields ?? []), blankSidebarField()] }))}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-200 dark:hover:bg-gray-800 transition"
+              >
+                + Field
+              </button>
+            </div>
+            {(form.sidebar_fields ?? []).length === 0 ? (
+              <p className="text-xs text-gray-500">No sidebar fields yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {(form.sidebar_fields ?? []).map((field) => (
+                  <div key={field.id} className="rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-3 space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        value={field.label}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          sidebar_fields: (f.sidebar_fields ?? []).map((item) => item.id === field.id ? { ...item, label: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                        placeholder="Label"
+                      />
+                      <input
+                        type="text"
+                        value={field.value}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          sidebar_fields: (f.sidebar_fields ?? []).map((item) => item.id === field.id ? { ...item, value: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                        placeholder="Value"
+                      />
+                    </div>
+                    <div className="grid gap-2 sm:grid-cols-3">
+                      <select
+                        value={field.related_entry_id}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          sidebar_fields: (f.sidebar_fields ?? []).map((item) => item.id === field.id ? { ...item, related_entry_id: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                      >
+                        <option value="">No linked page</option>
+                        {playerCharacterOptions.map((entry) => (
+                          <option key={entry.id} value={entry.id}>{entry.title}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={field.start_session_id}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          sidebar_fields: (f.sidebar_fields ?? []).map((item) => item.id === field.id ? { ...item, start_session_id: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                      >
+                        <option value="">Start session</option>
+                        {(sessions ?? []).map((session) => (
+                          <option key={session.id} value={session.id}>{session.title || "Untitled session"}</option>
+                        ))}
+                      </select>
+                      <div className="flex gap-2">
+                        <select
+                          value={field.end_session_id}
+                          onChange={(e) => setForm((f) => ({
+                            ...f,
+                            sidebar_fields: (f.sidebar_fields ?? []).map((item) => item.id === field.id ? { ...item, end_session_id: e.target.value } : item),
+                          }))}
+                          className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                        >
+                          <option value="">End session</option>
+                          {(sessions ?? []).map((session) => (
+                            <option key={session.id} value={session.id}>{session.title || "Untitled session"}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setForm((f) => ({
+                            ...f,
+                            sidebar_fields: (f.sidebar_fields ?? []).filter((item) => item.id !== field.id),
+                          }))}
+                          className="rounded border border-red-800 px-2 text-xs text-red-400 hover:bg-red-950 transition"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-medium">Character Timeline</p>
+                <p className="text-xs text-gray-500">Public milestones, status changes, and identity shifts.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, timeline_events: [...(f.timeline_events ?? []), blankTimelineEvent()] }))}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-200 dark:hover:bg-gray-800 transition"
+              >
+                + Event
+              </button>
+            </div>
+            {(form.timeline_events ?? []).length === 0 ? (
+              <p className="text-xs text-gray-500">No timeline events yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {(form.timeline_events ?? []).map((event) => (
+                  <div key={event.id} className="rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-3 space-y-2">
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      <input
+                        type="text"
+                        value={event.title}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, title: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                        placeholder="Event title"
+                      />
+                      <select
+                        value={event.related_entry_id}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, related_entry_id: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                      >
+                        <option value="">No linked page</option>
+                        {playerCharacterOptions.map((entry) => (
+                          <option key={entry.id} value={entry.id}>{entry.title}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <textarea
+                      rows={3}
+                      value={event.details}
+                      onChange={(e) => setForm((f) => ({
+                        ...f,
+                        timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, details: e.target.value } : item),
+                      }))}
+                      className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm resize-y"
+                      placeholder="What changed, and why does it matter?"
+                    />
+                    <div className="grid gap-2 sm:grid-cols-4">
+                      <select
+                        value={event.session_id}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, session_id: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                      >
+                        <option value="">Source session</option>
+                        {(sessions ?? []).map((session) => (
+                          <option key={session.id} value={session.id}>{session.title || "Untitled session"}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={event.milestone_id}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, milestone_id: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                      >
+                        <option value="">Source milestone</option>
+                        {(milestones ?? []).map((milestone) => (
+                          <option key={milestone.id} value={milestone.id}>{milestone.title}</option>
+                        ))}
+                      </select>
+                      <select
+                        value={event.start_session_id}
+                        onChange={(e) => setForm((f) => ({
+                          ...f,
+                          timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, start_session_id: e.target.value } : item),
+                        }))}
+                        className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                      >
+                        <option value="">Effective from</option>
+                        {(sessions ?? []).map((session) => (
+                          <option key={session.id} value={session.id}>{session.title || "Untitled session"}</option>
+                        ))}
+                      </select>
+                      <div className="flex gap-2">
+                        <select
+                          value={event.end_session_id}
+                          onChange={(e) => setForm((f) => ({
+                            ...f,
+                            timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, end_session_id: e.target.value } : item),
+                          }))}
+                          className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                        >
+                          <option value="">Until</option>
+                          {(sessions ?? []).map((session) => (
+                            <option key={session.id} value={session.id}>{session.title || "Untitled session"}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => setForm((f) => ({
+                            ...f,
+                            timeline_events: (f.timeline_events ?? []).filter((item) => item.id !== event.id),
+                          }))}
+                          className="rounded border border-red-800 px-2 text-xs text-red-400 hover:bg-red-950 transition"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
       )}
       {error && <p className="text-xs text-red-400">{error}</p>}
       <div className="flex gap-2 justify-end">
@@ -267,6 +605,8 @@ export default function CampaignWiki() {
 
   const [campaign, setCampaign] = useState(null);
   const [entries, setEntries] = useState([]);
+  const [sessions, setSessions] = useState([]);
+  const [milestones, setMilestones] = useState([]);
   const [proposals, setProposals] = useState([]);
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -314,12 +654,16 @@ export default function CampaignWiki() {
       fetchLoreEntries(campaignId),
       fetchMembers(campaignId),
       fetchRelationships(campaignId),
+      fetchSessions(campaignId),
+      fetchMilestones(campaignId),
     ])
-      .then(([c, e, m, r]) => {
+      .then(([c, e, m, r, s, ms]) => {
         setCampaign(c);
         setEntries(e);
         setMembers(m);
         setRelationships(r);
+        setSessions(s);
+        setMilestones(ms);
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -359,6 +703,13 @@ export default function CampaignWiki() {
       (!searchLower ||
         e.title.toLowerCase().includes(searchLower) ||
         (e.body ?? "").toLowerCase().includes(searchLower) ||
+        (e.aliases ?? []).some((alias) => (alias.alias ?? "").toLowerCase().includes(searchLower)) ||
+        (e.sidebar_fields ?? []).some((field) =>
+          `${field.label ?? ""} ${field.value ?? ""}`.toLowerCase().includes(searchLower)
+        ) ||
+        (e.timeline_events ?? []).some((event) =>
+          `${event.title ?? ""} ${event.details ?? ""}`.toLowerCase().includes(searchLower)
+        ) ||
         (e.player_private_notes ?? "").toLowerCase().includes(searchLower))
   );
 
@@ -469,6 +820,8 @@ export default function CampaignWiki() {
         body: createForm.body.trim(),
         gm_notes: createForm.gm_notes.trim() || null,
         player_private_notes: createForm.player_private_notes.trim() || null,
+        sidebar_fields: createForm.entry_type === "player_character" ? buildSidebarFieldPayload(createForm.sidebar_fields) : [],
+        timeline_events: createForm.entry_type === "player_character" ? buildTimelineEventPayload(createForm.timeline_events) : [],
         linked_session_id: createForm.linked_session_id || null,
       };
       const created = await createLoreEntry(campaignId, payload);
@@ -492,6 +845,8 @@ export default function CampaignWiki() {
       gm_notes: entry.gm_notes ?? "",
       player_private_notes: entry.player_private_notes ?? "",
       linked_session_id: entry.linked_session_id ?? "",
+      sidebar_fields: (entry.sidebar_fields ?? []).map(normaliseSidebarField),
+      timeline_events: (entry.timeline_events ?? []).map(normaliseTimelineEvent),
     });
     setEditError(null);
   }
@@ -509,6 +864,8 @@ export default function CampaignWiki() {
         body: editForm.body.trim(),
         gm_notes: editForm.gm_notes.trim() || null,
         player_private_notes: editForm.player_private_notes.trim() || null,
+        sidebar_fields: editForm.entry_type === "player_character" ? buildSidebarFieldPayload(editForm.sidebar_fields) : [],
+        timeline_events: editForm.entry_type === "player_character" ? buildTimelineEventPayload(editForm.timeline_events) : [],
         linked_session_id: editForm.linked_session_id || null,
       };
       const updated = await updateLoreEntry(campaignId, editingId, payload);
@@ -782,6 +1139,9 @@ export default function CampaignWiki() {
                 submitLabel="Create"
                 showGmNotes={isGm}
                 showPrivateNotes={isGm}
+                entries={entries}
+                sessions={sessions}
+                milestones={milestones}
               />
             </div>
           )}
@@ -812,6 +1172,9 @@ export default function CampaignWiki() {
                         submitLabel="Save"
                         showGmNotes={false}
                         showPrivateNotes={false}
+                        entries={entries}
+                        sessions={sessions}
+                        milestones={milestones}
                       />
                     ) : (
                       <>
@@ -890,6 +1253,9 @@ export default function CampaignWiki() {
                       submitLabel="Save"
                       showGmNotes={isGm}
                       showPrivateNotes={entry.can_view_private_notes}
+                      entries={entries}
+                      sessions={sessions}
+                      milestones={milestones}
                     />
                   </div>
                 ) : (
@@ -939,6 +1305,9 @@ export default function CampaignWiki() {
                           submitLabel="Save"
                           showGmNotes={isGm}
                           showPrivateNotes={entry.can_view_private_notes}
+                          entries={entries}
+                          sessions={sessions}
+                          milestones={milestones}
                         />
                       </div>
                     ) : (
@@ -980,8 +1349,41 @@ export default function CampaignWiki() {
                               <p className="text-sm text-gray-500 dark:text-gray-400 italic">{entry.summary}</p>
                             )}
 
+                            {entry.aliases?.length > 0 && (
+                              <p className="text-xs text-gray-500 dark:text-gray-400">
+                                Also known as: {entry.aliases.map((alias) => alias.alias).join(", ")}
+                              </p>
+                            )}
+
+                            {entry.entry_type === "player_character" && entry.sidebar_fields?.length > 0 && (
+                              <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white/70 dark:bg-gray-950/40 px-4 py-3">
+                                <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-2">Sidebar</p>
+                                <div className="space-y-1">
+                                  {entry.sidebar_fields.map((field) => (
+                                    <p key={field.id} className="text-sm text-gray-700 dark:text-gray-300">
+                                      <span className="font-medium">{field.label}:</span> {field.value}
+                                    </p>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
                             {/* Public body */}
                             <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
+
+                            {entry.entry_type === "player_character" && entry.timeline_events?.length > 0 && (
+                              <div className="space-y-2">
+                                <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Timeline</p>
+                                {entry.timeline_events.map((event) => (
+                                  <div key={event.id} className="rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2">
+                                    <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{event.title}</p>
+                                    {event.details && (
+                                      <p className="mt-1 text-sm text-gray-600 dark:text-gray-400 whitespace-pre-wrap">{event.details}</p>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
 
                             {/* Relationships */}
                             {(entryRels.length > 0 || (entry.can_edit_relationships && addingRelForId === entry.id)) && (

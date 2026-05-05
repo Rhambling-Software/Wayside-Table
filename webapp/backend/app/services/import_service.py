@@ -26,17 +26,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_storyline import CampaignStoryline
-from app.models.lore_entry import LoreEntry, LoreRelationship, LoreSessionAppearance, LoreType
+from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwnerRole, LoreRelationship, LoreSessionAppearance, LoreType
 from app.models.milestone import Milestone
 from app.models.npc import NPC, NPCAppearance
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
 from app.models.session_note import NoteVisibility, SessionNote
+from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.services.image_service import ImageError, restore_exported_image
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6"}
 
 
 class ImportError(Exception):
@@ -232,12 +233,13 @@ async def import_campaign(
             ))
 
     # ── Milestones ────────────────────────────────────────────────────────────
+    milestone_by_key: dict[str, Milestone] = {}
     for m in milestones_data:
         key = str(_require(m, "key", "milestone"))
         title = _require(m, "title", f"milestone[{key}]")
         session_key_ref = m.get("session_key")
         linked_session = session_by_key.get(str(session_key_ref)) if session_key_ref is not None else None
-        db.add(Milestone(
+        milestone = Milestone(
             id=uuid.uuid4(),
             campaign_id=campaign.id,
             title=str(title),
@@ -246,10 +248,13 @@ async def import_campaign(
             milestone_date=_parse_dt(m.get("milestone_date")),
             session_id=linked_session.id if linked_session else None,
             created_by=importing_user.id,
-        ))
+        )
+        db.add(milestone)
+        milestone_by_key[key] = milestone
 
     # ── Lore entries ──────────────────────────────────────────────────────────
     lore_by_key: dict[str, LoreEntry] = {}
+    imported_lore_owner_refs: list[tuple[str, str, str]] = []
     for e in lore_data:
         key = str(_require(e, "key", "lore_entry"))
         title = _require(e, "title", f"lore_entry[{key}]")
@@ -267,6 +272,8 @@ async def import_campaign(
             body=str(e.get("body") or ""),
             gm_notes=e.get("gm_notes"),
             player_private_notes=e.get("player_private_notes"),
+            sidebar_fields=[],
+            timeline_events=[],
             summary=e.get("summary"),
             image_url=e.get("image_url"),
             proposed_by_bot=False,
@@ -299,9 +306,65 @@ async def import_campaign(
                     lore_entry_id=entry.id,
                     session_id=linked_session.id,
                 ))
-        # Imported campaigns create unlinked stubs, so actual user ownership cannot be
-        # restored yet. Retaining the owner payload in the export still gives us a stable
-        # forward-compatible shape for future import improvements.
+        for alias in e.get("aliases", []):
+            alias_text = alias.get("alias")
+            if not alias_text:
+                continue
+            start_session = session_by_key.get(str(alias.get("start_session_key"))) if alias.get("start_session_key") is not None else None
+            end_session = session_by_key.get(str(alias.get("end_session_key"))) if alias.get("end_session_key") is not None else None
+            db.add(
+                LoreEntryAlias(
+                    lore_entry_id=entry.id,
+                    alias=str(alias_text),
+                    start_session_id=start_session.id if start_session else None,
+                    end_session_id=end_session.id if end_session else None,
+                )
+            )
+        for field in e.get("sidebar_fields", []):
+            label = field.get("label")
+            value = field.get("value")
+            if not label or not value:
+                continue
+            related_entry = lore_by_key.get(str(field.get("related_entry_key", "")))
+            start_session = session_by_key.get(str(field.get("start_session_key"))) if field.get("start_session_key") is not None else None
+            end_session = session_by_key.get(str(field.get("end_session_key"))) if field.get("end_session_key") is not None else None
+            entry.sidebar_fields.append(
+                {
+                    "id": field.get("id") or str(uuid.uuid4()),
+                    "label": str(label).strip(),
+                    "value": str(value).strip(),
+                    "related_entry_id": str(related_entry.id) if related_entry else None,
+                    "start_session_id": str(start_session.id) if start_session else None,
+                    "end_session_id": str(end_session.id) if end_session else None,
+                }
+            )
+        for event in e.get("timeline_events", []):
+            title_text = event.get("title")
+            if not title_text:
+                continue
+            related_entry = lore_by_key.get(str(event.get("related_entry_key", "")))
+            linked_session = session_by_key.get(str(event.get("session_key"))) if event.get("session_key") is not None else None
+            linked_milestone = milestone_by_key.get(str(event.get("milestone_key"))) if event.get("milestone_key") is not None else None
+            start_session = session_by_key.get(str(event.get("start_session_key"))) if event.get("start_session_key") is not None else None
+            end_session = session_by_key.get(str(event.get("end_session_key"))) if event.get("end_session_key") is not None else None
+            entry.timeline_events.append(
+                {
+                    "id": event.get("id") or str(uuid.uuid4()),
+                    "title": str(title_text).strip(),
+                    "details": str(event.get("details")).strip() if event.get("details") else None,
+                    "related_entry_id": str(related_entry.id) if related_entry else None,
+                    "session_id": str(linked_session.id) if linked_session else None,
+                    "milestone_id": str(linked_milestone.id) if linked_milestone else None,
+                    "start_session_id": str(start_session.id) if start_session else None,
+                    "end_session_id": str(end_session.id) if end_session else None,
+                }
+            )
+        for owner in e.get("owners", []):
+            member_key = owner.get("member_key")
+            owner_role = owner.get("owner_role")
+            if member_key is None or owner_role is None:
+                continue
+            imported_lore_owner_refs.append((key, str(member_key), str(owner_role)))
 
     for member_key, lore_key_ref in stub_character_lore_key.items():
         stub = stub_by_key.get(member_key)
@@ -309,6 +372,23 @@ async def import_campaign(
         if stub and entry:
             stub.character_name = stub.character_name or entry.title
             stub.character_lore_entry_id = entry.id
+
+    for lore_key_ref, member_key, owner_role_str in imported_lore_owner_refs:
+        entry = lore_by_key.get(lore_key_ref)
+        stub = stub_by_key.get(member_key)
+        if not entry or not stub:
+            continue
+        try:
+            owner_role = LoreEntryOwnerRole(owner_role_str)
+        except ValueError:
+            continue
+        db.add(
+            UnlinkedLoreEntryOwner(
+                lore_entry_id=entry.id,
+                unlinked_member_id=stub.id,
+                owner_role=owner_role,
+            )
+        )
 
     # ── Lore relationships ────────────────────────────────────────────────────
     for r in relationships_data:

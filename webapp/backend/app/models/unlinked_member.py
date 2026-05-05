@@ -53,3 +53,6 @@ class UnlinkedMember(Base):
     )
 
     campaign: Mapped["Campaign"] = relationship(back_populates="unlinked_members")  # noqa: F821
+    lore_entry_owners: Mapped[list["UnlinkedLoreEntryOwner"]] = relationship(  # noqa: F821
+        back_populates="unlinked_member", cascade="all, delete-orphan"
+    )

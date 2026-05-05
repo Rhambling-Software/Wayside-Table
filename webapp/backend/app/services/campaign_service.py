@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.schemas.campaign import (
+    AssignUnlinkedMemberRequest,
     CampaignCreate,
     CampaignSummary,
     CampaignUpdate,
@@ -257,6 +258,99 @@ async def list_members(
         )
         for row in result.all()
     ]
+
+
+async def list_unlinked_members(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+):
+    """Return imported member stubs for a campaign, with preserved lore ownership links."""
+    from sqlalchemy.orm import selectinload
+    from app.models.unlinked_member import UnlinkedMember
+    from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
+
+    result = await db.execute(
+        select(UnlinkedMember)
+        .options(
+            selectinload(UnlinkedMember.lore_entry_owners).selectinload(UnlinkedLoreEntryOwner.lore_entry)
+        )
+        .where(UnlinkedMember.campaign_id == campaign_id)
+        .order_by(UnlinkedMember.created_at, UnlinkedMember.display_name)
+    )
+    return list(result.scalars().all())
+
+
+async def assign_unlinked_member(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    unlinked_member_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> CampaignMember:
+    """Assign an imported member stub to a real user account."""
+    from sqlalchemy.orm import selectinload
+    from app.models.lore_entry import LoreEntryOwner
+    from app.models.unlinked_member import UnlinkedMember
+    from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
+
+    existing = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == user_id,
+        )
+    )
+    if existing is not None:
+        raise ValueError("That user is already a member of this campaign")
+
+    stub = await db.scalar(
+        select(UnlinkedMember)
+        .options(
+            selectinload(UnlinkedMember.lore_entry_owners).selectinload(UnlinkedLoreEntryOwner.lore_entry)
+        )
+        .where(
+            UnlinkedMember.id == unlinked_member_id,
+            UnlinkedMember.campaign_id == campaign_id,
+        )
+    )
+    if stub is None:
+        raise ValueError("Imported member stub not found")
+
+    member = CampaignMember(
+        campaign_id=campaign_id,
+        user_id=user_id,
+        role=stub.role,
+        character_name=stub.character_name,
+        character_pronouns=stub.character_pronouns,
+        character_lore_entry_id=stub.character_lore_entry_id,
+        character_sheet_url=stub.character_sheet_url,
+        character_sheet_notes=stub.character_sheet_notes,
+        joined_at=stub.original_joined_at or datetime.now(timezone.utc),
+    )
+    db.add(member)
+    await db.flush()
+
+    for assignment in stub.lore_entry_owners:
+        existing_owner = await db.scalar(
+            select(LoreEntryOwner).where(
+                LoreEntryOwner.lore_entry_id == assignment.lore_entry_id,
+                LoreEntryOwner.user_id == user_id,
+            )
+        )
+        if existing_owner is None:
+            db.add(
+                LoreEntryOwner(
+                    lore_entry_id=assignment.lore_entry_id,
+                    user_id=user_id,
+                    owner_role=assignment.owner_role,
+                )
+            )
+        elif existing_owner.owner_role != assignment.owner_role:
+            if assignment.owner_role.value == "primary":
+                existing_owner.owner_role = assignment.owner_role
+
+    await db.delete(stub)
+    await db.commit()
+    await db.refresh(member)
+    return member
 
 
 async def _ensure_character_lore_link(

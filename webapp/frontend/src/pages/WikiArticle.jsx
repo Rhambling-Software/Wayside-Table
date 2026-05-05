@@ -16,6 +16,7 @@ import NavBar from "../components/NavBar.jsx";
 import {
   fetchCampaign,
   fetchMembers,
+  fetchMilestones,
   fetchLoreEntry,
   fetchLoreEntries,
   fetchLoreOwners,
@@ -29,6 +30,7 @@ import {
   importLoreImageFromUrl,
   deleteLoreImage,
 } from "../api/campaigns.js";
+import { fetchSessions } from "../api/sessions.js";
 
 // ── Constants (mirrored from CampaignWiki) ─────────────────────────────────────
 
@@ -130,7 +132,32 @@ function InfoRow({ label, children }) {
   );
 }
 
-function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageSave, onImageDelete }) {
+function renderStructuredFactValue(field, relatedEntriesById, campaignId, sessionById) {
+  const linkedEntry = field.related_entry_id ? relatedEntriesById[field.related_entry_id] : null;
+  const startSession = field.start_session_id ? sessionById[field.start_session_id] : null;
+  const endSession = field.end_session_id ? sessionById[field.end_session_id] : null;
+  return (
+    <div className="space-y-1">
+      <div>
+        {linkedEntry ? (
+          <Link to={`/campaigns/${campaignId}/wiki/${linkedEntry.id}`} className="text-indigo-400 hover:underline">
+            {field.value}
+          </Link>
+        ) : (
+          <span>{field.value}</span>
+        )}
+      </div>
+      {(startSession || endSession) && (
+        <p className="text-xs text-gray-500 dark:text-gray-400">
+          {startSession ? `From ${startSession.title || "Untitled session"}` : "From earlier sessions"}
+          {endSession ? ` through ${endSession.title || "Untitled session"}` : ""}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Infobox({ entry, relationships, sessions, allSessions, milestones, allEntries, campaignId, isGm, onImageSave, onImageDelete }) {
   const [editingImage, setEditingImage] = useState(false);
   const [imageTab, setImageTab] = useState("upload"); // "upload" | "url"
   const [urlInput, setUrlInput] = useState("");
@@ -141,6 +168,9 @@ function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageSave
 
   const outgoing = relationships.filter((r) => r.from_entry_id === entry.id);
   const incoming = relationships.filter((r) => r.to_entry_id === entry.id);
+  const relatedEntriesById = Object.fromEntries((allEntries ?? []).map((item) => [item.id, item]));
+  const sessionById = Object.fromEntries((allSessions ?? []).map((item) => [item.id, item]));
+  const milestoneById = Object.fromEntries((milestones ?? []).map((item) => [item.id, item]));
 
   function openEditor() {
     setImageTab("upload");
@@ -316,6 +346,16 @@ function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageSave
         <table className="w-full border-collapse">
           <tbody>
             {entry.pronouns && <InfoRow label="Pronouns">{entry.pronouns}</InfoRow>}
+            {entry.aliases?.length > 0 && (
+              <InfoRow label="Also known as">
+                {entry.aliases.map((alias) => alias.alias).join(", ")}
+              </InfoRow>
+            )}
+            {(entry.sidebar_fields ?? []).map((field) => (
+              <InfoRow key={field.id} label={field.label}>
+                {renderStructuredFactValue(field, relatedEntriesById, campaignId, sessionById)}
+              </InfoRow>
+            ))}
 
             {/* Outgoing relationships */}
             {outgoing.map((r) => {
@@ -362,6 +402,37 @@ function Infobox({ entry, relationships, sessions, campaignId, isGm, onImageSave
                       </Link>
                     </li>
                   ))}
+                </ul>
+              </InfoRow>
+            )}
+            {entry.timeline_events?.length > 0 && (
+              <InfoRow label="Timeline">
+                <ul className="space-y-2">
+                  {entry.timeline_events.map((event) => {
+                    const linkedEntry = event.related_entry_id ? relatedEntriesById[event.related_entry_id] : null;
+                    const sourceSession = event.session_id ? sessionById[event.session_id] : null;
+                    const sourceMilestone = event.milestone_id ? milestoneById[event.milestone_id] : null;
+                    return (
+                      <li key={event.id} className="border-b border-gray-200 dark:border-gray-700 pb-2 last:border-0 last:pb-0">
+                        <p className="font-medium text-sm">{event.title}</p>
+                        {event.details && (
+                          <p className="mt-1 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap">{event.details}</p>
+                        )}
+                        {linkedEntry && (
+                          <Link to={`/campaigns/${campaignId}/wiki/${linkedEntry.id}`} className="mt-1 inline-block text-xs text-indigo-400 hover:underline">
+                            {linkedEntry.title}
+                          </Link>
+                        )}
+                        {(sourceSession || sourceMilestone) && (
+                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                            {sourceSession ? `Session: ${sourceSession.title || "Untitled session"}` : ""}
+                            {sourceSession && sourceMilestone ? " • " : ""}
+                            {sourceMilestone ? `Milestone: ${sourceMilestone.title}` : ""}
+                          </p>
+                        )}
+                      </li>
+                    );
+                  })}
                 </ul>
               </InfoRow>
             )}
@@ -765,6 +836,8 @@ export default function WikiArticle() {
   const [campaign, setCampaign] = useState(null);
   const [article, setArticle] = useState(null); // { entry, relationships, sessions }
   const [allEntries, setAllEntries] = useState([]);
+  const [allSessions, setAllSessions] = useState([]);
+  const [milestones, setMilestones] = useState([]);
   const [members, setMembers] = useState([]);
   const [owners, setOwners] = useState([]);
   const [ownersSaving, setOwnersSaving] = useState(false);
@@ -806,12 +879,16 @@ export default function WikiArticle() {
       fetchLoreEntry(campaignId, entryId),
       fetchLoreEntries(campaignId),
       fetchMembers(campaignId),
+      fetchSessions(campaignId),
+      fetchMilestones(campaignId),
     ])
-      .then(([c, art, entries, m]) => {
+      .then(([c, art, entries, m, s, ms]) => {
         setCampaign(c);
         setArticle(art);
         setAllEntries(entries);
         setMembers(m);
+        setAllSessions(s);
+        setMilestones(ms);
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
@@ -916,6 +993,8 @@ export default function WikiArticle() {
         title: version.title,
         pronouns: version.pronouns,
         body: version.body,
+        sidebar_fields: version.sidebar_fields ?? [],
+        timeline_events: version.timeline_events ?? [],
       };
       if (article?.entry?.can_view_private_notes) {
         payload.player_private_notes = version.player_private_notes ?? null;
@@ -1111,6 +1190,11 @@ export default function WikiArticle() {
                   )}
                 </div>
                 <h1 className="text-2xl font-bold">{entry.title}</h1>
+                {entry.aliases?.length > 0 && (
+                  <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                    Also known as {entry.aliases.map((alias) => alias.alias).join(", ")}
+                  </p>
+                )}
               </div>
 
               {/* Summary */}
@@ -1126,6 +1210,43 @@ export default function WikiArticle() {
                 entryByTitle={entryLookup}
                 campaignId={campaignId}
               />
+
+              {entry.timeline_events?.length > 0 && (
+                <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+                  <div>
+                    <p className="text-sm font-medium">Character Timeline</p>
+                    <p className="text-xs text-gray-500">Structured history captured on this wiki page.</p>
+                  </div>
+                  <div className="space-y-3">
+                    {entry.timeline_events.map((event) => {
+                      const linkedEntry = event.related_entry_id ? allEntries.find((candidate) => candidate.id === event.related_entry_id) : null;
+                      const sourceSession = event.session_id ? allSessions.find((session) => session.id === event.session_id) : null;
+                      const sourceMilestone = event.milestone_id ? milestones.find((milestone) => milestone.id === event.milestone_id) : null;
+                      return (
+                        <div key={event.id} className="border-l-2 border-indigo-500/40 pl-4">
+                          <p className="font-medium">{event.title}</p>
+                          {event.details && (
+                            <p className="mt-1 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{event.details}</p>
+                          )}
+                          <div className="mt-1 flex flex-wrap gap-3 text-xs text-gray-500 dark:text-gray-400">
+                            {linkedEntry && (
+                              <Link to={`/campaigns/${campaignId}/wiki/${linkedEntry.id}`} className="text-indigo-400 hover:underline">
+                                {linkedEntry.title}
+                              </Link>
+                            )}
+                            {sourceSession && (
+                              <span>Session: {sourceSession.title || "Untitled session"}</span>
+                            )}
+                            {sourceMilestone && (
+                              <span>Milestone: {sourceMilestone.title}</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* GM notes */}
               {isGm && <GmNotesBox notes={entry.gm_notes} />}
@@ -1200,6 +1321,9 @@ export default function WikiArticle() {
               entry={entry}
               relationships={relationships}
               sessions={sessions}
+              allSessions={allSessions}
+              milestones={milestones}
+              allEntries={allEntries}
               campaignId={campaignId}
               isGm={isGm}
               onImageSave={handleImageSave}

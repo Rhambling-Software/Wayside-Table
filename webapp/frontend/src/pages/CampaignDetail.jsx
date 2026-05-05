@@ -12,6 +12,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
   addMember,
+  assignUnlinkedMember,
   searchNonMembers,
   approveLoreEntry,
   archiveCampaign,
@@ -28,6 +29,7 @@ import {
   fetchLoreVersions,
   fetchMembers,
   fetchMilestones,
+  fetchUnlinkedMembers,
   leaveCampaign,
   regenerateInviteCode,
   removeMember,
@@ -195,10 +197,16 @@ export default function CampaignDetail() {
   // ── Core data ──────────────────────────────────────────────────────────────
   const [campaign, setCampaign]   = useState(null);
   const [members, setMembers]     = useState([]);
+  const [unlinkedMembers, setUnlinkedMembers] = useState([]);
   const [showAddMember, setShowAddMember] = useState(false);
   const [addMemberQuery, setAddMemberQuery] = useState("");
   const [addMemberResults, setAddMemberResults] = useState([]);
   const [addMemberLoading, setAddMemberLoading] = useState(false);
+  const [assigningStubId, setAssigningStubId] = useState(null);
+  const [stubAssignQuery, setStubAssignQuery] = useState("");
+  const [stubAssignResults, setStubAssignResults] = useState([]);
+  const [stubAssignLoading, setStubAssignLoading] = useState(false);
+  const [stubAssignSaving, setStubAssignSaving] = useState(false);
   const [sessions, setSessions]   = useState([]);
   const [milestones, setMilestones] = useState([]);
   const [notes, setNotes]         = useState([]);
@@ -328,6 +336,14 @@ export default function CampaignDetail() {
   useEffect(() => {
     if (!isGm) return;
     fetchLoreProposals(id).then(setLoreProposals).catch(() => {});
+  }, [id, isGm]);
+
+  useEffect(() => {
+    if (!isGm) {
+      setUnlinkedMembers([]);
+      return;
+    }
+    fetchUnlinkedMembers(id).then(setUnlinkedMembers).catch(() => {});
   }, [id, isGm]);
 
   // ── Campaign handlers ──────────────────────────────────────────────────────
@@ -543,6 +559,49 @@ export default function CampaignDetail() {
       setAddMemberResults([]);
     } catch (e) {
       setActionError(e.message);
+    }
+  };
+
+  const handleStubAssignSearch = async (q) => {
+    setStubAssignQuery(q);
+    if (!q.trim()) { setStubAssignResults([]); return; }
+    setStubAssignLoading(true);
+    try {
+      const results = await searchNonMembers(id, q);
+      setStubAssignResults(results);
+    } catch {
+      setStubAssignResults([]);
+    } finally {
+      setStubAssignLoading(false);
+    }
+  };
+
+  const startAssignStub = (stubId) => {
+    setAssigningStubId(stubId);
+    setStubAssignQuery("");
+    setStubAssignResults([]);
+    setActionError(null);
+  };
+
+  const cancelAssignStub = () => {
+    setAssigningStubId(null);
+    setStubAssignQuery("");
+    setStubAssignResults([]);
+  };
+
+  const handleAssignStub = async (stubId, userId) => {
+    setStubAssignSaving(true);
+    try {
+      const newMember = await assignUnlinkedMember(id, stubId, userId);
+      setMembers((prev) => [...prev, newMember]);
+      setUnlinkedMembers((prev) => prev.filter((stub) => stub.id !== stubId));
+      setAssigningStubId(null);
+      setStubAssignQuery("");
+      setStubAssignResults([]);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setStubAssignSaving(false);
     }
   };
 
@@ -1340,6 +1399,118 @@ export default function CampaignDetail() {
                         );
                       })}
                     </ul>
+
+                    {isGm && unlinkedMembers.length > 0 && (
+                      <div className="mt-3 rounded-lg border border-amber-800/70 bg-amber-950/20 p-3">
+                        <div className="flex items-center justify-between gap-3 mb-2">
+                          <div>
+                            <p className="text-xs font-medium text-amber-300 uppercase tracking-wide">
+                              Imported Member Stubs ({unlinkedMembers.length})
+                            </p>
+                            <p className="text-xs text-amber-200/80 mt-1">
+                              These came from an imported campaign and still need account assignment.
+                            </p>
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          {unlinkedMembers.map((stub) => (
+                            <div key={stub.id} className="rounded border border-amber-900/60 bg-black/10 px-3 py-2">
+                              <div className="flex items-center justify-between gap-3">
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <span className="text-sm font-medium">{stub.display_name}</span>
+                                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                      stub.role === "gm" ? "bg-amber-900/60 text-amber-300" : "bg-gray-900 text-gray-300"
+                                    }`}>
+                                      {stub.role === "gm" ? "GM" : "Player"}
+                                    </span>
+                                  </div>
+                                  {stub.character_name && (
+                                    <div className="mt-1 flex items-center gap-1.5 flex-wrap text-xs">
+                                      <span className="text-gray-400">as</span>
+                                      {stub.character_lore_entry_id ? (
+                                        <Link
+                                          to={`/campaigns/${id}/wiki/${stub.character_lore_entry_id}`}
+                                          className="text-indigo-400 hover:text-indigo-300 transition"
+                                        >
+                                          {stub.character_name}
+                                        </Link>
+                                      ) : (
+                                        <span className="text-indigo-400">{stub.character_name}</span>
+                                      )}
+                                      {stub.character_pronouns && <span className="text-gray-500">({stub.character_pronouns})</span>}
+                                    </div>
+                                  )}
+                                  {stub.owner_assignments?.length > 0 && (
+                                    <div className="mt-2 flex flex-wrap gap-1.5">
+                                      {stub.owner_assignments.map((assignment) => (
+                                        <span
+                                          key={`${stub.id}-${assignment.lore_entry_id}-${assignment.owner_role}`}
+                                          className="rounded-full border border-violet-800 bg-violet-950/40 px-2 py-0.5 text-[10px] text-violet-200"
+                                        >
+                                          {assignment.owner_role} owner of {assignment.lore_entry_title}
+                                        </span>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+                                <div className="shrink-0">
+                                  {assigningStubId === stub.id ? (
+                                    <div className="w-56 space-y-2">
+                                      <input
+                                        autoFocus
+                                        type="text"
+                                        placeholder="Search users to assign..."
+                                        value={stubAssignQuery}
+                                        onChange={(e) => handleStubAssignSearch(e.target.value)}
+                                        className="w-full rounded border border-amber-800 bg-black/20 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                      />
+                                      {stubAssignLoading && (
+                                        <p className="text-xs text-amber-200/80">Searching…</p>
+                                      )}
+                                      {!stubAssignLoading && stubAssignResults.length > 0 && (
+                                        <ul className="rounded border border-amber-900/60 divide-y divide-amber-950/60">
+                                          {stubAssignResults.map((result) => (
+                                            <li key={result.user_id}>
+                                              <button
+                                                onClick={() => handleAssignStub(stub.id, result.user_id)}
+                                                disabled={stubAssignSaving}
+                                                className="w-full px-2 py-1.5 text-left text-xs hover:bg-amber-950/30 disabled:opacity-50 transition"
+                                              >
+                                                {result.display_name}
+                                              </button>
+                                            </li>
+                                          ))}
+                                        </ul>
+                                      )}
+                                      {!stubAssignLoading && stubAssignQuery.trim() && stubAssignResults.length === 0 && (
+                                        <p className="text-xs text-amber-200/80">No available users found.</p>
+                                      )}
+                                      <div className="flex gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={cancelAssignStub}
+                                          className="text-xs text-gray-400 hover:text-white transition"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      onClick={() => startAssignStub(stub.id)}
+                                      className="text-xs text-amber-300 hover:text-amber-200 transition"
+                                    >
+                                      Assign to account
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
               ) : (

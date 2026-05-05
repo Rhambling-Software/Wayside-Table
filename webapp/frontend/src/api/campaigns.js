@@ -78,6 +78,12 @@ export const regenerateInviteCode = (id) =>
   request(`${BASE}/${id}/invite/regenerate`, { method: "POST" });
 
 export const fetchMembers = (id) => request(`${BASE}/${id}/members`);
+export const fetchUnlinkedMembers = (id) => request(`${BASE}/${id}/unlinked-members`);
+export const assignUnlinkedMember = (campaignId, unlinkedMemberId, userId) =>
+  request(`${BASE}/${campaignId}/unlinked-members/${unlinkedMemberId}/assign`, {
+    method: "POST",
+    body: JSON.stringify({ user_id: userId }),
+  });
 
 export const searchNonMembers = (campaignId, q) =>
   request(`${BASE}/${campaignId}/members/search?q=${encodeURIComponent(q)}`);

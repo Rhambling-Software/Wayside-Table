@@ -3,11 +3,11 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import Text, cast, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
-from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreSessionAppearance, LoreType
+from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwner, LoreEntryOwnerRole, LoreSessionAppearance, LoreType
 from app.models.session import Session
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
@@ -119,6 +119,7 @@ async def list_lore_entries(
         .options(
             selectinload(LoreEntry.session_appearances),
             selectinload(LoreEntry.owners),
+            selectinload(LoreEntry.aliases),
         )
         .where(
             LoreEntry.campaign_id == campaign_id,
@@ -127,7 +128,12 @@ async def list_lore_entries(
     )
     if search:
         term = f"%{search}%"
-        search_filters = [LoreEntry.title.ilike(term), LoreEntry.body.ilike(term)]
+        search_filters = [
+            LoreEntry.title.ilike(term),
+            LoreEntry.body.ilike(term),
+            cast(LoreEntry.sidebar_fields, Text).ilike(term),
+            cast(LoreEntry.timeline_events, Text).ilike(term),
+        ]
         if include_gm_private_search:
             search_filters.append(LoreEntry.player_private_notes.ilike(term))
         elif viewer_user_id is not None:
@@ -142,6 +148,11 @@ async def list_lore_entries(
                     LoreEntry.player_private_notes.ilike(term),
                 )
             )
+        search_filters.append(
+            LoreEntry.id.in_(
+                select(LoreEntryAlias.lore_entry_id).where(LoreEntryAlias.alias.ilike(term))
+            )
+        )
         q = q.where(or_(*search_filters))
     if entry_type:
         try:
@@ -158,7 +169,7 @@ async def list_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> list[L
     from sqlalchemy.orm import selectinload
     result = await db.execute(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
@@ -178,6 +189,9 @@ async def create_lore_entry(
     linked_session_id: uuid.UUID | None,
     gm_notes: str | None = None,
     pronouns: str | None = None,
+    player_private_notes: str | None = None,
+    sidebar_fields: list[dict] | None = None,
+    timeline_events: list[dict] | None = None,
 ) -> LoreEntry:
     from sqlalchemy.orm import selectinload
     entry = LoreEntry(
@@ -188,15 +202,17 @@ async def create_lore_entry(
         body=body,
         linked_session_id=linked_session_id,
         gm_notes=gm_notes,
-        player_private_notes=None,
+        player_private_notes=player_private_notes,
         pronouns=pronouns,
+        sidebar_fields=sidebar_fields or [],
+        timeline_events=timeline_events or [],
     )
     db.add(entry)
     await db.commit()
     await db.refresh(entry)
     await db.execute(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
         .where(LoreEntry.id == entry.id)
     )
     return entry
@@ -209,7 +225,7 @@ async def get_lore_entry(
     from sqlalchemy.orm import selectinload
     return await db.scalar(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
         .where(LoreEntry.id == entry_id, LoreEntry.campaign_id == campaign_id)
     )
 
@@ -356,8 +372,18 @@ async def update_lore_entry(
     Only keys present in `updates` are written.
     """
     from app.models.lore_entry_version import LoreEntryVersion
+    old_title = entry.title
 
-    snapshot_fields = {"body", "title", "entry_type", "pronouns", "gm_notes", "player_private_notes"}
+    snapshot_fields = {
+        "body",
+        "title",
+        "entry_type",
+        "pronouns",
+        "gm_notes",
+        "player_private_notes",
+        "sidebar_fields",
+        "timeline_events",
+    }
     if any(k in updates for k in snapshot_fields):
         entry_type_str = (
             entry.entry_type.value
@@ -372,17 +398,47 @@ async def update_lore_entry(
             body=entry.body,
             gm_notes=entry.gm_notes,
             player_private_notes=entry.player_private_notes,
+            sidebar_fields=entry.sidebar_fields or [],
+            timeline_events=entry.timeline_events or [],
             edited_by=editor_id,
         ))
 
     for key, value in updates.items():
         setattr(entry, key, value)
+    if (
+        "title" in updates
+        and entry.title != old_title
+        and (entry.entry_type.value if hasattr(entry.entry_type, "value") else entry.entry_type) == "player_character"
+    ):
+        alias_exists = await db.scalar(
+            select(LoreEntryAlias).where(
+                LoreEntryAlias.lore_entry_id == entry.id,
+                LoreEntryAlias.alias.ilike(old_title),
+            )
+        )
+        if alias_exists is None:
+            session_rows = (
+                await db.execute(
+                    select(Session.id)
+                    .join(LoreSessionAppearance, LoreSessionAppearance.session_id == Session.id)
+                    .where(LoreSessionAppearance.lore_entry_id == entry.id)
+                    .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
+                )
+            ).scalars().all()
+            db.add(
+                LoreEntryAlias(
+                    lore_entry_id=entry.id,
+                    alias=old_title,
+                    start_session_id=session_rows[0] if session_rows else None,
+                    end_session_id=session_rows[-1] if session_rows else None,
+                )
+            )
     await db.commit()
     # Reload with session appearances so the response is complete.
     from sqlalchemy.orm import selectinload
     refreshed = await db.scalar(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
         .where(LoreEntry.id == entry.id)
     )
     return refreshed or entry

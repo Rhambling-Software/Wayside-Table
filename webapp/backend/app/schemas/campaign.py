@@ -105,6 +105,10 @@ class AddMemberRequest(BaseModel):
     user_id: uuid.UUID
 
 
+class AssignUnlinkedMemberRequest(BaseModel):
+    user_id: uuid.UUID
+
+
 # ── Output schemas ────────────────────────────────────────────────────────────
 
 class CampaignSummary(BaseModel):

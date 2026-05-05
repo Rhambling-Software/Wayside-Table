@@ -138,14 +138,16 @@ the wiki collaborative without giving players unilateral write access to campaig
 - `Done:` LLM proposal compatibility for player characters.
   Verify that session-driven lore proposals continue to update public player-character pages
   cleanly without crossing into private-note content.
-- `Next:` Export and import completeness.
+- `Done:` Export and import completeness.
   Finish the end-to-end behavior for owner data, private notes, and member-to-page links in
   campaign exports and imports.
-- `Planned:` Alias and name-history implementation.
+- `Done:` Alias and name-history implementation.
   Build the non-destructive rename flow, alias storage, and effective date/session ranges.
-- `Later:` Character timeline and structured sidebar follow-on.
-  Keep the richer infobox and timeline model as a separate follow-on item after Step 4c is
-  stable.
+- `Done:` Character timeline and structured sidebar follow-on.
+  Add public structured sidebar fields and public timeline events to `player_character`
+  wiki entries, including editor support, article rendering, history, and export/import
+  persistence. Treat this as the first implementation slice rather than the final state of
+  the broader structured-character model.
 
 ### Wiki Enhancement: Auto-suggest linking to other pages
 
@@ -340,6 +342,18 @@ not a general-purpose character system for the rest of Quest Board.
   mentors, titles granted by, or offices held under another lore entry.
 - Render the structured data clearly alongside the main wiki article content.
 - Keep the model flexible enough to map into future Foundry character-sheet sync.
+
+**Implementation status:**
+- `Done:` Public structured sidebar fields and public timeline events stored directly on
+  player-character wiki entries.
+- `Done:` Wiki editor support for adding and editing structured sidebar rows and timeline
+  events, including session and milestone provenance links.
+- `Done:` Article rendering, version history snapshots, and export/import persistence for
+  structured sidebar and timeline data.
+- `Later:` Visibility-aware structured fields beyond public wiki data, such as GM-only or
+  player-private infobox/timeline items.
+- `Later:` Richer relationship-aware sidebar semantics, current-vs-historical field
+  specialization, and deeper Foundry-oriented mapping.
 
 **Notes:**
 - This is intentionally a follow-on item after the ownership/private-notes work in

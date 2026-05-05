@@ -10,9 +10,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreRelationship, LoreType
+from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwner, LoreEntryOwnerRole, LoreRelationship, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
-from app.models.session import Session
+from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_note import NoteVisibility, SessionNote
 from app.models.user import User
 
@@ -550,6 +550,108 @@ async def test_primary_owner_can_edit_player_character_private_notes(
     assert entry.player_private_notes == "New secret"
 
 
+async def test_renaming_player_character_creates_alias(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara Vale",
+        body="A wandering captain.",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}",
+        json={"title": "Captain Zara"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["title"] == "Captain Zara"
+    assert any(alias["alias"] == "Zara Vale" for alias in data["aliases"])
+
+    aliases = (
+        await db.execute(
+            select(LoreEntryAlias).where(LoreEntryAlias.lore_entry_id == entry.id)
+        )
+    ).scalars().all()
+    assert len(aliases) == 1
+    assert aliases[0].alias == "Zara Vale"
+
+
+async def test_primary_owner_can_update_player_character_structured_fields(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Promotion Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        created_by=player_user.id,
+    )
+    db.add(session)
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A wandering captain.",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}",
+        json={
+            "sidebar_fields": [
+                {
+                    "label": "Rank",
+                    "value": "Captain",
+                    "start_session_id": str(session.id),
+                }
+            ],
+            "timeline_events": [
+                {
+                    "title": "Promoted to captain",
+                    "details": "Earned command after the harbor battle.",
+                    "session_id": str(session.id),
+                }
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["sidebar_fields"][0]["label"] == "Rank"
+    assert data["sidebar_fields"][0]["value"] == "Captain"
+    assert data["timeline_events"][0]["title"] == "Promoted to captain"
+
+    await db.refresh(entry)
+    assert entry.sidebar_fields[0]["label"] == "Rank"
+    assert entry.timeline_events[0]["title"] == "Promoted to captain"
+
+
 async def test_secondary_owner_cannot_view_or_edit_private_notes(
     campaign_with_player: Campaign,
     player_client: AsyncClient,
@@ -622,6 +724,8 @@ async def test_primary_owner_can_view_filtered_lore_history(
             body="Old body",
             gm_notes="Old GM secret",
             player_private_notes="Old secret",
+            sidebar_fields=[{"id": "field-1", "label": "Rank", "value": "Captain"}],
+            timeline_events=[{"id": "event-1", "title": "Promoted", "details": "Rose to captain"}],
             edited_by=player_user.id,
         )
     )
@@ -634,6 +738,8 @@ async def test_primary_owner_can_view_filtered_lore_history(
     assert data[0]["body"] == "Old body"
     assert data[0]["player_private_notes"] == "Old secret"
     assert data[0]["gm_notes"] is None
+    assert data[0]["sidebar_fields"][0]["label"] == "Rank"
+    assert data[0]["timeline_events"][0]["title"] == "Promoted"
 
 
 async def test_gm_search_includes_player_private_notes(
@@ -652,6 +758,34 @@ async def test_gm_search_includes_player_private_notes(
     await db.flush()
 
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/lore?search=Secret oath")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["id"] == str(entry.id)
+
+
+async def test_lore_search_includes_aliases(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="Public body",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryAlias(
+            lore_entry_id=entry.id,
+            alias="Zara Vale",
+        )
+    )
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/lore?search=Zara Vale")
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 1
@@ -1181,7 +1315,7 @@ async def test_export_data_json_schema_version(gm_client: AsyncClient, campaign:
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "4"
+    assert data["schema_version"] == "6"
     assert "exported_at" in data
 
 
@@ -1311,6 +1445,105 @@ async def test_export_data_json_includes_character_lore_links_and_owners(
     assert exported_member["character_lore_entry_key"] == exported_entry["key"]
     assert exported_entry["player_private_notes"] == "Private plan"
     assert exported_entry["owners"] == [{"member_key": exported_member["key"], "owner_role": "primary"}]
+
+
+async def test_export_and_import_preserve_lore_aliases(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A naval officer.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryAlias(
+            lore_entry_id=entry.id,
+            alias="Zara Vale",
+        )
+    )
+    await db.flush()
+
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    imported_entry = await db.scalar(
+        select(LoreEntry).where(
+            LoreEntry.campaign_id == new_campaign_id,
+            LoreEntry.title == "Captain Zara",
+        )
+    )
+    assert imported_entry is not None
+    aliases = (
+        await db.execute(
+            select(LoreEntryAlias).where(LoreEntryAlias.lore_entry_id == imported_entry.id)
+        )
+    ).scalars().all()
+    assert len(aliases) == 1
+    assert aliases[0].alias == "Zara Vale"
+
+
+async def test_export_and_import_preserve_structured_character_data(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    confirmed_session: Session,
+    db: AsyncSession,
+    gm_user: User,
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A naval officer.",
+        sidebar_fields=[
+            {
+                "id": "field-1",
+                "label": "Rank",
+                "value": "Captain",
+                "start_session_id": str(confirmed_session.id),
+            }
+        ],
+        timeline_events=[
+            {
+                "id": "event-1",
+                "title": "Promoted to captain",
+                "details": "Recognized after the harbor battle.",
+                "session_id": str(confirmed_session.id),
+            }
+        ],
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    imported_entry = await db.scalar(
+        select(LoreEntry).where(
+            LoreEntry.campaign_id == new_campaign_id,
+            LoreEntry.title == "Captain Zara",
+        )
+    )
+    assert imported_entry is not None
+    assert imported_entry.sidebar_fields[0]["label"] == "Rank"
+    assert imported_entry.timeline_events[0]["title"] == "Promoted to captain"
 
 
 async def test_export_data_json_includes_session_notes(
@@ -1670,6 +1903,231 @@ async def test_import_preserves_member_stub_character_lore_link(
     assert imported_entry is not None
     assert imported_entry.campaign_id == new_campaign_id
     assert imported_entry.title == "Captain Zara"
+
+
+async def test_import_preserves_unlinked_lore_entry_owners(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    player_user: User,
+):
+    from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
+
+    player_member = CampaignMember(
+        campaign_id=campaign.id,
+        user_id=player_user.id,
+        role=MemberRole.player,
+        character_name="Captain Zara",
+    )
+    db.add(player_member)
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A naval officer.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    gm_member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.user_id == gm_user.id,
+        )
+    )
+    gm_member.character_name = "Captain Zara"
+    gm_member.character_lore_entry_id = entry.id
+    player_member.character_lore_entry_id = entry.id
+
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=gm_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.secondary,
+        )
+    )
+    await db.flush()
+
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    from app.models.unlinked_member import UnlinkedMember
+    stubs_result = await db.execute(
+        select(UnlinkedMember).where(UnlinkedMember.campaign_id == new_campaign_id)
+    )
+    stubs = {stub.display_name: stub for stub in stubs_result.scalars().all()}
+    imported_entry = await db.scalar(
+        select(LoreEntry).where(
+            LoreEntry.campaign_id == new_campaign_id,
+            LoreEntry.title == "Captain Zara",
+        )
+    )
+    assert imported_entry is not None
+
+    owners_result = await db.execute(
+        select(UnlinkedLoreEntryOwner).where(UnlinkedLoreEntryOwner.lore_entry_id == imported_entry.id)
+    )
+    owners = owners_result.scalars().all()
+    assert len(owners) == 2
+    by_stub = {owner.unlinked_member_id: owner for owner in owners}
+    assert by_stub[stubs["Test GM"].id].owner_role == LoreEntryOwnerRole.primary
+    assert by_stub[stubs["Test Player"].id].owner_role == LoreEntryOwnerRole.secondary
+
+
+async def test_gm_can_list_unlinked_members_with_owner_assignments(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
+    from app.models.unlinked_member import UnlinkedMember
+
+    stub = UnlinkedMember(
+        campaign_id=campaign.id,
+        display_name="Imported Player",
+        role=MemberRole.player,
+        character_name="Captain Zara",
+        character_pronouns="she/her",
+    )
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A naval officer.",
+        created_by=gm_user.id,
+    )
+    db.add_all([stub, entry])
+    await db.flush()
+    stub.character_lore_entry_id = entry.id
+    db.add(
+        UnlinkedLoreEntryOwner(
+            lore_entry_id=entry.id,
+            unlinked_member_id=stub.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/unlinked-members")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["display_name"] == "Imported Player"
+    assert data[0]["character_lore_entry_id"] == str(entry.id)
+    assert data[0]["owner_assignments"] == [
+        {
+            "lore_entry_id": str(entry.id),
+            "lore_entry_title": "Captain Zara",
+            "owner_role": "primary",
+        }
+    ]
+
+
+async def test_gm_can_assign_unlinked_member_to_real_user(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    player_user: User,
+    gm_user: User,
+):
+    from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
+    from app.models.unlinked_member import UnlinkedMember
+
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A naval officer.",
+        created_by=gm_user.id,
+    )
+    stub = UnlinkedMember(
+        campaign_id=campaign.id,
+        display_name="Imported Player",
+        role=MemberRole.player,
+        character_name="Captain Zara",
+        character_pronouns="she/her",
+        character_lore_entry_id=entry.id,
+    )
+    db.add_all([entry, stub])
+    await db.flush()
+    db.add(
+        UnlinkedLoreEntryOwner(
+            lore_entry_id=entry.id,
+            unlinked_member_id=stub.id,
+            owner_role=LoreEntryOwnerRole.secondary,
+        )
+    )
+    await db.flush()
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/unlinked-members/{stub.id}/assign",
+        json={"user_id": str(player_user.id)},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["user_id"] == str(player_user.id)
+    assert data["character_name"] == "Captain Zara"
+    assert data["character_lore_entry_id"] == str(entry.id)
+
+    member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.user_id == player_user.id,
+        )
+    )
+    assert member is not None
+    assert member.character_lore_entry_id == entry.id
+
+    restored_owner = await db.scalar(
+        select(LoreEntryOwner).where(
+            LoreEntryOwner.lore_entry_id == entry.id,
+            LoreEntryOwner.user_id == player_user.id,
+        )
+    )
+    assert restored_owner is not None
+    assert restored_owner.owner_role == LoreEntryOwnerRole.secondary
+
+    deleted_stub = await db.get(UnlinkedMember, stub.id)
+    assert deleted_stub is None
+
+
+async def test_gm_cannot_assign_unlinked_member_to_existing_campaign_member(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    from app.models.unlinked_member import UnlinkedMember
+
+    stub = UnlinkedMember(
+        campaign_id=campaign.id,
+        display_name="Imported GM",
+        role=MemberRole.gm,
+    )
+    db.add(stub)
+    await db.flush()
+
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign.id}/unlinked-members/{stub.id}/assign",
+        json={"user_id": str(gm_user.id)},
+    )
+    assert resp.status_code == 400
+    assert "already a member" in resp.json()["detail"]
 
 
 async def test_import_restores_npcs(

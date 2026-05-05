@@ -29,6 +29,7 @@ from app.schemas.campaign import (
     CampaignResponse,
     CampaignSummary,
     AddMemberRequest,
+    AssignUnlinkedMemberRequest,
     CampaignUpdate,
     JoinRequest,
     MemberResponse,
@@ -75,6 +76,8 @@ class LoreEntryCreate(BaseModel):
     body: str = Field(max_length=100000)
     gm_notes: str | None = Field(default=None, max_length=100000)
     player_private_notes: str | None = Field(default=None, max_length=100000)
+    sidebar_fields: list["LoreSidebarFieldInput"] = Field(default_factory=list)
+    timeline_events: list["LoreTimelineEventInput"] = Field(default_factory=list)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
 
@@ -86,6 +89,8 @@ class LoreEntryUpdate(BaseModel):
     body: str | None = Field(default=None, max_length=100000)
     gm_notes: str | None = Field(default=None, max_length=100000)
     player_private_notes: str | None = Field(default=None, max_length=100000)
+    sidebar_fields: list["LoreSidebarFieldInput"] | None = None
+    timeline_events: list["LoreTimelineEventInput"] | None = None
     image_url: str | None = Field(default=None, max_length=2048)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
@@ -100,6 +105,8 @@ class LoreEntryResponse(BaseModel):
     body: str
     gm_notes: str | None = None
     player_private_notes: str | None = None
+    sidebar_fields: list[dict] = Field(default_factory=list)
+    timeline_events: list[dict] = Field(default_factory=list)
     summary: str | None = None
     image_url: str | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
@@ -110,6 +117,7 @@ class LoreEntryResponse(BaseModel):
     updated_at: datetime
     proposed_by_bot: bool = False
     bot_proposed_at: datetime | None = None
+    aliases: list[dict] = Field(default_factory=list)
     viewer_owner_role: str | None = None
     can_edit: bool = False
     can_edit_relationships: bool = False
@@ -156,6 +164,69 @@ class LoreOwnerAssignmentResponse(BaseModel):
     user_id: uuid.UUID
     display_name: str
     owner_role: str
+
+    model_config = {"from_attributes": True}
+
+
+class LoreSidebarFieldInput(BaseModel):
+    id: str | None = Field(default=None, max_length=100)
+    label: str = Field(max_length=80)
+    value: str = Field(max_length=300)
+    related_entry_id: uuid.UUID | None = None
+    start_session_id: uuid.UUID | None = None
+    end_session_id: uuid.UUID | None = None
+
+    @field_validator("label", "value")
+    @classmethod
+    def validate_required_text(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("Field must not be blank")
+        return v
+
+
+class LoreTimelineEventInput(BaseModel):
+    id: str | None = Field(default=None, max_length=100)
+    title: str = Field(max_length=120)
+    details: str | None = Field(default=None, max_length=2000)
+    related_entry_id: uuid.UUID | None = None
+    session_id: uuid.UUID | None = None
+    milestone_id: uuid.UUID | None = None
+    start_session_id: uuid.UUID | None = None
+    end_session_id: uuid.UUID | None = None
+
+    @field_validator("title")
+    @classmethod
+    def validate_title(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("title must not be blank")
+        return v
+
+    @field_validator("details")
+    @classmethod
+    def validate_details(cls, v: str | None) -> str | None:
+        return v.strip() if isinstance(v, str) else v
+
+
+LoreEntryCreate.model_rebuild()
+LoreEntryUpdate.model_rebuild()
+
+
+class UnlinkedLoreOwnerResponse(BaseModel):
+    lore_entry_id: uuid.UUID
+    lore_entry_title: str
+    owner_role: str
+
+
+class UnlinkedMemberResponse(BaseModel):
+    id: uuid.UUID
+    display_name: str
+    role: str
+    character_name: str | None = None
+    character_pronouns: str | None = None
+    character_lore_entry_id: uuid.UUID | None = None
+    owner_assignments: list[UnlinkedLoreOwnerResponse] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
 
@@ -272,6 +343,8 @@ def _lore_response(entry, current_user_id: uuid.UUID | None = None, is_gm: bool 
         body=entry.body,
         gm_notes=entry.gm_notes if is_gm else None,
         player_private_notes=entry.player_private_notes if can_view_private_notes else None,
+        sidebar_fields=getattr(entry, "sidebar_fields", []) or [],
+        timeline_events=getattr(entry, "timeline_events", []) or [],
         summary=entry.summary,
         image_url=entry.image_url,
         session_appearance_ids=appearance_ids,
@@ -282,11 +355,168 @@ def _lore_response(entry, current_user_id: uuid.UUID | None = None, is_gm: bool 
         updated_at=entry.updated_at,
         proposed_by_bot=entry.proposed_by_bot,
         bot_proposed_at=entry.bot_proposed_at,
+        aliases=[
+            {
+                "id": alias.id,
+                "alias": alias.alias,
+                "start_session_id": alias.start_session_id,
+                "end_session_id": alias.end_session_id,
+            }
+            for alias in getattr(entry, "aliases", [])
+        ],
         viewer_owner_role=owner_role,
         can_edit=_can_edit_lore_entry(entry, is_gm, owner_role),
         can_edit_relationships=_can_edit_relationships(entry, is_gm, owner_role),
         can_view_private_notes=can_view_private_notes,
     )
+
+
+async def _normalise_sidebar_fields(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    fields: list["LoreSidebarFieldInput"] | None,
+) -> list[dict]:
+    from app.models.lore_entry import LoreEntry
+    from app.models.session import Session as SessionModel
+
+    if not fields:
+        return []
+    entry_ids = {field.related_entry_id for field in fields if field.related_entry_id is not None}
+    session_ids = {
+        session_id
+        for field in fields
+        for session_id in (field.start_session_id, field.end_session_id)
+        if session_id is not None
+    }
+    if entry_ids:
+        found_entry_ids = set(
+            (
+                await db.execute(
+                    sel(LoreEntry.id).where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.id.in_(entry_ids),
+                    )
+                )
+            ).scalars().all()
+        )
+        if found_entry_ids != entry_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Structured sidebar fields can only link to lore entries in this campaign",
+            )
+    if session_ids:
+        found_session_ids = set(
+            (
+                await db.execute(
+                    sel(SessionModel.id).where(
+                        SessionModel.campaign_id == campaign_id,
+                        SessionModel.id.in_(session_ids),
+                    )
+                )
+            ).scalars().all()
+        )
+        if found_session_ids != session_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Structured sidebar fields can only reference sessions in this campaign",
+            )
+    return [
+        {
+            "id": field.id or str(uuid.uuid4()),
+            "label": field.label.strip(),
+            "value": field.value.strip(),
+            "related_entry_id": str(field.related_entry_id) if field.related_entry_id else None,
+            "start_session_id": str(field.start_session_id) if field.start_session_id else None,
+            "end_session_id": str(field.end_session_id) if field.end_session_id else None,
+        }
+        for field in fields
+    ]
+
+
+async def _normalise_timeline_events(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    events: list["LoreTimelineEventInput"] | None,
+) -> list[dict]:
+    from app.models.lore_entry import LoreEntry
+    from app.models.milestone import Milestone
+    from app.models.session import Session as SessionModel
+
+    if not events:
+        return []
+    entry_ids = {event.related_entry_id for event in events if event.related_entry_id is not None}
+    session_ids = {
+        session_id
+        for event in events
+        for session_id in (
+            event.session_id,
+            event.start_session_id,
+            event.end_session_id,
+        )
+        if session_id is not None
+    }
+    milestone_ids = {event.milestone_id for event in events if event.milestone_id is not None}
+    if entry_ids:
+        found_entry_ids = set(
+            (
+                await db.execute(
+                    sel(LoreEntry.id).where(
+                        LoreEntry.campaign_id == campaign_id,
+                        LoreEntry.id.in_(entry_ids),
+                    )
+                )
+            ).scalars().all()
+        )
+        if found_entry_ids != entry_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Timeline events can only link to lore entries in this campaign",
+            )
+    if session_ids:
+        found_session_ids = set(
+            (
+                await db.execute(
+                    sel(SessionModel.id).where(
+                        SessionModel.campaign_id == campaign_id,
+                        SessionModel.id.in_(session_ids),
+                    )
+                )
+            ).scalars().all()
+        )
+        if found_session_ids != session_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Timeline events can only reference sessions in this campaign",
+            )
+    if milestone_ids:
+        found_milestone_ids = set(
+            (
+                await db.execute(
+                    sel(Milestone.id).where(
+                        Milestone.campaign_id == campaign_id,
+                        Milestone.id.in_(milestone_ids),
+                    )
+                )
+            ).scalars().all()
+        )
+        if found_milestone_ids != milestone_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Timeline events can only reference milestones in this campaign",
+            )
+    return [
+        {
+            "id": event.id or str(uuid.uuid4()),
+            "title": event.title.strip(),
+            "details": event.details.strip() if isinstance(event.details, str) and event.details.strip() else None,
+            "related_entry_id": str(event.related_entry_id) if event.related_entry_id else None,
+            "session_id": str(event.session_id) if event.session_id else None,
+            "milestone_id": str(event.milestone_id) if event.milestone_id else None,
+            "start_session_id": str(event.start_session_id) if event.start_session_id else None,
+            "end_session_id": str(event.end_session_id) if event.end_session_id else None,
+        }
+        for event in events
+    ]
 
 
 # ── Collection endpoints ───────────────────────────────────────────────────────
@@ -545,6 +775,65 @@ async def list_members(
     db: AsyncSession = Depends(get_db),
 ) -> list[MemberResponse]:
     return await campaign_service.list_members(db, campaign_id)
+
+
+@router.get("/{campaign_id}/unlinked-members", response_model=list[UnlinkedMemberResponse])
+async def list_unlinked_members(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[UnlinkedMemberResponse]:
+    """Return imported member stubs for a campaign (GM only)."""
+    stubs = await campaign_service.list_unlinked_members(db, campaign_id)
+    return [
+        UnlinkedMemberResponse(
+            id=stub.id,
+            display_name=stub.display_name,
+            role=stub.role.value if hasattr(stub.role, "value") else str(stub.role),
+            character_name=stub.character_name,
+            character_pronouns=stub.character_pronouns,
+            character_lore_entry_id=stub.character_lore_entry_id,
+            owner_assignments=[
+                UnlinkedLoreOwnerResponse(
+                    lore_entry_id=assignment.lore_entry_id,
+                    lore_entry_title=assignment.lore_entry.title if assignment.lore_entry else "Unknown entry",
+                    owner_role=assignment.owner_role.value if hasattr(assignment.owner_role, "value") else str(assignment.owner_role),
+                )
+                for assignment in sorted(
+                    stub.lore_entry_owners,
+                    key=lambda owner: (owner.lore_entry.title if owner.lore_entry else "", owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role)),
+                )
+            ],
+        )
+        for stub in stubs
+    ]
+
+
+@router.post("/{campaign_id}/unlinked-members/{unlinked_member_id}/assign", response_model=MemberResponse, status_code=201)
+async def assign_unlinked_member(
+    campaign_id: uuid.UUID,
+    unlinked_member_id: uuid.UUID,
+    body: AssignUnlinkedMemberRequest,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> MemberResponse:
+    """Assign an imported member stub to a real user account (GM only)."""
+    try:
+        member = await campaign_service.assign_unlinked_member(
+            db,
+            campaign_id=campaign_id,
+            unlinked_member_id=unlinked_member_id,
+            user_id=body.user_id,
+        )
+    except ValueError as exc:
+        detail = str(exc)
+        status_code = status.HTTP_404_NOT_FOUND if "not found" in detail.lower() else status.HTTP_400_BAD_REQUEST
+        raise HTTPException(status_code=status_code, detail=detail)
+    members = await campaign_service.list_members(db, campaign_id)
+    for item in members:
+        if item.user_id == member.user_id:
+            return item
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found after assignment")
 
 
 @router.patch("/{campaign_id}/members/{user_id}", response_model=MemberResponse)
@@ -886,6 +1175,8 @@ async def create_lore_entry(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
         )
+    sidebar_fields = await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields)
+    timeline_events = await _normalise_timeline_events(db, campaign_id, data.timeline_events)
     entry = await lore_service.create_lore_entry(
         db,
         campaign_id=campaign_id,
@@ -895,15 +1186,11 @@ async def create_lore_entry(
         pronouns=data.pronouns,
         body=data.body,
         gm_notes=data.gm_notes,
+        player_private_notes=data.player_private_notes,
+        sidebar_fields=sidebar_fields,
+        timeline_events=timeline_events,
         linked_session_id=data.linked_session_id,
     )
-    if data.player_private_notes is not None:
-        entry = await lore_service.update_lore_entry(
-            db,
-            entry,
-            {"player_private_notes": data.player_private_notes},
-            editor_id=current_user.id,
-        )
     if data.session_appearance_ids:
         await lore_service.set_session_appearances(db, entry.id, data.session_appearance_ids)
         entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
@@ -1176,6 +1463,8 @@ async def list_lore_versions(
             "body": v.body,
             "gm_notes": v.gm_notes if is_gm else None,
             "player_private_notes": v.player_private_notes if (is_gm or owner_role == "primary") else None,
+            "sidebar_fields": v.sidebar_fields or [],
+            "timeline_events": v.timeline_events or [],
             "edited_by": str(v.edited_by) if v.edited_by else None,
             "created_at": v.created_at.isoformat(),
         }
@@ -1323,6 +1612,10 @@ async def update_lore_entry(
     owner_role = _lore_owner_role(entry, current_user.id)
     updates = data.model_dump(exclude_unset=True)
     session_appearance_ids = updates.pop("session_appearance_ids", None)
+    if "sidebar_fields" in updates:
+        updates["sidebar_fields"] = await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields)
+    if "timeline_events" in updates:
+        updates["timeline_events"] = await _normalise_timeline_events(db, campaign_id, data.timeline_events)
     if "entry_type" in updates:
         try:
             updates["entry_type"] = LoreType(updates["entry_type"])
@@ -1334,7 +1627,7 @@ async def update_lore_entry(
     if not is_gm:
         if not _can_edit_lore_entry(entry, is_gm, owner_role):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit this lore entry")
-        allowed_fields = {"title", "pronouns", "body"}
+        allowed_fields = {"title", "pronouns", "body", "sidebar_fields", "timeline_events"}
         if owner_role == "primary":
             allowed_fields.add("player_private_notes")
         disallowed = set(updates) - allowed_fields
@@ -1651,7 +1944,7 @@ async def append_storyline_chapter(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "4"
+EXPORT_SCHEMA_VERSION = "6"
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
     """Sanitise a string for use as a filename component."""
@@ -1688,7 +1981,7 @@ async def export_campaign(
     from app.models.session_note import SessionNote
     from app.models.session_attendance import SessionAttendance
     from app.models.milestone import Milestone
-    from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreRelationship, LoreSessionAppearance
+    from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwner, LoreRelationship, LoreSessionAppearance
     from app.models.npc import NPC, NPCAppearance
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.user import User as UserModel
@@ -1749,6 +2042,7 @@ async def export_campaign(
     lore_ids = [e.id for e in lore_entries]
     relationships: list[LoreRelationship] = []
     lore_owners: dict[uuid.UUID, list[dict]] = {}
+    lore_aliases: dict[uuid.UUID, list[dict]] = {}
     lore_appearances: dict[uuid.UUID, list[str]] = {}  # lore_id → [session_key]
     if lore_ids:
         relationships = list(
@@ -1771,6 +2065,14 @@ async def export_campaign(
                 {
                     "user_id": owner.user_id,
                     "owner_role": owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role),
+                }
+            )
+        for alias in (await db.execute(sel(LoreEntryAlias).where(LoreEntryAlias.lore_entry_id.in_(lore_ids)))).scalars().all():
+            lore_aliases.setdefault(alias.lore_entry_id, []).append(
+                {
+                    "alias": alias.alias,
+                    "start_session_key": session_key.get(alias.start_session_id) if alias.start_session_id else None,
+                    "end_session_key": session_key.get(alias.end_session_id) if alias.end_session_id else None,
                 }
             )
 
@@ -1909,6 +2211,33 @@ async def export_campaign(
                 "created_at": _iso(e.created_at),
                 "updated_at": _iso(e.updated_at),
                 "session_appearances": lore_appearances.get(e.id, []),
+                "aliases": lore_aliases.get(e.id, []),
+                "sidebar_fields": [
+                    {
+                        "id": field.get("id"),
+                        "label": field.get("label"),
+                        "value": field.get("value"),
+                        "related_entry_key": lore_key.get(uuid.UUID(field["related_entry_id"])) if field.get("related_entry_id") else None,
+                        "start_session_key": session_key.get(uuid.UUID(field["start_session_id"])) if field.get("start_session_id") else None,
+                        "end_session_key": session_key.get(uuid.UUID(field["end_session_id"])) if field.get("end_session_id") else None,
+                    }
+                    for field in (e.sidebar_fields or [])
+                    if field.get("label") and field.get("value")
+                ],
+                "timeline_events": [
+                    {
+                        "id": event.get("id"),
+                        "title": event.get("title"),
+                        "details": event.get("details"),
+                        "related_entry_key": lore_key.get(uuid.UUID(event["related_entry_id"])) if event.get("related_entry_id") else None,
+                        "session_key": session_key.get(uuid.UUID(event["session_id"])) if event.get("session_id") else None,
+                        "milestone_key": milestone_key.get(uuid.UUID(event["milestone_id"])) if event.get("milestone_id") else None,
+                        "start_session_key": session_key.get(uuid.UUID(event["start_session_id"])) if event.get("start_session_id") else None,
+                        "end_session_key": session_key.get(uuid.UUID(event["end_session_id"])) if event.get("end_session_id") else None,
+                    }
+                    for event in (e.timeline_events or [])
+                    if event.get("title")
+                ],
                 "owners": [
                     {
                         "member_key": member_key.get(owner["user_id"]),
@@ -2018,11 +2347,32 @@ async def export_campaign(
             ]
             if entry.pronouns:
                 lines.append(f"**Pronouns:** {entry.pronouns}")
+            aliases = lore_aliases.get(entry.id, [])
+            if aliases:
+                lines.append(f"**Also known as:** {', '.join(alias['alias'] for alias in aliases)}")
             lines += ["", entry.body or ""]
             if entry.gm_notes:
                 lines += ["", "## GM Notes", "", entry.gm_notes]
             if entry.player_private_notes:
                 lines += ["", "## Player Private Notes", "", entry.player_private_notes]
+            if entry.sidebar_fields:
+                lines += ["", "## Sidebar Fields", ""]
+                for field in entry.sidebar_fields:
+                    label = field.get("label")
+                    value = field.get("value")
+                    if not label or not value:
+                        continue
+                    lines.append(f"- **{label}:** {value}")
+            if entry.timeline_events:
+                lines += ["", "## Character Timeline", ""]
+                for event in entry.timeline_events:
+                    title = event.get("title")
+                    if not title:
+                        continue
+                    details = event.get("details")
+                    lines.append(f"- **{title}**")
+                    if details:
+                        lines.append(f"  - {details}")
             if entry.summary:
                 lines += ["", "## Summary", "", entry.summary]
             zf.writestr(fname, "\n".join(lines))

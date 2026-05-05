@@ -3,8 +3,8 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import DateTime, ForeignKey, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -30,6 +30,18 @@ class LoreEntryVersion(Base):
     body: Mapped[str] = mapped_column(Text, nullable=False)
     gm_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     player_private_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sidebar_fields: Mapped[list[dict]] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    timeline_events: Mapped[list[dict]] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
     edited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),

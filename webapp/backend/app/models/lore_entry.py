@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Text, func, text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -136,6 +136,38 @@ class LoreEntryOwner(Base):
     lore_entry: Mapped["LoreEntry"] = relationship(back_populates="owners")
 
 
+class LoreEntryAlias(Base):
+    """A previous or alternate name for a lore entry, optionally bounded by sessions."""
+
+    __tablename__ = "lore_entry_aliases"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    alias: Mapped[str] = mapped_column(Text, nullable=False)
+    start_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    end_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    lore_entry: Mapped["LoreEntry"] = relationship(back_populates="aliases")
+
+
 class LoreEntry(Base):
     """A wiki-style lore entry attached to a campaign."""
 
@@ -184,6 +216,18 @@ class LoreEntry(Base):
     )
     gm_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     player_private_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sidebar_fields: Mapped[list[dict]] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
+    timeline_events: Mapped[list[dict]] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=list,
+        server_default=text("'[]'::jsonb"),
+    )
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     proposed_by_bot: Mapped[bool] = mapped_column(
@@ -199,6 +243,12 @@ class LoreEntry(Base):
         back_populates="lore_entry", cascade="all, delete-orphan"
     )
     owners: Mapped[list["LoreEntryOwner"]] = relationship(
+        back_populates="lore_entry", cascade="all, delete-orphan"
+    )
+    aliases: Mapped[list["LoreEntryAlias"]] = relationship(
+        back_populates="lore_entry", cascade="all, delete-orphan"
+    )
+    unlinked_owners: Mapped[list["UnlinkedLoreEntryOwner"]] = relationship(  # noqa: F821
         back_populates="lore_entry", cascade="all, delete-orphan"
     )
     outgoing_relationships: Mapped[list["LoreRelationship"]] = relationship(
