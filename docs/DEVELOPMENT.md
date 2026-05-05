@@ -2,6 +2,8 @@
 
 This guide covers everything you need to get a local development environment running, make changes, run tests, and understand the project conventions.
 
+For production deployment and update workflows, use [../README.md](../README.md) and [OPERATIONS.md](OPERATIONS.md).
+
 ---
 
 ## Table of Contents
