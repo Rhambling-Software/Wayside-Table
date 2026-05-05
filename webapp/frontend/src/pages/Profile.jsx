@@ -146,90 +146,94 @@ export default function Profile() {
         <NavBar />
       </header>
 
-      <main className="mx-auto max-w-lg px-6 py-8 space-y-6">
-        <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
-          <h2 className="text-lg font-bold mb-1">Your Profile</h2>
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
-            OIDC display name: <span className="text-gray-700 dark:text-gray-300">{user?.display_name}</span>
-          </p>
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <h2 className="text-lg font-bold mb-1">Your Profile</h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
+              OIDC display name: <span className="text-gray-700 dark:text-gray-300">{user?.display_name}</span>
+            </p>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">
-                Display name override
-              </label>
-              <input
-                type="text"
-                placeholder={user?.display_name ?? ""}
-                value={form.display_name_override}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, display_name_override: e.target.value }))
-                }
-                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <p className="mt-1 text-xs text-gray-500">
-                Leave blank to use your OIDC display name.
-              </p>
-            </div>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div>
+                  <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">
+                    Display name override
+                  </label>
+                  <input
+                    type="text"
+                    placeholder={user?.display_name ?? ""}
+                    value={form.display_name_override}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, display_name_override: e.target.value }))
+                    }
+                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <p className="mt-1 text-xs text-gray-500">
+                    Leave blank to use your OIDC display name.
+                  </p>
+                </div>
 
-            <div>
-              <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Timezone</label>
-              <select
-                value={form.timezone}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, timezone: e.target.value }))
-                }
-                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              >
-                <option value="">Use browser default</option>
-                {COMMON_TIMEZONES.map((tz) => (
-                  <option key={tz} value={tz}>{tz}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex items-start gap-3">
-              <input
-                id="recap_email_opt_in"
-                type="checkbox"
-                checked={form.recap_email_opt_in}
-                onChange={(e) => setForm((f) => ({ ...f, recap_email_opt_in: e.target.checked }))}
-                className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
-              />
-              <div>
-                <label htmlFor="recap_email_opt_in" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
-                  Receive post-session recap emails
-                </label>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  When the bot uploads a session transcript, receive an AI-generated summary
-                  to your account email. Requires SMTP to be configured by an admin.
-                </p>
+                <div>
+                  <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Timezone</label>
+                  <select
+                    value={form.timezone}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, timezone: e.target.value }))
+                    }
+                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  >
+                    <option value="">Use browser default</option>
+                    {COMMON_TIMEZONES.map((tz) => (
+                      <option key={tz} value={tz}>{tz}</option>
+                    ))}
+                  </select>
+                </div>
               </div>
-            </div>
 
-            {error && <p className="text-sm text-red-400">{error}</p>}
-            {saved && <p className="text-sm text-green-400">Saved!</p>}
+              <div className="flex items-start gap-3">
+                <input
+                  id="recap_email_opt_in"
+                  type="checkbox"
+                  checked={form.recap_email_opt_in}
+                  onChange={(e) => setForm((f) => ({ ...f, recap_email_opt_in: e.target.checked }))}
+                  className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                />
+                <div>
+                  <label htmlFor="recap_email_opt_in" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                    Receive post-session recap emails
+                  </label>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    When the bot uploads a session transcript, receive an AI-generated summary
+                    to your account email. Requires SMTP to be configured by an admin.
+                  </p>
+                </div>
+              </div>
 
-            <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-              >
-                {saving ? "Saving..." : "Save changes"}
-              </button>
-            </div>
-          </form>
-        </div>
+              {error && <p className="text-sm text-red-400">{error}</p>}
+              {saved && <p className="text-sm text-green-400">Saved!</p>}
 
-        <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
-          <h2 className="text-lg font-bold mb-1">Connected Accounts</h2>
-          <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
-            Link your platform accounts so the Discord bot can identify you.
-          </p>
-          {linkSuccess && (
-            <p className="mb-4 text-sm text-green-400">{linkSuccess}</p>
-          )}
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                >
+                  {saving ? "Saving..." : "Save changes"}
+                </button>
+              </div>
+            </form>
+          </div>
+
+          <div className="space-y-6 lg:sticky lg:top-6">
+            <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+              <h2 className="text-lg font-bold mb-1">Connected Accounts</h2>
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                Link your platform accounts so the Discord bot can identify you.
+              </p>
+              {linkSuccess && (
+                <p className="mb-4 text-sm text-green-400">{linkSuccess}</p>
+              )}
 
           {linksLoading ? (
             <p className="text-sm text-gray-500">Loading...</p>
@@ -296,31 +300,33 @@ export default function Profile() {
             </div>
           )}
 
-          <form onSubmit={handleAddLink} className="space-y-3">
-            <div className="flex gap-2">
-              <input
-                type="text"
-                placeholder="Matrix user ID"
-                value={linkForm.platform_user_id}
-                onChange={(e) =>
-                  setLinkForm((f) => ({ ...f, platform_user_id: e.target.value }))
-                }
-                className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              />
-              <button
-                type="submit"
-                disabled={linkSaving || !linkForm.platform_user_id.trim()}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-              >
-                {linkSaving ? "Linking..." : "Link"}
-              </button>
+              <form onSubmit={handleAddLink} className="space-y-3">
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Matrix user ID"
+                    value={linkForm.platform_user_id}
+                    onChange={(e) =>
+                      setLinkForm((f) => ({ ...f, platform_user_id: e.target.value }))
+                    }
+                    className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <button
+                    type="submit"
+                    disabled={linkSaving || !linkForm.platform_user_id.trim()}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                  >
+                    {linkSaving ? "Linking..." : "Link"}
+                  </button>
+                </div>
+                <p className="text-xs text-gray-500 dark:text-gray-500">
+                  Matrix links can still be entered manually. Discord links must be created and
+                  verified through the bot.
+                </p>
+                {linkError && <p className="text-sm text-red-400">{linkError}</p>}
+              </form>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-500">
-              Matrix links can still be entered manually. Discord links must be created and
-              verified through the bot.
-            </p>
-            {linkError && <p className="text-sm text-red-400">{linkError}</p>}
-          </form>
+          </div>
         </div>
       </main>
     </div>

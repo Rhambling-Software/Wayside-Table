@@ -974,7 +974,7 @@ export default function CampaignDetail() {
         <NavBar />
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6">
+      <main className="mx-auto max-w-7xl px-4 py-6">
         {actionError && (
           <p className="mb-4 rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
             {actionError}
@@ -1008,10 +1008,10 @@ export default function CampaignDetail() {
           </section>
         )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1fr_300px] gap-6 items-start">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px] items-start">
 
-          {/* ══ LEFT COLUMN ══════════════════════════════════════════════════ */}
-          <div className="space-y-5">
+          {/* ══ LEFT RAIL: Campaign info + members ══════════════════════════ */}
+          <div className="space-y-5 lg:sticky lg:top-6">
 
             {/* ── Panel 1: Campaign info + invite + members ─────────────────── */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
@@ -1720,6 +1720,12 @@ export default function CampaignDetail() {
               )}
             </section>
 
+          </div>
+          {/* ══ END LEFT RAIL ════════════════════════════════════════════════ */}
+
+          {/* ══ MAIN COLUMN: Sessions + Journal/Wiki ════════════════════════ */}
+          <div className="min-w-0 space-y-5">
+
             {/* ── Panel 2: Sessions (tabbed) ─────────────────────────────────── */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
               {/* Tab bar + new session button */}
@@ -2250,10 +2256,9 @@ export default function CampaignDetail() {
             </section>
 
           </div>
-          {/* ══ END LEFT COLUMN ══════════════════════════════════════════════ */}
+          {/* ══ END MAIN COLUMN ══════════════════════════════════════════════ */}
 
-          {/* ══ RIGHT COLUMN: Milestones timeline ════════════════════════════ */}
-          <div className="space-y-3 lg:sticky lg:top-6">
+          <div className="space-y-3 lg:col-span-2 xl:col-span-1 xl:sticky xl:top-6">
             <div className="flex items-center justify-between">
               <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">Milestones</h3>
               {isGm && !showNewMilestone && (
@@ -2474,7 +2479,7 @@ export default function CampaignDetail() {
               </div>
             )}
           </div>
-          {/* ══ END RIGHT COLUMN ═════════════════════════════════════════════ */}
+          {/* ══ END RIGHT RAIL ═══════════════════════════════════════════════ */}
 
         </div>
       </main>

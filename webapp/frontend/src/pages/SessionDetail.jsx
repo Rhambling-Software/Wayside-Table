@@ -869,28 +869,33 @@ export default function SessionDetail() {
         <NavBar />
       </header>
 
-      <main className="mx-auto grid max-w-6xl grid-cols-1 gap-6 px-6 py-8 lg:grid-cols-2">
+      <main className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 py-6 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px]">
         {actionError && (
-          <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300 lg:col-span-2">
+          <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300 lg:col-span-2 xl:col-span-3">
             {actionError}
           </p>
         )}
 
         {/* Audio status, summary, and transcript — shown first so GM sees recording controls immediately */}
-        <AudioStatusSection
-          session={session}
-          isGm={isGm}
-          onAction={() => fetchSession(id).then(setSession)}
-        />
+        <div className="order-2 min-w-0 lg:col-start-2 xl:col-start-2">
+          <AudioStatusSection
+            session={session}
+            isGm={isGm}
+            onAction={() => fetchSession(id).then(setSession)}
+          />
+        </div>
 
-        <NameGeneratorSection
-          session={session}
-          isGm={isGm}
-          onSessionUpdate={setSession}
-        />
+        <div className="order-7 lg:col-span-2 xl:col-span-1 xl:col-start-3">
+          <NameGeneratorSection
+            session={session}
+            isGm={isGm}
+            onSessionUpdate={setSession}
+          />
+        </div>
 
-        {/* Session header card */}
-        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+        <div className="order-1 space-y-6 lg:row-span-4 lg:sticky lg:top-6">
+          {/* Session header card */}
+          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
           {editingSession ? (
             <form onSubmit={handleSaveSession} className="space-y-3">
               <input
@@ -993,10 +998,11 @@ export default function SessionDetail() {
               )}
             </>
           )}
-        </section>
+          </section>
+        </div>
 
         {/* Time slots */}
-        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-span-2">
+        <section className="order-3 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
           <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">
             {isVote ? "Proposed Time Slots" : "Scheduled Time"}
           </h3>
@@ -1060,7 +1066,7 @@ export default function SessionDetail() {
 
         {/* Calendar downloads — confirmed sessions only */}
         {isConfirmed && session.confirmed_time && (
-          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+          <section className="order-8 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-span-2 xl:col-span-1 xl:col-start-3">
             <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Add to Calendar</h3>
             <div className="flex flex-wrap gap-3">
               <a
@@ -1089,7 +1095,7 @@ export default function SessionDetail() {
         )}
 
         {/* Session notes */}
-        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+        <section className="order-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Session Notes</h3>
             {isGm && !editingNotes && (
@@ -1139,7 +1145,7 @@ export default function SessionDetail() {
         {(() => {
           const privateNote = myNotes.find((n) => n.visibility === "private");
           return (
-            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+            <section className="order-5 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">My Notes
                   <span className="ml-2 text-xs rounded-full bg-gray-200 dark:bg-gray-800 text-gray-500 dark:text-gray-500 px-2 py-0.5">Private</span>
@@ -1196,7 +1202,7 @@ export default function SessionDetail() {
         {isGm && (() => {
           const publicNote = myNotes.find((n) => n.visibility === "public");
           return (
-            <section className="rounded-xl border border-amber-900/40 bg-gray-50 dark:bg-gray-900 p-5">
+            <section className="order-6 rounded-xl border border-amber-900/40 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
               <div className="flex items-center justify-between mb-3">
                 <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">GM Notes
                   <span className="ml-2 text-xs rounded-full bg-amber-900/50 text-amber-300 px-2 py-0.5">Public — shared with players</span>
@@ -1251,7 +1257,7 @@ export default function SessionDetail() {
 
         {/* Attendance — confirmed / in-progress / completed sessions, GM view */}
         {["confirmed", "in_progress", "completed"].includes(session.status) && isGm && (
-          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+          <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-span-2 xl:col-span-1 xl:col-start-3">
             <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">Attendance</h3>
             {attendance.length === 0 ? (
               <p className="text-sm text-gray-500 dark:text-gray-600">No members found.</p>

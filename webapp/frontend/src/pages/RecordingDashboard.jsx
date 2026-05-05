@@ -255,13 +255,32 @@ export default function RecordingDashboard() {
         <NavBar />
       </header>
 
-      <main className="mx-auto max-w-2xl px-6 py-8 space-y-6">
+      <main className="mx-auto max-w-7xl px-4 py-6 space-y-6">
         {/* Session title */}
-        <p className="text-sm text-gray-500 dark:text-gray-400">
-          {session.title ?? "Untitled Session"}
-        </p>
+        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+          <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
+            <div>
+              <p className="text-xs font-medium uppercase tracking-[0.2em] text-gray-500 dark:text-gray-500">
+                Session Recording
+              </p>
+              <h1 className="mt-1 text-xl font-semibold">{session.title ?? "Untitled Session"}</h1>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {statusMeta && (
+                <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${statusMeta.cls}`}>
+                  {statusMeta.label}
+                </span>
+              )}
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${isLive ? "bg-red-900/50 text-red-300" : "bg-gray-200 text-gray-600 dark:bg-gray-800 dark:text-gray-400"}`}>
+                {isLive ? "Live" : "Idle"}
+              </span>
+            </div>
+          </div>
+        </section>
 
         {/* ── Live status panel ─────────────────────────────────────── */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+          <div className="min-w-0 space-y-6">
         <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
           <div className="flex items-center gap-3">
             {isLive ? (
@@ -301,7 +320,7 @@ export default function RecordingDashboard() {
                   </p>
                   <ul className="space-y-2">
                     {speakers.map((s, i) => (
-                      <li key={s.user_id ?? i} className="flex items-center justify-between">
+                      <li key={s.user_id ?? i} className="flex items-center justify-between gap-3 rounded-lg bg-gray-200/40 px-3 py-2 dark:bg-gray-800/60">
                         <span className="text-sm">{s.display_name}</span>
                         <span className="text-xs font-mono text-gray-500 dark:text-gray-400">
                           {fmtDuration(s.seconds_captured)} captured
@@ -319,7 +338,7 @@ export default function RecordingDashboard() {
                   </p>
                   <ul className="space-y-2">
                     {uncapturedMembers.map((m, i) => (
-                      <li key={m.user_id ?? i} className="flex items-center justify-between">
+                      <li key={m.user_id ?? i} className="flex items-center justify-between gap-3 rounded-lg bg-gray-200/40 px-3 py-2 dark:bg-gray-800/60">
                         <span className="text-sm">{m.display_name}</span>
                         <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-800 dark:text-gray-400">
                           Waiting for audio
@@ -482,6 +501,33 @@ export default function RecordingDashboard() {
             )}
           </section>
         )}
+          </div>
+
+          <div className="space-y-6 lg:sticky lg:top-6">
+            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-3">
+              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Session Context</h3>
+              <div className="space-y-2 text-sm text-gray-600 dark:text-gray-400">
+                <p>
+                  Recording state:
+                  <span className="ml-2 font-medium text-gray-800 dark:text-gray-200">
+                    {isLive ? "Live in Discord" : "Not currently recording"}
+                  </span>
+                </p>
+                <p>
+                  Transcript status:
+                  <span className="ml-2 font-medium text-gray-800 dark:text-gray-200">
+                    {statusMeta?.label ?? "No audio uploaded yet"}
+                  </span>
+                </p>
+                {!isLive && !audioStatus && (
+                  <p className="rounded-lg bg-gray-100 px-3 py-2 text-xs dark:bg-gray-800">
+                    Start recording after everyone is in the voice channel to capture speaker attribution more reliably.
+                  </p>
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
       </main>
     </div>
   );
