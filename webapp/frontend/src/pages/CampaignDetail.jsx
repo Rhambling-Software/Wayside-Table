@@ -1270,12 +1270,14 @@ export default function CampaignDetail() {
                                     </div>
                                   </form>
                                 ) : (
-                                  <button
-                                    onClick={() => setEditingCharName(true)}
-                                    className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
-                                  >
-                                    {m.character_name ? "Edit character" : "Set character"}
-                                  </button>
+                                  m.character_name && (
+                                    <button
+                                      onClick={() => setEditingCharName(true)}
+                                      className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                    >
+                                      Edit character
+                                    </button>
+                                  )
                                 )
                               )}
                               {isGm && m.user_id !== user?.id && (
