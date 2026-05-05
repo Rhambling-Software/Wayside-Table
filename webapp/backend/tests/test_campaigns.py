@@ -1901,7 +1901,7 @@ async def test_import_preserves_member_stub_character_lore_link(
 
     imported_entry = await db.get(LoreEntry, gm_stub.character_lore_entry_id)
     assert imported_entry is not None
-    assert imported_entry.campaign_id == new_campaign_id
+    assert str(imported_entry.campaign_id) == new_campaign_id
     assert imported_entry.title == "Captain Zara"
 
 
