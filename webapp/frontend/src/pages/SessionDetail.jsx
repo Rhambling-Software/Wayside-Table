@@ -877,7 +877,7 @@ export default function SessionDetail() {
         )}
 
         {/* Audio status, summary, and transcript — shown first so GM sees recording controls immediately */}
-        <div className="order-2 min-w-0 lg:col-start-2 xl:col-start-2">
+        <div className="order-2 min-w-0 lg:col-start-2 xl:col-start-2 xl:row-start-1">
           <AudioStatusSection
             session={session}
             isGm={isGm}
