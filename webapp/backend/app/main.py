@@ -11,6 +11,7 @@ Startup order matters:
 """
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
@@ -36,10 +37,6 @@ async def lifespan(app: FastAPI):
     """Application lifespan: configure logging on startup, flush DB pool on shutdown."""
     configure_logging()
     logger.info("Quest Board starting up")
-
-    # Ensure the media directory exists so StaticFiles doesn't error on startup.
-    import os
-    os.makedirs(settings.media_root, exist_ok=True)
 
     # Verify DB connectivity at startup so a misconfigured DATABASE_URL fails fast.
     from sqlalchemy import text
@@ -100,6 +97,8 @@ app.include_router(metrics_router, tags=["observability"])
 # ── Media file serving ─────────────────────────────────────────────────────────
 # Serves uploaded images at /media/. In production nginx serves this path
 # directly from the shared volume; this mount covers the dev stack.
+# makedirs must run before StaticFiles() is constructed, which happens at import time.
+os.makedirs(settings.media_root, exist_ok=True)
 app.mount(
     settings.media_url.rstrip("/"),
     StaticFiles(directory=settings.media_root),
