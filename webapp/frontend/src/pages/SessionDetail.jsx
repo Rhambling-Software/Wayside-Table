@@ -886,7 +886,7 @@ export default function SessionDetail() {
         </div>
 
         {/* Right rail: Attendance + Name Generator + Calendar — sticky column */}
-        <div className="order-7 space-y-6 lg:col-start-2 xl:col-start-3 xl:sticky xl:top-6">
+        <div className="order-7 space-y-6 lg:col-start-2 xl:col-start-3 xl:row-start-1 xl:sticky xl:top-6">
           {["confirmed", "in_progress", "completed"].includes(session.status) && isGm && (
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
               <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">Attendance</h3>
