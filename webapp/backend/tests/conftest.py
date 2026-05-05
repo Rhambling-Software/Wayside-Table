@@ -44,7 +44,6 @@ os.environ.setdefault("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback"
 os.environ.setdefault("AUDIO_TEMP_DIR", "/tmp/questboard-audio-test")
 os.environ.setdefault("MEDIA_ROOT", "/tmp/questboard-media-test")
 os.environ.setdefault("BACKUP_ROOT", "/tmp/questboard-backups-test")
-os.environ.setdefault("RATELIMIT_ENABLED", "false")
 
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -81,6 +80,16 @@ from app.services.image_service import get_entry_image_path
 
 TEST_DATABASE_URL = os.environ["DATABASE_URL"]
 TEST_BOT_KEY = "test-bot-api-key-hex32chars0000"
+
+
+# ── Rate limiter reset ─────────────────────────────────────────────────────────
+
+@pytest.fixture(autouse=True)
+def reset_rate_limiter():
+    """Reset the in-memory rate limit counters before every test so tests do
+    not bleed rate-limit state into each other."""
+    from app.limiter import limiter
+    limiter.reset()
 
 
 # ── Session-scoped engine + schema ────────────────────────────────────────────
@@ -247,7 +256,11 @@ async def bot_client(db: AsyncSession):
 @pytest_asyncio.fixture
 async def anon_client(db: AsyncSession):
     """AsyncClient with no auth (get_db overridden only)."""
-    app.dependency_overrides.update(_build_overrides(db))
+    overrides = _build_overrides(db)
+    app.dependency_overrides.update(overrides)
+    # Explicitly remove any auth override that may have been set by a co-fixture
+    # (e.g. gm_client) so that get_current_user runs its real 401 logic.
+    app.dependency_overrides.pop(get_current_user, None)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         yield client
     app.dependency_overrides.clear()

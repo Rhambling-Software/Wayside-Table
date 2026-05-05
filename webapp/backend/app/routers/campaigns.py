@@ -1082,7 +1082,7 @@ async def list_milestones(
     for npc in npcs:
         appearances = (
             await db.execute(
-                sel(NPCAppearance).where(NPCAppearance.npc_id == npc.id).order_by(NPCAppearance.session_id)
+                sel(NPCAppearance).where(NPCAppearance.npc_id == npc.id).order_by(NPCAppearance.created_at)
             )
         ).scalars().all()
         for app_ in appearances[1:]:  # skip first appearance; subsequent are reappearances

@@ -94,11 +94,16 @@ class TranscriptFeedbackCounts(BaseModel):
     wrong: int = 0
 
 
+class NameOption(BaseModel):
+    name: str
+    description: str = ""
+
+
 class SessionCanonicalName(BaseModel):
     category: str
     prompt: str
     selected_name: str
-    options: list[str] = Field(default_factory=list)
+    options: list[NameOption] = Field(default_factory=list)
     updated_at: datetime | None = None
 
 
@@ -145,11 +150,6 @@ class NameGenerationRequest(BaseModel):
     category: str = Field(min_length=1, max_length=50)
     prompt: str | None = Field(default=None, max_length=500)
     count: int = Field(default=6, ge=3, le=10)
-
-
-class NameOption(BaseModel):
-    name: str
-    description: str = ""
 
 
 class NameGenerationResponse(BaseModel):
