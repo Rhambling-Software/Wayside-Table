@@ -1011,7 +1011,7 @@ export default function CampaignDetail() {
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px] items-start">
 
           {/* ══ LEFT RAIL: Campaign info + members ══════════════════════════ */}
-          <div className="space-y-5 lg:sticky lg:top-6">
+          <div className="min-w-0 space-y-5 lg:sticky lg:top-6">
 
             {/* ── Panel 1: Campaign info + invite + members ─────────────────── */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
