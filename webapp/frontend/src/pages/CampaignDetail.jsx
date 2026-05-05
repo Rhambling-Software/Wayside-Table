@@ -1182,8 +1182,8 @@ export default function CampaignDetail() {
                               : null;
                         return (
                           <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
+                            {/* Row 1: avatar + name + role badge + actions */}
+                            <div className="flex items-center gap-2 min-w-0">
                               {m.avatar_url ? (
                                 <img src={m.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover shrink-0" />
                               ) : (
@@ -1191,78 +1191,11 @@ export default function CampaignDetail() {
                                   {m.display_name[0]?.toUpperCase()}
                                 </div>
                               )}
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-                                    <span className="text-sm">{m.display_name}</span>
-                                    {m.user_id === user?.id && (
-                                      <span className="text-xs text-gray-500 dark:text-gray-600">(you)</span>
-                                    )}
-                                    {wikiStatus && (
-                                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${wikiStatus.tone}`}>
-                                        {wikiStatus.label}
-                                      </span>
-                                    )}
-                                  </div>
-                                  {m.character_name && (
-                                    <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs">
-                                      <span className="text-gray-500">as</span>
-                                      {linkedCharacterEntry ? (
-                                        <Link
-                                          to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
-                                          className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
-                                        >
-                                          {m.character_name}
-                                        </Link>
-                                      ) : matchingCharacterEntry ? (
-                                        <span className="text-amber-300">{m.character_name}</span>
-                                      ) : (
-                                        <span className="text-indigo-400">{m.character_name}</span>
-                                      )}
-                                      {m.character_pronouns && <span className="text-gray-500"> ({m.character_pronouns})</span>}
-                                      {linkedCharacterEntry ? (
-                                        <Link
-                                          to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
-                                          className="text-gray-500 hover:text-indigo-400 transition"
-                                        >
-                                          Open wiki →
-                                        </Link>
-                                      ) : matchingCharacterEntry ? (
-                                        isGm ? (
-                                          <button
-                                            onClick={() => startGmCharacterEdit(m)}
-                                            className="text-amber-300 hover:text-amber-200 transition"
-                                          >
-                                            Link match
-                                          </button>
-                                        ) : (
-                                          <span className="text-amber-300">Wiki match available</span>
-                                        )
-                                      ) : (
-                                        isGm && (
-                                          <button
-                                            onClick={() => startGmCharacterEdit(m)}
-                                            className="text-gray-500 hover:text-indigo-400 transition"
-                                          >
-                                            Create or link page
-                                          </button>
-                                        )
-                                      )}
-                                    </div>
-                                  )}
-                                  {m.character_sheet_url && (
-                                    <a
-                                      href={m.character_sheet_url}
-                                      target="_blank"
-                                      rel="noopener noreferrer"
-                                      className="ml-1.5 text-xs text-gray-500 hover:text-indigo-400 transition"
-                                      onClick={(e) => e.stopPropagation()}
-                                    >
-                                      Sheet ↗
-                                    </a>
-                                  )}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-sm truncate">{m.display_name}</span>
+                              {m.user_id === user?.id && (
+                                <span className="text-xs text-gray-500 dark:text-gray-600 shrink-0">(you)</span>
+                              )}
+                              <div className="flex items-center gap-2 shrink-0 ml-auto">
                                 <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
                                   m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
                                 }`}>
@@ -1322,64 +1255,12 @@ export default function CampaignDetail() {
                                 )}
                                 {isGm && m.user_id !== user?.id && (
                                   <>
-                                    {gmEditingCharNameFor === m.user_id ? (
-                                      <div className="flex items-center gap-1 flex-wrap">
-                                      <input
-                                        autoFocus
-                                        placeholder="Character name"
-                                        value={gmCharNameInput}
-                                        onChange={(e) => setGmCharNameInput(e.target.value)}
-                                        onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
-                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-28 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                      />
-                                      <input
-                                        placeholder="Pronouns"
-                                        value={gmCharPronounsInput}
-                                        onChange={(e) => setGmCharPronounsInput(e.target.value)}
-                                        onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
-                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-24 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                      />
-                                      <select
-                                        value={gmCharLoreEntryIdInput}
-                                        onChange={(e) => handleGmCharacterPageChange(e.target.value)}
-                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-44 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                        title="Linked wiki page"
-                                      >
-                                        <option value="">Create or auto-match from name</option>
-                                        {playerCharacterEntries.map((entry) => (
-                                          <option key={entry.id} value={entry.id}>{entry.title}</option>
-                                        ))}
-                                      </select>
-                                      {m.character_lore_entry_id && (
-                                        <Link
-                                          to={`/campaigns/${id}/wiki/${m.character_lore_entry_id}`}
-                                          className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                                        >
-                                          Open page
-                                        </Link>
-                                      )}
-                                      <button
-                                        onClick={() => handleGmSaveCharName(m.user_id)}
-                                        disabled={gmSavingCharName}
-                                        className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
-                                      >
-                                        {gmSavingCharName ? "…" : "Save"}
-                                      </button>
-                                      <button
-                                        onClick={() => setGmEditingCharNameFor(null)}
-                                        className="text-xs text-gray-500 hover:text-gray-300 transition"
-                                      >
-                                        Cancel
-                                      </button>
-                                      </div>
-                                    ) : (
-                                      <button
-                                        onClick={() => startGmCharacterEdit(m)}
-                                        className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
-                                      >
-                                        {m.character_name ? "Edit character" : "Set character"}
-                                      </button>
-                                    )}
+                                    <button
+                                      onClick={() => startGmCharacterEdit(m)}
+                                      className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                    >
+                                      {m.character_name ? "Edit character" : "Set character"}
+                                    </button>
                                     <button
                                       onClick={() => handleRemoveMember(m.user_id, m.display_name)}
                                       className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
@@ -1390,6 +1271,105 @@ export default function CampaignDetail() {
                                 )}
                               </div>
                             </div>
+                            {/* Row 2: character info */}
+                            {(m.character_name || wikiStatus) && (
+                              <div className="mt-0.5 pl-8 flex items-center gap-1.5 flex-wrap text-xs">
+                                {wikiStatus && (
+                                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${wikiStatus.tone}`}>
+                                    {wikiStatus.label}
+                                  </span>
+                                )}
+                                {m.character_name && (
+                                  <>
+                                    <span className="text-gray-500">as</span>
+                                    {linkedCharacterEntry ? (
+                                      <Link
+                                        to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
+                                        className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
+                                      >
+                                        {m.character_name}
+                                      </Link>
+                                    ) : matchingCharacterEntry ? (
+                                      <span className="text-amber-300">{m.character_name}</span>
+                                    ) : (
+                                      <span className="text-indigo-400">{m.character_name}</span>
+                                    )}
+                                    {m.character_pronouns && <span className="text-gray-500">({m.character_pronouns})</span>}
+                                    {linkedCharacterEntry && (
+                                      <Link
+                                        to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
+                                        className="text-gray-500 hover:text-indigo-400 transition"
+                                      >
+                                        Open wiki →
+                                      </Link>
+                                    )}
+                                    {m.character_sheet_url && (
+                                      <a
+                                        href={m.character_sheet_url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="text-gray-500 hover:text-indigo-400 transition"
+                                        onClick={(e) => e.stopPropagation()}
+                                      >
+                                        Sheet ↗
+                                      </a>
+                                    )}
+                                  </>
+                                )}
+                              </div>
+                            )}
+                            {/* GM edit form — shown below the row when active */}
+                            {gmEditingCharNameFor === m.user_id && (
+                              <div className="mt-1.5 pl-8 flex items-center gap-1 flex-wrap">
+                                <input
+                                  autoFocus
+                                  placeholder="Character name"
+                                  value={gmCharNameInput}
+                                  onChange={(e) => setGmCharNameInput(e.target.value)}
+                                  onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
+                                  className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-28 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                />
+                                <input
+                                  placeholder="Pronouns"
+                                  value={gmCharPronounsInput}
+                                  onChange={(e) => setGmCharPronounsInput(e.target.value)}
+                                  onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
+                                  className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-24 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                />
+                                <select
+                                  value={gmCharLoreEntryIdInput}
+                                  onChange={(e) => handleGmCharacterPageChange(e.target.value)}
+                                  className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-44 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                  title="Linked wiki page"
+                                >
+                                  <option value="">Create or auto-match from name</option>
+                                  {playerCharacterEntries.map((entry) => (
+                                    <option key={entry.id} value={entry.id}>{entry.title}</option>
+                                  ))}
+                                </select>
+                                {m.character_lore_entry_id && (
+                                  <Link
+                                    to={`/campaigns/${id}/wiki/${m.character_lore_entry_id}`}
+                                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                                  >
+                                    Open page
+                                  </Link>
+                                )}
+                                <button
+                                  onClick={() => handleGmSaveCharName(m.user_id)}
+                                  disabled={gmSavingCharName}
+                                  className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+                                >
+                                  {gmSavingCharName ? "…" : "Save"}
+                                </button>
+                                <button
+                                  onClick={() => setGmEditingCharNameFor(null)}
+                                  className="text-xs text-gray-500 hover:text-gray-300 transition"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            )}
                           </li>
                         );
                       })}
