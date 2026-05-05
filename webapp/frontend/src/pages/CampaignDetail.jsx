@@ -1182,146 +1182,122 @@ export default function CampaignDetail() {
                               : null;
                         return (
                           <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">
-                            {/* Row 1: avatar + full name + (you) */}
+                            {/* Row 1: role pill + name + (you) */}
                             <div className="flex items-center gap-2">
-                              {m.avatar_url ? (
-                                <img src={m.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover shrink-0" />
-                              ) : (
-                                <div className="h-6 w-6 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center text-xs font-medium shrink-0">
-                                  {m.display_name[0]?.toUpperCase()}
-                                </div>
-                              )}
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-medium shrink-0 ${
+                                m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                              }`}>
+                                {m.role === "gm" ? "GM" : "Player"}
+                              </span>
                               <span className="text-sm">{m.display_name}</span>
                               {m.user_id === user?.id && (
                                 <span className="text-xs text-gray-500 dark:text-gray-600">(you)</span>
                               )}
                             </div>
-                            {/* Row 2: role pill + actions */}
-                            <div className="mt-0.5 pl-8 flex items-center gap-2 flex-wrap">
-                              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                                m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
-                              }`}>
-                                {m.role === "gm" ? "GM" : "Player"}
-                              </span>
-                                {m.user_id === user?.id && (
-                                  editingCharName ? (
-                                    <form onSubmit={handleSaveCharName} className="mt-1 space-y-1.5 w-48">
-                                      <input
-                                        autoFocus
-                                        placeholder="Character name"
-                                        value={charNameInput}
-                                        onChange={(e) => setCharNameInput(e.target.value)}
-                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                      />
-                                      <input
-                                        placeholder="Pronouns (e.g. she/her)"
-                                        value={charPronounsInput}
-                                        onChange={(e) => setCharPronounsInput(e.target.value)}
-                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                      />
-                                      <input
-                                        type="url"
-                                        placeholder="Sheet URL (optional)"
-                                        value={charSheetUrlInput}
-                                        onChange={(e) => setCharSheetUrlInput(e.target.value)}
-                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                      />
-                                      <textarea
-                                        placeholder="Character notes (optional)"
-                                        value={charSheetNotesInput}
-                                        onChange={(e) => setCharSheetNotesInput(e.target.value)}
-                                        rows={2}
-                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
-                                      />
-                                      <div className="flex gap-2">
-                                        <button
-                                          type="submit"
-                                          disabled={savingCharName}
-                                          className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                                        >
-                                          {savingCharName ? "Saving…" : "Save"}
-                                        </button>
-                                        <button type="button" onClick={() => setEditingCharName(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">
-                                          Cancel
-                                        </button>
-                                      </div>
-                                    </form>
-                                  ) : (
-                                    <button
-                                      onClick={() => setEditingCharName(true)}
-                                      className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
-                                    >
-                                      {m.character_name ? "Edit character" : "Set character"}
-                                    </button>
-                                  )
+                            {/* Row 2: character name + pronouns */}
+                            {m.character_name && (
+                              <div className="mt-0.5 pl-1 flex items-center gap-1.5 flex-wrap text-xs">
+                                <span className="text-gray-500">as</span>
+                                {linkedCharacterEntry ? (
+                                  <Link
+                                    to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
+                                    className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
+                                  >
+                                    {m.character_name}
+                                  </Link>
+                                ) : matchingCharacterEntry ? (
+                                  <span className="text-amber-300">{m.character_name}</span>
+                                ) : (
+                                  <span className="text-indigo-400">{m.character_name}</span>
                                 )}
-                                {isGm && m.user_id !== user?.id && (
-                                  <>
-                                    <button
-                                      onClick={() => startGmCharacterEdit(m)}
-                                      className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
-                                    >
-                                      {m.character_name ? "Edit character" : "Set character"}
-                                    </button>
-                                    <button
-                                      onClick={() => handleRemoveMember(m.user_id, m.display_name)}
-                                      className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
-                                    >
-                                      Remove
-                                    </button>
-                                  </>
-                                )}
-                            </div>
-                            {/* Row 3: character info */}
-                            {(m.character_name || wikiStatus) && (
-                              <div className="mt-0.5 pl-8 flex items-center gap-1.5 flex-wrap text-xs">
-                                {wikiStatus && (
-                                  <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${wikiStatus.tone}`}>
-                                    {wikiStatus.label}
-                                  </span>
-                                )}
-                                {m.character_name && (
-                                  <>
-                                    <span className="text-gray-500">as</span>
-                                    {linkedCharacterEntry ? (
-                                      <Link
-                                        to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
-                                        className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
-                                      >
-                                        {m.character_name}
-                                      </Link>
-                                    ) : matchingCharacterEntry ? (
-                                      <span className="text-amber-300">{m.character_name}</span>
-                                    ) : (
-                                      <span className="text-indigo-400">{m.character_name}</span>
-                                    )}
-                                    {m.character_pronouns && <span className="text-gray-500">({m.character_pronouns})</span>}
-                                    {linkedCharacterEntry && (
-                                      <Link
-                                        to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
-                                        className="text-gray-500 hover:text-indigo-400 transition"
-                                      >
-                                        Open wiki →
-                                      </Link>
-                                    )}
-                                    {m.character_sheet_url && (
-                                      <a
-                                        href={m.character_sheet_url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className="text-gray-500 hover:text-indigo-400 transition"
-                                        onClick={(e) => e.stopPropagation()}
-                                      >
-                                        Sheet ↗
-                                      </a>
-                                    )}
-                                  </>
+                                {m.character_pronouns && <span className="text-gray-500">({m.character_pronouns})</span>}
+                                {m.character_sheet_url && (
+                                  <a
+                                    href={m.character_sheet_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-gray-500 hover:text-indigo-400 transition"
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
+                                    Sheet ↗
+                                  </a>
                                 )}
                               </div>
                             )}
+                            {/* Row 3: actions */}
+                            <div className="mt-0.5 pl-1 flex items-center gap-2 flex-wrap">
+                              {m.user_id === user?.id && (
+                                editingCharName ? (
+                                  <form onSubmit={handleSaveCharName} className="mt-1 space-y-1.5 w-48">
+                                    <input
+                                      autoFocus
+                                      placeholder="Character name"
+                                      value={charNameInput}
+                                      onChange={(e) => setCharNameInput(e.target.value)}
+                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                    />
+                                    <input
+                                      placeholder="Pronouns (e.g. she/her)"
+                                      value={charPronounsInput}
+                                      onChange={(e) => setCharPronounsInput(e.target.value)}
+                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                    />
+                                    <input
+                                      type="url"
+                                      placeholder="Sheet URL (optional)"
+                                      value={charSheetUrlInput}
+                                      onChange={(e) => setCharSheetUrlInput(e.target.value)}
+                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                    />
+                                    <textarea
+                                      placeholder="Character notes (optional)"
+                                      value={charSheetNotesInput}
+                                      onChange={(e) => setCharSheetNotesInput(e.target.value)}
+                                      rows={2}
+                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                                    />
+                                    <div className="flex gap-2">
+                                      <button
+                                        type="submit"
+                                        disabled={savingCharName}
+                                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                                      >
+                                        {savingCharName ? "Saving…" : "Save"}
+                                      </button>
+                                      <button type="button" onClick={() => setEditingCharName(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </form>
+                                ) : (
+                                  <button
+                                    onClick={() => setEditingCharName(true)}
+                                    className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                  >
+                                    {m.character_name ? "Edit character" : "Set character"}
+                                  </button>
+                                )
+                              )}
+                              {isGm && m.user_id !== user?.id && (
+                                <>
+                                  <button
+                                    onClick={() => startGmCharacterEdit(m)}
+                                    className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                  >
+                                    {m.character_name ? "Edit character" : "Set character"}
+                                  </button>
+                                  <button
+                                    onClick={() => handleRemoveMember(m.user_id, m.display_name)}
+                                    className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
+                                  >
+                                    Remove
+                                  </button>
+                                </>
+                              )}
+                            </div>
                             {/* GM edit form — shown below the row when active */}
                             {gmEditingCharNameFor === m.user_id && (
-                              <div className="mt-1.5 pl-8 flex items-center gap-1 flex-wrap">
+                              <div className="mt-1.5 pl-1 flex items-center gap-1 flex-wrap">
                                 <input
                                   autoFocus
                                   placeholder="Character name"
