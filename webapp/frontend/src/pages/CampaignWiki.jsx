@@ -973,7 +973,12 @@ export default function CampaignWiki() {
       const updated = await updateLoreEntry(campaignId, entryId, {
         entry_type: version.entry_type,
         title: version.title,
+        pronouns: version.pronouns ?? null,
         body: version.body,
+        gm_notes: version.gm_notes ?? null,
+        player_private_notes: version.player_private_notes ?? null,
+        sidebar_fields: version.sidebar_fields ?? [],
+        timeline_events: version.timeline_events ?? [],
       });
       setEntries((prev) => sortEntries(prev.map((e) => (e.id === entryId ? updated : e))));
       setVersionsEntryId(null);
