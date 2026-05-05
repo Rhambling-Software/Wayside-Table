@@ -147,6 +147,19 @@ class LoreArticleResponse(BaseModel):
     sessions: list[SessionStub]
 
 
+class LoreOwnerAssignment(BaseModel):
+    user_id: uuid.UUID
+    owner_role: str = Field(max_length=20)
+
+
+class LoreOwnerAssignmentResponse(BaseModel):
+    user_id: uuid.UUID
+    display_name: str
+    owner_role: str
+
+    model_config = {"from_attributes": True}
+
+
 # ── Relationship schemas (inline) ─────────────────────────────────────────────
 
 class LoreRelationshipCreate(BaseModel):
@@ -1144,6 +1157,122 @@ async def list_lore_versions(
             "created_at": v.created_at.isoformat(),
         }
         for v in versions
+    ]
+
+
+@router.get(
+    "/{campaign_id}/lore/{entry_id}/owners",
+    response_model=list[LoreOwnerAssignmentResponse],
+)
+async def list_lore_entry_owners(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[LoreOwnerAssignmentResponse]:
+    """Return explicit owners for a player-character lore entry (GM only)."""
+    from app.models.campaign import CampaignMember
+    from app.models.lore_entry import LoreType
+    from app.models.user import User as UserModel
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+    if entry.entry_type != LoreType.player_character:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only player-character entries support owners")
+
+    owners = await lore_service.list_lore_owners(db, entry.id)
+    if not owners:
+        return []
+    owner_ids = [o.user_id for o in owners]
+    members_result = await db.execute(
+        sel(CampaignMember, UserModel)
+        .join(UserModel, UserModel.id == CampaignMember.user_id)
+        .where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id.in_(owner_ids),
+        )
+    )
+    name_by_user_id = {
+        member.user_id: user_obj.effective_display_name
+        for member, user_obj in members_result.all()
+    }
+    return [
+        LoreOwnerAssignmentResponse(
+            user_id=owner.user_id,
+            display_name=name_by_user_id.get(owner.user_id, str(owner.user_id)),
+            owner_role=owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role),
+        )
+        for owner in owners
+    ]
+
+
+@router.put(
+    "/{campaign_id}/lore/{entry_id}/owners",
+    response_model=list[LoreOwnerAssignmentResponse],
+)
+async def replace_lore_entry_owners(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    assignments: list[LoreOwnerAssignment],
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[LoreOwnerAssignmentResponse]:
+    """Replace explicit owners for a player-character lore entry (GM only)."""
+    from app.models.campaign import CampaignMember
+    from app.models.lore_entry import LoreEntryOwnerRole, LoreType
+    from app.models.user import User as UserModel
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+    if entry.entry_type != LoreType.player_character:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only player-character entries support owners")
+
+    seen: set[uuid.UUID] = set()
+    normalized: list[tuple[uuid.UUID, LoreEntryOwnerRole]] = []
+    for item in assignments:
+        if item.user_id in seen:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Duplicate owner user_id")
+        seen.add(item.user_id)
+        try:
+            owner_role = LoreEntryOwnerRole(item.owner_role)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid owner_role")
+        normalized.append((item.user_id, owner_role))
+
+    if normalized:
+        result = await db.execute(
+            sel(CampaignMember, UserModel)
+            .join(UserModel, UserModel.id == CampaignMember.user_id)
+            .where(
+                CampaignMember.campaign_id == campaign_id,
+                CampaignMember.user_id.in_([user_id for user_id, _ in normalized]),
+            )
+        )
+        member_rows = result.all()
+        found_ids = {member.user_id for member, _user_obj in member_rows}
+        missing_ids = [str(user_id) for user_id, _ in normalized if user_id not in found_ids]
+        if missing_ids:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Owners must be campaign members: {', '.join(missing_ids)}",
+            )
+        display_name_by_user_id = {
+            member.user_id: user_obj.effective_display_name
+            for member, user_obj in member_rows
+        }
+    else:
+        display_name_by_user_id = {}
+
+    owners = await lore_service.replace_lore_owners(db, entry, normalized)
+    return [
+        LoreOwnerAssignmentResponse(
+            user_id=owner.user_id,
+            display_name=display_name_by_user_id.get(owner.user_id, str(owner.user_id)),
+            owner_role=owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role),
+        )
+        for owner in owners
     ]
 
 

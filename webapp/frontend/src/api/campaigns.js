@@ -182,6 +182,15 @@ export const approveLoreEntry = (campaignId, entryId) =>
 export const fetchLoreVersions = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/versions`);
 
+export const fetchLoreOwners = (campaignId, entryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/owners`);
+
+export const replaceLoreOwners = (campaignId, entryId, data) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/owners`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+
 export const regenerateLoreSummary = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/regenerate-summary`, { method: "POST" });
 

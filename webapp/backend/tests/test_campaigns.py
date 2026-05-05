@@ -526,6 +526,58 @@ async def test_secondary_owner_cannot_view_or_edit_private_notes(
     assert patch_resp.status_code == 403
 
 
+async def test_gm_can_replace_player_character_owners(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    second_user = User(
+        oidc_sub="second-owner-test",
+        oidc_issuer="http://test-issuer",
+        display_name="Second Owner",
+        email="second@test.example",
+        is_admin=False,
+    )
+    db.add(second_user)
+    await db.flush()
+    db.add(
+        CampaignMember(
+            campaign_id=campaign_with_player.id,
+            user_id=second_user.id,
+            role=MemberRole.player,
+        )
+    )
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Player character page",
+    )
+    db.add(entry)
+    await db.flush()
+
+    resp = await gm_client.put(
+        f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}/owners",
+        json=[
+            {"user_id": str(player_user.id), "owner_role": "primary"},
+            {"user_id": str(second_user.id), "owner_role": "secondary"},
+        ],
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 2
+    by_user = {item["user_id"]: item for item in data}
+    assert by_user[str(player_user.id)]["owner_role"] == "primary"
+    assert by_user[str(second_user.id)]["owner_role"] == "secondary"
+
+    owners = await db.execute(
+        select(LoreEntryOwner).where(LoreEntryOwner.lore_entry_id == entry.id)
+    )
+    persisted = owners.scalars().all()
+    assert len(persisted) == 2
+
+
 async def test_delete_lore_entry(gm_client: AsyncClient, campaign: Campaign):
     create = await gm_client.post(
         f"/api/campaigns/{campaign.id}/lore",

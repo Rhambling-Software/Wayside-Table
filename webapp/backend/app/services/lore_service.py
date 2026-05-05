@@ -393,6 +393,34 @@ async def delete_lore_entry(db: AsyncSession, entry: LoreEntry) -> None:
     await db.commit()
 
 
+async def list_lore_owners(
+    db: AsyncSession,
+    entry_id: uuid.UUID,
+) -> list[LoreEntryOwner]:
+    result = await db.execute(
+        select(LoreEntryOwner).where(LoreEntryOwner.lore_entry_id == entry_id)
+    )
+    return list(result.scalars().all())
+
+
+async def replace_lore_owners(
+    db: AsyncSession,
+    entry: LoreEntry,
+    assignments: list[tuple[uuid.UUID, LoreEntryOwnerRole]],
+) -> list[LoreEntryOwner]:
+    await db.execute(delete(LoreEntryOwner).where(LoreEntryOwner.lore_entry_id == entry.id))
+    for user_id, owner_role in assignments:
+        db.add(
+            LoreEntryOwner(
+                lore_entry_id=entry.id,
+                user_id=user_id,
+                owner_role=owner_role,
+            )
+        )
+    await db.commit()
+    return await list_lore_owners(db, entry.id)
+
+
 async def generate_session_lore_proposals(
     db: AsyncSession,
     session: Session,

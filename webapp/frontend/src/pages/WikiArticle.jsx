@@ -18,6 +18,8 @@ import {
   fetchMembers,
   fetchLoreEntry,
   fetchLoreEntries,
+  fetchLoreOwners,
+  replaceLoreOwners,
   updateLoreEntry,
   uploadLoreImage,
   importLoreImageFromUrl,
@@ -423,6 +425,91 @@ function PrivateNotesBox({ notes }) {
   );
 }
 
+function OwnerManager({ members, owners, onChange, saving, error }) {
+  const [selectedUserId, setSelectedUserId] = useState("");
+  const [selectedRole, setSelectedRole] = useState("secondary");
+  const memberOptions = members.filter((m) => m.role !== "gm");
+  const assignedIds = new Set(owners.map((o) => o.user_id));
+
+  function handleAdd() {
+    if (!selectedUserId || assignedIds.has(selectedUserId)) return;
+    const member = memberOptions.find((m) => m.user_id === selectedUserId);
+    if (!member) return;
+    onChange([
+      ...owners,
+      { user_id: member.user_id, display_name: member.display_name, owner_role: selectedRole },
+    ]);
+    setSelectedUserId("");
+    setSelectedRole("secondary");
+  }
+
+  return (
+    <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+      <div>
+        <p className="text-sm font-medium">Character Owners</p>
+        <p className="text-xs text-gray-500">Primary owners can view private notes. Secondary owners cannot.</p>
+      </div>
+      {owners.length > 0 ? (
+        <div className="space-y-2">
+          {owners.map((owner) => (
+            <div key={owner.user_id} className="flex items-center gap-2">
+              <span className="flex-1 text-sm">{owner.display_name}</span>
+              <select
+                value={owner.owner_role}
+                onChange={(e) => onChange(owners.map((o) => (o.user_id === owner.user_id ? { ...o, owner_role: e.target.value } : o)))}
+                disabled={saving}
+                className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1 text-xs"
+              >
+                <option value="primary">Primary</option>
+                <option value="secondary">Secondary</option>
+              </select>
+              <button
+                onClick={() => onChange(owners.filter((o) => o.user_id !== owner.user_id))}
+                disabled={saving}
+                className="text-xs text-red-500 hover:text-red-400 transition"
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p className="text-xs text-gray-500">No explicit owners yet.</p>
+      )}
+      <div className="flex gap-2">
+        <select
+          value={selectedUserId}
+          onChange={(e) => setSelectedUserId(e.target.value)}
+          disabled={saving}
+          className="flex-1 rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-xs"
+        >
+          <option value="">Add campaign member…</option>
+          {memberOptions.filter((m) => !assignedIds.has(m.user_id)).map((m) => (
+            <option key={m.user_id} value={m.user_id}>{m.display_name}</option>
+          ))}
+        </select>
+        <select
+          value={selectedRole}
+          onChange={(e) => setSelectedRole(e.target.value)}
+          disabled={saving}
+          className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-xs"
+        >
+          <option value="secondary">Secondary</option>
+          <option value="primary">Primary</option>
+        </select>
+        <button
+          onClick={handleAdd}
+          disabled={saving || !selectedUserId}
+          className="rounded border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition disabled:opacity-50"
+        >
+          Add
+        </button>
+      </div>
+      {error && <p className="text-xs text-red-400">{error}</p>}
+    </div>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function WikiArticle() {
@@ -434,6 +521,9 @@ export default function WikiArticle() {
   const [article, setArticle] = useState(null); // { entry, relationships, sessions }
   const [allEntries, setAllEntries] = useState([]);
   const [members, setMembers] = useState([]);
+  const [owners, setOwners] = useState([]);
+  const [ownersSaving, setOwnersSaving] = useState(false);
+  const [ownersError, setOwnersError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -477,6 +567,17 @@ export default function WikiArticle() {
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
 
+  useEffect(() => {
+    if (!isGm || !article?.entry || article.entry.entry_type !== "player_character") {
+      setOwners([]);
+      setOwnersError(null);
+      return;
+    }
+    fetchLoreOwners(campaignId, entryId)
+      .then(setOwners)
+      .catch((e) => setOwnersError(e.message));
+  }, [isGm, article?.entry?.id, article?.entry?.entry_type, campaignId, entryId]);
+
   // Build lookup by title (and by id) for [[link]] rendering
   const entryByTitle = Object.fromEntries(
     allEntries.map((e) => [e.title, e])
@@ -509,6 +610,26 @@ export default function WikiArticle() {
   const handleImageDelete = useCallback(async () => {
     await deleteLoreImage(campaignId, entryId);
     setArticle((prev) => prev ? { ...prev, entry: { ...prev.entry, image_url: null } } : prev);
+  }, [campaignId, entryId]);
+
+  const handleOwnersChange = useCallback(async (nextOwners) => {
+    setOwnersError(null);
+    setOwnersSaving(true);
+    try {
+      const saved = await replaceLoreOwners(
+        campaignId,
+        entryId,
+        nextOwners.map((owner) => ({
+          user_id: owner.user_id,
+          owner_role: owner.owner_role,
+        })),
+      );
+      setOwners(saved);
+    } catch (e) {
+      setOwnersError(e.message);
+    } finally {
+      setOwnersSaving(false);
+    }
   }, [campaignId, entryId]);
 
   // ── Loading / error ──────────────────────────────────────────────────────────
@@ -636,6 +757,15 @@ export default function WikiArticle() {
               {/* GM notes */}
               {isGm && <GmNotesBox notes={entry.gm_notes} />}
               {entry.can_view_private_notes && <PrivateNotesBox notes={entry.player_private_notes} />}
+              {isGm && entry.entry_type === "player_character" && (
+                <OwnerManager
+                  members={members}
+                  owners={owners}
+                  onChange={handleOwnersChange}
+                  saving={ownersSaving}
+                  error={ownersError}
+                />
+              )}
             </article>
 
             {/* Right infobox */}
