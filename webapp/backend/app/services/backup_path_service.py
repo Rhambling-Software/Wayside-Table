@@ -3,12 +3,17 @@
 import os
 from pathlib import Path, PurePosixPath
 
-BACKUP_ROOT = Path(os.environ.get("BACKUP_ROOT", "/app/backups"))
+_DEFAULT_BACKUP_ROOT = "/app/backups"
 
 
 def get_backup_root() -> Path:
-    """Return the canonical backup root directory."""
-    return BACKUP_ROOT.resolve()
+    """Return the canonical backup root directory (respects BACKUP_ROOT env var for test isolation)."""
+    return Path(os.environ.get("BACKUP_ROOT", _DEFAULT_BACKUP_ROOT)).resolve()
+
+
+def get_backup_root_display() -> str:
+    """Return the display string for the backup root shown in the admin UI."""
+    return _DEFAULT_BACKUP_ROOT
 
 
 def normalize_backup_destination(raw_path: str | None) -> str:

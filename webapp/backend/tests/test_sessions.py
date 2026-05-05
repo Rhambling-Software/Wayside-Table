@@ -60,21 +60,23 @@ async def test_create_direct_session_auto_confirms(
     assert resp.json()["status"] == "confirmed"
 
 
-@patch("app.tasks.reminder_tasks.send_session_reminder")
-@patch("app.tasks.reminder_tasks.send_session_confirmed")
 async def test_create_direct_session_uses_admin_webhook_fallback(
-    mock_confirmed,
-    mock_reminder,
     gm_client: AsyncClient,
     campaign: Campaign,
     db: AsyncSession,
 ):
-    campaign.reminder_offsets_minutes = [60]
+    """Verify _effective_webhook falls back to the admin-configured webhook when
+    no campaign-level webhook is set.  Reminder delivery now happens via the
+    poll_session_reminders beat task, so we test the webhook resolution directly.
+    """
+    from app.models.app_setting import AppSetting
+    from app.services.session_service import _effective_webhook
+
     db.add(AppSetting(key="default_discord_webhook", value={"url": "https://discord.com/api/webhooks/test/fallback"}))
     await db.flush()
 
-    mock_confirmed.delay = lambda *a, **kw: None
-    mock_reminder.apply_async.side_effect = lambda *a, **kw: SimpleNamespace(id="reminder-task-1")
+    resolved = await _effective_webhook(db, campaign)
+    assert resolved == "https://discord.com/api/webhooks/test/fallback"
 
     future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
     resp = await gm_client.post(
@@ -85,10 +87,8 @@ async def test_create_direct_session_uses_admin_webhook_fallback(
             "proposed_times": [future],
         },
     )
-
     assert resp.status_code == 201
-    mock_reminder.apply_async.assert_called_once()
-    assert mock_reminder.apply_async.call_args.kwargs["args"][5] == "https://discord.com/api/webhooks/test/fallback"
+    assert resp.json()["status"] == "confirmed"
 
 
 async def test_create_session_player_forbidden(
@@ -188,59 +188,25 @@ async def test_get_session_non_member_forbidden(
     assert resp.status_code == 403
 
 
-@patch("app.services.audio_service.generate_structured_text", new_callable=AsyncMock)
-@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
+@patch("app.tasks.reminder_tasks.generate_lore_proposals")
 async def test_generate_lore_proposals_from_completed_session(
-    mock_llm_config,
-    mock_generate,
+    mock_lore_task,
     gm_client: AsyncClient,
     ready_audio_session: Session,
     db: AsyncSession,
 ):
-    existing = LoreEntry(
-        campaign_id=ready_audio_session.campaign_id,
-        entry_type=LoreType.npc,
-        title="Archivist Pell",
-        body="A quiet record-keeper in the city archive.",
-    )
-    db.add(existing)
-    await db.flush()
-
-    mock_llm_config.return_value = SimpleNamespace(
-        endpoint_url="https://api.openai.com/v1/chat/completions",
-        api_key="test-key",
-        model="gpt-4o-mini",
-    )
-    mock_generate.return_value = (
-        "{"
-        "\"proposals\":["
-        "{"
-        f"\"entry_type\":\"npc\",\"title\":\"Archivist Pell\",\"body\":\"Archivist Pell secretly serves the Ashen Circle.\",\"proposed_for_entry_id\":\"{existing.id}\""
-        "},"
-        "{"
-        "\"entry_type\":\"faction\",\"title\":\"Ashen Circle\",\"body\":\"A covert faction manipulating the city archive.\",\"proposed_for_entry_id\":null"
-        "}"
-        "]}"
-    )
+    """Lore generation is now async — the endpoint queues a Celery task and returns 202."""
+    mock_lore_task.delay = MagicMock(return_value=None)
 
     resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/lore-proposals/generate")
 
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["count"] == 2
-    assert data["updated_count"] == 1
-    assert data["new_count"] == 1
+    assert resp.status_code == 202
+    assert "queued" in resp.json()["detail"]
+    mock_lore_task.delay.assert_called_once_with(str(ready_audio_session.id))
 
-    proposals = (
-        await db.execute(
-            select(LoreEntry).where(
-                LoreEntry.campaign_id == ready_audio_session.campaign_id,
-                LoreEntry.proposed_by_bot == True,  # noqa: E712
-            )
-        )
-    ).scalars().all()
-    assert len(proposals) == 2
-    assert {p.proposed_for_entry_id for p in proposals} == {existing.id, None}
+    await db.refresh(ready_audio_session)
+    from app.models.session import LoreGenerationStatus
+    assert ready_audio_session.lore_generation_status == LoreGenerationStatus.pending
 
 
 async def test_generate_lore_proposals_requires_session_context(
@@ -303,7 +269,7 @@ async def test_select_canonical_name_refreshes_summary_for_transcribed_session(
             "category": "place",
             "prompt": "smuggler cove",
             "selected_name": "Blackwake",
-            "options": ["Blackwake", "Saltreach"],
+            "options": [{"name": "Blackwake", "description": ""}, {"name": "Saltreach", "description": ""}],
         },
     )
 

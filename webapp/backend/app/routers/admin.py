@@ -19,7 +19,7 @@ from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.services.audio_path_service import validate_audio_path
-from app.services.backup_path_service import get_backup_root, normalize_backup_destination
+from app.services.backup_path_service import get_backup_root, get_backup_root_display, normalize_backup_destination
 
 router = APIRouter()
 
@@ -267,7 +267,7 @@ async def get_backup_config_endpoint(
         "enabled": config.enabled,
         "destination_path": config.destination_path,
         "retention_count": config.retention_count,
-        "backup_root": str(get_backup_root()),
+        "backup_root": get_backup_root_display(),
     }
 
 
@@ -294,7 +294,7 @@ async def set_backup_config_endpoint(
         "enabled": data.enabled,
         "destination_path": normalized_destination,
         "retention_count": max(1, data.retention_count),
-        "backup_root": str(get_backup_root()),
+        "backup_root": get_backup_root_display(),
     }
 
 

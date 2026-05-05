@@ -1215,11 +1215,14 @@ async def create_npc(
     db: AsyncSession = Depends(get_db),
 ) -> NPCResponse:
     """Create a new NPC (GM only)."""
+    name = data.name.strip()
+    if not name:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Name must not be blank.")
     npc = await npc_service.create_npc(
         db,
         campaign_id=campaign_id,
         creator_id=current_user.id,
-        name=data.name.strip(),
+        name=name,
         description=data.description,
         tags=data.tags,
         session_ids=data.session_ids or [],
@@ -1242,20 +1245,7 @@ async def update_npc(
     if npc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found")
     updates = data.model_dump(exclude_unset=True)
-    session_ids = updates.pop("session_ids", None)
     npc = await npc_service.update_npc(db, npc, campaign_id, updates)
-    if session_ids is not None:
-        from app.models.npc import NPCAppearance
-        await db.execute(
-            __import__("sqlalchemy", fromlist=["delete"]).delete(NPCAppearance).where(NPCAppearance.npc_id == npc.id)
-        )
-        for sid in session_ids:
-            db.add(NPCAppearance(npc_id=npc.id, session_id=sid))
-        await db.commit()
-        from sqlalchemy.orm import selectinload
-        npc = await db.scalar(
-            sel(NPC).options(selectinload(NPC.appearances)).where(NPC.id == npc_id)
-        )
     return _npc_response(npc)
 
 

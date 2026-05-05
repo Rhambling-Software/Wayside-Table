@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import Text, cast, delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwner, LoreEntryOwnerRole, LoreSessionAppearance, LoreType
