@@ -885,12 +885,68 @@ export default function SessionDetail() {
           />
         </div>
 
-        <div className="order-7 lg:col-span-2 xl:col-span-1 xl:col-start-3">
+        {/* Right rail: Attendance + Name Generator + Calendar — sticky column */}
+        <div className="order-7 space-y-6 lg:col-start-2 xl:col-start-3 xl:sticky xl:top-6">
+          {["confirmed", "in_progress", "completed"].includes(session.status) && isGm && (
+            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">Attendance</h3>
+              {attendance.length === 0 ? (
+                <p className="text-sm text-gray-500 dark:text-gray-600">No members found.</p>
+              ) : (
+                <ul className="space-y-2">
+                  {attendance.map((a) => (
+                    <li key={a.user_id} className="flex items-center justify-between">
+                      <span className="text-sm text-gray-700 dark:text-gray-300">{a.display_name}</span>
+                      <button
+                        onClick={() => handleToggleAttendance(a.user_id, a.attended)}
+                        disabled={attendanceBusy === a.user_id}
+                        className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
+                          a.attended
+                            ? "bg-green-900/50 text-green-300 hover:bg-green-900"
+                            : "bg-gray-200 dark:bg-gray-800 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-300"
+                        } disabled:opacity-50`}
+                      >
+                        {attendanceBusy === a.user_id ? "…" : a.attended ? "✓ Attended" : "Absent"}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
           <NameGeneratorSection
             session={session}
             isGm={isGm}
             onSessionUpdate={setSession}
           />
+          {isConfirmed && session.confirmed_time && (
+            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
+              <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Add to Calendar</h3>
+              <div className="flex flex-wrap gap-3">
+                <a
+                  href={`/api/sessions/${id}/calendar.ics`}
+                  download
+                  className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                >
+                  Download .ics
+                </a>
+                <a
+                  href={`webcal://${window.location.host}/api/sessions/${id}/calendar.ics`}
+                  className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                >
+                  Apple Calendar
+                </a>
+                <a
+                  href={googleCalendarUrl(session)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                >
+                  Google Calendar
+                </a>
+              </div>
+            </section>
+          )}
         </div>
 
         <div className="order-1 space-y-6 lg:row-span-4 lg:sticky lg:top-6">
@@ -1064,36 +1120,6 @@ export default function SessionDetail() {
           )}
         </section>
 
-        {/* Calendar downloads — confirmed sessions only */}
-        {isConfirmed && session.confirmed_time && (
-          <section className="order-8 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-span-2 xl:col-span-1 xl:col-start-3">
-            <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Add to Calendar</h3>
-            <div className="flex flex-wrap gap-3">
-              <a
-                href={`/api/sessions/${id}/calendar.ics`}
-                download
-                className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-              >
-                Download .ics
-              </a>
-              <a
-                href={`webcal://${window.location.host}/api/sessions/${id}/calendar.ics`}
-                className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-              >
-                Apple Calendar
-              </a>
-              <a
-                href={googleCalendarUrl(session)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-              >
-                Google Calendar
-              </a>
-            </div>
-          </section>
-        )}
-
         {/* Session notes */}
         <section className="order-4 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-start-2">
           <div className="flex items-center justify-between mb-3">
@@ -1254,35 +1280,6 @@ export default function SessionDetail() {
             </section>
           );
         })()}
-
-        {/* Attendance — confirmed / in-progress / completed sessions, GM view */}
-        {["confirmed", "in_progress", "completed"].includes(session.status) && isGm && (
-          <section className="order-9 rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 lg:col-start-2 xl:col-span-1 xl:col-start-3">
-            <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-4">Attendance</h3>
-            {attendance.length === 0 ? (
-              <p className="text-sm text-gray-500 dark:text-gray-600">No members found.</p>
-            ) : (
-              <ul className="space-y-2">
-                {attendance.map((a) => (
-                  <li key={a.user_id} className="flex items-center justify-between">
-                    <span className="text-sm text-gray-700 dark:text-gray-300">{a.display_name}</span>
-                    <button
-                      onClick={() => handleToggleAttendance(a.user_id, a.attended)}
-                      disabled={attendanceBusy === a.user_id}
-                      className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium transition ${
-                        a.attended
-                          ? "bg-green-900/50 text-green-300 hover:bg-green-900"
-                          : "bg-gray-200 dark:bg-gray-800 text-gray-500 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-300"
-                      } disabled:opacity-50`}
-                    >
-                      {attendanceBusy === a.user_id ? "…" : a.attended ? "✓ Attended" : "Absent"}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        )}
 
       </main>
     </div>
