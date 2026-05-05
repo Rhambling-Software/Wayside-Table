@@ -42,6 +42,7 @@ os.environ.setdefault("OIDC_CLIENT_ID", "test-client-id")
 os.environ.setdefault("OIDC_CLIENT_SECRET", "test-client-secret")
 os.environ.setdefault("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback")
 os.environ.setdefault("AUDIO_TEMP_DIR", "/tmp/questboard-audio-test")
+os.environ.setdefault("MEDIA_ROOT", "/tmp/questboard-media-test")
 
 import uuid
 from datetime import datetime, timedelta, timezone
