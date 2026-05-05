@@ -1182,8 +1182,8 @@ export default function CampaignDetail() {
                               : null;
                         return (
                           <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">
-                            {/* Row 1: avatar + name + role badge + actions */}
-                            <div className="flex items-center gap-2 min-w-0">
+                            {/* Row 1: avatar + full name + (you) */}
+                            <div className="flex items-center gap-2">
                               {m.avatar_url ? (
                                 <img src={m.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover shrink-0" />
                               ) : (
@@ -1191,16 +1191,18 @@ export default function CampaignDetail() {
                                   {m.display_name[0]?.toUpperCase()}
                                 </div>
                               )}
-                              <span className="text-sm truncate">{m.display_name}</span>
+                              <span className="text-sm">{m.display_name}</span>
                               {m.user_id === user?.id && (
-                                <span className="text-xs text-gray-500 dark:text-gray-600 shrink-0">(you)</span>
+                                <span className="text-xs text-gray-500 dark:text-gray-600">(you)</span>
                               )}
-                              <div className="flex items-center gap-2 shrink-0 ml-auto">
-                                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                                  m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
-                                }`}>
-                                  {m.role === "gm" ? "GM" : "Player"}
-                                </span>
+                            </div>
+                            {/* Row 2: role pill + actions */}
+                            <div className="mt-0.5 pl-8 flex items-center gap-2 flex-wrap">
+                              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                              }`}>
+                                {m.role === "gm" ? "GM" : "Player"}
+                              </span>
                                 {m.user_id === user?.id && (
                                   editingCharName ? (
                                     <form onSubmit={handleSaveCharName} className="mt-1 space-y-1.5 w-48">
@@ -1269,9 +1271,8 @@ export default function CampaignDetail() {
                                     </button>
                                   </>
                                 )}
-                              </div>
                             </div>
-                            {/* Row 2: character info */}
+                            {/* Row 3: character info */}
                             {(m.character_name || wikiStatus) && (
                               <div className="mt-0.5 pl-8 flex items-center gap-1.5 flex-wrap text-xs">
                                 {wikiStatus && (
