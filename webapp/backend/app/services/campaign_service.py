@@ -250,6 +250,7 @@ async def list_members(
             role=row.CampaignMember.role,
             character_name=row.CampaignMember.character_name,
             character_pronouns=row.CampaignMember.character_pronouns,
+            character_lore_entry_id=row.CampaignMember.character_lore_entry_id,
             character_sheet_url=row.CampaignMember.character_sheet_url,
             character_sheet_notes=row.CampaignMember.character_sheet_notes,
             joined_at=row.CampaignMember.joined_at,
@@ -258,11 +259,72 @@ async def list_members(
     ]
 
 
+async def _ensure_character_lore_link(
+    db: AsyncSession,
+    member: CampaignMember,
+    actor_id: uuid.UUID | None,
+) -> None:
+    """Link or create a player-character lore entry for the member's current character."""
+    from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreType
+
+    character_name = (member.character_name or "").strip()
+    if not character_name:
+        return
+
+    entry: LoreEntry | None = None
+    if member.character_lore_entry_id is not None:
+        entry = await db.get(LoreEntry, member.character_lore_entry_id)
+        if entry is None or entry.campaign_id != member.campaign_id:
+            member.character_lore_entry_id = None
+            entry = None
+
+    if entry is None:
+        existing = await db.scalar(
+            select(LoreEntry).where(
+                LoreEntry.campaign_id == member.campaign_id,
+                LoreEntry.entry_type == LoreType.player_character,
+                func.lower(LoreEntry.title) == character_name.lower(),
+            )
+        )
+        entry = existing
+        if entry is None:
+            entry = LoreEntry(
+                campaign_id=member.campaign_id,
+                created_by=actor_id or member.user_id,
+                entry_type=LoreType.player_character,
+                title=character_name,
+                pronouns=member.character_pronouns,
+                body=f"{character_name} is a player character in the campaign.",
+            )
+            db.add(entry)
+            await db.flush()
+
+    member.character_lore_entry_id = entry.id
+
+    owner = await db.scalar(
+        select(LoreEntryOwner).where(
+            LoreEntryOwner.lore_entry_id == entry.id,
+            LoreEntryOwner.user_id == member.user_id,
+        )
+    )
+    if owner is None:
+        db.add(
+            LoreEntryOwner(
+                lore_entry_id=entry.id,
+                user_id=member.user_id,
+                owner_role=LoreEntryOwnerRole.primary,
+            )
+        )
+    elif owner.owner_role != LoreEntryOwnerRole.primary:
+        owner.owner_role = LoreEntryOwnerRole.primary
+
+
 async def update_member(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     user_id: uuid.UUID,
     data: MemberUpdate,
+    actor_id: uuid.UUID | None = None,
 ) -> CampaignMember | None:
     """Update a member's character name.  Returns None if the member doesn't exist."""
     result = await db.execute(
@@ -276,6 +338,7 @@ async def update_member(
         return None
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(member, field, value)
+    await _ensure_character_lore_link(db, member, actor_id=actor_id)
     await db.commit()
     await db.refresh(member)
     return member

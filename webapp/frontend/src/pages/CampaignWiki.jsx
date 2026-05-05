@@ -70,7 +70,7 @@ const TYPE_COLOURS = {
 };
 
 const BLANK_FORM = {
-  entry_type: "npc", title: "", pronouns: "", body: "", gm_notes: "", linked_session_id: "",
+  entry_type: "npc", title: "", pronouns: "", body: "", gm_notes: "", player_private_notes: "", linked_session_id: "",
 };
 
 const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
@@ -85,7 +85,7 @@ function TypeBadge({ type }) {
   );
 }
 
-function EntryForm({ form, setForm, onSubmit, onCancel, error, submitting, submitLabel, showGmNotes }) {
+function EntryForm({ form, setForm, onSubmit, onCancel, error, submitting, submitLabel, showGmNotes, showPrivateNotes }) {
   return (
     <form onSubmit={onSubmit} className="space-y-3">
       <div className="flex gap-3">
@@ -150,6 +150,20 @@ function EntryForm({ form, setForm, onSubmit, onCancel, error, submitting, submi
           />
         </div>
       )}
+      {showPrivateNotes && form.entry_type === "player_character" && (
+        <div>
+          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">
+            Private character notes <span className="text-gray-500">(visible to you and the GM)</span>
+          </label>
+          <textarea
+            rows={4}
+            value={form.player_private_notes}
+            onChange={(e) => setForm((f) => ({ ...f, player_private_notes: e.target.value }))}
+            className="w-full rounded-lg border border-amber-900/60 bg-amber-950/20 px-3 py-2 text-sm resize-y text-gray-100 placeholder-gray-600"
+            placeholder="Secrets, plans, and private character context…"
+          />
+        </div>
+      )}
       {error && <p className="text-xs text-red-400">{error}</p>}
       <div className="flex gap-2 justify-end">
         <button
@@ -195,7 +209,7 @@ function RelChip({ label, targetTitle, targetType, isGm, onDelete }) {
 
 // ── NPC tracker card view ──────────────────────────────────────────────────────
 
-function NpcCard({ entry, isGm, onEdit, onDelete, onExpand, expanded, campaignId }) {
+function NpcCard({ entry, canEdit, canDelete, onEdit, onDelete, onExpand, expanded, campaignId }) {
   return (
     <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 flex flex-col gap-2">
       <div className="flex items-start justify-between gap-2">
@@ -220,16 +234,16 @@ function NpcCard({ entry, isGm, onEdit, onDelete, onExpand, expanded, campaignId
       {expanded && (
         <div className="mt-2 border-t border-gray-200 dark:border-gray-700 pt-3 space-y-2">
           <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
-          {isGm && entry.gm_notes && (
+          {canDelete && entry.gm_notes && (
             <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-3 py-2">
               <p className="text-xs font-medium text-red-400 mb-1">🔒 GM notes</p>
               <p className="text-sm text-gray-300 whitespace-pre-wrap">{entry.gm_notes}</p>
             </div>
           )}
-          {isGm && (
+          {canEdit && (
             <div className="flex gap-3 mt-2">
               <button onClick={() => onEdit(entry)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
-              <button onClick={() => onDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
+              {canDelete && <button onClick={() => onDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>}
             </div>
           )}
         </div>
@@ -452,6 +466,7 @@ export default function CampaignWiki() {
         pronouns: showPronouns ? (createForm.pronouns.trim() || null) : null,
         body: createForm.body.trim(),
         gm_notes: createForm.gm_notes.trim() || null,
+        player_private_notes: createForm.player_private_notes.trim() || null,
         linked_session_id: createForm.linked_session_id || null,
       };
       const created = await createLoreEntry(campaignId, payload);
@@ -473,6 +488,7 @@ export default function CampaignWiki() {
       pronouns: entry.pronouns ?? "",
       body: entry.body,
       gm_notes: entry.gm_notes ?? "",
+      player_private_notes: entry.player_private_notes ?? "",
       linked_session_id: entry.linked_session_id ?? "",
     });
     setEditError(null);
@@ -490,6 +506,7 @@ export default function CampaignWiki() {
         pronouns: showPronouns ? (editForm.pronouns.trim() || null) : null,
         body: editForm.body.trim(),
         gm_notes: editForm.gm_notes.trim() || null,
+        player_private_notes: editForm.player_private_notes.trim() || null,
         linked_session_id: editForm.linked_session_id || null,
       };
       const updated = await updateLoreEntry(campaignId, editingId, payload);
@@ -762,6 +779,7 @@ export default function CampaignWiki() {
                 submitting={creating}
                 submitLabel="Create"
                 showGmNotes={isGm}
+                showPrivateNotes={isGm}
               />
             </div>
           )}
@@ -791,6 +809,7 @@ export default function CampaignWiki() {
                         submitting={savingProposal}
                         submitLabel="Save"
                         showGmNotes={false}
+                        showPrivateNotes={false}
                       />
                     ) : (
                       <>
@@ -868,13 +887,15 @@ export default function CampaignWiki() {
                       submitting={saving}
                       submitLabel="Save"
                       showGmNotes={isGm}
+                      showPrivateNotes={entry.can_view_private_notes}
                     />
                   </div>
                 ) : (
                   <NpcCard
                     key={entry.id}
                     entry={entry}
-                    isGm={isGm}
+                    canEdit={isGm || entry.can_edit}
+                    canDelete={isGm}
                     onEdit={startEdit}
                     onDelete={handleDelete}
                     onExpand={toggleExpand}
@@ -915,6 +936,7 @@ export default function CampaignWiki() {
                           submitting={saving}
                           submitLabel="Save"
                           showGmNotes={isGm}
+                          showPrivateNotes={entry.can_view_private_notes}
                         />
                       </div>
                     ) : (
@@ -960,7 +982,7 @@ export default function CampaignWiki() {
                             <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
 
                             {/* Relationships */}
-                            {(entryRels.length > 0 || (isGm && addingRelForId === entry.id)) && (
+                            {(entryRels.length > 0 || (entry.can_edit_relationships && addingRelForId === entry.id)) && (
                               <div className="space-y-2">
                                 <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Relationships</p>
                                 {entryRels.length > 0 && (
@@ -973,14 +995,14 @@ export default function CampaignWiki() {
                                           label={label}
                                           targetTitle={target?.title ?? targetId}
                                           targetType={target?.entry_type ?? "concept"}
-                                          isGm={isGm}
+                                          isGm={entry.can_edit_relationships}
                                           onDelete={() => handleDeleteRelationship(rel.id)}
                                         />
                                       );
                                     })}
                                   </div>
                                 )}
-                                {isGm && addingRelForId === entry.id && (
+                                {entry.can_edit_relationships && addingRelForId === entry.id && (
                                   <form onSubmit={handleAddRelationship} className="rounded-lg border border-violet-800 bg-violet-950/20 p-3 space-y-2 mt-2">
                                     <div className="flex gap-2 flex-wrap">
                                       <div className="flex-[2] min-w-32">
@@ -1040,32 +1062,45 @@ export default function CampaignWiki() {
                               </div>
                             )}
 
-                            {/* GM controls */}
-                            {isGm && (
+                            {entry.can_view_private_notes && entry.player_private_notes && (
+                              <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3">
+                                <p className="text-xs font-medium text-amber-300 mb-1">Private character notes</p>
+                                <p className="text-sm text-gray-300 whitespace-pre-wrap">{entry.player_private_notes}</p>
+                              </div>
+                            )}
+
+                            {/* Editor controls */}
+                            {(isGm || entry.can_edit) && (
                               <>
                                 <div className="flex flex-wrap gap-3">
                                   <button onClick={() => startEdit(entry)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
-                                  <button
-                                    onClick={() => {
-                                      setAddingRelForId(addingRelForId === entry.id ? null : entry.id);
-                                      setRelForm(BLANK_REL_FORM);
-                                      setRelFormError(null);
-                                    }}
-                                    className="text-xs text-violet-400 hover:text-violet-300 transition"
-                                  >
-                                    {addingRelForId === entry.id ? "Cancel relationship" : "+ Relationship"}
-                                  </button>
-                                  <button onClick={() => handleToggleVersions(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
-                                    {versionsEntryId === entry.id ? "Hide history" : "History"}
-                                  </button>
-                                  <button onClick={() => handleRegenerateSummary(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
-                                    Regenerate summary
-                                  </button>
-                                  <button onClick={() => handleDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
+                                  {entry.can_edit_relationships && (
+                                    <button
+                                      onClick={() => {
+                                        setAddingRelForId(addingRelForId === entry.id ? null : entry.id);
+                                        setRelForm(BLANK_REL_FORM);
+                                        setRelFormError(null);
+                                      }}
+                                      className="text-xs text-violet-400 hover:text-violet-300 transition"
+                                    >
+                                      {addingRelForId === entry.id ? "Cancel relationship" : "+ Relationship"}
+                                    </button>
+                                  )}
+                                  {isGm && (
+                                    <>
+                                      <button onClick={() => handleToggleVersions(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
+                                        {versionsEntryId === entry.id ? "Hide history" : "History"}
+                                      </button>
+                                      <button onClick={() => handleRegenerateSummary(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
+                                        Regenerate summary
+                                      </button>
+                                      <button onClick={() => handleDelete(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
+                                    </>
+                                  )}
                                 </div>
 
                                 {/* Version history */}
-                                {versionsEntryId === entry.id && (
+                                {isGm && versionsEntryId === entry.id && (
                                   <div className="border-t border-gray-200 dark:border-gray-800 pt-3">
                                     {versionsLoading ? (
                                       <p className="text-xs text-gray-500">Loading…</p>

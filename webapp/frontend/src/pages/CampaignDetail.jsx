@@ -1094,7 +1094,17 @@ export default function CampaignDetail() {
                                 <span className="text-sm">{m.display_name}</span>
                                 {m.character_name && (
                                   <span className="ml-1.5 text-xs text-indigo-400">
-                                    as {m.character_name}
+                                    {" "}as{" "}
+                                    {m.character_lore_entry_id ? (
+                                      <Link
+                                        to={`/campaigns/${id}/wiki/${m.character_lore_entry_id}`}
+                                        className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
+                                      >
+                                        {m.character_name}
+                                      </Link>
+                                    ) : (
+                                      m.character_name
+                                    )}
                                     {m.character_pronouns && <span className="text-gray-500"> ({m.character_pronouns})</span>}
                                   </span>
                                 )}

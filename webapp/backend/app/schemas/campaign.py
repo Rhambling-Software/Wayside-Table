@@ -152,6 +152,7 @@ class MemberResponse(BaseModel):
     role: MemberRole
     character_name: str | None
     character_pronouns: str | None
+    character_lore_entry_id: uuid.UUID | None = None
     character_sheet_url: str | None
     character_sheet_notes: str | None
     joined_at: datetime
@@ -163,5 +164,6 @@ class MemberUpdate(BaseModel):
     """PATCH /{campaign_id}/members/{user_id} — members can update their character info."""
     character_name: str | None = Field(default=None, max_length=100)
     character_pronouns: str | None = Field(default=None, max_length=50)
+    character_lore_entry_id: uuid.UUID | None = None
     character_sheet_url: str | None = Field(default=None, max_length=2048)
     character_sheet_notes: str | None = Field(default=None, max_length=5000)

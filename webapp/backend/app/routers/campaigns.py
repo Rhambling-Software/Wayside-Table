@@ -11,6 +11,7 @@ import zipfile
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
+from sqlalchemy import select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -73,6 +74,7 @@ class LoreEntryCreate(BaseModel):
     pronouns: str | None = Field(default=None, max_length=100)
     body: str = Field(max_length=100000)
     gm_notes: str | None = Field(default=None, max_length=100000)
+    player_private_notes: str | None = Field(default=None, max_length=100000)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
 
@@ -83,6 +85,7 @@ class LoreEntryUpdate(BaseModel):
     pronouns: str | None = Field(default=None, max_length=100)
     body: str | None = Field(default=None, max_length=100000)
     gm_notes: str | None = Field(default=None, max_length=100000)
+    player_private_notes: str | None = Field(default=None, max_length=100000)
     image_url: str | None = Field(default=None, max_length=2048)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
@@ -96,6 +99,7 @@ class LoreEntryResponse(BaseModel):
     pronouns: str | None = None
     body: str
     gm_notes: str | None = None
+    player_private_notes: str | None = None
     summary: str | None = None
     image_url: str | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
@@ -106,6 +110,10 @@ class LoreEntryResponse(BaseModel):
     updated_at: datetime
     proposed_by_bot: bool = False
     bot_proposed_at: datetime | None = None
+    viewer_owner_role: str | None = None
+    can_edit: bool = False
+    can_edit_relationships: bool = False
+    can_view_private_notes: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -210,11 +218,37 @@ class MilestoneResponse(BaseModel):
 router = APIRouter()
 
 
-def _lore_response(entry, is_gm: bool = True) -> "LoreEntryResponse":
-    """Build a LoreEntryResponse, stripping gm_notes for non-GM callers."""
+def _lore_owner_role(entry, user_id: uuid.UUID | None) -> str | None:
+    if user_id is None:
+        return None
+    for owner in getattr(entry, "owners", []):
+        if owner.user_id == user_id:
+            return owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role)
+    return None
+
+
+def _can_edit_lore_entry(entry, is_gm: bool, owner_role: str | None) -> bool:
+    return is_gm or (
+        owner_role is not None
+        and (entry.entry_type.value if hasattr(entry.entry_type, "value") else entry.entry_type) == "player_character"
+    )
+
+
+def _can_edit_relationships(entry, is_gm: bool, owner_role: str | None) -> bool:
+    return _can_edit_lore_entry(entry, is_gm, owner_role)
+
+
+def _can_view_private_notes(is_gm: bool, owner_role: str | None) -> bool:
+    return is_gm or owner_role == "primary"
+
+
+def _lore_response(entry, current_user_id: uuid.UUID | None = None, is_gm: bool = True) -> "LoreEntryResponse":
+    """Build a LoreEntryResponse with viewer-specific visibility and permissions."""
     appearance_ids = [
         a.session_id for a in getattr(entry, "session_appearances", [])
     ]
+    owner_role = _lore_owner_role(entry, current_user_id)
+    can_view_private_notes = _can_view_private_notes(is_gm, owner_role)
     return LoreEntryResponse(
         id=entry.id,
         campaign_id=entry.campaign_id,
@@ -223,6 +257,7 @@ def _lore_response(entry, is_gm: bool = True) -> "LoreEntryResponse":
         pronouns=entry.pronouns,
         body=entry.body,
         gm_notes=entry.gm_notes if is_gm else None,
+        player_private_notes=entry.player_private_notes if can_view_private_notes else None,
         summary=entry.summary,
         image_url=entry.image_url,
         session_appearance_ids=appearance_ids,
@@ -233,6 +268,10 @@ def _lore_response(entry, is_gm: bool = True) -> "LoreEntryResponse":
         updated_at=entry.updated_at,
         proposed_by_bot=entry.proposed_by_bot,
         bot_proposed_at=entry.bot_proposed_at,
+        viewer_owner_role=owner_role,
+        can_edit=_can_edit_lore_entry(entry, is_gm, owner_role),
+        can_edit_relationships=_can_edit_relationships(entry, is_gm, owner_role),
+        can_view_private_notes=can_view_private_notes,
     )
 
 
@@ -504,8 +543,8 @@ async def update_member(
 ) -> MemberResponse:
     """Update a member's character info.
 
-    Members can update their own record. GMs can update character_name for
-    any member (sheet URL and notes remain self-service only).
+    Members can update their own record. GMs can update character assignment
+    fields for any member (sheet URL and notes remain self-service only).
     """
     if current_user.id != user_id:
         # Check if the current user is the GM of this campaign.
@@ -523,9 +562,28 @@ async def update_member(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You can only update your own member record",
             )
-        # GMs may only set character_name and character_pronouns on behalf of other members.
-        data = MemberUpdate(character_name=data.character_name, character_pronouns=data.character_pronouns)
-    member = await campaign_service.update_member(db, campaign_id, user_id, data)
+        # GMs may only set character assignment fields on behalf of other members.
+        incoming = data.model_dump(exclude_unset=True)
+        data = MemberUpdate(
+            **{
+                key: incoming[key]
+                for key in ("character_name", "character_pronouns", "character_lore_entry_id")
+                if key in incoming
+            }
+        )
+    else:
+        # Self-service updates do not allow arbitrary lore linking.
+        incoming = data.model_dump(exclude_unset=True)
+        data = MemberUpdate(
+            **{
+                key: incoming[key]
+                for key in ("character_name", "character_pronouns", "character_sheet_url", "character_sheet_notes")
+                if key in incoming
+            }
+        )
+    member = await campaign_service.update_member(
+        db, campaign_id, user_id, data, actor_id=current_user.id
+    )
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
     # Re-fetch with user info to build MemberResponse
@@ -780,8 +838,15 @@ async def list_lore_entries(
         )
     )
     is_gm = member is not None and member.role == "gm"
-    entries = await lore_service.list_lore_entries(db, campaign_id, search=search, entry_type=entry_type)
-    return [_lore_response(e, is_gm=is_gm) for e in entries]
+    entries = await lore_service.list_lore_entries(
+        db,
+        campaign_id,
+        search=search,
+        entry_type=entry_type,
+        viewer_user_id=current_user.id,
+        include_gm_private_search=is_gm,
+    )
+    return [_lore_response(e, current_user_id=current_user.id, is_gm=is_gm) for e in entries]
 
 
 @router.post(
@@ -815,10 +880,17 @@ async def create_lore_entry(
         gm_notes=data.gm_notes,
         linked_session_id=data.linked_session_id,
     )
+    if data.player_private_notes is not None:
+        entry = await lore_service.update_lore_entry(
+            db,
+            entry,
+            {"player_private_notes": data.player_private_notes},
+            editor_id=current_user.id,
+        )
     if data.session_appearance_ids:
         await lore_service.set_session_appearances(db, entry.id, data.session_appearance_ids)
         entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
-    return _lore_response(entry, is_gm=True)
+    return _lore_response(entry, current_user_id=current_user.id, is_gm=True)
 
 
 # ── Lore relationships (literal paths — must precede /{entry_id}) ──────────────
@@ -852,16 +924,26 @@ async def list_relationship_proposals(
 async def create_lore_relationship(
     campaign_id: uuid.UUID,
     data: LoreRelationshipCreate,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> LoreRelationshipResponse:
-    """Create a directed relationship between two lore entries (GM only)."""
+    """Create a directed relationship between two lore entries."""
+    from app.models.campaign import CampaignMember
     from_entry = await lore_service.get_lore_entry(db, data.from_entry_id, campaign_id)
     to_entry = await lore_service.get_lore_entry(db, data.to_entry_id, campaign_id)
     if from_entry is None or to_entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or both lore entries not found in this campaign")
     if data.from_entry_id == data.to_entry_id:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A lore entry cannot have a relationship with itself")
+    member = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = member is not None and member.role == "gm"
+    if not _can_edit_relationships(from_entry, is_gm, _lore_owner_role(from_entry, current_user.id)):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit relationships for this entry")
     return await relationship_service.create_relationship(
         db,
         campaign_id=campaign_id,
@@ -878,13 +960,25 @@ async def update_lore_relationship(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
     data: LoreRelationshipUpdate,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> LoreRelationshipResponse:
-    """Update a relationship's labels (GM only)."""
+    """Update a relationship's labels."""
+    from app.models.campaign import CampaignMember
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+    member = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = member is not None and member.role == "gm"
+    if not is_gm:
+        from_entry = await lore_service.get_lore_entry(db, rel.from_entry_id, campaign_id)
+        if from_entry is None or not _can_edit_relationships(from_entry, False, _lore_owner_role(from_entry, current_user.id)):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit relationships for this entry")
     updates = data.model_dump(exclude_unset=True)
     if not updates:
         return rel
@@ -899,13 +993,25 @@ async def update_lore_relationship(
 async def delete_lore_relationship(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete a relationship (GM only)."""
+    """Delete a relationship."""
+    from app.models.campaign import CampaignMember
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+    member = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = member is not None and member.role == "gm"
+    if not is_gm:
+        from_entry = await lore_service.get_lore_entry(db, rel.from_entry_id, campaign_id)
+        if from_entry is None or not _can_edit_relationships(from_entry, False, _lore_owner_role(from_entry, current_user.id)):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit relationships for this entry")
     await relationship_service.delete_relationship(db, rel)
 
 
@@ -1007,7 +1113,7 @@ async def get_lore_entry(
         ]
 
     return LoreArticleResponse(
-        entry=_lore_response(entry, is_gm=is_gm),
+        entry=_lore_response(entry, current_user_id=current_user.id, is_gm=is_gm),
         relationships=rel_stubs,
         sessions=session_stubs,
     )
@@ -1030,7 +1136,10 @@ async def list_lore_versions(
             "id": str(v.id),
             "entry_type": v.entry_type,
             "title": v.title,
+            "pronouns": v.pronouns,
             "body": v.body,
+            "gm_notes": v.gm_notes,
+            "player_private_notes": v.player_private_notes,
             "edited_by": str(v.edited_by) if v.edited_by else None,
             "created_at": v.created_at.isoformat(),
         }
@@ -1043,14 +1152,23 @@ async def update_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
     data: LoreEntryUpdate,
-    current_user: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> LoreEntryResponse:
-    """Update a lore entry (GM only)."""
+    """Update a lore entry."""
     from app.models.lore_entry import LoreType
+    from app.models.campaign import CampaignMember
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+    member = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = member is not None and member.role == "gm"
+    owner_role = _lore_owner_role(entry, current_user.id)
     updates = data.model_dump(exclude_unset=True)
     session_appearance_ids = updates.pop("session_appearance_ids", None)
     if "entry_type" in updates:
@@ -1061,12 +1179,24 @@ async def update_lore_entry(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
             )
+    if not is_gm:
+        if not _can_edit_lore_entry(entry, is_gm, owner_role):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit this lore entry")
+        allowed_fields = {"title", "pronouns", "body"}
+        if owner_role == "primary":
+            allowed_fields.add("player_private_notes")
+        disallowed = set(updates) - allowed_fields
+        if disallowed or session_appearance_ids is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot edit those fields on this lore entry",
+            )
     if updates:
         entry = await lore_service.update_lore_entry(db, entry, updates, editor_id=current_user.id)
     if session_appearance_ids is not None:
         await lore_service.set_session_appearances(db, entry.id, session_appearance_ids)
         entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
-    return _lore_response(entry, is_gm=True)
+    return _lore_response(entry, current_user_id=current_user.id, is_gm=is_gm)
 
 
 @router.delete(
@@ -1369,7 +1499,7 @@ async def append_storyline_chapter(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "3"
+EXPORT_SCHEMA_VERSION = "4"
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
     """Sanitise a string for use as a filename component."""
@@ -1406,7 +1536,7 @@ async def export_campaign(
     from app.models.session_note import SessionNote
     from app.models.session_attendance import SessionAttendance
     from app.models.milestone import Milestone
-    from app.models.lore_entry import LoreEntry, LoreRelationship, LoreSessionAppearance
+    from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreRelationship, LoreSessionAppearance
     from app.models.npc import NPC, NPCAppearance
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.user import User as UserModel
@@ -1466,6 +1596,7 @@ async def export_campaign(
 
     lore_ids = [e.id for e in lore_entries]
     relationships: list[LoreRelationship] = []
+    lore_owners: dict[uuid.UUID, list[dict]] = {}
     lore_appearances: dict[uuid.UUID, list[str]] = {}  # lore_id → [session_key]
     if lore_ids:
         relationships = list(
@@ -1483,6 +1614,13 @@ async def export_campaign(
             sk = session_key.get(app_.session_id)
             if sk is not None:
                 lore_appearances.setdefault(app_.lore_entry_id, []).append(sk)
+        for owner in (await db.execute(sel(LoreEntryOwner).where(LoreEntryOwner.lore_entry_id.in_(lore_ids)))).scalars().all():
+            lore_owners.setdefault(owner.lore_entry_id, []).append(
+                {
+                    "user_id": owner.user_id,
+                    "owner_role": owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role),
+                }
+            )
 
     npcs = list(
         (
@@ -1543,6 +1681,7 @@ async def export_campaign(
                 "role": member.role.value,
                 "character_name": member.character_name,
                 "character_pronouns": member.character_pronouns,
+                "character_lore_entry_key": lore_key.get(member.character_lore_entry_id) if member.character_lore_entry_id else None,
                 "character_sheet_url": member.character_sheet_url,
                 "character_sheet_notes": member.character_sheet_notes,
                 "joined_at": _iso(member.joined_at),
@@ -1607,6 +1746,7 @@ async def export_campaign(
                 "pronouns": e.pronouns,
                 "body": e.body,
                 "gm_notes": e.gm_notes,
+                "player_private_notes": e.player_private_notes,
                 "summary": e.summary,
                 "image_url": e.image_url,
                 "image_asset_path": (
@@ -1617,6 +1757,14 @@ async def export_campaign(
                 "created_at": _iso(e.created_at),
                 "updated_at": _iso(e.updated_at),
                 "session_appearances": lore_appearances.get(e.id, []),
+                "owners": [
+                    {
+                        "member_key": member_key.get(owner["user_id"]),
+                        "owner_role": owner["owner_role"],
+                    }
+                    for owner in lore_owners.get(e.id, [])
+                    if member_key.get(owner["user_id"]) is not None
+                ],
             }
             for e in lore_entries
         ],
@@ -1721,6 +1869,8 @@ async def export_campaign(
             lines += ["", entry.body or ""]
             if entry.gm_notes:
                 lines += ["", "## GM Notes", "", entry.gm_notes]
+            if entry.player_private_notes:
+                lines += ["", "## Player Private Notes", "", entry.player_private_notes]
             if entry.summary:
                 lines += ["", "## Summary", "", entry.summary]
             zf.writestr(fname, "\n".join(lines))

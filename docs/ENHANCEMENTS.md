@@ -33,7 +33,7 @@ This item is retained as the minimum viable slice of the larger project.
 
 ### Lore Pipeline Step 4c: Player-Editable Entries
 
-**Priority:** `P2`
+**Priority:** `P1`
 
 **Depends on:** Step 4 (Wiki Redesign) — shipped.
 
@@ -51,6 +51,110 @@ the wiki collaborative without giving players unilateral write access to campaig
 - Players cannot propose edits to `gm_notes` — that field is invisible to them.
 - Players cannot approve their own proposals.
 
+**Clarifications for player characters:**
+- `player_character` entries should gain an explicit ownership model.
+- A player-character entry should be able to link to one or more owning campaign members.
+- Ownership should support at least two roles: `primary` and `secondary`.
+- Primary owners can view and edit the public page, relationships, and player-private notes.
+- Secondary owners can edit the public page and relationships, but cannot view or edit
+  player-private notes.
+- Secondary owners should not be told that player-private notes exist.
+- The GM always has full access.
+- If a player leaves the campaign, they should lose access by virtue of no longer being a
+  campaign member.
+- The campaign member's assigned character can act as the default ownership hint, but wiki
+  entry ownership must still be editable directly so unusual cases such as one player running
+  multiple characters remain supported.
+- When the GM assigns or changes a campaign member's character from the main campaign page,
+  that flow should either create a matching `player_character` wiki entry or offer a way to
+  link the member to an existing one.
+- If a new wiki page is created from that flow, it should start with the character name,
+  controlling player, pronouns, and ownership link.
+- The main campaign page should show the assigned character name as a direct link to the linked
+  `player_character` wiki page when one exists.
+- Owners of a `player_character` entry, and the GM, can directly edit that entry's public
+  fields without going through the proposal queue.
+- Direct owner edits should include at least the character page title, pronouns, and public
+  `body`.
+- `player_character` entries should gain a separate player-private notes field visible only to
+  the owning player(s) and the GM.
+- The owning player(s) and the GM can freely edit player-private notes.
+- `gm_notes` remains GM-only and separate from player-private notes.
+- Other players can still propose edits to the public page through the normal review flow, but
+  cannot view or edit player-private notes.
+- Session-driven LLM lore proposals should continue to work for `player_character` entries as
+  well, with proposed updates landing in the public character page content rather than in
+  player-private notes.
+- Owners of a `player_character` entry should be allowed to edit relationships on that entry.
+
+**Character name history:**
+- If an owning player or GM renames a `player_character` entry, the previous public name should
+  be preserved as an alias rather than overwritten without history.
+- Aliases should track the session/date range when that name or title was in use.
+- The initial assumption for a first rename is that the old name covered the first recorded
+  session through the most recent past session, unless an earlier rename already narrowed that
+  range.
+- This same mechanism should support status changes such as new titles, marriages, or other
+  in-world renamings.
+
+**History, search, and export:**
+- All wiki pages should have full edit history, including player-private notes, so accidental
+  deletions or unwanted edits can be recovered.
+- GM search should include player-private character notes.
+- Primary owners should be able to search their own player-private character notes.
+- GM/admin campaign exports should include all private notes and wiki-private content, including
+  player-private character notes.
+
+**Foundry note:**
+- Do not scope Foundry sync into the first implementation, but design ownership and
+  player-private notes so they can later attach cleanly to a Foundry-linked character sheet.
+
+### Wiki Enhancement: Auto-suggest linking to other pages
+
+**Priority:** `P2`
+
+**Why it matters:**
+The wiki is much more useful when entries are easy to navigate as a connected graph
+instead of isolated pages. When a writer mentions another character, settlement,
+organization, item, or event in an article, Quest Board should help turn that mention
+into an internal wiki link rather than relying on manual copy/paste and memory.
+
+**Scope:**
+- While editing a wiki entry, detect likely references to other approved wiki entries in
+  the same campaign based on title and known aliases.
+- Offer suggested internal links for those matches in a lightweight review flow rather
+  than silently rewriting article text.
+- Make it easy to accept a suggestion with one click and insert or apply the link in the
+  article body.
+- Support suggestions both for full titles and for known aliases where ambiguity is low.
+- Show enough context in the suggestion UI that the user can tell which destination page
+  will be linked.
+- Prefer campaign-local wiki links only; do not suggest links to content outside the
+  campaign wiki.
+- Work for manually edited articles first; LLM-generated or bot-proposed wiki content can
+  use the same suggestion mechanism later.
+
+**Out of scope for the first slice:**
+- Do not silently auto-link article text without user review.
+- Do not treat text links and structured `LoreRelationship` edges as the same thing.
+- Do not attempt broad semantic inference such as "the king" meaning a specific character
+  unless that inference is explicit and low-risk.
+- Do not expand this into a global Quest Board linking system outside the wiki.
+
+**Follow-on opportunities:**
+- Reuse the same matching logic when reviewing LLM-generated lore proposals so proposed
+  wiki text can arrive with suggested internal links.
+- Add optional suggestions for creating or updating `LoreRelationship` records when a link
+  strongly implies a relationship, but keep that as a separate confirmation step.
+- Consider a passive article-view mode that highlights unlinked mentions for GMs or editors
+  without changing the page automatically.
+
+**Notes:**
+- Alias support matters here because character pages may accumulate prior names and titles
+  over time.
+- A good default is to optimize for precision over recall: fewer, better suggestions are
+  more useful than aggressively linking every possible noun phrase.
+
 ---
 
 
@@ -58,7 +162,7 @@ the wiki collaborative without giving players unilateral write access to campaig
 
 ### Session Dashboard Responsive Layout
 
-**Priority:** `P2`
+**Priority:** `P1`
 
 **Why it matters:**
 The session dashboard is a single column regardless of screen width. On wide displays a lot of
@@ -92,7 +196,7 @@ their upcoming and recently completed sessions.
 
 ### Notification Preference Granularity
 
-**Priority:** `P2`
+**Priority:** `P4`
 
 **Why it matters:**
 Notification behavior is growing across reminders, recap emails, weekly digests,
@@ -113,9 +217,36 @@ decide what they receive without relying only on scattered settings.
 
 ---
 
+### Fourth Session Reminder Option
+
+**Priority:** `P2`
+
+**Why it matters:**
+Current session reminders cover the day before, one hour before, and fifteen
+minutes before a session. That works for short-term attendance nudges, but it
+does not help groups who want an earlier planning reminder such as one week
+before the session. The main value here is for Discord reminder workflows,
+rather than recap or reminder emails.
+
+**Scope:**
+- Add support for an optional fourth reminder slot in session reminder settings.
+- Make the fourth reminder configurable alongside the existing reminder timings.
+- Ensure Discord reminder scheduling and delivery support the fourth reminder.
+- Support a one-week-before reminder use case without removing or changing the
+  current day-before, one-hour-before, and fifteen-minutes-before reminders.
+- Ensure reminder delivery logic, validation, and UI copy all reflect the extra
+  reminder consistently.
+
+**Notes:**
+- The main target use case is a week-before Discord planning reminder.
+- This should remain optional so campaigns that only want three reminders keep
+  the current simpler behavior.
+
+---
+
 ### Recording and Transcript Search
 
-**Priority:** `P3`
+**Priority:** `P2`
 
 **Why it matters:**
 Quest Board now stores summaries, transcripts, lore, notes, and milestones, but
@@ -137,6 +268,52 @@ much more valuable during play and prep.
 ---
 
 ## Long-Term
+
+### Character Timeline and Structured Sidebar Fields
+
+**Priority:** `P3`
+
+**Why it matters:**
+Player-character pages will eventually need to represent more than a block of prose.
+Names, titles, allegiances, ranks, offices, marriages, affiliations, and similar
+character facts often change over time, and those changes are easier to browse,
+search, and sync when they are structured instead of buried in narrative text.
+This item is specifically about the campaign wiki representation of player characters,
+not a general-purpose character system for the rest of Quest Board.
+
+**Scope:**
+- Add a structured sidebar or infobox model for `player_character` entries.
+- Support fields such as current title, aliases, affiliations, rank, status, and
+  other campaign-relevant identity markers.
+- Let structured fields carry effective date or session ranges where appropriate.
+- Build on the alias/name-history work so character renames and title changes can
+  become part of a broader character timeline.
+- Allow timeline facts to reference the session, milestone, or manual edit that
+  introduced the change, so provenance is visible later.
+- Support both current-state fields and historical entries, so the sidebar can show
+  who a character is now without losing prior identities or offices.
+- Decide which structured fields are always public, which may be GM-only, and which
+  may eventually support player-private visibility for character-specific secrets.
+- Make structured fields compatible with LLM proposal/review workflows where useful,
+  especially for public facts surfaced in recorded sessions.
+- Keep structured fields and the prose article in sync conceptually without forcing
+  every fact to be duplicated in both places.
+- Consider lightweight relationship-aware fields such as allegiances, memberships,
+  mentors, titles granted by, or offices held under another lore entry.
+- Render the structured data clearly alongside the main wiki article content.
+- Keep the model flexible enough to map into future Foundry character-sheet sync.
+
+**Notes:**
+- This is intentionally a follow-on item after the ownership/private-notes work in
+  Lore Pipeline Step 4c.
+- The likely UI direction is a sidebar/infobox treatment rather than mixing these
+  fields directly into the article body.
+- This should stay scoped to wiki/article presentation and lore structure unless a
+  later roadmap item explicitly expands it into other parts of the app.
+- A good long-term shape is "timeline event plus current snapshot" rather than only
+  a flat bag of fields, since many character facts change over the life of a campaign.
+
+---
 
 ### Matrix / Element Bot Parity
 
@@ -160,7 +337,7 @@ more portable for groups that do not use Discord.
 
 ### FoundryVTT Bidirectional Integration
 
-**Priority:** `P3`
+**Priority:** `P2`
 
 **Why it matters:**
 Quest Board already stores character sheet URLs and notes, but groups using

@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.lore_entry import LoreEntry, LoreType
+from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.session_note import NoteVisibility, SessionNote
@@ -414,6 +414,118 @@ async def test_list_lore_entries(
     assert len(resp.json()) == 1
 
 
+async def test_gm_setting_character_creates_linked_player_character_entry(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}",
+        json={"character_name": "Zara", "character_pronouns": "she/her"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["character_name"] == "Zara"
+    assert data["character_lore_entry_id"] is not None
+
+    entry = await db.get(LoreEntry, data["character_lore_entry_id"])
+    assert entry is not None
+    assert entry.entry_type == LoreType.player_character
+    assert entry.title == "Zara"
+    assert entry.pronouns == "she/her"
+
+    owner = await db.scalar(
+        select(LoreEntryOwner).where(
+            LoreEntryOwner.lore_entry_id == entry.id,
+            LoreEntryOwner.user_id == player_user.id,
+        )
+    )
+    assert owner is not None
+    assert owner.owner_role == LoreEntryOwnerRole.primary
+
+
+async def test_primary_owner_can_edit_player_character_private_notes(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        pronouns="she/her",
+        body="Old body",
+        player_private_notes="Old secret",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}",
+        json={"body": "New body", "player_private_notes": "New secret"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["body"] == "New body"
+    assert data["player_private_notes"] == "New secret"
+    assert data["can_edit"] is True
+    assert data["can_view_private_notes"] is True
+    assert data["viewer_owner_role"] == "primary"
+
+    await db.refresh(entry)
+    assert entry.body == "New body"
+    assert entry.player_private_notes == "New secret"
+
+
+async def test_secondary_owner_cannot_view_or_edit_private_notes(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Public body",
+        player_private_notes="Hidden secret",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.secondary,
+        )
+    )
+    await db.flush()
+
+    get_resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}")
+    assert get_resp.status_code == 200
+    article = get_resp.json()["entry"]
+    assert article["player_private_notes"] is None
+    assert article["can_edit"] is True
+    assert article["can_view_private_notes"] is False
+    assert article["viewer_owner_role"] == "secondary"
+
+    patch_resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}",
+        json={"player_private_notes": "Leaked"},
+    )
+    assert patch_resp.status_code == 403
+
+
 async def test_delete_lore_entry(gm_client: AsyncClient, campaign: Campaign):
     create = await gm_client.post(
         f"/api/campaigns/{campaign.id}/lore",
@@ -579,7 +691,7 @@ async def test_export_data_json_schema_version(gm_client: AsyncClient, campaign:
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "3"
+    assert data["schema_version"] == "4"
     assert "exported_at" in data
 
 

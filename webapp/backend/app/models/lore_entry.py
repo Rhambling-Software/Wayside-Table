@@ -104,6 +104,38 @@ class LoreType(str, enum.Enum):
     document = "document"
 
 
+class LoreEntryOwnerRole(str, enum.Enum):
+    """Owner visibility level for player-character wiki entries."""
+
+    primary = "primary"
+    secondary = "secondary"
+
+
+class LoreEntryOwner(Base):
+    """Maps a user to a lore entry ownership role."""
+
+    __tablename__ = "lore_entry_owners"
+
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    owner_role: Mapped[LoreEntryOwnerRole] = mapped_column(
+        SAEnum(LoreEntryOwnerRole, name="loreentryownerrole"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    lore_entry: Mapped["LoreEntry"] = relationship(back_populates="owners")
+
+
 class LoreEntry(Base):
     """A wiki-style lore entry attached to a campaign."""
 
@@ -151,6 +183,7 @@ class LoreEntry(Base):
         nullable=False,
     )
     gm_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    player_private_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     proposed_by_bot: Mapped[bool] = mapped_column(
@@ -163,6 +196,9 @@ class LoreEntry(Base):
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(back_populates="lore_entries")  # noqa: F821
     session_appearances: Mapped[list["LoreSessionAppearance"]] = relationship(
+        back_populates="lore_entry", cascade="all, delete-orphan"
+    )
+    owners: Mapped[list["LoreEntryOwner"]] = relationship(
         back_populates="lore_entry", cascade="all, delete-orphan"
     )
     outgoing_relationships: Mapped[list["LoreRelationship"]] = relationship(

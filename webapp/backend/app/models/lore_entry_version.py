@@ -26,7 +26,10 @@ class LoreEntryVersion(Base):
     )
     entry_type: Mapped[str] = mapped_column(Text, nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
+    pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
     body: Mapped[str] = mapped_column(Text, nullable=False)
+    gm_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    player_private_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     edited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),

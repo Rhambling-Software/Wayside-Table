@@ -413,6 +413,16 @@ function GmNotesBox({ notes }) {
   );
 }
 
+function PrivateNotesBox({ notes }) {
+  if (!notes) return null;
+  return (
+    <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3">
+      <p className="text-xs font-medium text-amber-300 mb-1">Private character notes</p>
+      <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+    </div>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function WikiArticle() {
@@ -546,7 +556,7 @@ export default function WikiArticle() {
           <span className="font-semibold truncate max-w-xs">{entry.title}</span>
         </div>
         <div className="flex items-center gap-3">
-          {isGm && (
+          {entry.can_edit && (
             <Link
               to={`/campaigns/${campaignId}/wiki/entries?edit=${entry.id}`}
               className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
@@ -625,6 +635,7 @@ export default function WikiArticle() {
 
               {/* GM notes */}
               {isGm && <GmNotesBox notes={entry.gm_notes} />}
+              {entry.can_view_private_notes && <PrivateNotesBox notes={entry.player_private_notes} />}
             </article>
 
             {/* Right infobox */}

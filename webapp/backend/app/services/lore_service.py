@@ -7,7 +7,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
-from app.models.lore_entry import LoreEntry, LoreSessionAppearance, LoreType
+from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreSessionAppearance, LoreType
 from app.models.session import Session
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
@@ -103,18 +103,23 @@ async def list_lore_entries(
     campaign_id: uuid.UUID,
     search: str | None = None,
     entry_type: str | None = None,
+    viewer_user_id: uuid.UUID | None = None,
+    include_gm_private_search: bool = False,
 ) -> list[LoreEntry]:
     """Return approved (non-proposed) lore entries for a campaign, ordered by type then title.
 
     Optional *search* filters by title or body (case-insensitive).
     Optional *entry_type* filters to a single LoreType value.
     """
-    from sqlalchemy import or_
+    from sqlalchemy import and_, or_
     from sqlalchemy.orm import selectinload
 
     q = (
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances))
+        .options(
+            selectinload(LoreEntry.session_appearances),
+            selectinload(LoreEntry.owners),
+        )
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == False,  # noqa: E712
@@ -122,7 +127,22 @@ async def list_lore_entries(
     )
     if search:
         term = f"%{search}%"
-        q = q.where(or_(LoreEntry.title.ilike(term), LoreEntry.body.ilike(term)))
+        search_filters = [LoreEntry.title.ilike(term), LoreEntry.body.ilike(term)]
+        if include_gm_private_search:
+            search_filters.append(LoreEntry.player_private_notes.ilike(term))
+        elif viewer_user_id is not None:
+            search_filters.append(
+                and_(
+                    LoreEntry.id.in_(
+                        select(LoreEntryOwner.lore_entry_id).where(
+                            LoreEntryOwner.user_id == viewer_user_id,
+                            LoreEntryOwner.owner_role == LoreEntryOwnerRole.primary,
+                        )
+                    ),
+                    LoreEntry.player_private_notes.ilike(term),
+                )
+            )
+        q = q.where(or_(*search_filters))
     if entry_type:
         try:
             q = q.where(LoreEntry.entry_type == LoreType(entry_type))
@@ -138,7 +158,7 @@ async def list_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> list[L
     from sqlalchemy.orm import selectinload
     result = await db.execute(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
@@ -168,6 +188,7 @@ async def create_lore_entry(
         body=body,
         linked_session_id=linked_session_id,
         gm_notes=gm_notes,
+        player_private_notes=None,
         pronouns=pronouns,
     )
     db.add(entry)
@@ -175,7 +196,7 @@ async def create_lore_entry(
     await db.refresh(entry)
     await db.execute(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
         .where(LoreEntry.id == entry.id)
     )
     return entry
@@ -188,7 +209,7 @@ async def get_lore_entry(
     from sqlalchemy.orm import selectinload
     return await db.scalar(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
         .where(LoreEntry.id == entry_id, LoreEntry.campaign_id == campaign_id)
     )
 
@@ -336,7 +357,7 @@ async def update_lore_entry(
     """
     from app.models.lore_entry_version import LoreEntryVersion
 
-    snapshot_fields = {"body", "title", "entry_type"}
+    snapshot_fields = {"body", "title", "entry_type", "pronouns", "gm_notes", "player_private_notes"}
     if any(k in updates for k in snapshot_fields):
         entry_type_str = (
             entry.entry_type.value
@@ -347,7 +368,10 @@ async def update_lore_entry(
             lore_entry_id=entry.id,
             entry_type=entry_type_str,
             title=entry.title,
+            pronouns=entry.pronouns,
             body=entry.body,
+            gm_notes=entry.gm_notes,
+            player_private_notes=entry.player_private_notes,
             edited_by=editor_id,
         ))
 
@@ -358,7 +382,7 @@ async def update_lore_entry(
     from sqlalchemy.orm import selectinload
     refreshed = await db.scalar(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances))
+        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners))
         .where(LoreEntry.id == entry.id)
     )
     return refreshed or entry

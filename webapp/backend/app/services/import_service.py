@@ -1,6 +1,6 @@
 """Campaign import service.
 
-Parses a Quest Board export zip (schema_version 2 or 3) and atomically restores it
+Parses a Quest Board export zip (schema_version 2, 3, or 4) and atomically restores it
 as a brand-new campaign owned by the requesting user.
 
 Design invariants:
@@ -36,7 +36,7 @@ from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.services.image_service import ImageError, restore_exported_image
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4"}
 
 
 class ImportError(Exception):
@@ -133,6 +133,7 @@ async def import_campaign(
 
     # ── Member stubs ──────────────────────────────────────────────────────────
     stub_by_key: dict[str, UnlinkedMember] = {}
+    stub_character_lore_key: dict[str, str] = {}
     for m in members_data:
         key = str(_require(m, "key", "member"))
         display_name = _require(m, "display_name", f"member[{key}]")
@@ -154,6 +155,8 @@ async def import_campaign(
         )
         db.add(stub)
         stub_by_key[key] = stub
+        if m.get("character_lore_entry_key") is not None:
+            stub_character_lore_key[key] = str(m["character_lore_entry_key"])
 
     # ── Sessions ──────────────────────────────────────────────────────────────
     session_by_key: dict[str, Session] = {}
@@ -263,6 +266,7 @@ async def import_campaign(
             pronouns=e.get("pronouns"),
             body=str(e.get("body") or ""),
             gm_notes=e.get("gm_notes"),
+            player_private_notes=e.get("player_private_notes"),
             summary=e.get("summary"),
             image_url=e.get("image_url"),
             proposed_by_bot=False,
@@ -295,6 +299,15 @@ async def import_campaign(
                     lore_entry_id=entry.id,
                     session_id=linked_session.id,
                 ))
+        # Imported campaigns create unlinked stubs, so actual user ownership cannot be
+        # restored yet. Retaining the owner payload in the export still gives us a stable
+        # forward-compatible shape for future import improvements.
+
+    for member_key, lore_key_ref in stub_character_lore_key.items():
+        stub = stub_by_key.get(member_key)
+        entry = lore_by_key.get(lore_key_ref)
+        if stub and entry:
+            stub.character_name = stub.character_name or entry.title
 
     # ── Lore relationships ────────────────────────────────────────────────────
     for r in relationships_data:
