@@ -31,6 +31,268 @@ This item is retained as the minimum viable slice of the larger project.
 
 ## Wiki and Lore
 
+### Wiki IA Cleanup: Remove List-Style Wiki Views
+
+**Priority:** `P1`
+
+**Why it matters:**
+The current wiki information architecture mixes two different mental models:
+1. a Wikipedia-style article browser
+2. a generic expandable list of entries
+
+That split is confusing. The dedicated `/wiki/entries` page reads like an admin
+index rather than a living in-world reference, and it makes wiki navigation feel
+like CRUD over records instead of reading and editing articles. The intended
+direction is that the wiki should behave like a wiki everywhere in the app, not
+like a collapsible list of database rows.
+
+**Current implementation context:**
+- `CampaignStoryline.jsx` is the current wiki landing page at `/campaigns/:id/wiki`.
+- `CampaignWiki.jsx` is the current "entries" page at `/campaigns/:id/wiki/entries`.
+- `WikiArticle.jsx` is already the closest thing to the desired interaction model.
+- `CampaignDetail.jsx` still exposes a list/chip-based wiki preview inside the
+  main campaign dashboard.
+- Various buttons and links still route users into `/wiki/entries`, including
+  entry-management and edit affordances.
+
+**Product decision for this slice:**
+- Remove list-format wiki browsing from user-facing app flows.
+- Remove the dedicated `/campaigns/:id/wiki/entries` destination as a normal
+  navigation target.
+- Make article browsing happen through the full wiki experience only:
+  storyline landing page, article pages, sidebar category navigation, and
+  article search/navigation patterns that feel wiki-native.
+
+**Scope:**
+1. Remove `CampaignWiki.jsx` as a user-facing wiki surface.
+2. Retire `/campaigns/:id/wiki/entries` as a primary route.
+3. Replace all internal links that currently send users to `/wiki/entries`
+   with one of:
+   - `/campaigns/:id/wiki` for "open the wiki"
+   - `/campaigns/:id/wiki/:entryId` for "open this article"
+   - a dedicated article-creation or article-edit route once that exists
+4. Remove accordion/list presentation of lore entries from all normal browsing
+   flows. Entries should no longer appear as expandable cards or grouped row
+   lists anywhere in the app.
+5. Preserve category-based discovery, but move it into wiki-native surfaces:
+   - left sidebar category browser
+   - article-to-article linking
+   - search that jumps to article pages rather than expanding rows in place
+6. Decide what to do with existing deep links to `/wiki/entries`:
+   - preferred default: redirect to `/campaigns/:id/wiki`
+   - optional enhancement: preserve query intent when possible
+     Example: `/wiki/entries?edit=123` could eventually redirect to
+     `/wiki/123/edit` once the article editor exists.
+7. Update breadcrumbs, CTA copy, and empty states so they consistently talk
+   about opening or editing the wiki, not browsing an entries list.
+
+**Implementation guidance:**
+- Treat this as an information-architecture cleanup first, not a data-model
+  project. No schema changes should be necessary.
+- Prefer deleting or bypassing list UI over re-skinning it.
+- If temporary compatibility is needed, keep a redirect route rather than
+  keeping the list page alive behind a different button.
+- Audit all routes and buttons that currently assume "wiki management happens on
+  the entries page."
+
+**Files likely involved:**
+- `webapp/frontend/src/App.jsx`
+- `webapp/frontend/src/pages/CampaignWiki.jsx`
+- `webapp/frontend/src/pages/CampaignStoryline.jsx`
+- `webapp/frontend/src/pages/WikiArticle.jsx`
+- `webapp/frontend/src/pages/CampaignDetail.jsx`
+- related frontend tests and docs
+
+**Acceptance criteria:**
+1. There is no normal user flow in which wiki entries are browsed in a
+   collapsible list or list-detail format.
+2. `/campaigns/:id/wiki/entries` is no longer a destination users are expected
+   to visit directly.
+3. Wiki browsing happens through the full wiki/article experience only.
+4. Existing article links continue to work.
+5. Navigation labels and CTAs no longer imply that the wiki is an "entries"
+   management screen.
+
+**Notes:**
+- This item is intentionally about browsing/navigation structure, not the edit
+  UI itself. Editing is specified separately below.
+- A redirect from the old route is strongly preferred over a hard 404 so old
+  bookmarks do not become dead ends.
+
+---
+
+### Wiki Editing UX: Article-Native Wikipedia-Style Editor
+
+**Priority:** `P1`
+
+**Depends on:** Wiki IA Cleanup: Remove List-Style Wiki Views
+
+**Why it matters:**
+If the wiki is meant to feel like Wikipedia, editing should happen from the
+article context, not from a detached entries-management screen. A user should
+read a page, click `Edit`, and land in an editing interface that still feels
+like they are editing that article, not manipulating a record in a dropdown
+list.
+
+**Goal for this slice:**
+- Move wiki editing to an article-native interface.
+- Eliminate the pattern where editing a page requires going back to a generic
+  entries index.
+- Make the edit experience feel recognisably Wikipedia-inspired: article-first,
+  focused, and clearly separated from list-management UI.
+
+**Recommended product shape:**
+- Reading route remains article-first:
+  `/campaigns/:id/wiki/:entryId`
+- Editing gets its own article-scoped route:
+  `/campaigns/:id/wiki/:entryId/edit`
+- New entries get a dedicated wiki-native creation route rather than opening in
+  a list manager:
+  `/campaigns/:id/wiki/new`
+
+**Editor UX requirements:**
+1. `Edit` from an article page opens an article editor, not the old entries page.
+2. The editor layout should visually derive from the article layout:
+   - retain wiki breadcrumbs
+   - retain clear page identity/title context
+   - avoid card-list or accordion framing
+3. The editing experience should feel like a full-page composition surface.
+4. The user should be able to save and return to the article they were editing.
+5. The user should be able to cancel and return to the read view without route
+   confusion or stale state.
+6. The editor should support at least the current public wiki-editing fields
+   that users expect to maintain on a page:
+   - entry type
+   - title
+   - pronouns where applicable
+   - article body
+   - existing structured article metadata already exposed on the article page
+     such as sidebar fields / timeline data, either in the same screen or in a
+     clearly related editing panel
+7. Existing link-suggestion tooling for article body text should be preserved
+   and moved into this new editor rather than left behind on a deleted list page.
+
+**Layout guidance:**
+- Prefer a two-mode article page model:
+  - read mode
+  - edit mode
+- The edit mode can be:
+  - a dedicated route with a distinct page component, or
+  - a route-controlled mode inside `WikiArticle.jsx`
+- Recommended default: route-controlled mode with a dedicated edit URL, so the
+  browser history, reload behavior, and deep-linking are all explicit.
+- Keep the page wide enough for long-form writing.
+- Avoid modal editing for full article edits.
+- Avoid side-by-side row management UI or collapsible cards.
+
+**Functional requirements:**
+1. Editing an article must not require visiting `/wiki/entries`.
+2. Creating a new article must not require visiting `/wiki/entries`.
+3. Save should continue to use the existing lore create/update APIs if possible.
+4. Permissions must remain unchanged:
+   - GMs keep full wiki edit access where they have it today
+   - owner/player rules for player-character pages must continue to apply
+5. Existing article URL links must remain stable after edit unless the route is
+   intentionally title-independent (which it currently is by ID).
+6. If title changes, internal link rendering should continue to resolve through
+   entry IDs/backend associations as it does now, without depending on the
+   deleted entries page.
+
+**Migration / compatibility notes:**
+- Any current `Edit` buttons that point to `/wiki/entries?edit=...` should be
+  moved to the new article edit route.
+- If a temporary compatibility shim is needed, it should redirect to
+  `/campaigns/:id/wiki/:entryId/edit`.
+- Do not preserve the old UI just to avoid moving tests; update the tests.
+
+**Files likely involved:**
+- `webapp/frontend/src/pages/WikiArticle.jsx`
+- `webapp/frontend/src/pages/CampaignStoryline.jsx`
+- `webapp/frontend/src/pages/CampaignLore.jsx` if its remaining edit logic is
+  migrated or deleted
+- `webapp/frontend/src/App.jsx`
+- related tests for wiki navigation and edit permissions
+
+**Acceptance criteria:**
+1. Clicking `Edit` on a wiki article opens a Wikipedia-style article editing
+   interface, not an entries list page.
+2. There is a dedicated article-scoped route for editing.
+3. Creating a new wiki page also uses a wiki-native full-page editor.
+4. The old list-based edit flow is completely removed from normal use.
+5. Link suggestions and existing save behavior continue to work inside the new
+   editor.
+
+**Open design decisions to resolve during implementation:**
+- Whether structured sidebar fields and timeline events should be edited in the
+  exact same screen as body text on day one, or whether the first slice should
+  move body/title editing first and fold structured metadata in immediately
+  after.
+- Whether the edit surface should expose a preview tab / preview mode similar to
+  wiki software, or remain plain edit-only for the first pass.
+
+---
+
+### Campaign Dashboard Wiki Card Simplification
+
+**Priority:** `P2`
+
+**Depends on:** Wiki IA Cleanup: Remove List-Style Wiki Views
+
+**Why it matters:**
+The current wiki box on the main campaign dashboard mixes a tab label, a chip
+list of categories/counts, and an `Open full wiki` button. That preview makes
+the wiki feel like a mini index embedded inside the dashboard, which reinforces
+the same list-management confusion as the standalone entries page.
+
+**Product decision for this slice:**
+- The dashboard should not contain a list-style preview of wiki entries or wiki
+  categories.
+- The dashboard's wiki affordance should act as a launcher into the full wiki.
+- Opening the wiki from the dashboard should open the full wiki in a new tab.
+- Remove the dashboard-level `+ New entry` shortcut entirely. New article
+  creation should happen from inside the wiki itself.
+
+**Scope:**
+1. Remove the category chips / entry-count list treatment from the wiki box in
+   `CampaignDetail.jsx`.
+2. Remove any embedded list-preview or pseudo-index behavior from the dashboard
+   wiki panel.
+3. Make the wiki affordance itself clearer and simpler. Recommended default:
+   - clicking the `Wiki` tab/label opens `/campaigns/:id/wiki` in a new tab
+   - do not keep a dashboard-level `+ New entry` shortcut
+4. If the current Journal/Wiki tabbed panel no longer makes sense once the wiki
+   preview is removed, redesign that panel rather than leaving an empty shell.
+   Reasonable options:
+   - keep Journal preview in-panel and turn Wiki into a launcher tab
+   - replace the wiki tab contents with a short explanatory launcher card
+   - split Journal preview and Wiki launcher into clearly different controls
+5. Ensure keyboard/middle-click/open-in-new-tab behaviors are natural for the
+   wiki launcher.
+
+**UX requirements:**
+- The dashboard should not pretend to be a wiki browser.
+- Opening the wiki from the dashboard should feel like entering a larger
+  dedicated workspace.
+- The change should reduce confusion, not merely hide some chips while keeping
+  the same underlying mental model.
+
+**Files likely involved:**
+- `webapp/frontend/src/pages/CampaignDetail.jsx`
+- `webapp/frontend/src/pages/CampaignDetail.test.jsx`
+- possibly shared button/link components if a new-tab launcher pattern is added
+
+**Acceptance criteria:**
+1. The campaign dashboard no longer shows a list/chip preview of the wiki.
+2. Clicking `Wiki` from the dashboard opens the full wiki in a new tab.
+3. The dashboard no longer exposes the old embedded wiki list behavior.
+4. There is no `+ New entry` shortcut on the dashboard; new-entry creation is
+   initiated from within the full wiki experience.
+
+**Notes:**
+- This item is intentionally about the dashboard entry point only.
+- It should be implemented after the wiki has a stable non-list destination to
+  open.
+
 ---
 
 ## Platform and Delivery
