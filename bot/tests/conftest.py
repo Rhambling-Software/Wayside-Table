@@ -18,26 +18,28 @@ import pytest
 # gateway at all, so we just need the decorators to be no-ops so the cog
 # modules can be imported.
 
-if not hasattr(discord, "app_commands"):
-    class _PassthroughGroup:
-        """Minimal stand-in for app_commands.Group that lets @record.command work."""
-        def __init__(self, **kwargs):
-            pass
-        def command(self, **kwargs):
-            return lambda f: f
-        def describe(self, **kwargs):
-            return lambda f: f
+# discord.py 2.x has app_commands, but @app_commands.command() wraps functions
+# in Command objects which are not directly callable in tests. Replace with
+# pass-through decorators so the cog methods remain plain async functions.
+class _PassthroughGroup:
+    """Minimal stand-in for app_commands.Group that lets @record.command work."""
+    def __init__(self, **kwargs):
+        pass
+    def command(self, **kwargs):
+        return lambda f: f
+    def describe(self, **kwargs):
+        return lambda f: f
 
-    class _AppCommandsShim:
-        Group = _PassthroughGroup
-        @staticmethod
-        def command(**kwargs):
-            return lambda f: f
-        @staticmethod
-        def describe(**kwargs):
-            return lambda f: f
+class _AppCommandsShim:
+    Group = _PassthroughGroup
+    @staticmethod
+    def command(**kwargs):
+        return lambda f: f
+    @staticmethod
+    def describe(**kwargs):
+        return lambda f: f
 
-    discord.app_commands = _AppCommandsShim()
+discord.app_commands = _AppCommandsShim()
 
 from questboard_bot.api_client import (
     BotSettingsResponse,

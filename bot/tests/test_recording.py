@@ -1,7 +1,6 @@
 """Tests for RecordingCog — /record start|stop and the audio pipeline."""
 
 import asyncio
-import io
 import uuid
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch, call
@@ -199,8 +198,7 @@ async def test_process_no_audio_sends_warning(cog, bot, channel, tmp_path):
 async def test_process_success(cog, bot, channel, tmp_path):
     # Set up fake audio data.
     fake_audio = MagicMock()
-    fake_audio.file = io.BytesIO(b"fake wav data")
-    fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
+    fake_audio.getvalue.return_value = b"fake wav data"
 
     sink = MagicMock()
     sink.audio_data = {"123456": fake_audio}
@@ -240,8 +238,7 @@ async def test_process_success(cog, bot, channel, tmp_path):
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     fake_audio = MagicMock()
-    fake_audio.file = io.BytesIO(b"fake wav data")
-    fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
+    fake_audio.getvalue.return_value = b"fake wav data"
 
     sink = MagicMock()
     sink.audio_data = {"123456": fake_audio}
@@ -274,8 +271,7 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
 
 async def test_process_cleans_up_raw_wav_files(cog, bot, channel, tmp_path):
     fake_audio = MagicMock()
-    fake_audio.file = io.BytesIO(b"fake wav data")
-    fake_audio.file.getbuffer = MagicMock(return_value=b"fake wav data")
+    fake_audio.getvalue.return_value = b"fake wav data"
 
     sink = MagicMock()
     sink.audio_data = {"123456": fake_audio}

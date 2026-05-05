@@ -339,6 +339,7 @@ async def update_session(
             db.add(TimeSlot(session_id=session.id, proposed_time=t))
 
     # Handle reschedule_time — move a confirmed session
+    rescheduled = False
     if "reschedule_time" in updates:
         new_time = updates.pop("reschedule_time")
         if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
@@ -358,6 +359,9 @@ async def update_session(
         )
         for row in sent.scalars().all():
             await db.delete(row)
+        # Revoke old reminder tasks before committing.
+        _revoke_reminders(session)
+        rescheduled = True
 
     for field, value in updates.items():
         setattr(session, field, value)
@@ -366,6 +370,25 @@ async def update_session(
     if "summary" in updates:
         from app.tasks.reminder_tasks import update_campaign_storyline
         update_campaign_storyline.delay(str(session.id))
+
+    if rescheduled:
+        from app.models.campaign import Campaign
+        campaign = await db.get(Campaign, session.campaign_id)
+        if campaign:
+            webhook_url = await _effective_webhook(db, campaign)
+            bot_url = await settings_service.get_bot_url(db) or ""
+            bot_key = await settings_service.get_bot_api_key(db) or ""
+            task_ids = _schedule_reminders(
+                session,
+                campaign,
+                session.confirmed_time,
+                webhook_url,
+                bot_url=bot_url,
+                bot_key=bot_key,
+            )
+            if task_ids:
+                session.celery_task_ids = task_ids
+                await db.commit()
 
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 

@@ -1,8 +1,9 @@
 """Helpers for validating application-owned backup destinations."""
 
+import os
 from pathlib import Path, PurePosixPath
 
-BACKUP_ROOT = Path("/app/backups")
+BACKUP_ROOT = Path(os.environ.get("BACKUP_ROOT", "/app/backups"))
 
 
 def get_backup_root() -> Path:

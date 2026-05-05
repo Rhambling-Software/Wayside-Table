@@ -39,7 +39,7 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
-from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, relationship_service, session_note_service, session_service
+from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, npc_service, relationship_service, session_note_service, session_service
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -297,6 +297,37 @@ class MilestoneResponse(BaseModel):
     created_at: datetime
     milestone_date: datetime | None
     icon: str | None = None
+    generated: bool = False
+    source_npc_id: uuid.UUID | None = None
+    model_config = {"from_attributes": True}
+
+
+class NPCCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    session_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+class NPCUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = None
+    tags: list[str] | None = None
+    session_ids: list[uuid.UUID] | None = None
+
+
+class NPCResponse(BaseModel):
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    name: str
+    pronouns: str | None
+    description: str | None
+    tags: list[str]
+    created_by: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+    appearance_count: int
+    session_ids: list[uuid.UUID]
     model_config = {"from_attributes": True}
 
 
@@ -1042,7 +1073,33 @@ async def list_milestones(
 ) -> list[MilestoneResponse]:
     """Return all milestones for a campaign (any member)."""
     milestones = await milestone_service.list_milestones(db, campaign_id)
-    return [MilestoneResponse.model_validate(m) for m in milestones]
+    results: list[MilestoneResponse] = [MilestoneResponse.model_validate(m) for m in milestones]
+
+    # Append generated reappearance entries for NPCs that appear in more than one session.
+    from app.models.npc import NPC, NPCAppearance
+    from sqlalchemy import select as sel
+    npcs = (await db.execute(sel(NPC).where(NPC.campaign_id == campaign_id))).scalars().all()
+    for npc in npcs:
+        appearances = (
+            await db.execute(
+                sel(NPCAppearance).where(NPCAppearance.npc_id == npc.id).order_by(NPCAppearance.session_id)
+            )
+        ).scalars().all()
+        for app_ in appearances[1:]:  # skip first appearance; subsequent are reappearances
+            results.append(MilestoneResponse(
+                id=str(app_.session_id),
+                campaign_id=campaign_id,
+                title=f"{npc.name} reappeared",
+                description=None,
+                session_id=app_.session_id,
+                created_by=None,
+                created_at=datetime.now(timezone.utc),
+                milestone_date=None,
+                generated=True,
+                source_npc_id=npc.id,
+            ))
+
+    return results
 
 
 @router.post(
@@ -1118,6 +1175,104 @@ async def delete_milestone(
     if milestone is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found")
     await milestone_service.delete_milestone(db, milestone)
+
+
+# ── NPC tracker ───────────────────────────────────────────────────────────────
+
+
+def _npc_response(npc) -> NPCResponse:
+    return NPCResponse(
+        id=npc.id,
+        campaign_id=npc.campaign_id,
+        name=npc.name,
+        pronouns=npc.pronouns,
+        description=npc.description,
+        tags=npc.tags or [],
+        created_by=npc.created_by,
+        created_at=npc.created_at,
+        updated_at=npc.updated_at,
+        appearance_count=len(npc.appearances),
+        session_ids=[a.session_id for a in npc.appearances],
+    )
+
+
+@router.get("/{campaign_id}/npcs", response_model=list[NPCResponse])
+async def list_npcs(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[NPCResponse]:
+    """Return all NPCs for a campaign (any member)."""
+    npcs = await npc_service.list_npcs(db, campaign_id)
+    return [_npc_response(n) for n in npcs]
+
+
+@router.post("/{campaign_id}/npcs", response_model=NPCResponse, status_code=status.HTTP_201_CREATED)
+async def create_npc(
+    campaign_id: uuid.UUID,
+    data: NPCCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> NPCResponse:
+    """Create a new NPC (GM only)."""
+    npc = await npc_service.create_npc(
+        db,
+        campaign_id=campaign_id,
+        creator_id=current_user.id,
+        name=data.name.strip(),
+        description=data.description,
+        tags=data.tags,
+        session_ids=data.session_ids or [],
+    )
+    return _npc_response(npc)
+
+
+@router.patch("/{campaign_id}/npcs/{npc_id}", response_model=NPCResponse)
+async def update_npc(
+    campaign_id: uuid.UUID,
+    npc_id: uuid.UUID,
+    data: NPCUpdate,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> NPCResponse:
+    """Update an NPC (GM only)."""
+    from app.models.npc import NPC
+    from sqlalchemy import select as sel
+    npc = await db.scalar(sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id))
+    if npc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found")
+    updates = data.model_dump(exclude_unset=True)
+    session_ids = updates.pop("session_ids", None)
+    npc = await npc_service.update_npc(db, npc, campaign_id, updates)
+    if session_ids is not None:
+        from app.models.npc import NPCAppearance
+        await db.execute(
+            __import__("sqlalchemy", fromlist=["delete"]).delete(NPCAppearance).where(NPCAppearance.npc_id == npc.id)
+        )
+        for sid in session_ids:
+            db.add(NPCAppearance(npc_id=npc.id, session_id=sid))
+        await db.commit()
+        from sqlalchemy.orm import selectinload
+        npc = await db.scalar(
+            sel(NPC).options(selectinload(NPC.appearances)).where(NPC.id == npc_id)
+        )
+    return _npc_response(npc)
+
+
+@router.delete("/{campaign_id}/npcs/{npc_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_npc(
+    campaign_id: uuid.UUID,
+    npc_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete an NPC (GM only)."""
+    from app.models.npc import NPC
+    from sqlalchemy import select as sel
+    npc = await db.scalar(sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id))
+    if npc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found")
+    await npc_service.delete_npc(db, npc)
 
 
 # ── Lore entries ───────────────────────────────────────────────────────────────

@@ -337,14 +337,13 @@ async def approve_lore_proposal(db: AsyncSession, entry: LoreEntry) -> LoreEntry
             )
             await db.delete(entry)
             await db.commit()
-            await db.refresh(updated)
-            return updated
+            # Reload with all collections eagerly so callers can access them without lazy load.
+            return await get_lore_entry(db, updated.id, updated.campaign_id) or updated
     entry.proposed_by_bot = False
     entry.bot_proposed_at = None
     entry.proposed_for_entry_id = None
     await db.commit()
-    await db.refresh(entry)
-    return entry
+    return await get_lore_entry(db, entry.id, entry.campaign_id) or entry
 
 
 async def list_lore_versions(
@@ -434,8 +433,10 @@ async def update_lore_entry(
                 )
             )
     await db.commit()
-    # Reload with session appearances so the response is complete.
-    from sqlalchemy.orm import selectinload
+    # Expire relationship collections so the reload query fetches fresh rows
+    # rather than returning the already-initialized (possibly stale) list from
+    # the SQLAlchemy identity map.
+    db.expire(entry, ["aliases", "owners", "session_appearances"])
     refreshed = await db.scalar(
         select(LoreEntry)
         .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))

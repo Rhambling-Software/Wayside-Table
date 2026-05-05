@@ -265,7 +265,11 @@ async def test_generate_name_options_for_session(
         api_key="test-key",
         model="gpt-4o-mini",
     )
-    mock_generate.return_value = ["Blackwake", "Saltreach", "Harrow Bay"]
+    mock_generate.return_value = [
+        {"name": "Blackwake", "description": ""},
+        {"name": "Saltreach", "description": ""},
+        {"name": "Harrow Bay", "description": ""},
+    ]
 
     resp = await gm_client.post(
         f"/api/sessions/{confirmed_session.id}/name-options/generate",
@@ -273,7 +277,8 @@ async def test_generate_name_options_for_session(
     )
 
     assert resp.status_code == 200
-    assert resp.json()["options"] == ["Blackwake", "Saltreach", "Harrow Bay"]
+    names = [opt["name"] for opt in resp.json()["options"]]
+    assert names == ["Blackwake", "Saltreach", "Harrow Bay"]
 
 
 @patch("app.services.audio_service.summarise", new_callable=AsyncMock)
@@ -569,7 +574,9 @@ async def test_set_attendance_non_member_rejected(
 
 # ── Audio pipeline — approve ───────────────────────────────────────────────────
 
+@patch("app.tasks.reminder_tasks.generate_journal_entry")
 async def test_approve_audio(
+    mock_journal,
     gm_client: AsyncClient,
     campaign: Campaign,
     ready_audio_session: Session,
