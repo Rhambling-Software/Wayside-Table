@@ -20,6 +20,28 @@ Priority scale:
 
 ## Near-Term
 
+### Investigate: character_lore_entry_id lost on unlinked member assignment
+
+**Priority:** `P2`
+
+**Context:** Two backend tests remain failing (`test_gm_can_assign_unlinked_member_to_real_user`,
+`test_import_preserves_member_stub_character_lore_link`). Both fail because after
+`assign_unlinked_member` commits, the new `CampaignMember.character_lore_entry_id` comes back
+`NULL` from the DB — even though it was set correctly before the commit.
+
+**Production impact:** When a GM assigns an imported member stub to a real user, the character's
+lore entry link silently drops. Only triggered by the campaign import → member assignment flow.
+
+**To investigate:**
+- Check whether a PostgreSQL `ON DELETE SET NULL` cascade is misfiring on `campaign_members`
+  when the `unlinked_members` row is deleted (the lore entry itself isn't deleted, so it shouldn't)
+- Add `echo=True` to the test engine and inspect the SQL sequence around the delete/commit
+- Look for any SQLAlchemy ORM cascade or event that might be nulling the column in-memory
+- Relevant code: `webapp/backend/app/services/campaign_service.py` → `assign_unlinked_member`
+- See `TEST_FIX_STATUS.md` for full investigation notes
+
+---
+
 ### FoundryVTT Character Sheet Integration
 
 **Priority:** `P3`
