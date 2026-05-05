@@ -276,13 +276,6 @@ export default function CampaignStoryline() {
           </div>
 
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
-          <Link
-            to={`/campaigns/${campaignId}/wiki/entries`}
-            className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
-          >
-            <span>All entries</span>
-            <span className="text-xs text-gray-500">{allEntries.length}</span>
-          </Link>
           {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
             <SidebarSection
               key={t}

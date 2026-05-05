@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
@@ -13,10 +13,14 @@ import Admin from "./pages/Admin.jsx";
 import CampaignNotes from "./pages/CampaignNotes.jsx";
 import CampaignAnalytics from "./pages/CampaignAnalytics.jsx";
 import CampaignLore from "./pages/CampaignLore.jsx";
-import CampaignWiki from "./pages/CampaignWiki.jsx";
 import WikiArticle from "./pages/WikiArticle.jsx";
 import CampaignStoryline from "./pages/CampaignStoryline.jsx";
 import PublicAnalytics from "./pages/PublicAnalytics.jsx";
+
+function LegacyWikiEntriesRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/campaigns/${id}/wiki`} replace />;
+}
 
 export default function App() {
   return (
@@ -107,7 +111,15 @@ export default function App() {
             path="/campaigns/:id/wiki/entries"
             element={
               <AuthGuard>
-                <CampaignWiki />
+                <LegacyWikiEntriesRedirect />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/campaigns/:id/wiki/:entryId/edit"
+            element={
+              <AuthGuard>
+                <WikiArticle mode="edit" />
               </AuthGuard>
             }
           />

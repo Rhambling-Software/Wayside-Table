@@ -86,6 +86,15 @@ It is intentionally selective.
   `narrative_style` on `Campaign` reserved for future summary-generation
   tone control; storyline replaces card list as wiki landing at
   `/campaigns/:id/wiki`; entry browser at `/campaigns/:id/wiki/entries`
+- Wiki IA cleanup: `/campaigns/:id/wiki/entries` is now a legacy redirect to
+  `/campaigns/:id/wiki`; user-facing wiki navigation no longer exposes an
+  "All entries" destination; category browsing happens through the wiki
+  sidebar and article pages; article edit affordances route to dedicated
+  article edit URLs instead of the old entries page
+- Campaign dashboard wiki simplification: the campaign dashboard no longer
+  embeds a list-style wiki preview; the wiki tab acts as a launcher into the
+  full wiki workspace, opens the wiki in a new tab, and removes the old
+  dashboard-level `+ New entry` shortcut
 - Lore entry image upload: GM can attach images to wiki entries via file
   upload or URL import directly from the article infobox; two-tab picker
   (Upload file / Import URL) with preview and Remove button; file upload

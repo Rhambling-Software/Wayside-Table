@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState, useCallback } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
@@ -829,8 +829,9 @@ function RelationshipManager({
 
 // ── Main page ──────────────────────────────────────────────────────────────────
 
-export default function WikiArticle() {
+export default function WikiArticle({ mode = "read" }) {
   const { id: campaignId, entryId } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
 
   const [campaign, setCampaign] = useState(null);
@@ -849,6 +850,14 @@ export default function WikiArticle() {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [articleEditForm, setArticleEditForm] = useState({
+    entry_type: "npc",
+    title: "",
+    pronouns: "",
+    body: "",
+  });
+  const [articleSaving, setArticleSaving] = useState(false);
+  const [articleEditError, setArticleEditError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -885,6 +894,12 @@ export default function WikiArticle() {
       .then(([c, art, entries, m, s, ms]) => {
         setCampaign(c);
         setArticle(art);
+        setArticleEditForm({
+          entry_type: art.entry.entry_type,
+          title: art.entry.title ?? "",
+          pronouns: art.entry.pronouns ?? "",
+          body: art.entry.body ?? "",
+        });
         setAllEntries(entries);
         setMembers(m);
         setAllSessions(s);
@@ -896,6 +911,7 @@ export default function WikiArticle() {
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
   const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
+  const isEditMode = mode === "edit" && article?.entry?.can_edit;
 
   useEffect(() => {
     if (!isGm || !article?.entry || article.entry.entry_type !== "player_character") {
@@ -1008,6 +1024,34 @@ export default function WikiArticle() {
     }
   }, [article?.entry?.can_view_private_notes, campaignId, entryId]);
 
+  const handleSaveArticle = useCallback(async (e) => {
+    e.preventDefault();
+    setArticleSaving(true);
+    setArticleEditError(null);
+    try {
+      const payload = {
+        entry_type: articleEditForm.entry_type,
+        title: articleEditForm.title.trim(),
+        pronouns: articleEditForm.entry_type === "npc"
+          ? (articleEditForm.pronouns.trim() || null)
+          : null,
+        body: articleEditForm.body,
+        sidebar_fields: article?.entry?.sidebar_fields ?? [],
+        timeline_events: article?.entry?.timeline_events ?? [],
+      };
+      if (article?.entry?.can_view_private_notes) {
+        payload.player_private_notes = article.entry.player_private_notes ?? null;
+      }
+      const updated = await updateLoreEntry(campaignId, entryId, payload);
+      setArticle((prev) => prev ? { ...prev, entry: updated } : prev);
+      navigate(`/campaigns/${campaignId}/wiki/${entryId}`, { replace: true });
+    } catch (e2) {
+      setArticleEditError(e2.message);
+    } finally {
+      setArticleSaving(false);
+    }
+  }, [article, articleEditForm, campaignId, entryId, navigate]);
+
   const startAddRelationship = useCallback(() => {
     setEditingRelationshipId("new");
     setRelationshipForm(BLANK_REL_FORM);
@@ -1119,17 +1163,32 @@ export default function WikiArticle() {
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold truncate max-w-xs">{entry.title}</span>
+          {isEditMode && (
+            <>
+              <span className="text-gray-400 dark:text-gray-700">/</span>
+              <span className="font-semibold">Edit</span>
+            </>
+          )}
         </div>
         <div className="flex items-center gap-3">
           {entry.can_edit && (
-            <Link
-              to={`/campaigns/${campaignId}/wiki/entries?edit=${entry.id}`}
-              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-            >
-              Edit entry
-            </Link>
+            isEditMode ? (
+              <Link
+                to={`/campaigns/${campaignId}/wiki/${entry.id}`}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                View article
+              </Link>
+            ) : (
+              <Link
+                to={`/campaigns/${campaignId}/wiki/${entry.id}/edit`}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                Edit article
+              </Link>
+            )
           )}
-          {(isGm || entry.viewer_owner_role === "primary") && (
+          {!isEditMode && (isGm || entry.viewer_owner_role === "primary") && (
             <button
               onClick={handleToggleVersions}
               className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
@@ -1153,13 +1212,6 @@ export default function WikiArticle() {
             <span>Campaign Story</span>
           </Link>
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
-          <Link
-            to={`/campaigns/${campaignId}/wiki/entries`}
-            className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
-          >
-            <span>All entries</span>
-            <span className="text-xs text-gray-500">{allEntries.length}</span>
-          </Link>
           {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
             <SidebarSection
               key={t}
@@ -1179,39 +1231,114 @@ export default function WikiArticle() {
 
             {/* Article body */}
             <article className="flex-1 min-w-0 space-y-5">
-              {/* Title */}
-              <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
-                <div className="flex items-center gap-3 flex-wrap mb-1">
-                  <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[entry.entry_type] ?? TYPE_COLOURS.concept}`}>
-                    {TYPE_LABELS[entry.entry_type] ?? entry.entry_type}
-                  </span>
-                  {entry.pronouns && (
-                    <span className="text-sm text-gray-500">({entry.pronouns})</span>
-                  )}
-                </div>
-                <h1 className="text-2xl font-bold">{entry.title}</h1>
-                {entry.aliases?.length > 0 && (
-                  <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-                    Also known as {entry.aliases.map((alias) => alias.alias).join(", ")}
-                  </p>
-                )}
-              </div>
+              {isEditMode ? (
+                <form onSubmit={handleSaveArticle} className="space-y-5">
+                  <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Editing article</p>
+                    <h1 className="mt-1 text-2xl font-bold">{entry.title}</h1>
+                    <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                      Changes here update the article directly without sending you back to an entries list.
+                    </p>
+                  </div>
 
-              {/* Summary */}
-              {entry.summary && (
-                <p className="text-sm text-gray-500 dark:text-gray-400 italic border-l-2 border-gray-300 dark:border-gray-700 pl-3">
-                  {entry.summary}
-                </p>
+                  <div className="grid gap-4 md:grid-cols-[12rem_1fr]">
+                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Entry type</label>
+                    <select
+                      value={articleEditForm.entry_type}
+                      onChange={(e) => setArticleEditForm((prev) => ({ ...prev, entry_type: e.target.value }))}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+                    >
+                      {LORE_TYPES.map((type) => (
+                        <option key={type} value={type}>{TYPE_LABELS[type] ?? type}</option>
+                      ))}
+                    </select>
+
+                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Title</label>
+                    <input
+                      required
+                      value={articleEditForm.title}
+                      onChange={(e) => setArticleEditForm((prev) => ({ ...prev, title: e.target.value }))}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+                    />
+
+                    {articleEditForm.entry_type === "npc" && (
+                      <>
+                        <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Pronouns</label>
+                        <input
+                          value={articleEditForm.pronouns}
+                          onChange={(e) => setArticleEditForm((prev) => ({ ...prev, pronouns: e.target.value }))}
+                          placeholder="e.g. they/them"
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
+                        />
+                      </>
+                    )}
+
+                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Body</label>
+                    <textarea
+                      required
+                      rows={18}
+                      value={articleEditForm.body}
+                      onChange={(e) => setArticleEditForm((prev) => ({ ...prev, body: e.target.value }))}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y"
+                    />
+                  </div>
+
+                  {articleEditError && <p className="text-sm text-red-400">{articleEditError}</p>}
+
+                  <div className="flex items-center justify-end gap-3 border-t border-gray-200 dark:border-gray-800 pt-4">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/campaigns/${campaignId}/wiki/${entryId}`)}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={articleSaving}
+                      className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                    >
+                      {articleSaving ? "Saving…" : "Save article"}
+                    </button>
+                  </div>
+                </form>
+              ) : (
+                <>
+                  {/* Title */}
+                  <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
+                    <div className="flex items-center gap-3 flex-wrap mb-1">
+                      <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[entry.entry_type] ?? TYPE_COLOURS.concept}`}>
+                        {TYPE_LABELS[entry.entry_type] ?? entry.entry_type}
+                      </span>
+                      {entry.pronouns && (
+                        <span className="text-sm text-gray-500">({entry.pronouns})</span>
+                      )}
+                    </div>
+                    <h1 className="text-2xl font-bold">{entry.title}</h1>
+                    {entry.aliases?.length > 0 && (
+                      <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+                        Also known as {entry.aliases.map((alias) => alias.alias).join(", ")}
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Summary */}
+                  {entry.summary && (
+                    <p className="text-sm text-gray-500 dark:text-gray-400 italic border-l-2 border-gray-300 dark:border-gray-700 pl-3">
+                      {entry.summary}
+                    </p>
+                  )}
+
+                  {/* Body with [[link]] rendering */}
+                  <BodyWithLinks
+                    body={entry.body}
+                    entryByTitle={entryLookup}
+                    campaignId={campaignId}
+                  />
+                </>
               )}
 
-              {/* Body with [[link]] rendering */}
-              <BodyWithLinks
-                body={entry.body}
-                entryByTitle={entryLookup}
-                campaignId={campaignId}
-              />
-
-              {entry.timeline_events?.length > 0 && (
+              {!isEditMode && entry.timeline_events?.length > 0 && (
                 <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
                   <div>
                     <p className="text-sm font-medium">Character Timeline</p>
@@ -1249,9 +1376,9 @@ export default function WikiArticle() {
               )}
 
               {/* GM notes */}
-              {isGm && <GmNotesBox notes={entry.gm_notes} />}
-              {entry.can_view_private_notes && <PrivateNotesBox notes={entry.player_private_notes} />}
-              {(relationships.length > 0 || canEditRelationships) && (
+              {!isEditMode && isGm && <GmNotesBox notes={entry.gm_notes} />}
+              {!isEditMode && entry.can_view_private_notes && <PrivateNotesBox notes={entry.player_private_notes} />}
+              {!isEditMode && (relationships.length > 0 || canEditRelationships) && (
                 <RelationshipManager
                   entry={entry}
                   relationships={relationships}
@@ -1270,7 +1397,7 @@ export default function WikiArticle() {
                   onDelete={handleDeleteRelationship}
                 />
               )}
-              {(isGm || entry.viewer_owner_role === "primary") && versionsOpen && (
+              {!isEditMode && (isGm || entry.viewer_owner_role === "primary") && versionsOpen && (
                 <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
                   <div>
                     <p className="text-sm font-medium">Edit History</p>
@@ -1305,7 +1432,7 @@ export default function WikiArticle() {
                   )}
                 </div>
               )}
-              {isGm && entry.entry_type === "player_character" && (
+              {!isEditMode && isGm && entry.entry_type === "player_character" && (
                 <OwnerManager
                   members={members}
                   owners={owners}

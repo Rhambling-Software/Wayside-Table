@@ -1,5 +1,6 @@
 import React from "react";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import CampaignDetail from "./CampaignDetail.jsx";
 import * as campaignsApi from "../api/campaigns.js";
@@ -101,11 +102,11 @@ function buildCampaign(overrides = {}) {
   };
 }
 
-async function renderPage(campaignOverrides = {}, members = []) {
+async function renderPage(campaignOverrides = {}, members = [], loreEntries = []) {
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
   campaignsApi.fetchMembers.mockResolvedValue(members);
   campaignsApi.fetchCampaignNotes.mockResolvedValue([]);
-  campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+  campaignsApi.fetchLoreEntries.mockResolvedValue(loreEntries);
   campaignsApi.fetchLoreProposals.mockResolvedValue([]);
   campaignsApi.fetchLoreVersions.mockResolvedValue([]);
   campaignsApi.fetchMilestones.mockResolvedValue([]);
@@ -174,5 +175,25 @@ describe("CampaignDetail", () => {
     expect(
       await screen.findByText("No upcoming sessions. Create one above.")
     ).toBeInTheDocument();
+  });
+
+  it("uses the dashboard wiki tab as a launcher instead of an embedded entry list", async () => {
+    await renderPage(
+      {},
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+      [{ id: "entry-1", entry_type: "npc", title: "Mira the Merchant", body: "Trader" }],
+    );
+
+    expect(await screen.findByText("Enter the full wiki workspace")).toBeInTheDocument();
+    expect(screen.queryByText("Mira the Merchant")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "+ New entry" })).not.toBeInTheDocument();
+
+    const wikiTab = screen.getByRole("link", { name: "Wiki" });
+    expect(wikiTab).toHaveAttribute("href", "/campaigns/campaign-1/wiki");
+    expect(wikiTab).toHaveAttribute("target", "_blank");
+
+    const launcher = screen.getByRole("link", { name: "Open wiki" });
+    expect(launcher).toHaveAttribute("href", "/campaigns/campaign-1/wiki");
+    expect(launcher).toHaveAttribute("target", "_blank");
   });
 });

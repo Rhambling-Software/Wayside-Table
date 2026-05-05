@@ -17,7 +17,6 @@ import {
   approveLoreEntry,
   archiveCampaign,
   createMilestone,
-  createLoreEntry,
   deleteCampaign,
   deleteLoreEntry,
   deleteMilestone,
@@ -26,7 +25,6 @@ import {
   fetchCampaignNotes,
   fetchLoreEntries,
   fetchLoreProposals,
-  fetchLoreVersions,
   fetchMembers,
   fetchMilestones,
   fetchUnlinkedMembers,
@@ -104,8 +102,6 @@ const LORE_TYPE_COLOURS = {
   concept:          "text-gray-400 bg-gray-900 border-gray-700",
   document:         "text-slate-400 bg-slate-900 border-slate-700",
 };
-const BLANK_LORE = { entry_type: "npc", title: "", body: "", pronouns: "" };
-
 const MILESTONE_ICONS = [
   { key: "star",      emoji: "⭐", label: "Achievement" },
   { key: "skull",     emoji: "💀", label: "Death" },
@@ -171,6 +167,19 @@ function TabBtn({ active, onClick, children }) {
   );
 }
 
+function TabLink({ to, children, target, rel }) {
+  return (
+    <Link
+      to={to}
+      target={target}
+      rel={rel}
+      className="px-4 py-2 text-sm font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
+    >
+      {children}
+    </Link>
+  );
+}
+
 function LoreTypeBadge({ type }) {
   return (
     <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${LORE_TYPE_COLOURS[type] ?? LORE_TYPE_COLOURS.other}`}>
@@ -219,9 +228,6 @@ export default function CampaignDetail() {
 
   // ── UI state ───────────────────────────────────────────────────────────────
   const [sessionTab, setSessionTab]   = useState("upcoming"); // upcoming | completed | cancelled
-  const [contentTab, setContentTab]   = useState("journal");  // journal | wiki
-  const [loreTypeFilter, setLoreTypeFilter] = useState("all");
-  const [expandedLoreIds, setExpandedLoreIds] = useState(new Set());
   const [showInvite, setShowInvite]   = useState(false);
 
   // ── Campaign edit ──────────────────────────────────────────────────────────
@@ -274,22 +280,11 @@ export default function CampaignDetail() {
   const [savingMilestone, setSavingMilestone]   = useState(false);
 
   // ── Lore entries ───────────────────────────────────────────────────────────
-  const [showCreateLore, setShowCreateLore]   = useState(false);
-  const [loreCreateForm, setLoreCreateForm]   = useState(BLANK_LORE);
-  const [loreCreateError, setLoreCreateError] = useState(null);
-  const [creatingLore, setCreatingLore]       = useState(false);
-  const [editingLoreId, setEditingLoreId]     = useState(null);
-  const [loreEditForm, setLoreEditForm]       = useState({});
-  const [loreEditError, setLoreEditError]     = useState(null);
-  const [savingLore, setSavingLore]           = useState(false);
   const [loreProposals, setLoreProposals]     = useState([]);
   const [editingProposalId, setEditingProposalId] = useState(null);
   const [proposalEditForm, setProposalEditForm]   = useState({ entry_type: "other", title: "", pronouns: "", body: "" });
   const [proposalEditError, setProposalEditError] = useState(null);
   const [savingProposal, setSavingProposal]       = useState(false);
-  const [versionsEntryId, setVersionsEntryId] = useState(null);
-  const [loreVersions, setLoreVersions]       = useState([]);
-  const [versionsLoading, setVersionsLoading] = useState(false);
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -764,66 +759,6 @@ export default function CampaignDetail() {
     }
   };
 
-  // ── Lore handlers ──────────────────────────────────────────────────────────
-  const handleCreateLore = async (e) => {
-    e.preventDefault();
-    setLoreCreateError(null);
-    setCreatingLore(true);
-    try {
-      const created = await createLoreEntry(id, {
-        entry_type: loreCreateForm.entry_type,
-        title: loreCreateForm.title.trim(),
-        body: loreCreateForm.body.trim(),
-        pronouns: loreCreateForm.entry_type === "npc" ? (loreCreateForm.pronouns.trim() || null) : null,
-      });
-      setLoreEntries((prev) =>
-        [...prev, created].sort((a, b) =>
-          a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
-        )
-      );
-      setShowCreateLore(false);
-      setLoreCreateForm(BLANK_LORE);
-    } catch (err) {
-      setLoreCreateError(err.message);
-    } finally {
-      setCreatingLore(false);
-    }
-  };
-
-  const handleSaveLore = async (e) => {
-    e.preventDefault();
-    setLoreEditError(null);
-    setSavingLore(true);
-    try {
-      const updated = await updateLoreEntry(id, editingLoreId, {
-        entry_type: loreEditForm.entry_type,
-        title: loreEditForm.title.trim(),
-        body: loreEditForm.body.trim(),
-        pronouns: loreEditForm.entry_type === "npc" ? (loreEditForm.pronouns.trim() || null) : null,
-      });
-      setLoreEntries((prev) =>
-        prev.map((en) => en.id === editingLoreId ? updated : en)
-          .sort((a, b) => a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title))
-      );
-      setEditingLoreId(null);
-    } catch (err) {
-      setLoreEditError(err.message);
-    } finally {
-      setSavingLore(false);
-    }
-  };
-
-  const handleDeleteLore = async (entryId) => {
-    if (!confirm("Delete this lore entry? This cannot be undone.")) return;
-    try {
-      await deleteLoreEntry(id, entryId);
-      setLoreEntries((prev) => prev.filter((e) => e.id !== entryId));
-      if (editingLoreId === entryId) setEditingLoreId(null);
-    } catch (err) {
-      setActionError(err.message);
-    }
-  };
-
   const startEditProposal = (p) => {
     setEditingProposalId(p.id);
     setProposalEditForm({ entry_type: p.entry_type, title: p.title, pronouns: p.pronouns ?? "", body: p.body });
@@ -885,50 +820,6 @@ export default function CampaignDetail() {
     }
   };
 
-  const handleToggleLoreVersions = async (entryId) => {
-    if (versionsEntryId === entryId) {
-      setVersionsEntryId(null);
-      setLoreVersions([]);
-      return;
-    }
-    setVersionsEntryId(entryId);
-    setVersionsLoading(true);
-    try {
-      const v = await fetchLoreVersions(id, entryId);
-      setLoreVersions(v);
-    } catch (err) {
-      setActionError(err.message);
-    } finally {
-      setVersionsLoading(false);
-    }
-  };
-
-  const handleRestoreLoreVersion = async (entryId, version) => {
-    if (!confirm(`Restore to version from ${new Date(version.created_at).toLocaleString()}?`)) return;
-    try {
-      const updated = await updateLoreEntry(id, entryId, {
-        entry_type: version.entry_type,
-        title: version.title,
-        body: version.body,
-      });
-      setLoreEntries((prev) =>
-        prev.map((e) => (e.id === entryId ? updated : e))
-          .sort((a, b) => a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title))
-      );
-      setVersionsEntryId(null);
-      setLoreVersions([]);
-    } catch (err) {
-      setActionError(err.message);
-    }
-  };
-
-  const toggleLoreExpand = (entryId) =>
-    setExpandedLoreIds((prev) => {
-      const next = new Set(prev);
-      next.has(entryId) ? next.delete(entryId) : next.add(entryId);
-      return next;
-    });
-
   // ── Loading / error states ─────────────────────────────────────────────────
   if (loading) {
     return (
@@ -952,9 +843,6 @@ export default function CampaignDetail() {
   const completedSessions = sessions.filter((s) => s.status === "completed");
   const cancelledSessions = sessions.filter((s) => s.status === "cancelled");
   const canRestoreArchivedCampaign = Boolean(user?.is_admin && campaign.is_archived);
-  const filteredLore = loreTypeFilter === "all"
-    ? loreEntries
-    : loreEntries.filter((e) => e.entry_type === loreTypeFilter);
   const playerCharacterEntries = loreEntries
     .filter((entry) => entry.entry_type === "player_character")
     .sort((a, b) => a.title.localeCompare(b.title));
@@ -1839,81 +1727,73 @@ export default function CampaignDetail() {
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
               <div className="flex items-center justify-between border-b border-gray-200 dark:border-gray-800 px-4">
                 <div className="flex">
-                  <TabBtn active={contentTab === "journal"} onClick={() => setContentTab("journal")}>
+                  <TabBtn active={true} onClick={() => {}}>
                     Campaign Journal
                   </TabBtn>
-                  <TabBtn active={contentTab === "wiki"} onClick={() => setContentTab("wiki")}>
+                  <TabLink
+                    to={`/campaigns/${id}/wiki`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
                     Wiki
                     {isGm && loreProposals.length > 0 && (
                       <span className="ml-1.5 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
                         {loreProposals.length}
                       </span>
                     )}
-                  </TabBtn>
+                  </TabLink>
                 </div>
-                {contentTab === "wiki" && (
-                  <div className="flex items-center gap-2 my-2">
-                    <Link
-                      to={`/campaigns/${id}/wiki`}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
-                    >
-                      Open full wiki →
-                    </Link>
-                    {isGm && (
-                      <button
-                        onClick={() => { setShowCreateLore(true); setEditingLoreId(null); }}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition"
-                      >
-                        + New entry
-                      </button>
-                    )}
-                  </div>
-                )}
+                <div className="flex items-center gap-2 my-2">
+                  <Link
+                    to={`/campaigns/${id}/wiki`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                  >
+                    Open wiki in new tab →
+                  </Link>
+                </div>
               </div>
 
               <div className="p-4">
                 {/* ── Journal tab ── */}
-                {contentTab === "journal" && (
-                  notes.length === 0 ? (
-                    <div className="py-6 text-center">
-                      <p className="text-sm text-gray-500">No notes written yet.</p>
-                      <p className="text-xs text-gray-600 mt-1">Write notes on individual sessions to build your journal.</p>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      {notes.map((entry) => (
-                        <article key={entry.session_id} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-100/50 dark:bg-gray-900/50 p-4">
-                          <div className="mb-3">
-                            <Link to={`/sessions/${entry.session_id}`} className="font-medium text-sm hover:text-indigo-400 transition">
-                              {entry.session_title ?? "Untitled Session"}
-                            </Link>
-                            {entry.confirmed_time && (
-                              <p className="text-xs text-gray-500 dark:text-gray-500 mt-0.5">{fmtDate(entry.confirmed_time)}</p>
-                            )}
+                {notes.length === 0 ? (
+                  <div className="py-6 text-center">
+                    <p className="text-sm text-gray-500">No notes written yet.</p>
+                    <p className="text-xs text-gray-600 mt-1">Write notes on individual sessions to build your journal.</p>
+                  </div>
+                ) : (
+                  <div className="space-y-4">
+                    {notes.map((entry) => (
+                      <article key={entry.session_id} className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-100/50 dark:bg-gray-900/50 p-4">
+                        <div className="mb-3">
+                          <Link to={`/sessions/${entry.session_id}`} className="font-medium text-sm hover:text-indigo-400 transition">
+                            {entry.session_title ?? "Untitled Session"}
+                          </Link>
+                          {entry.confirmed_time && (
+                            <p className="text-xs text-gray-500 dark:text-gray-500 mt-0.5">{fmtDate(entry.confirmed_time)}</p>
+                          )}
+                        </div>
+                        {entry.my_notes?.length > 0 && (
+                          <div className="mb-3 space-y-2">
+                            <p className="text-xs text-gray-500 dark:text-gray-500 font-medium uppercase tracking-wide">My Notes</p>
+                            {entry.my_notes.map((note, i) => (
+                              <p key={i} className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{note}</p>
+                            ))}
                           </div>
-                          {entry.my_notes?.length > 0 && (
-                            <div className="mb-3 space-y-2">
-                              <p className="text-xs text-gray-500 dark:text-gray-500 font-medium uppercase tracking-wide">My Notes</p>
-                              {entry.my_notes.map((note, i) => (
-                                <p key={i} className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{note}</p>
-                              ))}
-                            </div>
-                          )}
-                          {entry.gm_public_note && (
-                            <div className={entry.my_notes?.length > 0 ? "mt-3 pt-3 border-t border-gray-200 dark:border-gray-800" : ""}>
-                              <p className="text-xs text-amber-500 font-medium uppercase tracking-wide mb-1">GM Notes</p>
-                              <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.gm_public_note}</p>
-                            </div>
-                          )}
-                        </article>
-                      ))}
-                    </div>
-                  )
+                        )}
+                        {entry.gm_public_note && (
+                          <div className={entry.my_notes?.length > 0 ? "mt-3 pt-3 border-t border-gray-200 dark:border-gray-800" : ""}>
+                            <p className="text-xs text-amber-500 font-medium uppercase tracking-wide mb-1">GM Notes</p>
+                            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.gm_public_note}</p>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </div>
                 )}
 
-
-                {/* ── Wiki tab ── */}
-                {contentTab === "wiki" && (
+                <div className="mt-4">
                   <div className="space-y-4">
                     {/* Bot proposals queue */}
                     {isGm && loreProposals.length > 0 && (
@@ -2021,191 +1901,32 @@ export default function CampaignDetail() {
                       </div>
                     )}
 
-                    {/* Create form */}
-                    {isGm && showCreateLore && (
-                      <form onSubmit={handleCreateLore} className="rounded-xl border border-indigo-800 bg-gray-200/40 dark:bg-gray-800/50 p-4 space-y-3">
-                        <div className="flex gap-3">
-                          <div className="flex-1">
-                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Type</label>
-                            <select
-                              value={loreCreateForm.entry_type}
-                              onChange={(e) => setLoreCreateForm((f) => ({ ...f, entry_type: e.target.value }))}
-                              className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
-                            >
-                              {LORE_TYPES.map((t) => <option key={t} value={t}>{LORE_TYPE_LABELS[t]}</option>)}
-                            </select>
-                          </div>
-                          <div className="flex-[3]">
-                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Title</label>
-                            <input
-                              required
-                              value={loreCreateForm.title}
-                              onChange={(e) => setLoreCreateForm((f) => ({ ...f, title: e.target.value }))}
-                              placeholder="Entry title"
-                              className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
-                            />
-                          </div>
+                    <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-100/50 dark:bg-gray-900/50 p-5">
+                      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                        <div className="space-y-2">
+                          <h4 className="text-sm font-semibold text-gray-900 dark:text-white">Enter the full wiki workspace</h4>
+                          <p className="text-sm text-gray-600 dark:text-gray-400 max-w-2xl">
+                            Article browsing lives in the dedicated wiki now. Open the full wiki to move through categories,
+                            jump between articles, and read the campaign story without the old dashboard list view.
+                          </p>
+                          <p className="text-xs text-gray-500 dark:text-gray-500">
+                            {loreEntries.length === 0
+                              ? "No wiki articles have been published yet."
+                              : `${loreEntries.length} wiki article${loreEntries.length === 1 ? "" : "s"} available.`}
+                          </p>
                         </div>
-                        {loreCreateForm.entry_type === "npc" && (
-                          <div>
-                            <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Pronouns</label>
-                            <input
-                              value={loreCreateForm.pronouns}
-                              onChange={(e) => setLoreCreateForm((f) => ({ ...f, pronouns: e.target.value }))}
-                              placeholder="they/them"
-                              className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
-                            />
-                          </div>
-                        )}
-                        <div>
-                          <label className="block text-xs text-gray-600 dark:text-gray-400 mb-1">Body</label>
-                          <textarea
-                            required rows={4}
-                            value={loreCreateForm.body}
-                            onChange={(e) => setLoreCreateForm((f) => ({ ...f, body: e.target.value }))}
-                            placeholder="Describe this entry…"
-                            className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm resize-y"
-                          />
-                        </div>
-                        {loreCreateError && <p className="text-xs text-red-400">{loreCreateError}</p>}
-                        <div className="flex gap-2 justify-end">
-                          <button type="button" onClick={() => { setShowCreateLore(false); setLoreCreateForm(BLANK_LORE); }} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:bg-gray-200 dark:hover:bg-gray-800 transition">Cancel</button>
-                          <button type="submit" disabled={creatingLore} className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium transition">
-                            {creatingLore ? "Creating…" : "Create"}
-                          </button>
-                        </div>
-                      </form>
-                    )}
-
-                    {/* Type filter pills */}
-                    {loreEntries.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {["all", ...LORE_TYPES].map((t) => (
-                          <button
-                            key={t}
-                            onClick={() => setLoreTypeFilter(t)}
-                            className={`rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
-                              loreTypeFilter === t
-                                ? "border-indigo-600 bg-indigo-600 text-white"
-                                : "border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white"
-                            }`}
-                          >
-                            {t === "all" ? `All (${loreEntries.length})` : `${LORE_TYPE_LABELS[t]} (${loreEntries.filter((e) => e.entry_type === t).length})`}
-                          </button>
-                        ))}
+                        <Link
+                          to={`/campaigns/${id}/wiki`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 transition"
+                        >
+                          Open wiki
+                        </Link>
                       </div>
-                    )}
-
-                    {/* Entry list */}
-                    {filteredLore.length === 0 && !showCreateLore && (
-                      <p className="text-sm text-gray-500 py-4 text-center">
-                        {loreEntries.length === 0
-                          ? isGm ? "No lore entries yet. Use \"+ New entry\" to add the first one." : "No lore entries yet."
-                          : "No entries in this category."}
-                      </p>
-                    )}
-                    <div className="space-y-2">
-                      {filteredLore.map((entry) => (
-                        <div key={entry.id} className="rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden">
-                          {editingLoreId === entry.id ? (
-                            <form onSubmit={handleSaveLore} className="p-4 space-y-3">
-                              <div className="flex gap-3">
-                                <select
-                                  value={loreEditForm.entry_type}
-                                  onChange={(e) => setLoreEditForm((f) => ({ ...f, entry_type: e.target.value }))}
-                                  className="rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
-                                >
-                                  {LORE_TYPES.map((t) => <option key={t} value={t}>{LORE_TYPE_LABELS[t]}</option>)}
-                                </select>
-                                <input
-                                  required
-                                  value={loreEditForm.title}
-                                  onChange={(e) => setLoreEditForm((f) => ({ ...f, title: e.target.value }))}
-                                  className="flex-1 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
-                                />
-                              </div>
-                              {loreEditForm.entry_type === "npc" && (
-                                <input
-                                  value={loreEditForm.pronouns ?? ""}
-                                  onChange={(e) => setLoreEditForm((f) => ({ ...f, pronouns: e.target.value }))}
-                                  placeholder="Pronouns (e.g. they/them)"
-                                  className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm"
-                                />
-                              )}
-                              <textarea
-                                required rows={4}
-                                value={loreEditForm.body}
-                                onChange={(e) => setLoreEditForm((f) => ({ ...f, body: e.target.value }))}
-                                className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm resize-y"
-                              />
-                              {loreEditError && <p className="text-xs text-red-400">{loreEditError}</p>}
-                              <div className="flex gap-2 justify-end">
-                                <button type="button" onClick={() => setEditingLoreId(null)} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:bg-gray-200 dark:hover:bg-gray-800 transition">Cancel</button>
-                                <button type="submit" disabled={savingLore} className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium transition">
-                                  {savingLore ? "Saving…" : "Save"}
-                                </button>
-                              </div>
-                            </form>
-                          ) : (
-                            <>
-                              <button
-                                onClick={() => toggleLoreExpand(entry.id)}
-                                className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-gray-200/40 dark:hover:bg-gray-800/40 transition"
-                              >
-                                <LoreTypeBadge type={entry.entry_type} />
-                                <span className="flex-1 text-sm font-medium">
-                                  {entry.title}
-                                  {entry.entry_type === "npc" && entry.pronouns && (
-                                    <span className="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">({entry.pronouns})</span>
-                                  )}
-                                </span>
-                                <span className="text-gray-500 dark:text-gray-600 text-xs">{expandedLoreIds.has(entry.id) ? "▲" : "▼"}</span>
-                              </button>
-                              {expandedLoreIds.has(entry.id) && (
-                                <div className="border-t border-gray-200 dark:border-gray-800 px-4 pb-4 pt-3">
-                                  <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.body}</p>
-                                  {isGm && (
-                                    <>
-                                      <div className="flex gap-3 mt-3">
-                                        <button onClick={() => { setEditingLoreId(entry.id); setLoreEditForm({ entry_type: entry.entry_type, title: entry.title, body: entry.body, pronouns: entry.pronouns ?? "" }); }} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
-                                        <button onClick={() => handleToggleLoreVersions(entry.id)} className="text-xs text-gray-500 hover:text-gray-300 transition">
-                                          {versionsEntryId === entry.id ? "Hide history" : "History"}
-                                        </button>
-                                        <button onClick={() => handleDeleteLore(entry.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
-                                      </div>
-                                      {versionsEntryId === entry.id && (
-                                        <div className="mt-3 border-t border-gray-200 dark:border-gray-800 pt-3">
-                                          {versionsLoading ? (
-                                            <p className="text-xs text-gray-500">Loading…</p>
-                                          ) : loreVersions.length === 0 ? (
-                                            <p className="text-xs text-gray-500">No edit history yet.</p>
-                                          ) : (
-                                            <div className="space-y-2">
-                                              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide mb-1">Edit history</p>
-                                              {loreVersions.map((v) => (
-                                                <div key={v.id} className="rounded-lg border border-gray-200 dark:border-gray-800 p-2.5">
-                                                  <div className="flex items-center justify-between mb-1">
-                                                    <span className="text-xs text-gray-500">{new Date(v.created_at).toLocaleString()}</span>
-                                                    <button onClick={() => handleRestoreLoreVersion(entry.id, v)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Restore</button>
-                                                  </div>
-                                                  <p className="text-xs text-gray-600 dark:text-gray-400 line-clamp-3 whitespace-pre-wrap">{v.body}</p>
-                                                </div>
-                                              ))}
-                                            </div>
-                                          )}
-                                        </div>
-                                      )}
-                                    </>
-                                  )}
-                                </div>
-                              )}
-                            </>
-                          )}
-                        </div>
-                      ))}
                     </div>
                   </div>
-                )}
+                </div>
               </div>
             </section>
 
