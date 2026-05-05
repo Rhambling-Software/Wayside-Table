@@ -33,6 +33,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Enhancements
 
+- **[webapp] Wiki editor link suggestions** â€” the lore create/edit forms can
+  manually refresh internal-link suggestions for article body text using
+  approved same-campaign entries and aliases; ambiguous alias/title collisions,
+  bot proposals, existing wiki links, markdown links, and shorter overlapping
+  matches are skipped; each occurrence shows context with `Apply`, `Dismiss`,
+  and `Apply all`; accepted matches rewrite the body to `[[Entry Title]]`
+  before the normal save flow, and suggestion state is cleared whenever the
+  body changes so stale offsets cannot be applied
+
 - **[webapp] Milestone graphical indicators** — each milestone on the campaign
   timeline can now display an emoji icon (⭐ Achievement, 💀 Death, 📍 Location,
   ⚔️ Combat, 📜 Story, 👑 Power, ⚡ Event, 🎲 Twist); icon picker added to both

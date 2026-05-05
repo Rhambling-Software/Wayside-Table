@@ -18,6 +18,11 @@ import {
   deleteLoreEntry,
   approveLoreEntry,
 } from "../api/campaigns.js";
+import {
+  applySuggestionToBody,
+  applySuggestionsToBody,
+  buildLinkSuggestions,
+} from "../utils/wikiLinkSuggestions.js";
 
 const LORE_TYPES = [
   "player_character", "npc", "settlement", "country", "geography",
@@ -89,12 +94,16 @@ export default function CampaignLore() {
   const [createForm, setCreateForm] = useState(BLANK_FORM);
   const [createError, setCreateError] = useState(null);
   const [creating, setCreating] = useState(false);
+  const [createSuggestions, setCreateSuggestions] = useState([]);
+  const [dismissedCreateSuggestions, setDismissedCreateSuggestions] = useState(new Set());
 
   // edit form
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState(BLANK_FORM);
   const [editError, setEditError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [editSuggestions, setEditSuggestions] = useState([]);
+  const [dismissedEditSuggestions, setDismissedEditSuggestions] = useState(new Set());
 
   // expanded entries
   const [expandedIds, setExpandedIds] = useState(new Set());
@@ -149,6 +158,67 @@ export default function CampaignLore() {
     });
   }
 
+  function refreshCreateSuggestions() {
+    const all = buildLinkSuggestions({
+      body: createForm.body,
+      entries,
+      currentEntryId: null,
+    });
+    setCreateSuggestions(all.filter((s) => !dismissedCreateSuggestions.has(s.id)));
+  }
+
+  function refreshEditSuggestions() {
+    const all = buildLinkSuggestions({
+      body: editForm.body,
+      entries,
+      currentEntryId: editingId,
+    });
+    setEditSuggestions(all.filter((s) => !dismissedEditSuggestions.has(s.id)));
+  }
+
+  function applyCreateSuggestion(suggestion) {
+    setCreateForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, suggestion) }));
+    setCreateSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+  }
+
+  function applyAllCreateSuggestions() {
+    setCreateForm((prev) => ({ ...prev, body: applySuggestionsToBody(prev.body, createSuggestions) }));
+    setCreateSuggestions([]);
+  }
+
+  function dismissCreateSuggestion(suggestionId) {
+    setDismissedCreateSuggestions((prev) => new Set(prev).add(suggestionId));
+    setCreateSuggestions((prev) => prev.filter((s) => s.id !== suggestionId));
+  }
+
+  function applyEditSuggestion(suggestion) {
+    setEditForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, suggestion) }));
+    setEditSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+  }
+
+  function applyAllEditSuggestions() {
+    setEditForm((prev) => ({ ...prev, body: applySuggestionsToBody(prev.body, editSuggestions) }));
+    setEditSuggestions([]);
+  }
+
+  function dismissEditSuggestion(suggestionId) {
+    setDismissedEditSuggestions((prev) => new Set(prev).add(suggestionId));
+    setEditSuggestions((prev) => prev.filter((s) => s.id !== suggestionId));
+  }
+
+  function updateCreateBody(body) {
+    setCreateForm((prev) => ({ ...prev, body }));
+    setCreateSuggestions([]);
+  }
+
+  function updateEditBody(body) {
+    setEditForm((prev) => ({ ...prev, body }));
+    setEditSuggestions([]);
+  }
+
+  const showCreateSuggestionsPanel = createForm.body.trim() && createSuggestions.length > 0;
+  const showEditSuggestionsPanel = editForm.body.trim() && editSuggestions.length > 0;
+
   async function handleCreate(e) {
     e.preventDefault();
     setCreateError(null);
@@ -169,6 +239,8 @@ export default function CampaignLore() {
       );
       setShowCreate(false);
       setCreateForm(BLANK_FORM);
+      setCreateSuggestions([]);
+      setDismissedCreateSuggestions(new Set());
     } catch (err) {
       setCreateError(err.message);
     } finally {
@@ -186,6 +258,8 @@ export default function CampaignLore() {
       linked_session_id: entry.linked_session_id ?? "",
     });
     setEditError(null);
+    setEditSuggestions([]);
+    setDismissedEditSuggestions(new Set());
   }
 
   async function handleSave(e) {
@@ -209,6 +283,8 @@ export default function CampaignLore() {
           )
       );
       setEditingId(null);
+      setEditSuggestions([]);
+      setDismissedEditSuggestions(new Set());
     } catch (err) {
       setEditError(err.message);
     } finally {
@@ -365,7 +441,12 @@ export default function CampaignLore() {
         <div className="flex items-center gap-3">
         {isGm && (
           <button
-            onClick={() => { setShowCreate(true); setEditingId(null); }}
+            onClick={() => {
+              setShowCreate(true);
+              setEditingId(null);
+              setCreateSuggestions([]);
+              setDismissedCreateSuggestions(new Set());
+            }}
             className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-sm font-medium transition"
           >
             + New entry
@@ -425,16 +506,76 @@ export default function CampaignLore() {
                   required
                   rows={5}
                   value={createForm.body}
-                  onChange={(e) => setCreateForm((f) => ({ ...f, body: e.target.value }))}
+                  onChange={(e) => updateCreateBody(e.target.value)}
                   className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm resize-y"
                   placeholder="Describe this entry…"
                 />
               </div>
+              {createForm.body.trim() && (
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={refreshCreateSuggestions}
+                    className="text-xs text-indigo-500 hover:text-indigo-400 transition"
+                  >
+                    Refresh link suggestions
+                  </button>
+                </div>
+              )}
+              {showCreateSuggestionsPanel && (
+                <div className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 p-3 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Link suggestions</p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={applyAllCreateSuggestions}
+                        className="text-xs text-emerald-500 hover:text-emerald-400 transition"
+                      >
+                        Apply all
+                      </button>
+                    </div>
+                  </div>
+                  <div className="space-y-2">
+                    {createSuggestions.map((suggestion) => (
+                      <div key={suggestion.id} className="rounded border border-gray-200 dark:border-gray-800 p-2">
+                        <p className="text-xs text-gray-600 dark:text-gray-300">
+                          <span className="font-medium">"{suggestion.matched_text}"</span> to {suggestion.entry_title}
+                          {" "}
+                          <span className="text-gray-500">({TYPE_LABELS[suggestion.entry_type] ?? suggestion.entry_type}, {suggestion.source})</span>
+                        </p>
+                        <p className="text-xs text-gray-500 mt-1">{suggestion.context_snippet}</p>
+                        <div className="mt-2 flex gap-3">
+                          <button
+                            type="button"
+                            onClick={() => applyCreateSuggestion(suggestion)}
+                            className="text-xs text-emerald-500 hover:text-emerald-400 transition"
+                          >
+                            Apply
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => dismissCreateSuggestion(suggestion.id)}
+                            className="text-xs text-gray-500 hover:text-gray-400 transition"
+                          >
+                            Dismiss
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
               {createError && <p className="text-xs text-red-400">{createError}</p>}
               <div className="flex gap-2 justify-end">
                 <button
                   type="button"
-                  onClick={() => { setShowCreate(false); setCreateForm(BLANK_FORM); }}
+                  onClick={() => {
+                    setShowCreate(false);
+                    setCreateForm(BLANK_FORM);
+                    setCreateSuggestions([]);
+                    setDismissedCreateSuggestions(new Set());
+                  }}
                   className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:bg-gray-200 dark:hover:bg-gray-800 transition"
                 >
                   Cancel
@@ -671,15 +812,74 @@ export default function CampaignLore() {
                         required
                         rows={5}
                         value={editForm.body}
-                        onChange={(e) => setEditForm((f) => ({ ...f, body: e.target.value }))}
+                        onChange={(e) => updateEditBody(e.target.value)}
                         className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm resize-y"
                       />
                     </div>
+                    {editForm.body.trim() && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={refreshEditSuggestions}
+                          className="text-xs text-indigo-500 hover:text-indigo-400 transition"
+                        >
+                          Refresh link suggestions
+                        </button>
+                      </div>
+                    )}
+                    {showEditSuggestionsPanel && (
+                      <div className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-950 p-3 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">Link suggestions</p>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={applyAllEditSuggestions}
+                              className="text-xs text-emerald-500 hover:text-emerald-400 transition"
+                            >
+                              Apply all
+                            </button>
+                          </div>
+                        </div>
+                        <div className="space-y-2">
+                          {editSuggestions.map((suggestion) => (
+                            <div key={suggestion.id} className="rounded border border-gray-200 dark:border-gray-800 p-2">
+                              <p className="text-xs text-gray-600 dark:text-gray-300">
+                                <span className="font-medium">"{suggestion.matched_text}"</span> to {suggestion.entry_title}
+                                {" "}
+                                <span className="text-gray-500">({TYPE_LABELS[suggestion.entry_type] ?? suggestion.entry_type}, {suggestion.source})</span>
+                              </p>
+                              <p className="text-xs text-gray-500 mt-1">{suggestion.context_snippet}</p>
+                              <div className="mt-2 flex gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => applyEditSuggestion(suggestion)}
+                                  className="text-xs text-emerald-500 hover:text-emerald-400 transition"
+                                >
+                                  Apply
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => dismissEditSuggestion(suggestion.id)}
+                                  className="text-xs text-gray-500 hover:text-gray-400 transition"
+                                >
+                                  Dismiss
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     {editError && <p className="text-xs text-red-400">{editError}</p>}
                     <div className="flex gap-2 justify-end">
                       <button
                         type="button"
-                        onClick={() => setEditingId(null)}
+                        onClick={() => {
+                          setEditingId(null);
+                          setEditSuggestions([]);
+                          setDismissedEditSuggestions(new Set());
+                        }}
                         className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:bg-gray-200 dark:hover:bg-gray-800 transition"
                       >
                         Cancel

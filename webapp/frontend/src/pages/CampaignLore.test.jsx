@@ -206,6 +206,212 @@ describe("CampaignLore", () => {
     expect(await screen.findByText("Title already exists")).toBeInTheDocument();
   });
 
+  it("shows link suggestions only after refresh and supports apply all in create form", async () => {
+    const user = userEvent.setup();
+    await renderPage({
+      asGm: true,
+      entries: [
+        buildEntry({
+          id: "target-1",
+          title: "Captain Zara",
+          entry_type: "npc",
+          aliases: [{ alias: "Zara Vale" }],
+        }),
+        buildEntry({
+          id: "target-2",
+          title: "Silver Court",
+          entry_type: "organization",
+          pronouns: null,
+          aliases: [],
+        }),
+      ],
+    });
+
+    await user.click(await screen.findByRole("button", { name: "+ New entry" }));
+    await user.type(screen.getByPlaceholderText("Entry title"), "Session Notes");
+    await user.type(
+      screen.getByPlaceholderText(/Describe this entry/),
+      "Zara Vale met Silver Court."
+    );
+
+    expect(screen.queryByText("Link suggestions")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+    expect(await screen.findByText("Link suggestions")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Apply all" }));
+
+    expect(screen.getByPlaceholderText(/Describe this entry/)).toHaveValue(
+      "[[Captain Zara]] met [[Silver Court]]."
+    );
+    expect(screen.queryByText("Link suggestions")).not.toBeInTheDocument();
+  });
+
+  it("applies only one occurrence when Apply is used in create form", async () => {
+    const user = userEvent.setup();
+    await renderPage({
+      asGm: true,
+      entries: [
+        buildEntry({
+          id: "target-1",
+          title: "Silver Court",
+          entry_type: "organization",
+          pronouns: null,
+          aliases: [],
+        }),
+      ],
+    });
+
+    await user.click(await screen.findByRole("button", { name: "+ New entry" }));
+    await user.type(screen.getByPlaceholderText("Entry title"), "Session Notes");
+    await user.type(
+      screen.getByPlaceholderText(/Describe this entry/),
+      "Silver Court met Silver Court."
+    );
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+
+    const applyButtons = await screen.findAllByRole("button", { name: "Apply" });
+    await user.click(applyButtons[0]);
+
+    expect(screen.getByPlaceholderText(/Describe this entry/)).toHaveValue(
+      "[[Silver Court]] met Silver Court."
+    );
+  });
+
+  it("clears stale create suggestions after the body changes", async () => {
+    const user = userEvent.setup();
+    await renderPage({
+      asGm: true,
+      entries: [
+        buildEntry({
+          id: "target-1",
+          title: "Silver Court",
+          entry_type: "organization",
+          pronouns: null,
+          aliases: [],
+        }),
+      ],
+    });
+
+    await user.click(await screen.findByRole("button", { name: "+ New entry" }));
+    await user.type(screen.getByPlaceholderText("Entry title"), "Session Notes");
+    const bodyField = screen.getByPlaceholderText(/Describe this entry/);
+    await user.type(bodyField, "Silver Court met the party.");
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+
+    expect(await screen.findByText("Link suggestions")).toBeInTheDocument();
+
+    await user.type(bodyField, " Later they left.");
+
+    expect(screen.queryByText("Link suggestions")).not.toBeInTheDocument();
+  });
+
+  it("dismisses one suggestion for the current session in create form", async () => {
+    const user = userEvent.setup();
+    await renderPage({
+      asGm: true,
+      entries: [
+        buildEntry({
+          id: "target-1",
+          title: "Silver Court",
+          entry_type: "organization",
+          pronouns: null,
+          aliases: [],
+        }),
+        buildEntry({
+          id: "target-2",
+          title: "Captain Zara",
+          entry_type: "npc",
+          aliases: [{ alias: "Zara Vale" }],
+        }),
+      ],
+    });
+
+    await user.click(await screen.findByRole("button", { name: "+ New entry" }));
+    await user.type(screen.getByPlaceholderText("Entry title"), "Session Notes");
+    await user.type(
+      screen.getByPlaceholderText(/Describe this entry/),
+      "Silver Court and Zara Vale."
+    );
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+
+    expect(await screen.findByText(/"Silver Court" to Silver Court/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Dismiss" })[0]);
+
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+
+    expect(screen.queryByText(/"Silver Court" to Silver Court/)).not.toBeInTheDocument();
+    expect(await screen.findByText(/"Zara Vale" to Captain Zara/)).toBeInTheDocument();
+  });
+
+  it("refreshes and applies suggestions in edit form", async () => {
+    const user = userEvent.setup();
+    await renderPage({
+      asGm: true,
+      entries: [
+        buildEntry({
+          id: "entry-1",
+          title: "Field Log",
+          body: "Silver Court and Zara Vale.",
+          entry_type: "document",
+          pronouns: null,
+        }),
+        buildEntry({
+          id: "target-1",
+          title: "Silver Court",
+          entry_type: "organization",
+          pronouns: null,
+          aliases: [],
+        }),
+        buildEntry({
+          id: "target-2",
+          title: "Captain Zara",
+          entry_type: "npc",
+          aliases: [{ alias: "Zara Vale" }],
+        }),
+      ],
+    });
+
+    await user.click(await screen.findByText("Field Log"));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+    expect(await screen.findByText("Link suggestions")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Apply all" }));
+    expect(screen.getByDisplayValue("[[Silver Court]] and [[Captain Zara]].")).toBeInTheDocument();
+  });
+
+  it("saves rewritten create body after applying link suggestions", async () => {
+    const user = userEvent.setup();
+    campaignsApi.createLoreEntry.mockResolvedValue(buildEntry({ id: "entry-2", title: "Session Notes" }));
+
+    await renderPage({
+      asGm: true,
+      entries: [
+        buildEntry({
+          id: "target-1",
+          title: "Captain Zara",
+          entry_type: "npc",
+          aliases: [{ alias: "Zara Vale" }],
+        }),
+      ],
+    });
+
+    await user.click(await screen.findByRole("button", { name: "+ New entry" }));
+    await user.type(screen.getByPlaceholderText("Entry title"), "Session Notes");
+    await user.type(screen.getByPlaceholderText(/Describe this entry/), "Zara Vale returned.");
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+    await user.click(await screen.findByRole("button", { name: "Apply all" }));
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => {
+      expect(campaignsApi.createLoreEntry).toHaveBeenCalledWith(
+        "campaign-1",
+        expect.objectContaining({ body: "[[Captain Zara]] returned." })
+      );
+    });
+  });
+
   it("shows Edit and Delete buttons for GM when an entry is expanded", async () => {
     const user = userEvent.setup();
     await renderPage({ asGm: true, entries: [buildEntry()] });
@@ -247,6 +453,53 @@ describe("CampaignLore", () => {
         "campaign-1",
         "entry-1",
         expect.objectContaining({ body: "Updated body." })
+      );
+    });
+  });
+
+  it("saves rewritten edit body after applying link suggestions", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateLoreEntry.mockResolvedValue(
+      buildEntry({
+        id: "entry-1",
+        title: "Field Log",
+        entry_type: "document",
+        pronouns: null,
+        body: "[[Silver Court]] watched.",
+      })
+    );
+
+    await renderPage({
+      asGm: true,
+      entries: [
+        buildEntry({
+          id: "entry-1",
+          title: "Field Log",
+          body: "Silver Court watched.",
+          entry_type: "document",
+          pronouns: null,
+        }),
+        buildEntry({
+          id: "target-1",
+          title: "Silver Court",
+          entry_type: "organization",
+          pronouns: null,
+          aliases: [],
+        }),
+      ],
+    });
+
+    await user.click(await screen.findByText("Field Log"));
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(screen.getByRole("button", { name: "Refresh link suggestions" }));
+    await user.click(await screen.findByRole("button", { name: "Apply all" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(campaignsApi.updateLoreEntry).toHaveBeenCalledWith(
+        "campaign-1",
+        "entry-1",
+        expect.objectContaining({ body: "[[Silver Court]] watched." })
       );
     });
   });

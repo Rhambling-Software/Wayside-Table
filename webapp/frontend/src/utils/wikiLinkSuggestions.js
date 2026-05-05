@@ -1,0 +1,156 @@
+export function escapeRegex(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function findProtectedRanges(text) {
+  const ranges = [];
+  const patterns = [/\[\[[^\]]+\]\]/g, /\[[^\]]+\]\([^\)]+\)/g];
+  for (const pattern of patterns) {
+    pattern.lastIndex = 0;
+    let match;
+    while ((match = pattern.exec(text)) !== null) {
+      ranges.push({ start: match.index, end: match.index + match[0].length });
+    }
+  }
+  return ranges;
+}
+
+function overlaps(aStart, aEnd, bStart, bEnd) {
+  return aStart < bEnd && bStart < aEnd;
+}
+
+function isProtected(start, end, ranges) {
+  return ranges.some((range) => overlaps(start, end, range.start, range.end));
+}
+
+function makeSnippet(text, start, end, radius = 30) {
+  const left = Math.max(0, start - radius);
+  const right = Math.min(text.length, end + radius);
+  const prefix = left > 0 ? "..." : "";
+  const suffix = right < text.length ? "..." : "";
+  return `${prefix}${text.slice(left, right)}${suffix}`;
+}
+
+export function buildLinkSuggestions({ body, entries, currentEntryId = null }) {
+  if (!body || !body.trim()) return [];
+  const approved = (entries ?? []).filter((entry) => {
+    if (entry?.proposed_by_bot) return false;
+    if (currentEntryId && String(entry.id) === String(currentEntryId)) return false;
+    return true;
+  });
+
+  const titleMap = new Map();
+  for (const entry of approved) {
+    const key = (entry.title ?? "").trim().toLowerCase();
+    if (!key) continue;
+    const list = titleMap.get(key) ?? [];
+    list.push(entry);
+    titleMap.set(key, list);
+  }
+
+  const aliasMap = new Map();
+  for (const entry of approved) {
+    for (const aliasObj of entry.aliases ?? []) {
+      const alias = (aliasObj?.alias ?? "").trim();
+      if (!alias) continue;
+      const key = alias.toLowerCase();
+      const list = aliasMap.get(key) ?? [];
+      list.push(entry);
+      aliasMap.set(key, list);
+    }
+  }
+
+  const candidates = [];
+
+  for (const [key, matches] of titleMap.entries()) {
+    if (matches.length !== 1) continue;
+    const entry = matches[0];
+    candidates.push({
+      token: key,
+      entry,
+      source: "title",
+      source_text: entry.title,
+    });
+  }
+
+  for (const [key, matches] of aliasMap.entries()) {
+    const uniqueById = new Map(matches.map((entry) => [String(entry.id), entry]));
+    if (uniqueById.size !== 1) continue;
+    const entry = [...uniqueById.values()][0];
+
+    const sameKeyTitles = titleMap.get(key) ?? [];
+    if (sameKeyTitles.some((titleEntry) => String(titleEntry.id) !== String(entry.id))) {
+      continue;
+    }
+
+    candidates.push({
+      token: key,
+      entry,
+      source: "alias",
+      source_text: key,
+    });
+  }
+
+  if (candidates.length === 0) return [];
+
+  const protectedRanges = findProtectedRanges(body);
+  const raw = [];
+
+  for (const candidate of candidates) {
+    const regex = new RegExp(`\\b${escapeRegex(candidate.token)}\\b`, "gi");
+    let match;
+    while ((match = regex.exec(body)) !== null) {
+      const start = match.index;
+      const end = start + match[0].length;
+      if (isProtected(start, end, protectedRanges)) continue;
+      raw.push({
+        matched_text: match[0],
+        entry_id: candidate.entry.id,
+        entry_title: candidate.entry.title,
+        entry_type: candidate.entry.entry_type,
+        source: candidate.source,
+        start,
+        end,
+        context_snippet: makeSnippet(body, start, end),
+      });
+    }
+  }
+
+  raw.sort((a, b) => {
+    if (a.start !== b.start) return a.start - b.start;
+    const lenDiff = (b.end - b.start) - (a.end - a.start);
+    if (lenDiff !== 0) return lenDiff;
+    if (a.source !== b.source) return a.source === "title" ? -1 : 1;
+    return String(a.entry_id).localeCompare(String(b.entry_id));
+  });
+
+  const selected = [];
+  for (const suggestion of raw) {
+    const hasOverlap = selected.some((existing) =>
+      overlaps(suggestion.start, suggestion.end, existing.start, existing.end)
+    );
+    if (!hasOverlap) selected.push(suggestion);
+  }
+
+  return selected.map((suggestion) => ({
+    ...suggestion,
+    id: `${suggestion.entry_id}:${suggestion.start}:${suggestion.end}:${suggestion.source}`,
+  }));
+}
+
+export function applySuggestionToBody(body, suggestion) {
+  if (!suggestion) return body;
+  const { start, end, entry_title: entryTitle } = suggestion;
+  if (typeof start !== "number" || typeof end !== "number") return body;
+  if (start < 0 || end > body.length || start >= end) return body;
+  return `${body.slice(0, start)}[[${entryTitle}]]${body.slice(end)}`;
+}
+
+export function applySuggestionsToBody(body, suggestions) {
+  const sorted = [...(suggestions ?? [])].sort((a, b) => b.start - a.start);
+  let nextBody = body;
+  for (const suggestion of sorted) {
+    nextBody = applySuggestionToBody(nextBody, suggestion);
+  }
+  return nextBody;
+}

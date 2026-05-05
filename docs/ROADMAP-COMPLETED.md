@@ -100,6 +100,12 @@ It is intentionally selective.
   lore entries; `npcs` and `npc_appearances` tables dropped
 - Lore full-text search
 - Lore entry version history and restore flow
+- Wiki editor link suggestions: create/edit forms in `CampaignLore.jsx` can
+  manually refresh body-link suggestions against approved same-campaign entries,
+  skip ambiguous alias/title collisions and already-linked text, show
+  occurrence-level context, apply one or all suggestions into `[[Entry Title]]`
+  syntax before save, and keep suggestion state invalidated when the body
+  changes so stale spans are never applied
 - Campaign export
 - Campaign import and restore: lossless zip format (`data.json` + human-readable
   Markdown); always creates a new campaign; importing user becomes GM; original
