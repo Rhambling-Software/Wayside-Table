@@ -118,27 +118,27 @@ the wiki collaborative without giving players unilateral write access to campaig
   and secondary owners remain unable to view those notes.
 - `Done:` GM owner-management UI.
   GMs can view, add, remove, and re-role primary/secondary owners on player-character pages.
-- `Next:` Campaign member to wiki linking UX.
+- `Done:` Campaign member to wiki linking UX.
   The campaign-page character editor should explicitly support "create new page" versus
   "link existing page" instead of relying only on automatic matching.
-- `Planned:` Character assignment sync rules.
+- `Done:` Character assignment sync rules.
   Define how member `character_name` and pronouns interact with an already-linked wiki page,
   and when assignment updates should rename or only relink.
-- `Planned:` Private-note history and restore UX.
+- `Done:` Private-note history and restore UX.
   Primary owners should be able to review and recover private-note history without exposing
   GM-only fields.
-- `Planned:` Private-note search behavior.
+- `Done:` Private-note search behavior.
   Verify and polish GM search across private notes, primary-owner self-search, and complete
   invisibility for secondary owners.
-- `Planned:` Relationship editing polish for owners.
+- `Done:` Relationship editing polish for owners.
   Ensure the owner-facing relationship UI and error handling feel coherent outside a GM-only
   workflow.
-- `Planned:` Campaign-page character link discoverability.
+- `Done:` Campaign-page character link discoverability.
   Improve the campaign-member UI so linked wiki pages and missing links are both obvious.
-- `Planned:` LLM proposal compatibility for player characters.
+- `Done:` LLM proposal compatibility for player characters.
   Verify that session-driven lore proposals continue to update public player-character pages
   cleanly without crossing into private-note content.
-- `Planned:` Export and import completeness.
+- `Next:` Export and import completeness.
   Finish the end-to-end behavior for owner data, private notes, and member-to-page links in
   campaign exports and imports.
 - `Planned:` Alias and name-history implementation.

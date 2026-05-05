@@ -37,6 +37,11 @@ class UnlinkedMember(Base):
     )
     character_name: Mapped[str | None] = mapped_column(Text, nullable=True)
     character_pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
+    character_lore_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     character_sheet_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     character_sheet_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Original joined_at preserved from the export for historical accuracy.

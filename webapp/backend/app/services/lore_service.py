@@ -477,7 +477,9 @@ async def generate_session_lore_proposals(
     prompt_parts.append(
         "Return JSON only. Use existing IDs for updates when the session materially changes an "
         "existing lore entry. Use null for proposed_for_entry_id for genuinely new lore. "
-        "Do not emit duplicate proposals for unchanged lore."
+        "Do not emit duplicate proposals for unchanged lore. For player-character entries, "
+        "proposals should only cover public wiki information that the whole table would know "
+        "after the session; never invent or imply private character notes."
     )
 
     raw = await audio_service.generate_structured_text(

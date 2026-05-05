@@ -308,6 +308,7 @@ async def import_campaign(
         entry = lore_by_key.get(lore_key_ref)
         if stub and entry:
             stub.character_name = stub.character_name or entry.title
+            stub.character_lore_entry_id = entry.id
 
     # ── Lore relationships ────────────────────────────────────────────────────
     for r in relationships_data:

@@ -274,9 +274,12 @@ async def _ensure_character_lore_link(
     entry: LoreEntry | None = None
     if member.character_lore_entry_id is not None:
         entry = await db.get(LoreEntry, member.character_lore_entry_id)
-        if entry is None or entry.campaign_id != member.campaign_id:
-            member.character_lore_entry_id = None
-            entry = None
+        if entry is None:
+            raise ValueError("Linked character wiki page was not found.")
+        if entry.campaign_id != member.campaign_id:
+            raise ValueError("Linked character wiki page must belong to this campaign.")
+        if entry.entry_type != LoreType.player_character:
+            raise ValueError("Linked character wiki page must be a player-character entry.")
 
     if entry is None:
         existing = await db.scalar(
@@ -298,6 +301,8 @@ async def _ensure_character_lore_link(
             )
             db.add(entry)
             await db.flush()
+        elif not entry.pronouns and member.character_pronouns:
+            entry.pronouns = member.character_pronouns
 
     member.character_lore_entry_id = entry.id
 

@@ -150,6 +150,10 @@ function sessionSummary(session) {
   return date ? `${session.title ?? "Untitled Session"} (${date})` : (session.title ?? "Untitled Session");
 }
 
+function normaliseCharacterTitle(value) {
+  return (value ?? "").trim().toLocaleLowerCase();
+}
+
 function TabBtn({ active, onClick, children }) {
   return (
     <button
@@ -233,6 +237,7 @@ export default function CampaignDetail() {
   const [gmEditingCharNameFor, setGmEditingCharNameFor] = useState(null);
   const [gmCharNameInput, setGmCharNameInput]           = useState("");
   const [gmCharPronounsInput, setGmCharPronounsInput]   = useState("");
+  const [gmCharLoreEntryIdInput, setGmCharLoreEntryIdInput] = useState("");
   const [gmSavingCharName, setGmSavingCharName]         = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -403,20 +408,44 @@ export default function CampaignDetail() {
       const updated = await updateMember(id, targetUserId, {
         character_name: gmCharNameInput.trim() || null,
         character_pronouns: gmCharPronounsInput.trim() || null,
+        character_lore_entry_id: gmCharLoreEntryIdInput || null,
       });
       setMembers((prev) =>
         prev.map((m) => m.user_id === targetUserId ? {
           ...m,
           character_name: updated.character_name,
           character_pronouns: updated.character_pronouns,
+          character_lore_entry_id: updated.character_lore_entry_id,
         } : m)
       );
+      const refreshedLore = await fetchLoreEntries(id);
+      setLoreEntries(refreshedLore ?? []);
       setGmEditingCharNameFor(null);
     } catch (e) {
       setActionError(e.message);
     } finally {
       setGmSavingCharName(false);
     }
+  };
+
+  const handleGmCharacterPageChange = (entryId) => {
+    setGmCharLoreEntryIdInput(entryId);
+    if (!entryId) return;
+    const entry = playerCharacterEntries.find((candidate) => candidate.id === entryId);
+    if (!entry) return;
+    setGmCharNameInput(entry.title ?? "");
+    setGmCharPronounsInput(entry.pronouns ?? "");
+  };
+
+  const startGmCharacterEdit = (member) => {
+    const exactMatch = playerCharacterEntries.find(
+      (entry) => normaliseCharacterTitle(entry.title) === normaliseCharacterTitle(member.character_name)
+    );
+    setActionError(null);
+    setGmEditingCharNameFor(member.user_id);
+    setGmCharNameInput(member.character_name ?? "");
+    setGmCharPronounsInput(member.character_pronouns ?? "");
+    setGmCharLoreEntryIdInput(member.character_lore_entry_id ?? exactMatch?.id ?? "");
   };
 
   const handleDelete = async () => {
@@ -867,6 +896,10 @@ export default function CampaignDetail() {
   const filteredLore = loreTypeFilter === "all"
     ? loreEntries
     : loreEntries.filter((e) => e.entry_type === loreTypeFilter);
+  const playerCharacterEntries = loreEntries
+    .filter((entry) => entry.entry_type === "player_character")
+    .sort((a, b) => a.title.localeCompare(b.title));
+  const playerCharacterEntryById = Object.fromEntries(playerCharacterEntries.map((entry) => [entry.id, entry]));
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
@@ -1079,10 +1112,24 @@ export default function CampaignDetail() {
                     )}
 
                     <ul className="space-y-1">
-                      {members.map((m) => (
-                        <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
+                      {members.map((m) => {
+                        const linkedCharacterEntry = m.character_lore_entry_id ? playerCharacterEntryById[m.character_lore_entry_id] : null;
+                        const matchingCharacterEntry = !m.character_lore_entry_id && m.character_name
+                          ? playerCharacterEntries.find(
+                              (entry) => normaliseCharacterTitle(entry.title) === normaliseCharacterTitle(m.character_name)
+                            )
+                          : null;
+                        const wikiStatus = linkedCharacterEntry
+                          ? { label: "Wiki linked", tone: "text-emerald-300 bg-emerald-950/60 border-emerald-800" }
+                          : matchingCharacterEntry
+                            ? { label: "Wiki match available", tone: "text-amber-300 bg-amber-950/50 border-amber-800" }
+                            : m.character_name
+                              ? { label: "No wiki page yet", tone: "text-gray-400 bg-gray-900 border-gray-700" }
+                              : null;
+                        return (
+                          <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
                               {m.avatar_url ? (
                                 <img src={m.avatar_url} alt="" className="h-6 w-6 rounded-full object-cover shrink-0" />
                               ) : (
@@ -1090,98 +1137,139 @@ export default function CampaignDetail() {
                                   {m.display_name[0]?.toUpperCase()}
                                 </div>
                               )}
-                              <div className="min-w-0">
-                                <span className="text-sm">{m.display_name}</span>
-                                {m.character_name && (
-                                  <span className="ml-1.5 text-xs text-indigo-400">
-                                    {" "}as{" "}
-                                    {m.character_lore_entry_id ? (
-                                      <Link
-                                        to={`/campaigns/${id}/wiki/${m.character_lore_entry_id}`}
-                                        className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
-                                      >
-                                        {m.character_name}
-                                      </Link>
-                                    ) : (
-                                      m.character_name
+                                <div className="min-w-0">
+                                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                                    <span className="text-sm">{m.display_name}</span>
+                                    {m.user_id === user?.id && (
+                                      <span className="text-xs text-gray-500 dark:text-gray-600">(you)</span>
                                     )}
-                                    {m.character_pronouns && <span className="text-gray-500"> ({m.character_pronouns})</span>}
-                                  </span>
-                                )}
-                                {m.character_sheet_url && (
-                                  <a
-                                    href={m.character_sheet_url}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="ml-1.5 text-xs text-gray-500 hover:text-indigo-400 transition"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    Sheet ↗
-                                  </a>
-                                )}
-                                {m.user_id === user?.id && (
-                                  <span className="ml-1.5 text-xs text-gray-500 dark:text-gray-600">(you)</span>
-                                )}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                                m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
-                              }`}>
-                                {m.role === "gm" ? "GM" : "Player"}
-                              </span>
-                              {m.user_id === user?.id && (
-                                editingCharName ? (
-                                  <form onSubmit={handleSaveCharName} className="mt-1 space-y-1.5 w-48">
-                                    <input
-                                      autoFocus
-                                      placeholder="Character name"
-                                      value={charNameInput}
-                                      onChange={(e) => setCharNameInput(e.target.value)}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                    />
-                                    <input
-                                      placeholder="Pronouns (e.g. she/her)"
-                                      value={charPronounsInput}
-                                      onChange={(e) => setCharPronounsInput(e.target.value)}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                    />
-                                    <input
-                                      type="url"
-                                      placeholder="Sheet URL (optional)"
-                                      value={charSheetUrlInput}
-                                      onChange={(e) => setCharSheetUrlInput(e.target.value)}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                    />
-                                    <textarea
-                                      placeholder="Character notes (optional)"
-                                      value={charSheetNotesInput}
-                                      onChange={(e) => setCharSheetNotesInput(e.target.value)}
-                                      rows={2}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
-                                    />
-                                    <div className="flex gap-2">
-                                      <button type="submit" disabled={savingCharName} className="text-xs text-indigo-400 hover:text-indigo-300 transition">
-                                        {savingCharName ? "Saving…" : "Save"}
-                                      </button>
-                                      <button type="button" onClick={() => setEditingCharName(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">
-                                        Cancel
-                                      </button>
+                                    {wikiStatus && (
+                                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-medium ${wikiStatus.tone}`}>
+                                        {wikiStatus.label}
+                                      </span>
+                                    )}
+                                  </div>
+                                  {m.character_name && (
+                                    <div className="mt-0.5 flex items-center gap-1.5 flex-wrap text-xs">
+                                      <span className="text-gray-500">as</span>
+                                      {linkedCharacterEntry ? (
+                                        <Link
+                                          to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
+                                          className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
+                                        >
+                                          {m.character_name}
+                                        </Link>
+                                      ) : matchingCharacterEntry ? (
+                                        <span className="text-amber-300">{m.character_name}</span>
+                                      ) : (
+                                        <span className="text-indigo-400">{m.character_name}</span>
+                                      )}
+                                      {m.character_pronouns && <span className="text-gray-500"> ({m.character_pronouns})</span>}
+                                      {linkedCharacterEntry ? (
+                                        <Link
+                                          to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
+                                          className="text-gray-500 hover:text-indigo-400 transition"
+                                        >
+                                          Open wiki →
+                                        </Link>
+                                      ) : matchingCharacterEntry ? (
+                                        isGm ? (
+                                          <button
+                                            onClick={() => startGmCharacterEdit(m)}
+                                            className="text-amber-300 hover:text-amber-200 transition"
+                                          >
+                                            Link match
+                                          </button>
+                                        ) : (
+                                          <span className="text-amber-300">Wiki match available</span>
+                                        )
+                                      ) : (
+                                        isGm && (
+                                          <button
+                                            onClick={() => startGmCharacterEdit(m)}
+                                            className="text-gray-500 hover:text-indigo-400 transition"
+                                          >
+                                            Create or link page
+                                          </button>
+                                        )
+                                      )}
                                     </div>
-                                  </form>
-                                ) : (
-                                  <button
-                                    onClick={() => setEditingCharName(true)}
-                                    className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
-                                  >
-                                    {m.character_name ? "Edit character" : "Set character"}
-                                  </button>
-                                )
-                              )}
-                              {isGm && m.user_id !== user?.id && (
-                                <>
-                                  {gmEditingCharNameFor === m.user_id ? (
-                                    <div className="flex items-center gap-1">
+                                  )}
+                                  {m.character_sheet_url && (
+                                    <a
+                                      href={m.character_sheet_url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="ml-1.5 text-xs text-gray-500 hover:text-indigo-400 transition"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      Sheet ↗
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                                  m.role === "gm" ? "bg-amber-900/50 text-amber-300" : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+                                }`}>
+                                  {m.role === "gm" ? "GM" : "Player"}
+                                </span>
+                                {m.user_id === user?.id && (
+                                  editingCharName ? (
+                                    <form onSubmit={handleSaveCharName} className="mt-1 space-y-1.5 w-48">
+                                      <input
+                                        autoFocus
+                                        placeholder="Character name"
+                                        value={charNameInput}
+                                        onChange={(e) => setCharNameInput(e.target.value)}
+                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                      />
+                                      <input
+                                        placeholder="Pronouns (e.g. she/her)"
+                                        value={charPronounsInput}
+                                        onChange={(e) => setCharPronounsInput(e.target.value)}
+                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                      />
+                                      <input
+                                        type="url"
+                                        placeholder="Sheet URL (optional)"
+                                        value={charSheetUrlInput}
+                                        onChange={(e) => setCharSheetUrlInput(e.target.value)}
+                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                      />
+                                      <textarea
+                                        placeholder="Character notes (optional)"
+                                        value={charSheetNotesInput}
+                                        onChange={(e) => setCharSheetNotesInput(e.target.value)}
+                                        rows={2}
+                                        className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                                      />
+                                      <div className="flex gap-2">
+                                        <button
+                                          type="submit"
+                                          disabled={savingCharName}
+                                          className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                                        >
+                                          {savingCharName ? "Saving…" : "Save"}
+                                        </button>
+                                        <button type="button" onClick={() => setEditingCharName(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    </form>
+                                  ) : (
+                                    <button
+                                      onClick={() => setEditingCharName(true)}
+                                      className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                    >
+                                      {m.character_name ? "Edit character" : "Set character"}
+                                    </button>
+                                  )
+                                )}
+                                {isGm && m.user_id !== user?.id && (
+                                  <>
+                                    {gmEditingCharNameFor === m.user_id ? (
+                                      <div className="flex items-center gap-1 flex-wrap">
                                       <input
                                         autoFocus
                                         placeholder="Character name"
@@ -1197,6 +1285,25 @@ export default function CampaignDetail() {
                                         onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
                                         className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-24 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                       />
+                                      <select
+                                        value={gmCharLoreEntryIdInput}
+                                        onChange={(e) => handleGmCharacterPageChange(e.target.value)}
+                                        className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-44 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                        title="Linked wiki page"
+                                      >
+                                        <option value="">Create or auto-match from name</option>
+                                        {playerCharacterEntries.map((entry) => (
+                                          <option key={entry.id} value={entry.id}>{entry.title}</option>
+                                        ))}
+                                      </select>
+                                      {m.character_lore_entry_id && (
+                                        <Link
+                                          to={`/campaigns/${id}/wiki/${m.character_lore_entry_id}`}
+                                          className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                                        >
+                                          Open page
+                                        </Link>
+                                      )}
                                       <button
                                         onClick={() => handleGmSaveCharName(m.user_id)}
                                         disabled={gmSavingCharName}
@@ -1210,27 +1317,28 @@ export default function CampaignDetail() {
                                       >
                                         Cancel
                                       </button>
-                                    </div>
-                                  ) : (
+                                      </div>
+                                    ) : (
+                                      <button
+                                        onClick={() => startGmCharacterEdit(m)}
+                                        className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                      >
+                                        {m.character_name ? "Edit character" : "Set character"}
+                                      </button>
+                                    )}
                                     <button
-                                      onClick={() => { setGmEditingCharNameFor(m.user_id); setGmCharNameInput(m.character_name ?? ""); setGmCharPronounsInput(m.character_pronouns ?? ""); }}
-                                      className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                      onClick={() => handleRemoveMember(m.user_id, m.display_name)}
+                                      className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
                                     >
-                                      {m.character_name ? "Edit character" : "Set character"}
+                                      Remove
                                     </button>
-                                  )}
-                                  <button
-                                    onClick={() => handleRemoveMember(m.user_id, m.display_name)}
-                                    className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition"
-                                  >
-                                    Remove
-                                  </button>
-                                </>
-                              )}
+                                  </>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 </div>

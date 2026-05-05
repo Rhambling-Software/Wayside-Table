@@ -178,6 +178,7 @@ class LoreRelationshipCreate(BaseModel):
 
 
 class LoreRelationshipUpdate(BaseModel):
+    to_entry_id: uuid.UUID | None = None
     relation_label: str | None = Field(default=None, max_length=200)
     inverse_label: str | None = Field(default=None, max_length=200)
 
@@ -594,9 +595,12 @@ async def update_member(
                 if key in incoming
             }
         )
-    member = await campaign_service.update_member(
-        db, campaign_id, user_id, data, actor_id=current_user.id
-    )
+    try:
+        member = await campaign_service.update_member(
+            db, campaign_id, user_id, data, actor_id=current_user.id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
     if member is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
     # Re-fetch with user info to build MemberResponse
@@ -995,8 +999,16 @@ async def update_lore_relationship(
     updates = data.model_dump(exclude_unset=True)
     if not updates:
         return rel
+    if "to_entry_id" in updates:
+        if updates["to_entry_id"] == rel.from_entry_id:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A lore entry cannot have a relationship with itself")
+        to_entry = await lore_service.get_lore_entry(db, updates["to_entry_id"], campaign_id)
+        if to_entry is None:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target lore entry not found in this campaign")
     if "relation_label" in updates:
         updates["relation_label"] = updates["relation_label"].strip()
+        if not updates["relation_label"]:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="relation_label must not be blank")
     if "inverse_label" in updates and updates["inverse_label"]:
         updates["inverse_label"] = updates["inverse_label"].strip() or None
     return await relationship_service.update_relationship(db, rel, updates)
@@ -1136,13 +1148,24 @@ async def get_lore_entry(
 async def list_lore_versions(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list:
-    """Return edit history for a lore entry (GM only), newest first."""
+    """Return edit history for a lore entry, newest first."""
+    from app.models.campaign import CampaignMember
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+    member = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = member is not None and member.role == "gm"
+    owner_role = _lore_owner_role(entry, current_user.id)
+    if not is_gm and owner_role != "primary":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot view edit history for this lore entry")
     versions = await lore_service.list_lore_versions(db, entry_id)
     return [
         {
@@ -1151,8 +1174,8 @@ async def list_lore_versions(
             "title": v.title,
             "pronouns": v.pronouns,
             "body": v.body,
-            "gm_notes": v.gm_notes,
-            "player_private_notes": v.player_private_notes,
+            "gm_notes": v.gm_notes if is_gm else None,
+            "player_private_notes": v.player_private_notes if (is_gm or owner_role == "primary") else None,
             "edited_by": str(v.edited_by) if v.edited_by else None,
             "created_at": v.created_at.isoformat(),
         }

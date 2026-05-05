@@ -10,7 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreType
+from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreRelationship, LoreType
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.session_note import NoteVisibility, SessionNote
@@ -445,6 +445,69 @@ async def test_gm_setting_character_creates_linked_player_character_entry(
     assert owner.owner_role == LoreEntryOwnerRole.primary
 
 
+async def test_gm_can_explicitly_link_member_to_existing_player_character_entry(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        pronouns="she/her",
+        body="Existing page",
+    )
+    db.add(entry)
+    await db.flush()
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}",
+        json={
+            "character_name": "Zara",
+            "character_pronouns": "she/her",
+            "character_lore_entry_id": str(entry.id),
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["character_lore_entry_id"] == str(entry.id)
+
+    owner = await db.scalar(
+        select(LoreEntryOwner).where(
+            LoreEntryOwner.lore_entry_id == entry.id,
+            LoreEntryOwner.user_id == player_user.id,
+        )
+    )
+    assert owner is not None
+    assert owner.owner_role == LoreEntryOwnerRole.primary
+
+
+async def test_gm_cannot_link_member_to_non_player_character_entry(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.npc,
+        title="Not A PC",
+        body="NPC page",
+    )
+    db.add(entry)
+    await db.flush()
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}",
+        json={
+            "character_name": "Zara",
+            "character_lore_entry_id": str(entry.id),
+        },
+    )
+    assert resp.status_code == 422
+
+
 async def test_primary_owner_can_edit_player_character_private_notes(
     campaign_with_player: Campaign,
     player_client: AsyncClient,
@@ -526,6 +589,178 @@ async def test_secondary_owner_cannot_view_or_edit_private_notes(
     assert patch_resp.status_code == 403
 
 
+async def test_primary_owner_can_view_filtered_lore_history(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        pronouns="she/her",
+        body="Current body",
+        gm_notes="GM-only",
+        player_private_notes="Current secret",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    db.add(
+        LoreEntryVersion(
+            lore_entry_id=entry.id,
+            entry_type="player_character",
+            title="Zara",
+            pronouns="she/her",
+            body="Old body",
+            gm_notes="Old GM secret",
+            player_private_notes="Old secret",
+            edited_by=player_user.id,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}/versions")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["body"] == "Old body"
+    assert data[0]["player_private_notes"] == "Old secret"
+    assert data[0]["gm_notes"] is None
+
+
+async def test_gm_search_includes_player_private_notes(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Public body",
+        player_private_notes="Secret oath",
+    )
+    db.add(entry)
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/lore?search=Secret oath")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["id"] == str(entry.id)
+
+
+async def test_primary_owner_search_includes_own_private_notes(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    owned_entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Public body",
+        player_private_notes="Hidden vow",
+    )
+    other_entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Elira",
+        body="Public body",
+        player_private_notes="Different secret",
+    )
+    db.add_all([owned_entry, other_entry])
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=owned_entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore?search=Hidden vow")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["id"] == str(owned_entry.id)
+
+
+async def test_secondary_owner_search_does_not_include_private_notes(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Public body",
+        player_private_notes="Invisible secret",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.secondary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore?search=Invisible secret")
+    assert resp.status_code == 200
+    assert resp.json() == []
+
+
+async def test_secondary_owner_cannot_view_lore_history(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Current body",
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.secondary,
+        )
+    )
+    db.add(
+        LoreEntryVersion(
+            lore_entry_id=entry.id,
+            entry_type="player_character",
+            title="Zara",
+            body="Old body",
+            edited_by=player_user.id,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}/versions")
+    assert resp.status_code == 403
+
+
 async def test_gm_can_replace_player_character_owners(
     gm_client: AsyncClient,
     campaign_with_player: Campaign,
@@ -576,6 +811,159 @@ async def test_gm_can_replace_player_character_owners(
     )
     persisted = owners.scalars().all()
     assert len(persisted) == 2
+
+
+async def test_primary_owner_can_create_player_character_relationship(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    source = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Player character page",
+    )
+    target = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.organization,
+        title="Silver Banner",
+        body="A mercenary company.",
+    )
+    db.add_all([source, target])
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=source.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/lore/relationships",
+        json={
+            "from_entry_id": str(source.id),
+            "to_entry_id": str(target.id),
+            "relation_label": "member of",
+            "inverse_label": "has member",
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["from_entry_id"] == str(source.id)
+    assert data["to_entry_id"] == str(target.id)
+    assert data["relation_label"] == "member of"
+
+
+async def test_primary_owner_can_update_player_character_relationship(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    source = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Player character page",
+    )
+    first_target = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.organization,
+        title="Silver Banner",
+        body="A mercenary company.",
+    )
+    second_target = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.organization,
+        title="Golden Charter",
+        body="A rival company.",
+    )
+    db.add_all([source, first_target, second_target])
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=source.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    relationship = LoreRelationship(
+        campaign_id=campaign_with_player.id,
+        from_entry_id=source.id,
+        to_entry_id=first_target.id,
+        relation_label="member of",
+        inverse_label="has member",
+        created_by=player_user.id,
+    )
+    db.add(relationship)
+    await db.flush()
+
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/lore/relationships/{relationship.id}",
+        json={
+            "to_entry_id": str(second_target.id),
+            "relation_label": "captain of",
+            "inverse_label": "commanded by",
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["to_entry_id"] == str(second_target.id)
+    assert data["relation_label"] == "captain of"
+    assert data["inverse_label"] == "commanded by"
+
+    await db.refresh(relationship)
+    assert relationship.to_entry_id == second_target.id
+    assert relationship.relation_label == "captain of"
+
+
+async def test_primary_owner_can_delete_player_character_relationship(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    db: AsyncSession,
+):
+    source = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Zara",
+        body="Player character page",
+    )
+    target = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.organization,
+        title="Silver Banner",
+        body="A mercenary company.",
+    )
+    db.add_all([source, target])
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=source.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    relationship = LoreRelationship(
+        campaign_id=campaign_with_player.id,
+        from_entry_id=source.id,
+        to_entry_id=target.id,
+        relation_label="member of",
+        inverse_label="has member",
+        created_by=player_user.id,
+    )
+    db.add(relationship)
+    await db.flush()
+
+    resp = await player_client.delete(
+        f"/api/campaigns/{campaign_with_player.id}/lore/relationships/{relationship.id}"
+    )
+    assert resp.status_code == 204
+    assert await db.get(LoreRelationship, relationship.id) is None
 
 
 async def test_delete_lore_entry(gm_client: AsyncClient, campaign: Campaign):
@@ -636,6 +1024,56 @@ async def test_approve_lore_update_proposal_updates_existing_entry(
     ).scalars().all()
     assert len(versions) == 1
     assert versions[0].body == "A careful city archivist."
+
+
+async def test_approve_player_character_proposal_preserves_private_notes(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    confirmed_session: Session,
+    db: AsyncSession,
+):
+    target = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        pronouns="she/her",
+        body="A careful naval officer.",
+        player_private_notes="Secretly planning a mutiny.",
+    )
+    db.add(target)
+    await db.flush()
+
+    proposal = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="Captain Zara was publicly promoted after the battle.",
+        linked_session_id=confirmed_session.id,
+        proposed_by_bot=True,
+        proposed_for_entry_id=target.id,
+    )
+    db.add(proposal)
+    await db.flush()
+
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/lore/{proposal.id}/approve")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["id"] == str(target.id)
+    assert data["body"] == "Captain Zara was publicly promoted after the battle."
+    assert data["player_private_notes"] == "Secretly planning a mutiny."
+
+    await db.refresh(target)
+    assert target.body == "Captain Zara was publicly promoted after the battle."
+    assert target.player_private_notes == "Secretly planning a mutiny."
+
+    versions = (
+        await db.execute(
+            select(LoreEntryVersion).where(LoreEntryVersion.lore_entry_id == target.id)
+        )
+    ).scalars().all()
+    assert len(versions) == 1
+    assert versions[0].player_private_notes == "Secretly planning a mutiny."
 
 
 async def test_create_npc(gm_client: AsyncClient, confirmed_session: Session):
@@ -825,6 +1263,54 @@ async def test_export_data_json_includes_members_with_character_info(
     assert player_export["character_pronouns"] == "they/them"
     assert player_export["character_sheet_notes"] == "Level 5 Rogue"
     assert player_export["role"] == "player"
+
+
+async def test_export_data_json_includes_character_lore_links_and_owners(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    import json
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A naval officer.",
+        player_private_notes="Private plan",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    gm_member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.user_id == gm_user.id,
+        )
+    )
+    gm_member.character_name = "Captain Zara"
+    gm_member.character_lore_entry_id = entry.id
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=gm_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    data = json.loads(zf.read("data.json"))
+
+    exported_member = next((m for m in data["members"] if m["display_name"] == "Test GM"), None)
+    exported_entry = next((e for e in data["lore_entries"] if e["title"] == "Captain Zara"), None)
+    assert exported_member is not None
+    assert exported_entry is not None
+    assert exported_member["character_lore_entry_key"] == exported_entry["key"]
+    assert exported_entry["player_private_notes"] == "Private plan"
+    assert exported_entry["owners"] == [{"member_key": exported_member["key"], "owner_role": "primary"}]
 
 
 async def test_export_data_json_includes_session_notes(
@@ -1132,6 +1618,58 @@ async def test_import_creates_member_stubs(
     names = {s.display_name for s in stubs}
     assert "Test GM" in names
     assert "Test Player" in names
+
+
+async def test_import_preserves_member_stub_character_lore_link(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        pronouns="she/her",
+        body="A naval officer.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    gm_member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign.id,
+            CampaignMember.user_id == gm_user.id,
+        )
+    )
+    gm_member.character_name = "Captain Zara"
+    gm_member.character_pronouns = "she/her"
+    gm_member.character_lore_entry_id = entry.id
+    await db.flush()
+
+    zip_bytes = await _export_zip(gm_client, campaign)
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    from app.models.unlinked_member import UnlinkedMember
+    result = await db.execute(
+        select(UnlinkedMember).where(UnlinkedMember.campaign_id == new_campaign_id)
+    )
+    stubs = result.scalars().all()
+    gm_stub = next((stub for stub in stubs if stub.display_name == "Test GM"), None)
+    assert gm_stub is not None
+    assert gm_stub.character_name == "Captain Zara"
+    assert gm_stub.character_lore_entry_id is not None
+
+    imported_entry = await db.get(LoreEntry, gm_stub.character_lore_entry_id)
+    assert imported_entry is not None
+    assert imported_entry.campaign_id == new_campaign_id
+    assert imported_entry.title == "Captain Zara"
 
 
 async def test_import_restores_npcs(

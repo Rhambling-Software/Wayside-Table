@@ -10,7 +10,7 @@
  */
 
 import { useEffect, useState, useCallback } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
@@ -19,6 +19,10 @@ import {
   fetchLoreEntry,
   fetchLoreEntries,
   fetchLoreOwners,
+  fetchLoreVersions,
+  createRelationship,
+  updateRelationship,
+  deleteRelationship,
   replaceLoreOwners,
   updateLoreEntry,
   uploadLoreImage,
@@ -65,6 +69,8 @@ const TYPE_COLOURS = {
   concept:          "text-gray-400 bg-gray-900 border-gray-700",
   document:         "text-slate-400 bg-slate-900 border-slate-700",
 };
+
+const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
 
 // ── [[link]] body renderer ─────────────────────────────────────────────────────
 
@@ -510,12 +516,251 @@ function OwnerManager({ members, owners, onChange, saving, error }) {
   );
 }
 
+function RelationshipManager({
+  entry,
+  relationships,
+  entries,
+  campaignId,
+  canEdit,
+  editingRelationshipId,
+  form,
+  saving,
+  error,
+  onFormChange,
+  onStartAdd,
+  onStartEdit,
+  onCancel,
+  onSubmit,
+  onDelete,
+}) {
+  const outgoing = relationships.filter((r) => r.from_entry_id === entry.id);
+  const incoming = relationships.filter((r) => r.to_entry_id === entry.id);
+  const isAdding = editingRelationshipId === "new";
+  const selectableEntries = entries
+    .filter((candidate) => candidate.id !== entry.id)
+    .sort((a, b) => a.title.localeCompare(b.title));
+
+  return (
+    <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <p className="text-sm font-medium">Relationships</p>
+          <p className="text-xs text-gray-500">
+            Outgoing relationships belong to this page and can be managed here.
+          </p>
+        </div>
+        {canEdit && !editingRelationshipId && (
+          <button
+            onClick={onStartAdd}
+            className="rounded border border-violet-700 px-2.5 py-1 text-xs text-violet-300 hover:bg-violet-950/30 transition"
+          >
+            + Add relationship
+          </button>
+        )}
+      </div>
+
+      {outgoing.length > 0 ? (
+        <div className="space-y-2">
+          {outgoing.map((rel) => {
+            const colour = TYPE_COLOURS[rel.to_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+            const isEditing = editingRelationshipId === rel.id;
+            return (
+              <div key={rel.id} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
+                {isEditing ? (
+                  <form onSubmit={onSubmit} className="space-y-2">
+                    <div className="grid gap-2 md:grid-cols-3">
+                      <label className="text-xs text-gray-500">
+                        Target entry
+                        <select
+                          required
+                          value={form.to_entry_id}
+                          onChange={(e) => onFormChange({ ...form, to_entry_id: e.target.value })}
+                          className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                        >
+                          <option value="">Select entry...</option>
+                          {selectableEntries.map((candidate) => (
+                            <option key={candidate.id} value={candidate.id}>
+                              {candidate.title} ({TYPE_LABELS[candidate.entry_type] ?? candidate.entry_type})
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="text-xs text-gray-500">
+                        Label
+                        <input
+                          required
+                          type="text"
+                          value={form.relation_label}
+                          onChange={(e) => onFormChange({ ...form, relation_label: e.target.value })}
+                          className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                          placeholder="member of"
+                        />
+                      </label>
+                      <label className="text-xs text-gray-500">
+                        Inverse label
+                        <input
+                          type="text"
+                          value={form.inverse_label}
+                          onChange={(e) => onFormChange({ ...form, inverse_label: e.target.value })}
+                          className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                          placeholder="has member"
+                        />
+                      </label>
+                    </div>
+                    {error && <p className="text-xs text-red-400">{error}</p>}
+                    <div className="flex gap-2 justify-end">
+                      <button
+                        type="button"
+                        onClick={onCancel}
+                        className="rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="submit"
+                        disabled={saving}
+                        className="rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+                      >
+                        {saving ? "Saving..." : "Save"}
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm">
+                        <span className="text-gray-500">{rel.relation_label}:</span>{" "}
+                        <Link
+                          to={`/campaigns/${campaignId}/wiki/${rel.to_entry_id}`}
+                          className={`${colour} hover:underline font-medium`}
+                        >
+                          {rel.to_entry_title}
+                        </Link>
+                      </p>
+                      {rel.inverse_label && (
+                        <p className="mt-1 text-xs text-gray-500">Reverse label: {rel.inverse_label}</p>
+                      )}
+                    </div>
+                    {canEdit && (
+                      <div className="flex gap-3 shrink-0">
+                        <button
+                          onClick={() => onStartEdit(rel)}
+                          className="text-xs text-violet-400 hover:text-violet-300 transition"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => onDelete(rel)}
+                          className="text-xs text-red-500 hover:text-red-400 transition"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <p className="text-xs text-gray-500">No outgoing relationships yet.</p>
+      )}
+
+      {isAdding && (
+        <form onSubmit={onSubmit} className="rounded border border-violet-800 bg-violet-950/20 p-3 space-y-2">
+          <div className="grid gap-2 md:grid-cols-3">
+            <label className="text-xs text-gray-500">
+              Target entry
+              <select
+                required
+                value={form.to_entry_id}
+                onChange={(e) => onFormChange({ ...form, to_entry_id: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+              >
+                <option value="">Select entry...</option>
+                {selectableEntries.map((candidate) => (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidate.title} ({TYPE_LABELS[candidate.entry_type] ?? candidate.entry_type})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="text-xs text-gray-500">
+              Label
+              <input
+                required
+                type="text"
+                value={form.relation_label}
+                onChange={(e) => onFormChange({ ...form, relation_label: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                placeholder="member of"
+              />
+            </label>
+            <label className="text-xs text-gray-500">
+              Inverse label
+              <input
+                type="text"
+                value={form.inverse_label}
+                onChange={(e) => onFormChange({ ...form, inverse_label: e.target.value })}
+                className="mt-1 w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                placeholder="has member"
+              />
+            </label>
+          </div>
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded bg-violet-600 hover:bg-violet-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+            >
+              {saving ? "Saving..." : "Add relationship"}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {incoming.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Incoming links</p>
+          <div className="space-y-2">
+            {incoming.map((rel) => {
+              const colour = TYPE_COLOURS[rel.from_entry_type]?.split(" ")[0] ?? "text-indigo-400";
+              const label = rel.inverse_label || `← ${rel.relation_label}`;
+              return (
+                <div key={`incoming-${rel.id}`} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
+                  <p className="text-sm">
+                    <span className="text-gray-500">{label}:</span>{" "}
+                    <Link
+                      to={`/campaigns/${campaignId}/wiki/${rel.from_entry_id}`}
+                      className={`${colour} hover:underline font-medium`}
+                    >
+                      {rel.from_entry_title}
+                    </Link>
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function WikiArticle() {
   const { id: campaignId, entryId } = useParams();
   const { user } = useAuth();
-  const navigate = useNavigate();
 
   const [campaign, setCampaign] = useState(null);
   const [article, setArticle] = useState(null); // { entry, relationships, sessions }
@@ -524,6 +769,13 @@ export default function WikiArticle() {
   const [owners, setOwners] = useState([]);
   const [ownersSaving, setOwnersSaving] = useState(false);
   const [ownersError, setOwnersError] = useState(null);
+  const [editingRelationshipId, setEditingRelationshipId] = useState(null);
+  const [relationshipForm, setRelationshipForm] = useState(BLANK_REL_FORM);
+  const [relationshipSaving, setRelationshipSaving] = useState(false);
+  const [relationshipError, setRelationshipError] = useState(null);
+  const [versionsOpen, setVersionsOpen] = useState(false);
+  const [versions, setVersions] = useState([]);
+  const [versionsLoading, setVersionsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -566,6 +818,7 @@ export default function WikiArticle() {
   }, [campaignId, entryId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+  const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
 
   useEffect(() => {
     if (!isGm || !article?.entry || article.entry.entry_type !== "player_character") {
@@ -612,6 +865,11 @@ export default function WikiArticle() {
     setArticle((prev) => prev ? { ...prev, entry: { ...prev.entry, image_url: null } } : prev);
   }, [campaignId, entryId]);
 
+  const refreshArticle = useCallback(async () => {
+    const refreshed = await fetchLoreEntry(campaignId, entryId);
+    setArticle(refreshed);
+  }, [campaignId, entryId]);
+
   const handleOwnersChange = useCallback(async (nextOwners) => {
     setOwnersError(null);
     setOwnersSaving(true);
@@ -631,6 +889,113 @@ export default function WikiArticle() {
       setOwnersSaving(false);
     }
   }, [campaignId, entryId]);
+
+  const handleToggleVersions = useCallback(async () => {
+    if (versionsOpen) {
+      setVersionsOpen(false);
+      setVersions([]);
+      return;
+    }
+    setVersionsOpen(true);
+    setVersionsLoading(true);
+    try {
+      const result = await fetchLoreVersions(campaignId, entryId);
+      setVersions(result);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setVersionsLoading(false);
+    }
+  }, [campaignId, entryId, versionsOpen]);
+
+  const handleRestoreVersion = useCallback(async (version) => {
+    if (!confirm(`Restore to version from ${new Date(version.created_at).toLocaleString()}?`)) return;
+    try {
+      const payload = {
+        entry_type: version.entry_type,
+        title: version.title,
+        pronouns: version.pronouns,
+        body: version.body,
+      };
+      if (article?.entry?.can_view_private_notes) {
+        payload.player_private_notes = version.player_private_notes ?? null;
+      }
+      const updated = await updateLoreEntry(campaignId, entryId, payload);
+      setArticle((prev) => prev ? { ...prev, entry: updated } : prev);
+      setVersionsOpen(false);
+      setVersions([]);
+    } catch (e) {
+      setError(e.message);
+    }
+  }, [article?.entry?.can_view_private_notes, campaignId, entryId]);
+
+  const startAddRelationship = useCallback(() => {
+    setEditingRelationshipId("new");
+    setRelationshipForm(BLANK_REL_FORM);
+    setRelationshipError(null);
+  }, []);
+
+  const startEditRelationship = useCallback((relationship) => {
+    setEditingRelationshipId(relationship.id);
+    setRelationshipForm({
+      to_entry_id: relationship.to_entry_id,
+      relation_label: relationship.relation_label,
+      inverse_label: relationship.inverse_label ?? "",
+    });
+    setRelationshipError(null);
+  }, []);
+
+  const cancelRelationshipEdit = useCallback(() => {
+    setEditingRelationshipId(null);
+    setRelationshipForm(BLANK_REL_FORM);
+    setRelationshipError(null);
+  }, []);
+
+  const handleSaveRelationship = useCallback(async (e) => {
+    e.preventDefault();
+    setRelationshipSaving(true);
+    setRelationshipError(null);
+    try {
+      const payload = {
+        to_entry_id: relationshipForm.to_entry_id,
+        relation_label: relationshipForm.relation_label.trim(),
+        inverse_label: relationshipForm.inverse_label.trim() || null,
+      };
+      if (editingRelationshipId === "new") {
+        await createRelationship(campaignId, {
+          from_entry_id: entryId,
+          ...payload,
+        });
+      } else {
+        await updateRelationship(campaignId, editingRelationshipId, payload);
+      }
+      await refreshArticle();
+      setEditingRelationshipId(null);
+      setRelationshipForm(BLANK_REL_FORM);
+    } catch (e2) {
+      setRelationshipError(e2.message);
+    } finally {
+      setRelationshipSaving(false);
+    }
+  }, [campaignId, entryId, editingRelationshipId, refreshArticle, relationshipForm]);
+
+  const handleDeleteRelationship = useCallback(async (relationship) => {
+    if (!confirm(`Delete relationship "${relationship.relation_label}"?`)) return;
+    setRelationshipSaving(true);
+    setRelationshipError(null);
+    try {
+      await deleteRelationship(campaignId, relationship.id);
+      await refreshArticle();
+      if (editingRelationshipId === relationship.id) {
+        setEditingRelationshipId(null);
+        setRelationshipForm(BLANK_REL_FORM);
+      }
+    } catch (e) {
+      setRelationshipError(e.message);
+    } finally {
+      setRelationshipSaving(false);
+    }
+  }, [campaignId, editingRelationshipId, refreshArticle]);
 
   // ── Loading / error ──────────────────────────────────────────────────────────
 
@@ -684,6 +1049,14 @@ export default function WikiArticle() {
             >
               Edit entry
             </Link>
+          )}
+          {(isGm || entry.viewer_owner_role === "primary") && (
+            <button
+              onClick={handleToggleVersions}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+            >
+              {versionsOpen ? "Hide history" : "History"}
+            </button>
           )}
           <NavBar />
         </div>
@@ -757,6 +1130,60 @@ export default function WikiArticle() {
               {/* GM notes */}
               {isGm && <GmNotesBox notes={entry.gm_notes} />}
               {entry.can_view_private_notes && <PrivateNotesBox notes={entry.player_private_notes} />}
+              {(relationships.length > 0 || canEditRelationships) && (
+                <RelationshipManager
+                  entry={entry}
+                  relationships={relationships}
+                  entries={allEntries}
+                  campaignId={campaignId}
+                  canEdit={canEditRelationships}
+                  editingRelationshipId={editingRelationshipId}
+                  form={relationshipForm}
+                  saving={relationshipSaving}
+                  error={relationshipError}
+                  onFormChange={setRelationshipForm}
+                  onStartAdd={startAddRelationship}
+                  onStartEdit={startEditRelationship}
+                  onCancel={cancelRelationshipEdit}
+                  onSubmit={handleSaveRelationship}
+                  onDelete={handleDeleteRelationship}
+                />
+              )}
+              {(isGm || entry.viewer_owner_role === "primary") && versionsOpen && (
+                <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
+                  <div>
+                    <p className="text-sm font-medium">Edit History</p>
+                    <p className="text-xs text-gray-500">
+                      Restore a previous public version{entry.can_view_private_notes ? " and private character notes" : ""}.
+                    </p>
+                  </div>
+                  {versionsLoading ? (
+                    <p className="text-xs text-gray-500">Loading…</p>
+                  ) : versions.length === 0 ? (
+                    <p className="text-xs text-gray-500">No edit history yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {versions.map((version) => (
+                        <div key={version.id} className="rounded border border-gray-200 dark:border-gray-800 px-3 py-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-xs text-gray-500">{new Date(version.created_at).toLocaleString()}</span>
+                            <button
+                              onClick={() => handleRestoreVersion(version)}
+                              className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                            >
+                              Restore
+                            </button>
+                          </div>
+                          <p className="mt-1 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap line-clamp-3">{version.body}</p>
+                          {entry.can_view_private_notes && version.player_private_notes && (
+                            <p className="mt-2 text-xs text-amber-300 whitespace-pre-wrap line-clamp-3">{version.player_private_notes}</p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               {isGm && entry.entry_type === "player_character" && (
                 <OwnerManager
                   members={members}

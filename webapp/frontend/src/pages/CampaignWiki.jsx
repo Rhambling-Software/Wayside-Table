@@ -350,6 +350,7 @@ export default function CampaignWiki() {
 
   // Build entry lookup for relationship display
   const entryById = Object.fromEntries(entries.map((e) => [e.id, e]));
+  const canSearchPrivateNotes = isGm || entries.some((e) => e.viewer_owner_role === "primary");
 
   const searchLower = searchTerm.toLowerCase();
   const filtered = entries.filter(
@@ -357,7 +358,8 @@ export default function CampaignWiki() {
       (activeType === "all" || e.entry_type === activeType) &&
       (!searchLower ||
         e.title.toLowerCase().includes(searchLower) ||
-        (e.body ?? "").toLowerCase().includes(searchLower))
+        (e.body ?? "").toLowerCase().includes(searchLower) ||
+        (e.player_private_notes ?? "").toLowerCase().includes(searchLower))
   );
 
   // Count per type for sidebar
@@ -742,7 +744,7 @@ export default function CampaignWiki() {
             type="search"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search titles and content…"
+            placeholder={canSearchPrivateNotes ? "Search titles, content, and your private notes…" : "Search titles and content…"}
             className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
 
