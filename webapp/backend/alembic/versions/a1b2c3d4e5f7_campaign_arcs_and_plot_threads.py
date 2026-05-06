@@ -1,7 +1,7 @@
 """campaign arcs and plot threads
 
 Revision ID: a1b2c3d4e5f7
-Revises: z6a7b8c9d0e1
+Revises: a7b8c9d0e1f2
 Create Date: 2026-05-05
 
 """
@@ -14,14 +14,13 @@ down_revision = "a7b8c9d0e1f2"
 branch_labels = None
 depends_on = None
 
+# Use create_type=False so SQLAlchemy doesn't try to CREATE TYPE itself;
+# we manage the enum lifecycle with raw SQL (per project convention).
+_arcstatus = postgresql.ENUM("planned", "active", "concluded", name="arcstatus", create_type=False)
+
 
 def upgrade() -> None:
-    op.execute("""
-        DO $$ BEGIN
-            CREATE TYPE arcstatus AS ENUM ('planned', 'active', 'concluded');
-        EXCEPTION WHEN duplicate_object THEN NULL;
-        END $$;
-    """)
+    op.execute("CREATE TYPE IF NOT EXISTS arcstatus AS ENUM ('planned', 'active', 'concluded')")
 
     op.create_table(
         "campaign_arcs",
@@ -29,8 +28,7 @@ def upgrade() -> None:
         sa.Column("campaign_id", postgresql.UUID(as_uuid=True),
                   sa.ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False),
         sa.Column("title", sa.Text(), nullable=False),
-        sa.Column("status", sa.Enum("planned", "active", "concluded", name="arcstatus"),
-                  nullable=False, server_default="planned"),
+        sa.Column("status", _arcstatus, nullable=False, server_default="planned"),
         sa.Column("sort_order", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("notes", sa.Text(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
