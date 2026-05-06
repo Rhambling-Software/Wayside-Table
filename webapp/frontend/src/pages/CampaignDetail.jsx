@@ -920,14 +920,6 @@ export default function CampaignDetail() {
                       Analytics
                     </Link>
                     {isGm && (
-                      <Link
-                        to={`/campaigns/${id}/planning`}
-                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                      >
-                        GM Planning
-                      </Link>
-                    )}
-                    {isGm && (
                       <>
                         <button
                           onClick={() => setEditing(true)}
@@ -1752,6 +1744,14 @@ export default function CampaignDetail() {
                   </TabLink>
                 </div>
                 <div className="flex items-center gap-2 my-2">
+                  {isGm && (
+                    <Link
+                      to={`/campaigns/${id}/planning`}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                    >
+                      GM Planning
+                    </Link>
+                  )}
                   <Link
                     to={`/campaigns/${id}/wiki`}
                     target="_blank"
