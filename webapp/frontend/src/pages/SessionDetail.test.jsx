@@ -51,12 +51,10 @@ vi.mock("../api/sessions.js", () => ({
   confirmSession: vi.fn(),
   fetchAttendance: vi.fn(),
   fetchMyNotes: vi.fn(),
-  generateNameOptions: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   generateLoreProposals: vi.fn(),
   retryAudio: vi.fn(),
-  saveCanonicalName: vi.fn(),
   setAttendance: vi.fn(),
   updateSession: vi.fn(),
   upsertMyNote: vi.fn(),
@@ -141,16 +139,6 @@ describe("SessionDetail", () => {
     expect(await screen.findByRole("link", { name: "Dashboard →" })).toBeInTheDocument();
   });
 
-  it("shows saved canonical names for the session", async () => {
-    await renderPage("confirmed", {
-      canonical_names: [
-        { category: "place", prompt: "smuggler cove", selected_name: "Blackwake", options: [] },
-      ],
-    });
-
-    expect(await screen.findByText("Name Generator")).toBeInTheDocument();
-    expect(screen.getByText("Blackwake")).toBeInTheDocument();
-  });
 
   // ── Lore pipeline status display ──────────────────────────────────────────
 
@@ -217,55 +205,6 @@ describe("SessionDetail", () => {
     expect(sessionsApi.generateLoreProposals).toHaveBeenCalledWith("session-1");
   });
 
-  // ── Name generator ─────────────────────────────────────────────────────────
-
-  it("shows the name generator section for GM on confirmed sessions", async () => {
-    await renderPage("confirmed");
-
-    expect(await screen.findByText("Name Generator")).toBeInTheDocument();
-  });
-
-  it("shows the Generate Options button when no names have been saved yet", async () => {
-    await renderPage("confirmed");
-
-    expect(await screen.findByRole("button", { name: "Generate Options" })).toBeInTheDocument();
-  });
-
-  it("calls generateNameOptions when Generate Options is submitted", async () => {
-    const user = userEvent.setup();
-    sessionsApi.generateNameOptions.mockResolvedValue({
-      options: [
-        { name: "Thornwick", description: "A harbour town with crooked docks." },
-        { name: "Saltmere", description: "Built on reclaimed marshland." },
-      ],
-    });
-
-    campaignsApi.fetchMembers.mockResolvedValue([
-      { user_id: "user-1", role: "gm", display_name: "GM" },
-    ]);
-    sessionsApi.fetchSession.mockResolvedValue(buildSession("confirmed", { canonical_names: [] }));
-    sessionsApi.fetchVotes.mockResolvedValue([]);
-    sessionsApi.fetchMyNotes.mockResolvedValue([]);
-    sessionsApi.fetchAttendance.mockResolvedValue([]);
-
-    await act(async () => {
-      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
-    });
-
-    const genBtn = await screen.findByRole("button", { name: "Generate Options" });
-    await user.click(genBtn);
-
-    await waitFor(() => {
-      expect(sessionsApi.generateNameOptions).toHaveBeenCalledWith(
-        "session-1",
-        expect.objectContaining({ category: expect.any(String), count: 6 })
-      );
-    });
-
-    expect(await screen.findByText("Thornwick")).toBeInTheDocument();
-    expect(screen.getByText("Saltmere")).toBeInTheDocument();
-  });
-
   // ── Player-vs-GM permission differences ───────────────────────────────────
 
   it("hides Complete Session button for players", async () => {
@@ -308,22 +247,4 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: /generate lore|re-run lore/i })).not.toBeInTheDocument();
   });
 
-  it("hides the Name Generator section for players", async () => {
-    mockUser = { id: "player-2", display_name: "Player", is_admin: false };
-    campaignsApi.fetchMembers.mockResolvedValue([
-      { user_id: "user-1", role: "gm", display_name: "GM" },
-      { user_id: "player-2", role: "player", display_name: "Player" },
-    ]);
-    sessionsApi.fetchSession.mockResolvedValue(buildSession("confirmed"));
-    sessionsApi.fetchVotes.mockResolvedValue([]);
-    sessionsApi.fetchMyNotes.mockResolvedValue([]);
-    sessionsApi.fetchAttendance.mockResolvedValue([]);
-
-    await act(async () => {
-      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
-    });
-
-    await screen.findByRole("heading", { level: 2, name: "Session One" });
-    expect(screen.queryByText("Name Generator")).not.toBeInTheDocument();
-  });
 });
