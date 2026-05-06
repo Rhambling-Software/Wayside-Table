@@ -920,6 +920,14 @@ export default function CampaignDetail() {
                       Analytics
                     </Link>
                     {isGm && (
+                      <Link
+                        to={`/campaigns/${id}/planning`}
+                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                      >
+                        GM Planning
+                      </Link>
+                    )}
+                    {isGm && (
                       <>
                         <button
                           onClick={() => setEditing(true)}

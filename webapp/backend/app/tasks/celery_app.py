@@ -19,7 +19,7 @@ celery_app = Celery(
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
     # Modules containing task definitions — imported by workers on startup
-    include=["app.tasks.reminder_tasks"],
+    include=["app.tasks.reminder_tasks", "app.tasks.planning_tasks"],
 )
 
 celery_app.conf.update(

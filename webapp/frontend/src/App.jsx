@@ -16,6 +16,7 @@ import CampaignLore from "./pages/CampaignLore.jsx";
 import WikiArticle from "./pages/WikiArticle.jsx";
 import CampaignStoryline from "./pages/CampaignStoryline.jsx";
 import PublicAnalytics from "./pages/PublicAnalytics.jsx";
+import CampaignPlanning from "./pages/CampaignPlanning.jsx";
 
 function LegacyWikiEntriesRedirect() {
   const { id } = useParams();
@@ -72,6 +73,14 @@ export default function App() {
             element={
               <AuthGuard>
                 <Profile />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/campaigns/:id/planning"
+            element={
+              <AuthGuard>
+                <CampaignPlanning />
               </AuthGuard>
             }
           />

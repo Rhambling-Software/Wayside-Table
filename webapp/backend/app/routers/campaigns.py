@@ -2578,3 +2578,87 @@ async def export_campaign(
         media_type="application/zip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ── GM Planning Workspace ──────────────────────────────────────────────────────
+
+_PLANNING_CATEGORIES = [
+    "player_character", "npc", "settlement", "country", "geography",
+    "organization", "deity", "business", "historical_event", "artifact",
+    "creature", "concept", "document",
+]
+_NAME_CACHE_KEY = "name_cache:{campaign_id}:{category}"
+_NAME_CACHE_TTL_SECONDS = 2 * 3600
+
+
+@router.post("/{campaign_id}/planning/prefetch-names", status_code=status.HTTP_202_ACCEPTED)
+async def trigger_name_prefetch(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Queue a background task to pre-generate name options for all categories (GM only)."""
+    from app.services import settings_service
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+    from app.tasks.planning_tasks import prefetch_name_options
+    prefetch_name_options.delay(str(campaign_id))
+    return {"detail": "Name pre-generation queued."}
+
+
+@router.get("/{campaign_id}/planning/names/{category}")
+async def get_cached_name_options(
+    campaign_id: uuid.UUID,
+    category: str,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return cached name options for a category, generating synchronously if the cache is cold (GM only)."""
+    import json
+
+    import redis.asyncio as aioredis
+
+    from app.config import settings
+    from app.services import audio_service, settings_service
+
+    if category not in _PLANNING_CATEGORIES:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown category: {category}")
+
+    cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
+
+    async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+        cached = await r.get(cache_key)
+
+    if cached:
+        return {"options": json.loads(cached), "cached": True}
+
+    # Cache miss — generate synchronously as fallback.
+    campaign = await db.get(Campaign, campaign_id)
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+
+    try:
+        options = await audio_service.generate_name_options(
+            category=category,
+            prompt=None,
+            campaign_name=campaign.name if campaign else "Quest Board",
+            game_system=campaign.game_system if campaign else None,
+            endpoint_url=llm_cfg.endpoint_url,
+            api_key=llm_cfg.api_key,
+            model=llm_cfg.model,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+
+    async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+        await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
+
+    return {"options": options, "cached": False}
