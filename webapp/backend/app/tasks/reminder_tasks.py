@@ -340,14 +340,14 @@ def generate_lore_proposals(self, session_id: str) -> None:
     logger = logging.getLogger(__name__)
 
     try:
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.session import LoreGenerationStatus, Session
         from app.services import lore_service, settings_service
         from app.services.settings_service import LORE_PIPELINE_SINGLE_PASS
 
         async def _run():
             import uuid as _uuid
-            async with AsyncSessionLocal() as db:
+            async with task_session() as db:
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session is None:
                     logger.warning("generate_lore_proposals: session %s not found", session_id)
@@ -447,12 +447,12 @@ def lore_chunk_extract(self, session_id: str, chunk_index: int, chunk_text: str)
     _logger = _logging.getLogger(__name__)
 
     try:
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.services import audio_service, settings_service
 
         async def _run():
-            async with AsyncSessionLocal() as db:
+            async with task_session() as db:
                 llm_cfg = await settings_service.get_llm_config(db)
                 if llm_cfg is None:
                     raise RuntimeError("LLM endpoint not configured.")
@@ -500,14 +500,14 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
 
     try:
         from sqlalchemy import select as _select
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.models.session import LoreGenerationStatus, Session
         from app.services import audio_service, settings_service
 
         async def _run():
             import uuid as _uuid
-            async with AsyncSessionLocal() as db:
+            async with task_session() as db:
                 # Load all cached extracts for this session.
                 rows = await db.execute(
                     _select(LoreExtractCache)
@@ -591,7 +591,7 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
     _logger = _logging.getLogger(__name__)
 
     try:
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.lore_entry import LoreEntry, LoreType
         from app.models.lore_extract_cache import LoreExtractCache
         from app.services import audio_service, lore_service, settings_service
@@ -599,7 +599,7 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
 
         async def _run():
             import uuid as _uuid
-            async with AsyncSessionLocal() as db:
+            async with task_session() as db:
                 # Validate entry_type; fall back to concept if unknown.
                 try:
                     lore_type = LoreType(entry_type)
@@ -681,14 +681,14 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
 
     try:
         from sqlalchemy import select as _select, delete as _delete
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.models.session import LoreGenerationStatus, Session
         from app.services import lore_service
 
         async def _run():
             import uuid as _uuid
-            async with AsyncSessionLocal() as db:
+            async with task_session() as db:
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session is None:
                     return
@@ -823,10 +823,10 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
 
     except self.MaxRetriesExceededError:
         async def _fail():
-            from app.database import AsyncSessionLocal
+            from app.database import task_session
             from app.models.session import LoreGenerationStatus, Session
             import uuid as _uuid
-            async with AsyncSessionLocal() as db:
+            async with task_session() as db:
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session:
                     session.lore_generation_status = LoreGenerationStatus.failed
