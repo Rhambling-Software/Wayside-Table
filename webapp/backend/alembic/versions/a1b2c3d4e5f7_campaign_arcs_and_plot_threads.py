@@ -20,48 +20,66 @@ _arcstatus = postgresql.ENUM("planned", "active", "concluded", name="arcstatus",
 
 
 def upgrade() -> None:
-    op.execute("CREATE TYPE IF NOT EXISTS arcstatus AS ENUM ('planned', 'active', 'concluded')")
+    op.execute("""
+        DO $$ BEGIN
+            CREATE TYPE arcstatus AS ENUM ('planned', 'active', 'concluded');
+        EXCEPTION WHEN duplicate_object THEN NULL;
+        END $$;
+    """)
 
-    op.create_table(
-        "campaign_arcs",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("campaign_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("title", sa.Text(), nullable=False),
-        sa.Column("status", _arcstatus, nullable=False, server_default="planned"),
-        sa.Column("sort_order", sa.Integer(), nullable=False, server_default="0"),
-        sa.Column("notes", sa.Text(), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-    )
-    op.create_index("ix_campaign_arcs_campaign_id", "campaign_arcs", ["campaign_id"])
+    op.execute("""
+        CREATE TABLE IF NOT EXISTS campaign_arcs (
+            id UUID PRIMARY KEY,
+            campaign_id UUID NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            status arcstatus NOT NULL DEFAULT 'planned',
+            sort_order INTEGER NOT NULL DEFAULT 0,
+            notes TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS ix_campaign_arcs_campaign_id
+        ON campaign_arcs (campaign_id)
+    """)
 
-    op.create_table(
-        "plot_threads",
-        sa.Column("id", postgresql.UUID(as_uuid=True), primary_key=True),
-        sa.Column("campaign_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("campaigns.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("title", sa.Text(), nullable=False),
-        sa.Column("notes", sa.Text(), nullable=True),
-        sa.Column("resolved", sa.Boolean(), nullable=False, server_default="false"),
-        sa.Column("introduced_session_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("resolved_session_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("sessions.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("linked_lore_entry_id", postgresql.UUID(as_uuid=True),
-                  sa.ForeignKey("lore_entries.id", ondelete="SET NULL"), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-    )
-    op.create_index("ix_plot_threads_campaign_id", "plot_threads", ["campaign_id"])
+    op.execute("""
+        CREATE TABLE IF NOT EXISTS plot_threads (
+            id UUID PRIMARY KEY,
+            campaign_id UUID NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            notes TEXT,
+            resolved BOOLEAN NOT NULL DEFAULT false,
+            introduced_session_id UUID REFERENCES sessions(id) ON DELETE SET NULL,
+            resolved_session_id UUID REFERENCES sessions(id) ON DELETE SET NULL,
+            linked_lore_entry_id UUID REFERENCES lore_entries(id) ON DELETE SET NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        )
+    """)
+    op.execute("""
+        CREATE INDEX IF NOT EXISTS ix_plot_threads_campaign_id
+        ON plot_threads (campaign_id)
+    """)
 
-    op.add_column("sessions", sa.Column("beat_notes", sa.Text(), nullable=True))
+    op.execute("""
+        DO $$ BEGIN
+            ALTER TABLE sessions ADD COLUMN beat_notes TEXT;
+        EXCEPTION WHEN duplicate_column THEN NULL;
+        END $$;
+    """)
 
 
 def downgrade() -> None:
-    op.drop_column("sessions", "beat_notes")
-    op.drop_index("ix_plot_threads_campaign_id", table_name="plot_threads")
+    op.execute("""
+        DO $$ BEGIN
+            ALTER TABLE sessions DROP COLUMN beat_notes;
+        EXCEPTION WHEN undefined_column THEN NULL;
+        END $$;
+    """)
+    op.execute("DROP INDEX IF EXISTS ix_plot_threads_campaign_id")
     op.drop_table("plot_threads")
-    op.drop_index("ix_campaign_arcs_campaign_id", table_name="campaign_arcs")
+    op.execute("DROP INDEX IF EXISTS ix_campaign_arcs_campaign_id")
     op.drop_table("campaign_arcs")
     op.execute("DROP TYPE IF EXISTS arcstatus")
