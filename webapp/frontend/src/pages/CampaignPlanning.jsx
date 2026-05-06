@@ -13,6 +13,7 @@ import NavBar from "../components/NavBar.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
 import { triggerNamePrefetch, getCachedNameOptions, saveCanonicalName } from "../api/planning.js";
+import { generateNameOptions } from "../api/sessions.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -97,7 +98,6 @@ function NameGeneratorPanel({ campaignId }) {
         return;
       }
       // Reuse the session-scoped generate endpoint for custom prompts.
-      const { generateNameOptions } = await import("../api/sessions.js");
       const result = await generateNameOptions(selectedSessionId, {
         category,
         prompt: customPrompt.trim(),
@@ -122,7 +122,6 @@ function NameGeneratorPanel({ campaignId }) {
     setBusy(key);
     setError(null);
     try {
-      const { generateNameOptions } = await import("../api/sessions.js");
       const result = await generateNameOptions(selectedSessionId, {
         category: activeCategory,
         prompt: `Generate a description for: ${opt.name}.`,
