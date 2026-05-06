@@ -487,22 +487,144 @@ function SidebarSection({ type, entries, campaignId, activeEntryId, isOpen, onTo
 
 // ── GM notes ──────────────────────────────────────────────────────────────────
 
-function GmNotesBox({ notes }) {
-  if (!notes) return null;
+function GmNotesBox({ notes, campaignId, entryId, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(notes ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateLoreEntry(campaignId, entryId, { gm_notes: draft.trim() || null });
+      onSaved(updated);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3">
-      <p className="text-xs font-medium text-red-400 mb-1">GM notes</p>
-      <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+    <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-red-400">GM notes</p>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => { setDraft(notes ?? ""); setEditing(true); setError(null); }}
+            className="text-xs text-red-400 hover:text-red-300 transition"
+          >
+            {notes ? "Edit" : "Add"}
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <form onSubmit={handleSave} className="space-y-2">
+          <textarea
+            rows={4}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Secret motivations, hidden stats, plot hooks…"
+            className="w-full rounded border border-red-900/60 bg-red-950/30 px-2 py-1.5 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:ring-1 focus:ring-red-700"
+          />
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded bg-red-800 hover:bg-red-700 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      ) : notes ? (
+        <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+      ) : (
+        <p className="text-xs text-gray-600 italic">No GM notes yet.</p>
+      )}
     </div>
   );
 }
 
-function PrivateNotesBox({ notes }) {
-  if (!notes) return null;
+function PrivateNotesBox({ notes, campaignId, entryId, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(notes ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateLoreEntry(campaignId, entryId, { player_private_notes: draft.trim() || null });
+      onSaved(updated);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3">
-      <p className="text-xs font-medium text-amber-300 mb-1">Private character notes</p>
-      <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+    <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-amber-300">Private character notes</p>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => { setDraft(notes ?? ""); setEditing(true); setError(null); }}
+            className="text-xs text-amber-400 hover:text-amber-300 transition"
+          >
+            {notes ? "Edit" : "Add"}
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <form onSubmit={handleSave} className="space-y-2">
+          <textarea
+            rows={4}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Secrets, plans, and private character context…"
+            className="w-full rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1.5 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:ring-1 focus:ring-amber-700"
+          />
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded bg-amber-800 hover:bg-amber-700 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      ) : notes ? (
+        <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+      ) : (
+        <p className="text-xs text-gray-600 italic">No private notes yet.</p>
+      )}
     </div>
   );
 }
@@ -1505,8 +1627,22 @@ export default function WikiArticle({ mode = "read" }) {
               )}
 
               {/* GM notes */}
-              {!isEditMode && isGm && <GmNotesBox notes={entry.gm_notes} />}
-              {!isEditMode && entry.can_view_private_notes && <PrivateNotesBox notes={entry.player_private_notes} />}
+              {!isEditMode && isGm && (
+                <GmNotesBox
+                  notes={entry.gm_notes}
+                  campaignId={campaignId}
+                  entryId={entryId}
+                  onSaved={(updated) => setArticle((prev) => prev ? { ...prev, entry: updated } : prev)}
+                />
+              )}
+              {!isEditMode && entry.can_view_private_notes && (
+                <PrivateNotesBox
+                  notes={entry.player_private_notes}
+                  campaignId={campaignId}
+                  entryId={entryId}
+                  onSaved={(updated) => setArticle((prev) => prev ? { ...prev, entry: updated } : prev)}
+                />
+              )}
               {!isEditMode && (relationships.length > 0 || canEditRelationships) && (
                 <RelationshipManager
                   entry={entry}
