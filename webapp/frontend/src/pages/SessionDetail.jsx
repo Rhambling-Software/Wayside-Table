@@ -25,12 +25,10 @@ import {
   confirmSession,
   fetchAttendance,
   fetchMyNotes,
-  generateNameOptions,
   fetchSession,
   fetchVotes,
   generateLoreProposals,
   retryAudio,
-  saveCanonicalName,
   setAttendance as apiSetAttendance,
   updateSession,
   upsertMyNote,
@@ -92,22 +90,6 @@ const LORE_STATUS_LABELS = {
 };
 
 const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
-
-const NAME_CATEGORY_OPTIONS = [
-  { value: "player_character", label: "Player Character" },
-  { value: "npc",              label: "NPC" },
-  { value: "settlement",       label: "Settlement" },
-  { value: "country",          label: "Country" },
-  { value: "geography",        label: "Geography" },
-  { value: "organization",     label: "Organization" },
-  { value: "deity",            label: "Deity" },
-  { value: "business",         label: "Business" },
-  { value: "historical_event", label: "Historical Event" },
-  { value: "artifact",         label: "Artifact" },
-  { value: "creature",         label: "Creature" },
-  { value: "concept",          label: "Concept" },
-  { value: "document",         label: "Document" },
-];
 
 function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
@@ -403,234 +385,6 @@ function AudioStatusSection({ session, isGm, onAction }) {
     </section>
   );
 }
-
-function NameGeneratorSection({ session, isGm, onSessionUpdate }) {
-  const [category, setCategory] = useState("npc");
-  const [prompt, setPrompt] = useState("");
-  const [options, setOptions] = useState([]); // [{name, description}]
-  const [generatedCategory, setGeneratedCategory] = useState("npc");
-  const [generatedPrompt, setGeneratedPrompt] = useState("");
-  const [editingDesc, setEditingDesc] = useState({}); // {[name]: string} — inline edited descriptions
-  const [busy, setBusy] = useState(null); // "generate" | "reroll:{name}" | "select:{name}"
-  const [error, setError] = useState(null);
-  const [message, setMessage] = useState(null);
-
-  if (!isGm) return null;
-
-  const handleGenerate = async (e) => {
-    e.preventDefault();
-    setBusy("generate");
-    setError(null);
-    setMessage(null);
-    setEditingDesc({});
-    try {
-      const result = await generateNameOptions(session.id, {
-        category,
-        prompt: prompt.trim() || null,
-        count: 6,
-      });
-      setGeneratedCategory(category);
-      setGeneratedPrompt(prompt.trim());
-      setOptions(result.options ?? []);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleRerollDescription = async (opt) => {
-    const key = `reroll:${opt.name}`;
-    setBusy(key);
-    setError(null);
-    try {
-      const result = await generateNameOptions(session.id, {
-        category: generatedCategory,
-        prompt: `Generate a description for: ${opt.name}. ${generatedPrompt || ""}`.trim(),
-        count: 1,
-      });
-      const refreshed = result.options?.[0];
-      if (refreshed) {
-        setOptions((prev) =>
-          prev.map((o) => (o.name === opt.name ? { ...o, description: refreshed.description } : o))
-        );
-        setEditingDesc((prev) => {
-          const next = { ...prev };
-          delete next[opt.name];
-          return next;
-        });
-      }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const handleSelect = async (opt) => {
-    const key = `select:${opt.name}`;
-    setBusy(key);
-    setError(null);
-    setMessage(null);
-    const description = editingDesc[opt.name] ?? opt.description ?? "";
-    try {
-      const updated = await saveCanonicalName(session.id, {
-        category: generatedCategory,
-        prompt: generatedPrompt || null,
-        selected_name: opt.name,
-        selected_description: description,
-        options: options.map((o) => ({
-          name: o.name,
-          description: editingDesc[o.name] ?? o.description ?? "",
-        })),
-      });
-      onSessionUpdate(updated);
-      setMessage(
-        `Saved "${opt.name}" and added it to the campaign lore.`
-      );
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  return (
-    <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
-      <div>
-        <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Name Generator</h3>
-        <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
-          Generate options for any lore category. Leave the prompt blank for random suggestions. Selecting a name adds it to the campaign lore automatically.
-        </p>
-      </div>
-
-      {error && (
-        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
-          {error}
-        </p>
-      )}
-
-      {message && (
-        <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-xs text-emerald-300">
-          {message}
-        </p>
-      )}
-
-      <form onSubmit={handleGenerate} className="space-y-3">
-        <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-500">
-          Type
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-          >
-            {NAME_CATEGORY_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <textarea
-          rows={2}
-          value={prompt}
-          onChange={(e) => setPrompt(e.target.value)}
-          placeholder="Optional — describe what needs a name, e.g. 'smuggler cove outside the capital' or leave blank for random suggestions."
-          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-        />
-        <div className="flex justify-end">
-          <button
-            type="submit"
-            disabled={busy === "generate"}
-            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-          >
-            {busy === "generate" ? "Generating…" : "Generate Options"}
-          </button>
-        </div>
-      </form>
-
-      {options.length > 0 && (
-        <div className="space-y-3">
-          <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
-            Suggestions
-          </p>
-          <div className="space-y-3">
-            {options.map((opt) => {
-              const descValue = editingDesc[opt.name] ?? opt.description ?? "";
-              const isRerolling = busy === `reroll:${opt.name}`;
-              const isSelecting = busy === `select:${opt.name}`;
-              return (
-                <div
-                  key={opt.name}
-                  className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-3 space-y-2"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-sm font-medium text-gray-900 dark:text-white">{opt.name}</span>
-                    <button
-                      type="button"
-                      onClick={() => handleSelect(opt)}
-                      disabled={Boolean(busy)}
-                      className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                    >
-                      {isSelecting ? "Saving…" : "Use this name"}
-                    </button>
-                  </div>
-                  <textarea
-                    rows={3}
-                    value={descValue}
-                    onChange={(e) =>
-                      setEditingDesc((prev) => ({ ...prev, [opt.name]: e.target.value }))
-                    }
-                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
-                  />
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => handleRerollDescription(opt)}
-                      disabled={Boolean(busy)}
-                      className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
-                    >
-                      {isRerolling ? "Re-rolling…" : "Re-roll description"}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      <div className="space-y-2">
-        <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
-          Canonical Names For This Session
-        </p>
-        {session.canonical_names?.length ? (
-          <ul className="space-y-2">
-            {session.canonical_names.map((entry) => (
-              <li
-                key={`${entry.category}-${entry.prompt}-${entry.selected_name}`}
-                className="rounded-lg bg-gray-200/40 dark:bg-gray-800/60 px-3 py-2"
-              >
-                <p className="text-sm text-gray-900 dark:text-white">
-                  <span className="font-medium">{entry.selected_name}</span>
-                  <span className="ml-2 text-xs uppercase tracking-wide text-gray-500 dark:text-gray-500">
-                    {NAME_CATEGORY_OPTIONS.find((o) => o.value === entry.category)?.label ?? entry.category}
-                  </span>
-                </p>
-                {entry.prompt && (
-                  <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-500">{entry.prompt}</p>
-                )}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-gray-500 dark:text-gray-600">No canonical names saved yet.</p>
-        )}
-      </div>
-    </section>
-  );
-}
-
 
 export default function SessionDetail() {
   const { id } = useParams();
@@ -1252,13 +1006,6 @@ export default function SessionDetail() {
                 )}
               </section>
             )}
-
-            {/* Name generator — GM only */}
-            <NameGeneratorSection
-              session={session}
-              isGm={isGm}
-              onSessionUpdate={setSession}
-            />
 
             {/* Add to calendar — confirmed sessions */}
             {session.confirmed_time && (

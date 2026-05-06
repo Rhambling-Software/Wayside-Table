@@ -133,6 +133,12 @@ It is intentionally selective.
   private notes; alias and name-history with non-destructive rename and effective
   date/session ranges; public structured sidebar fields and timeline events with editor
   support, article rendering, version history, and export/import persistence
+- GM Campaign Planning Workspace: GM-only `/campaigns/:id/planning` route with four panels —
+  name generator (with Redis-cached background pre-generation via Celery, 2-hour TTL,
+  per-campaign Redis lock to prevent duplicate tasks), arc board (CRUD + reorder for
+  `campaign_arcs` with planned/active/concluded status), session beat planner (GM notes
+  attached to a session before it runs), and plot thread tracker (open threads linked to
+  sessions and lore entries); name generator removed from session detail page
 
 ### Admin and Operations
 
