@@ -27,6 +27,7 @@ import {
   deleteRelationship,
   replaceLoreOwners,
   updateLoreEntry,
+  deleteLoreEntry,
   uploadLoreImage,
   importLoreImageFromUrl,
   deleteLoreImage,
@@ -1337,6 +1338,16 @@ export default function WikiArticle({ mode = "read" }) {
     }
   }, [article, articleEditForm, campaignId, entryId, navigate]);
 
+  const handleDelete = useCallback(async () => {
+    if (!confirm(`Delete "${article?.entry?.title}"? This cannot be undone.`)) return;
+    try {
+      await deleteLoreEntry(campaignId, entryId);
+      navigate(`/campaigns/${campaignId}/wiki`, { replace: true });
+    } catch (err) {
+      alert(err.message);
+    }
+  }, [article?.entry?.title, campaignId, entryId, navigate]);
+
   const refreshEditSuggestions = useCallback(() => {
     const all = buildLinkSuggestions({
       body: articleEditForm.body,
@@ -1503,6 +1514,14 @@ export default function WikiArticle({ mode = "read" }) {
               className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
             >
               {versionsOpen ? "Hide history" : "History"}
+            </button>
+          )}
+          {!isEditMode && isGm && (
+            <button
+              onClick={handleDelete}
+              className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-3 py-1.5 text-xs transition"
+            >
+              Delete
             </button>
           )}
           <NavBar />
