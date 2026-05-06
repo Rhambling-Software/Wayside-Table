@@ -664,7 +664,7 @@ async def generate_name_options(
         api_key,
         model,
         system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
-        max_tokens=1024,
+        max_tokens=None,
     )
     payload = extract_json_object(raw)
     raw_options = payload.get("options")
