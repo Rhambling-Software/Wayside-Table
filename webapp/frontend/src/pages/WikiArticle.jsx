@@ -9,7 +9,8 @@
  * URL: /campaigns/:id/wiki/:entryId
  */
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
+import ReactMarkdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
@@ -79,48 +80,200 @@ const TYPE_COLOURS = {
 
 const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
 
-// ── [[link]] body renderer ─────────────────────────────────────────────────────
+// ── Formatting toolbar ─────────────────────────────────────────────────────────
 
-/**
- * Parse body text for [[Entry Title]] tokens and render as React Router Links.
- * Unresolved tokens render as dimmed text. Falls back to plain text if no tokens.
- */
-function BodyWithLinks({ body, entryByTitle, campaignId }) {
-  if (!body) return null;
+function ToolbarButton({ title, onClick, children }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      className="px-2 py-1 rounded text-xs font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition select-none"
+    >
+      {children}
+    </button>
+  );
+}
 
-  const parts = body.split(/(\[\[[^\]]+\]\])/g);
-  if (parts.length === 1) {
-    return <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{body}</p>;
+function FormatToolbar({ textareaRef, value, onChange }) {
+  function wrap(before, after = before, placeholder = "") {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = value.slice(start, end) || placeholder;
+    const next = value.slice(0, start) + before + selected + after + value.slice(end);
+    onChange(next);
+    // Restore cursor inside the inserted content
+    requestAnimationFrame(() => {
+      el.focus();
+      const newStart = start + before.length;
+      const newEnd = newStart + selected.length;
+      el.setSelectionRange(newStart, newEnd);
+    });
+  }
+
+  function insertAtLineStart(prefix) {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    const next = value.slice(0, lineStart) + prefix + value.slice(lineStart);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length);
+    });
+  }
+
+  function insertBlock(text) {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const needsNewline = start > 0 && value[start - 1] !== "\n";
+    const insertion = (needsNewline ? "\n" : "") + text + "\n";
+    const next = value.slice(0, start) + insertion + value.slice(start);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + insertion.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+
+  function insertLink() {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = value.slice(start, end);
+    const text = selected || "link text";
+    const insertion = `[${text}](https://)`;
+    const next = value.slice(0, start) + insertion + value.slice(end);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      // Select the URL placeholder so the user can type over it
+      const urlStart = start + text.length + 3;
+      el.setSelectionRange(urlStart, urlStart + "https://".length);
+    });
+  }
+
+  function insertImage() {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const selected = value.slice(start, el.selectionEnd) || "alt text";
+    const insertion = `![${selected}](https://)`;
+    const next = value.slice(0, start) + insertion + value.slice(el.selectionEnd);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const urlStart = start + selected.length + 4;
+      el.setSelectionRange(urlStart, urlStart + "https://".length);
+    });
+  }
+
+  function insertTable() {
+    insertBlock("| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n| Cell | Cell | Cell |");
   }
 
   return (
-    <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">
-      {parts.map((part, i) => {
-        const match = part.match(/^\[\[(.+)\]\]$/);
-        if (!match) return part;
-        const raw = match[1];
-        // Support [[entry_id|Display Text]] or [[Entry Title]]
-        const [ref, display] = raw.includes("|") ? raw.split("|", 2) : [raw, raw];
-        const target = entryByTitle[ref.trim()] ?? entryByTitle[display?.trim()];
+    <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 rounded-t-lg border border-b-0 border-gray-300 dark:border-gray-700 bg-gray-900/60">
+      {/* Text style */}
+      <ToolbarButton title="Bold" onClick={() => wrap("**", "**", "bold text")}><strong>B</strong></ToolbarButton>
+      <ToolbarButton title="Italic" onClick={() => wrap("_", "_", "italic text")}><em>I</em></ToolbarButton>
+      <ToolbarButton title="Underline" onClick={() => wrap("<u>", "</u>", "underlined text")}><u>U</u></ToolbarButton>
+      <span className="w-px h-4 bg-gray-700 mx-1" />
+      {/* Headings */}
+      <ToolbarButton title="Heading 1" onClick={() => insertAtLineStart("# ")}>H1</ToolbarButton>
+      <ToolbarButton title="Heading 2" onClick={() => insertAtLineStart("## ")}>H2</ToolbarButton>
+      <ToolbarButton title="Heading 3" onClick={() => insertAtLineStart("### ")}>H3</ToolbarButton>
+      <span className="w-px h-4 bg-gray-700 mx-1" />
+      {/* Lists */}
+      <ToolbarButton title="Bullet list" onClick={() => insertAtLineStart("- ")}>• List</ToolbarButton>
+      <ToolbarButton title="Numbered list" onClick={() => insertAtLineStart("1. ")}>1. List</ToolbarButton>
+      <span className="w-px h-4 bg-gray-700 mx-1" />
+      {/* Links, images, table */}
+      <ToolbarButton title="External link" onClick={insertLink}>Link</ToolbarButton>
+      <ToolbarButton title="Inline image" onClick={insertImage}>Image</ToolbarButton>
+      <ToolbarButton title="Insert table" onClick={insertTable}>Table</ToolbarButton>
+    </div>
+  );
+}
+
+// ── Markdown + [[link]] body renderer ─────────────────────────────────────────
+
+// Converts [[Title]] and [[Title|Display]] tokens to placeholder links that
+// react-markdown's custom `a` renderer then resolves to React Router Links.
+const WIKI_LINK_RE = /\[\[([^\]]+)\]\]/g;
+
+function preprocessWikiLinks(body) {
+  return body.replace(WIKI_LINK_RE, (_, inner) => {
+    const [ref, display] = inner.includes("|") ? inner.split("|", 2) : [inner, inner];
+    return `[${display.trim()}](wiki-link:${encodeURIComponent(ref.trim())})`;
+  });
+}
+
+function BodyWithLinks({ body, entryByTitle, campaignId }) {
+  if (!body) return null;
+
+  const processed = preprocessWikiLinks(body);
+
+  const components = {
+    // Intercept links: wiki-link: scheme → React Router Link; external → plain <a>
+    a({ href, children }) {
+      if (href?.startsWith("wiki-link:")) {
+        const ref = decodeURIComponent(href.slice("wiki-link:".length));
+        const target = entryByTitle[ref];
         if (target) {
           const colour = TYPE_COLOURS[target.entry_type]?.split(" ")[0] ?? "text-indigo-400";
           return (
-            <Link
-              key={i}
-              to={`/campaigns/${campaignId}/wiki/${target.id}`}
-              className={`${colour} hover:underline font-medium`}
-            >
-              {display ?? ref}
+            <Link to={`/campaigns/${campaignId}/wiki/${target.id}`} className={`${colour} hover:underline font-medium`}>
+              {children}
             </Link>
           );
         }
-        return (
-          <span key={i} className="text-gray-500 dark:text-gray-600" title="No matching wiki entry">
-            {display ?? ref}
-          </span>
-        );
-      })}
-    </p>
+        return <span className="text-gray-500 dark:text-gray-600" title="No matching wiki entry">{children}</span>;
+      }
+      return <a href={href} target="_blank" rel="noopener noreferrer" className="text-indigo-400 hover:underline">{children}</a>;
+    },
+    // Prose styling for Markdown elements
+    p: ({ children }) => <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed mb-3 last:mb-0">{children}</p>,
+    h1: ({ children }) => <h1 className="text-2xl font-bold text-gray-100 mt-6 mb-2 border-b border-gray-700 pb-1">{children}</h1>,
+    h2: ({ children }) => <h2 className="text-xl font-semibold text-gray-100 mt-5 mb-2 border-b border-gray-700 pb-1">{children}</h2>,
+    h3: ({ children }) => <h3 className="text-lg font-semibold text-gray-200 mt-4 mb-1.5">{children}</h3>,
+    h4: ({ children }) => <h4 className="text-base font-semibold text-gray-200 mt-3 mb-1">{children}</h4>,
+    ul: ({ children }) => <ul className="list-disc list-inside text-sm text-gray-300 space-y-0.5 mb-3 pl-2">{children}</ul>,
+    ol: ({ children }) => <ol className="list-decimal list-inside text-sm text-gray-300 space-y-0.5 mb-3 pl-2">{children}</ol>,
+    li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+    strong: ({ children }) => <strong className="font-semibold text-gray-100">{children}</strong>,
+    em: ({ children }) => <em className="italic text-gray-200">{children}</em>,
+    u: ({ children }) => <u className="underline">{children}</u>,
+    blockquote: ({ children }) => <blockquote className="border-l-4 border-gray-600 pl-4 italic text-gray-400 my-3">{children}</blockquote>,
+    hr: () => <hr className="border-gray-700 my-4" />,
+    img: ({ src, alt }) => (
+      <figure className="my-4">
+        <img src={src} alt={alt ?? ""} className="rounded-lg max-w-full h-auto border border-gray-700" />
+        {alt && <figcaption className="text-xs text-gray-500 mt-1 text-center">{alt}</figcaption>}
+      </figure>
+    ),
+    table: ({ children }) => (
+      <div className="overflow-x-auto my-4">
+        <table className="min-w-full text-sm border border-gray-700 rounded-lg overflow-hidden">{children}</table>
+      </div>
+    ),
+    thead: ({ children }) => <thead className="bg-gray-800 text-gray-300">{children}</thead>,
+    tbody: ({ children }) => <tbody className="divide-y divide-gray-700">{children}</tbody>,
+    tr: ({ children }) => <tr>{children}</tr>,
+    th: ({ children }) => <th className="px-3 py-2 text-left font-medium text-gray-300 border-b border-gray-700">{children}</th>,
+    td: ({ children }) => <td className="px-3 py-2 text-gray-300">{children}</td>,
+  };
+
+  return (
+    <div className="wiki-body">
+      <ReactMarkdown components={components}>{processed}</ReactMarkdown>
+    </div>
   );
 }
 
@@ -985,6 +1138,7 @@ export default function WikiArticle({ mode = "read" }) {
   });
   const [articleSaving, setArticleSaving] = useState(false);
   const [articleEditError, setArticleEditError] = useState(null);
+  const bodyTextareaRef = useRef(null);
   const [editSuggestions, setEditSuggestions] = useState([]);
   const [dismissedEditSuggestions, setDismissedEditSuggestions] = useState(new Set());
   const [loading, setLoading] = useState(true);
@@ -1429,13 +1583,21 @@ export default function WikiArticle({ mode = "read" }) {
                     )}
 
                     <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Body</label>
-                    <textarea
-                      required
-                      rows={18}
-                      value={articleEditForm.body}
-                      onChange={(e) => setArticleEditForm((prev) => ({ ...prev, body: e.target.value }))}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y"
-                    />
+                    <div className="flex flex-col">
+                      <FormatToolbar
+                        textareaRef={bodyTextareaRef}
+                        value={articleEditForm.body}
+                        onChange={(next) => setArticleEditForm((prev) => ({ ...prev, body: next }))}
+                      />
+                      <textarea
+                        ref={bodyTextareaRef}
+                        required
+                        rows={18}
+                        value={articleEditForm.body}
+                        onChange={(e) => setArticleEditForm((prev) => ({ ...prev, body: e.target.value }))}
+                        className="rounded-b-lg rounded-t-none border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y font-mono"
+                      />
+                    </div>
                   </div>
 
                   {isGm && (
@@ -1453,7 +1615,7 @@ export default function WikiArticle({ mode = "read" }) {
                     </div>
                   )}
 
-                  {article?.entry?.can_view_private_notes && (
+                  {article?.entry?.entry_type === "player_character" && article?.entry?.can_view_private_notes && (
                     <div>
                       <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">
                         Private character notes <span className="text-xs text-gray-500 font-normal">(visible to you and the GM)</span>
@@ -1635,7 +1797,7 @@ export default function WikiArticle({ mode = "read" }) {
                   onSaved={(updated) => setArticle((prev) => prev ? { ...prev, entry: updated } : prev)}
                 />
               )}
-              {!isEditMode && entry.can_view_private_notes && (
+              {!isEditMode && entry.entry_type === "player_character" && entry.can_view_private_notes && (
                 <PrivateNotesBox
                   notes={entry.player_private_notes}
                   campaignId={campaignId}

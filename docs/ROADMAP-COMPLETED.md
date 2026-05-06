@@ -139,6 +139,16 @@ It is intentionally selective.
   `campaign_arcs` with planned/active/concluded status), session beat planner (GM notes
   attached to a session before it runs), and plot thread tracker (open threads linked to
   sessions and lore entries); name generator removed from session detail page
+- Wiki article-native editor: article edit and create flows move to
+  `/campaigns/:id/wiki/:entryId/edit` and `/campaigns/:id/wiki/new`; route-controlled
+  read/edit modes inside `WikiArticle.jsx`; editor preserves breadcrumbs, page identity,
+  and wiki context with no card-list or accordion framing; all public fields (title, entry
+  type, pronouns, body, GM notes, private character notes for player characters) are
+  editable inline; link suggestions carry over from the old form; article body rendered as
+  Markdown with a formatting toolbar (bold, italic, underline, headings H1–H3, bullet and
+  numbered lists, external links, inline images, tables); `[[Entry Title]]` wiki-link
+  syntax continues to work inside Markdown body text; private character notes scoped
+  exclusively to `player_character` entries
 
 ### Admin and Operations
 
