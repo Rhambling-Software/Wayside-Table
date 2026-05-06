@@ -20,6 +20,74 @@ Priority scale:
 
 ## Near-Term
 
+### Bug: Lore proposal review queue missing after wiki editor refactor
+
+**Priority:** `P1`
+
+**What broke:** `CampaignLore.jsx` was deleted as part of the wiki editor refactor
+and its `/campaigns/:id/lore` route now redirects to `/campaigns/:id/wiki`
+(which renders `CampaignStoryline`, the narrative page). The bot proposal
+review UI — approve, edit, discard — moved with it into the deleted file.
+`CampaignWiki.jsx` still contains the full proposals UI (lines ~607–1137) but
+the file is never routed or imported; it is dead code.
+
+**Effect:** Bot-generated lore proposals accumulate in the database with no
+way for GMs to access or approve them. The "Review proposals →" link in
+`SessionDetail` leads to the campaign storyline, not the review queue.
+
+**Fix needed:**
+- Move the proposals section (bot entry proposals + relationship proposals)
+  from `CampaignWiki.jsx` into `CampaignStoryline.jsx`, or add a dedicated
+  route/tab that surfaces them
+- Update the "Review proposals →" link in `SessionDetail.jsx` to point to
+  wherever the queue lands
+- Consider whether `CampaignWiki.jsx` should be routed again or deleted
+
+---
+
+### Bug: Session summary not re-posted to Discord after GM approval
+
+**Priority:** `P1`
+
+**What happens:** After the GM approves a session audio recording, the backend
+calls `publish_bot_event_async()` with `session_summary_approved`. The bot
+handler exists and is correct. However the event is silently skipped if either
+`campaign.guild_id` or `campaign.notification_channel_id` is `None` — there
+is no fallback and no error surfaced to the GM.
+
+**Relevant code:**
+- `webapp/backend/app/routers/sessions.py` — `approve_audio` endpoint
+- `bot/questboard_bot/cogs/notifications.py` — `session_summary_approved` handler
+
+**Fix needed:** Verify `guild_id` and `notification_channel_id` are set on the
+affected campaign. If the guard condition is the right behaviour, surface a
+warning to the GM in the approval response when the event cannot be dispatched
+rather than silently dropping it.
+
+---
+
+### Bug: Vote-mode session proposal not posted to Discord
+
+**Priority:** `P1`
+
+**What happens:** When a GM creates a vote-mode session, `send_session_proposed`
+is queued. The task silently returns if `campaign.guild_id` is not set. If
+`guild_id` is present, the event is published via Redis pub/sub
+(`qb:bot:notifications`); there is no HTTP fallback for this event type. A
+Redis pub/sub failure or the bot not being subscribed would also cause a silent
+drop.
+
+**Relevant code:**
+- `webapp/backend/app/tasks/reminder_tasks.py` — `send_session_proposed`
+- `bot/questboard_bot/cogs/notifications.py` — `session_proposed` handler
+
+**Fix needed:** Check that `guild_id` is set on the campaign, that the bot is
+subscribed to the Redis pub/sub channel on startup, and that Redis connectivity
+is healthy. If the event cannot be dispatched, surface an error rather than
+silently dropping it.
+
+---
+
 ### Investigate: character_lore_entry_id lost on unlinked member assignment
 
 **Priority:** `P2`
