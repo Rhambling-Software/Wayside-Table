@@ -31,6 +31,11 @@ import {
   deleteLoreImage,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
+import {
+  buildLinkSuggestions,
+  applySuggestionToBody,
+  applySuggestionsToBody,
+} from "../utils/wikiLinkSuggestions.js";
 
 // ── Constants (mirrored from CampaignWiki) ─────────────────────────────────────
 
@@ -858,6 +863,8 @@ export default function WikiArticle({ mode = "read" }) {
   });
   const [articleSaving, setArticleSaving] = useState(false);
   const [articleEditError, setArticleEditError] = useState(null);
+  const [editSuggestions, setEditSuggestions] = useState([]);
+  const [dismissedEditSuggestions, setDismissedEditSuggestions] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -1051,6 +1058,30 @@ export default function WikiArticle({ mode = "read" }) {
       setArticleSaving(false);
     }
   }, [article, articleEditForm, campaignId, entryId, navigate]);
+
+  const refreshEditSuggestions = useCallback(() => {
+    const all = buildLinkSuggestions({
+      body: articleEditForm.body,
+      entries: allEntries,
+      currentEntryId: entryId,
+    });
+    setEditSuggestions(all.filter((s) => !dismissedEditSuggestions.has(s.id)));
+  }, [articleEditForm.body, allEntries, entryId, dismissedEditSuggestions]);
+
+  const applyEditSuggestion = useCallback((suggestion) => {
+    setArticleEditForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, suggestion) }));
+    setEditSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+  }, []);
+
+  const dismissEditSuggestion = useCallback((suggestion) => {
+    setDismissedEditSuggestions((prev) => new Set([...prev, suggestion.id]));
+    setEditSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+  }, []);
+
+  const applyAllEditSuggestions = useCallback(() => {
+    setArticleEditForm((prev) => ({ ...prev, body: applySuggestionsToBody(prev.body, editSuggestions) }));
+    setEditSuggestions([]);
+  }, [editSuggestions]);
 
   const startAddRelationship = useCallback(() => {
     setEditingRelationshipId("new");
@@ -1282,6 +1313,72 @@ export default function WikiArticle({ mode = "read" }) {
                       className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y"
                     />
                   </div>
+
+                  {editSuggestions.length > 0 && (
+                    <div className="rounded-lg border border-indigo-800 bg-indigo-950/30 p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs font-semibold text-indigo-300 uppercase tracking-wide">
+                          Link suggestions ({editSuggestions.length})
+                        </p>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={applyAllEditSuggestions}
+                            className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 transition"
+                          >
+                            Apply all
+                          </button>
+                          <button
+                            type="button"
+                            onClick={refreshEditSuggestions}
+                            className="rounded-lg border border-indigo-700 px-2.5 py-1 text-xs text-indigo-300 hover:bg-indigo-900/40 transition"
+                          >
+                            Refresh
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        {editSuggestions.map((s) => (
+                          <div key={s.id} className="flex items-start gap-2 text-xs">
+                            <span className="flex-1 text-gray-300">
+                              <span className="font-medium text-white">{s.matched_text}</span>
+                              {s.context_snippet && (
+                                <span className="ml-1 text-gray-500">— {s.context_snippet}</span>
+                              )}
+                            </span>
+                            <div className="flex gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => applyEditSuggestion(s)}
+                                className="rounded bg-indigo-700 px-2 py-0.5 text-xs hover:bg-indigo-600 transition"
+                              >
+                                Apply
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => dismissEditSuggestion(s)}
+                                className="rounded border border-gray-700 px-2 py-0.5 text-xs text-gray-400 hover:bg-gray-800 transition"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {editSuggestions.length === 0 && articleEditForm.body && (
+                    <div className="flex justify-start">
+                      <button
+                        type="button"
+                        onClick={refreshEditSuggestions}
+                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                      >
+                        Check for link suggestions
+                      </button>
+                    </div>
+                  )}
 
                   {articleEditError && <p className="text-sm text-red-400">{articleEditError}</p>}
 

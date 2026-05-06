@@ -17,7 +17,6 @@ import {
   fetchMilestones,
   fetchLoreProposals,
   fetchLoreVersions,
-  createLoreEntry,
   updateLoreEntry,
   deleteLoreEntry,
   approveLoreEntry,
@@ -600,8 +599,6 @@ export default function CampaignWiki() {
 
   const activeType = searchParams.get("type") ?? "all";
   const setActiveType = (t) => setSearchParams(t === "all" ? {} : { type: t });
-  // ?edit=<entryId> comes from the article page's "Edit entry" button
-  const editParamId = searchParams.get("edit");
 
   const [campaign, setCampaign] = useState(null);
   const [entries, setEntries] = useState([]);
@@ -621,12 +618,6 @@ export default function CampaignWiki() {
   const [submittingRel, setSubmittingRel] = useState(null);
 
   const [searchTerm, setSearchTerm] = useState("");
-
-  // create
-  const [showCreate, setShowCreate] = useState(false);
-  const [createForm, setCreateForm] = useState(BLANK_FORM);
-  const [createError, setCreateError] = useState(null);
-  const [creating, setCreating] = useState(false);
 
   // edit
   const [editingId, setEditingId] = useState(null);
@@ -676,21 +667,6 @@ export default function CampaignWiki() {
     fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
     fetchRelationshipProposals(campaignId).then(setRelProposals).catch(() => {});
   }, [campaignId, isGm]);
-
-  // Open edit form when redirected from article view with ?edit=<id>
-  useEffect(() => {
-    if (!editParamId || entries.length === 0) return;
-    const target = entries.find((e) => e.id === editParamId);
-    if (target && editingId !== target.id) {
-      startEdit(target);
-      // Remove the param so refreshing doesn't re-open the form
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("edit");
-        return next;
-      }, { replace: true });
-    }
-  }, [editParamId, entries]);
 
   // Build entry lookup for relationship display
   const entryById = Object.fromEntries(entries.map((e) => [e.id, e]));
@@ -806,34 +782,6 @@ export default function CampaignWiki() {
   }
 
   // ── Entry handlers ────────────────────────────────────────────────────────────
-
-  async function handleCreate(e) {
-    e.preventDefault();
-    setCreateError(null);
-    setCreating(true);
-    try {
-      const showPronouns = createForm.entry_type === "npc" || createForm.entry_type === "player_character";
-      const payload = {
-        entry_type: createForm.entry_type,
-        title: createForm.title.trim(),
-        pronouns: showPronouns ? (createForm.pronouns.trim() || null) : null,
-        body: createForm.body.trim(),
-        gm_notes: createForm.gm_notes.trim() || null,
-        player_private_notes: createForm.player_private_notes.trim() || null,
-        sidebar_fields: createForm.entry_type === "player_character" ? buildSidebarFieldPayload(createForm.sidebar_fields) : [],
-        timeline_events: createForm.entry_type === "player_character" ? buildTimelineEventPayload(createForm.timeline_events) : [],
-        linked_session_id: createForm.linked_session_id || null,
-      };
-      const created = await createLoreEntry(campaignId, payload);
-      setEntries((prev) => sortEntries([...prev, created]));
-      setShowCreate(false);
-      setCreateForm(BLANK_FORM);
-    } catch (err) {
-      setCreateError(err.message);
-    } finally {
-      setCreating(false);
-    }
-  }
 
   function startEdit(entry) {
     setEditingId(entry.id);
@@ -1049,12 +997,12 @@ export default function CampaignWiki() {
         </div>
         <div className="flex items-center gap-3">
           {isGm && (
-            <button
-              onClick={() => { setShowCreate(true); setEditingId(null); }}
+            <Link
+              to={`/campaigns/${campaignId}/wiki/new`}
               className="rounded-lg bg-indigo-600 hover:bg-indigo-500 px-3 py-1.5 text-sm font-medium transition"
             >
               + New entry
-            </button>
+            </Link>
           )}
           <NavBar />
         </div>
@@ -1129,27 +1077,6 @@ export default function CampaignWiki() {
               </button>
             ))}
           </div>
-
-          {/* Create form */}
-          {isGm && showCreate && (
-            <div className="rounded-xl border border-indigo-800 bg-gray-50 dark:bg-gray-900 p-5">
-              <h2 className="font-semibold mb-4">New lore entry</h2>
-              <EntryForm
-                form={createForm}
-                setForm={setCreateForm}
-                onSubmit={handleCreate}
-                onCancel={() => { setShowCreate(false); setCreateForm(BLANK_FORM); }}
-                error={createError}
-                submitting={creating}
-                submitLabel="Create"
-                showGmNotes={isGm}
-                showPrivateNotes={isGm}
-                entries={entries}
-                sessions={sessions}
-                milestones={milestones}
-              />
-            </div>
-          )}
 
           {/* Bot entry proposals (GM only) */}
           {isGm && proposals.length > 0 && (
