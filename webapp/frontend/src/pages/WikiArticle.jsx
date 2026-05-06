@@ -906,6 +906,8 @@ export default function WikiArticle({ mode = "read" }) {
           title: art.entry.title ?? "",
           pronouns: art.entry.pronouns ?? "",
           body: art.entry.body ?? "",
+          gm_notes: art.entry.gm_notes ?? "",
+          player_private_notes: art.entry.player_private_notes ?? "",
         });
         setAllEntries(entries);
         setMembers(m);
@@ -1036,18 +1038,18 @@ export default function WikiArticle({ mode = "read" }) {
     setArticleSaving(true);
     setArticleEditError(null);
     try {
+      const showPronouns = articleEditForm.entry_type === "npc" || articleEditForm.entry_type === "player_character";
       const payload = {
         entry_type: articleEditForm.entry_type,
         title: articleEditForm.title.trim(),
-        pronouns: articleEditForm.entry_type === "npc"
-          ? (articleEditForm.pronouns.trim() || null)
-          : null,
+        pronouns: showPronouns ? (articleEditForm.pronouns.trim() || null) : null,
         body: articleEditForm.body,
+        gm_notes: isGm ? (articleEditForm.gm_notes.trim() || null) : (article?.entry?.gm_notes ?? null),
         sidebar_fields: article?.entry?.sidebar_fields ?? [],
         timeline_events: article?.entry?.timeline_events ?? [],
       };
       if (article?.entry?.can_view_private_notes) {
-        payload.player_private_notes = article.entry.player_private_notes ?? null;
+        payload.player_private_notes = articleEditForm.player_private_notes.trim() || null;
       }
       const updated = await updateLoreEntry(campaignId, entryId, payload);
       setArticle((prev) => prev ? { ...prev, entry: updated } : prev);
@@ -1292,7 +1294,7 @@ export default function WikiArticle({ mode = "read" }) {
                       className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
                     />
 
-                    {articleEditForm.entry_type === "npc" && (
+                    {(articleEditForm.entry_type === "npc" || articleEditForm.entry_type === "player_character") && (
                       <>
                         <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Pronouns</label>
                         <input
@@ -1313,6 +1315,36 @@ export default function WikiArticle({ mode = "read" }) {
                       className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y"
                     />
                   </div>
+
+                  {isGm && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        GM notes <span className="text-xs text-gray-500 font-normal">(private — players never see this)</span>
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={articleEditForm.gm_notes}
+                        onChange={(e) => setArticleEditForm((prev) => ({ ...prev, gm_notes: e.target.value }))}
+                        placeholder="Secret motivations, hidden stats, plot hooks…"
+                        className="w-full rounded-lg border border-red-900/60 bg-red-950/20 px-3 py-2 text-sm resize-y text-gray-100 placeholder-gray-600"
+                      />
+                    </div>
+                  )}
+
+                  {article?.entry?.can_view_private_notes && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        Private character notes <span className="text-xs text-gray-500 font-normal">(visible to you and the GM)</span>
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={articleEditForm.player_private_notes}
+                        onChange={(e) => setArticleEditForm((prev) => ({ ...prev, player_private_notes: e.target.value }))}
+                        placeholder="Secrets, plans, and private character context…"
+                        className="w-full rounded-lg border border-amber-900/60 bg-amber-950/20 px-3 py-2 text-sm resize-y text-gray-100 placeholder-gray-600"
+                      />
+                    </div>
+                  )}
 
                   {editSuggestions.length > 0 && (
                     <div className="rounded-lg border border-indigo-800 bg-indigo-950/30 p-4 space-y-3">
