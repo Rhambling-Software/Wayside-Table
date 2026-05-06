@@ -113,11 +113,11 @@ _LORE_MATCH_SYSTEM_PROMPT = (
 _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     "npc": (
         "Include: pronouns (use a diverse mix — he/him, she/her, they/them, etc.), "
-        "occupation, and 2-3 sentences of basic physical characteristics and personality."
+        "occupation, and one sentence of physical characteristics and personality."
     ),
     "player_character": (
-        "Include: pronouns (use a diverse mix), class or role, and 2-3 sentences of "
-        "physical characteristics and a hint of backstory."
+        "Include: pronouns (use a diverse mix), class or role, and one sentence of "
+        "physical characteristics and backstory hint."
     ),
     "settlement": (
         "Include: settlement size (village/town/city), a one-sentence description of its "
@@ -142,12 +142,12 @@ _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     ),
     "business": (
         "Include: type of business, owner's name and pronouns (use a diverse mix), whether "
-        "it is independent or part of a chain, and 2-3 sentences of descriptive flavor "
-        "(atmosphere, specialty, reputation)."
+        "it is independent or part of a chain, and one sentence of descriptive flavor "
+        "(atmosphere, specialty, or reputation)."
     ),
     "historical_event": (
-        "Include: approximate era or timeframe, what happened in 2-3 sentences, who was "
-        "involved, and what lasting impact it had on the world."
+        "Include: approximate era or timeframe, one sentence on what happened, who was "
+        "involved, and what lasting impact it had."
     ),
     "artifact": (
         "Include: type of object, apparent origin or creator, any known magical or "
@@ -159,11 +159,11 @@ _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     ),
     "concept": (
         "Include: what this concept is (magic system, language, cultural practice, law, "
-        "etc.), how it works in 2-3 sentences, and who it affects."
+        "etc.), one sentence on how it works, and who it affects."
     ),
     "document": (
         "Include: type of document (letter, book, prophecy, inscription, etc.), apparent "
-        "author and intended audience, and a 2-3 sentence summary of its contents."
+        "author and intended audience, and one sentence summarising its contents."
     ),
 }
 
@@ -172,7 +172,7 @@ _NAME_GENERATOR_SYSTEM_PROMPT = (
     "Return only JSON shaped like "
     "{\"options\":[{\"name\":\"Name One\",\"description\":\"...\"},...]}. "
     "Keep names distinct, pronounceable, and appropriate to the requested category and tone. "
-    "Descriptions should be concise (2-4 sentences). "
+    "Descriptions should be concise (1-2 sentences). "
     "Do not include numbering, commentary, or duplicate names. "
     "This is a queer-friendly setting: use diverse pronouns across characters."
 )
@@ -645,7 +645,7 @@ async def generate_name_options(
     category_key = category.strip().lower()
     description_hint = _NAME_CATEGORY_DESCRIPTION_HINTS.get(
         category_key,
-        "Include a 2-3 sentence flavour description appropriate to the category.",
+        "Include a 1-2 sentence flavour description appropriate to the category.",
     )
     context = campaign_name + (f" ({game_system})" if game_system else "")
     prompt_line = (
