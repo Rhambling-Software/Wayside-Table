@@ -325,13 +325,21 @@ async def approve_lore_proposal(db: AsyncSession, entry: LoreEntry) -> LoreEntry
     if entry.proposed_for_entry_id:
         target = await db.get(LoreEntry, entry.proposed_for_entry_id)
         if target and target.campaign_id == entry.campaign_id:
+            # Append new content rather than overwriting — the bot only knows
+            # about the current session, not the full entry history.
+            existing_body = (target.body or "").strip()
+            new_body = (entry.body or "").strip()
+            if existing_body and new_body:
+                merged_body = existing_body + "\n\n" + new_body
+            else:
+                merged_body = new_body or existing_body
             updated = await update_lore_entry(
                 db,
                 target,
                 {
                     "entry_type": entry.entry_type,
                     "title": entry.title,
-                    "body": entry.body,
+                    "body": merged_body,
                     "linked_session_id": entry.linked_session_id,
                 },
                 editor_id=None,

@@ -20,12 +20,7 @@ import {
   regenerateStoryline,
   appendStorylineChapter,
   fetchLoreProposals,
-  updateLoreEntry,
-  deleteLoreEntry,
-  approveLoreEntry,
   fetchRelationshipProposals,
-  deleteRelationship,
-  approveRelationship,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
 
@@ -51,22 +46,6 @@ const TYPE_LABELS = {
   creature:         "Creature",
   concept:          "Concept",
   document:         "Document",
-};
-
-const TYPE_COLOURS = {
-  player_character: "text-cyan-400 bg-cyan-950 border-cyan-800",
-  npc:              "text-sky-400 bg-sky-950 border-sky-800",
-  settlement:       "text-emerald-400 bg-emerald-950 border-emerald-800",
-  country:          "text-teal-400 bg-teal-950 border-teal-800",
-  geography:        "text-green-400 bg-green-950 border-green-800",
-  organization:     "text-violet-400 bg-violet-950 border-violet-800",
-  deity:            "text-yellow-400 bg-yellow-950 border-yellow-800",
-  business:         "text-orange-400 bg-orange-950 border-orange-800",
-  historical_event: "text-rose-400 bg-rose-950 border-rose-800",
-  artifact:         "text-amber-400 bg-amber-950 border-amber-800",
-  creature:         "text-red-400 bg-red-950 border-red-800",
-  concept:          "text-gray-400 bg-gray-900 border-gray-700",
-  document:         "text-slate-400 bg-slate-900 border-slate-700",
 };
 
 // ── Sidebar section (same as WikiArticle) ─────────────────────────────────────
@@ -128,86 +107,6 @@ function StylePicker({ value, onChange }) {
   );
 }
 
-// ── Proposal sub-components ───────────────────────────────────────────────────
-
-function TypeBadge({ type }) {
-  return (
-    <span className={`inline-block rounded border px-2 py-0.5 text-xs font-medium ${TYPE_COLOURS[type] ?? TYPE_COLOURS.concept}`}>
-      {TYPE_LABELS[type] ?? type}
-    </span>
-  );
-}
-
-function ProposalEditForm({ form, onChange, onSubmit, onCancel, error, saving }) {
-  const showPronouns = form.entry_type === "npc" || form.entry_type === "player_character";
-  return (
-    <form onSubmit={onSubmit} className="space-y-3">
-      <div className="grid gap-3 md:grid-cols-[10rem_1fr]">
-        <label className="text-xs font-medium text-gray-400 pt-2">Entry type</label>
-        <select
-          value={form.entry_type}
-          onChange={(e) => onChange({ ...form, entry_type: e.target.value })}
-          className="rounded border border-gray-700 bg-gray-800 px-2.5 py-1.5 text-sm"
-        >
-          {LORE_TYPES.map((t) => (
-            <option key={t} value={t}>{TYPE_LABELS[t] ?? t}</option>
-          ))}
-        </select>
-
-        <label className="text-xs font-medium text-gray-400 pt-2">Name</label>
-        <input
-          required
-          value={form.title}
-          onChange={(e) => onChange({ ...form, title: e.target.value })}
-          className="rounded border border-gray-700 bg-gray-800 px-2.5 py-1.5 text-sm"
-        />
-
-        {showPronouns && (
-          <>
-            <label className="text-xs font-medium text-gray-400 pt-2">Pronouns</label>
-            <input
-              value={form.pronouns}
-              onChange={(e) => onChange({ ...form, pronouns: e.target.value })}
-              placeholder="e.g. they/them"
-              className="rounded border border-gray-700 bg-gray-800 px-2.5 py-1.5 text-sm"
-            />
-          </>
-        )}
-      </div>
-
-      <div>
-        <label className="block text-xs font-medium text-gray-400 mb-1">Body</label>
-        <textarea
-          required
-          rows={6}
-          value={form.body}
-          onChange={(e) => onChange({ ...form, body: e.target.value })}
-          className="w-full rounded border border-gray-700 bg-gray-800 px-2.5 py-1.5 text-sm resize-y"
-        />
-      </div>
-
-      {error && <p className="text-xs text-red-400">{error}</p>}
-
-      <div className="flex gap-2 justify-end">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded border border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-800 transition"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          disabled={saving}
-          className="rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-xs font-medium transition"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </form>
-  );
-}
-
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function CampaignStoryline() {
@@ -235,10 +134,6 @@ export default function CampaignStoryline() {
   // Proposals (GM only)
   const [proposals, setProposals] = useState([]);
   const [relProposals, setRelProposals] = useState([]);
-  const [editingProposalId, setEditingProposalId] = useState(null);
-  const [proposalEditForm, setProposalEditForm] = useState({ entry_type: "npc", title: "", pronouns: "", body: "" });
-  const [proposalEditError, setProposalEditError] = useState(null);
-  const [savingProposal, setSavingProposal] = useState(false);
 
   // Sidebar
   const [openSections, setOpenSections] = useState(() => {
@@ -292,77 +187,6 @@ export default function CampaignStoryline() {
     fetchRelationshipProposals(campaignId).then(setRelProposals).catch(() => {});
   }, [campaignId, isGm]);
 
-  const entryById = Object.fromEntries(allEntries.map((e) => [e.id, e]));
-
-  // Proposal handlers
-  function startEditProposal(p) {
-    setEditingProposalId(p.id);
-    setProposalEditForm({ entry_type: p.entry_type, title: p.title, pronouns: p.pronouns ?? "", body: p.body ?? "" });
-    setProposalEditError(null);
-  }
-
-  async function handleSaveProposalEdit(e) {
-    e.preventDefault();
-    setProposalEditError(null);
-    setSavingProposal(true);
-    try {
-      const showPronouns = proposalEditForm.entry_type === "npc" || proposalEditForm.entry_type === "player_character";
-      const updated = await updateLoreEntry(campaignId, editingProposalId, {
-        entry_type: proposalEditForm.entry_type,
-        title: proposalEditForm.title.trim(),
-        pronouns: showPronouns ? (proposalEditForm.pronouns.trim() || null) : null,
-        body: proposalEditForm.body.trim(),
-      });
-      setProposals((prev) => prev.map((p) => (p.id === editingProposalId ? updated : p)));
-      setEditingProposalId(null);
-    } catch (err) {
-      setProposalEditError(err.message);
-    } finally {
-      setSavingProposal(false);
-    }
-  }
-
-  async function handleApproveProposal(proposal) {
-    try {
-      const approved = await approveLoreEntry(campaignId, proposal.id);
-      setProposals((prev) => prev.filter((p) => p.id !== proposal.id));
-      setAllEntries((prev) => {
-        const without = prev.filter((e) => e.id !== approved.id);
-        return [...without, approved].sort((a, b) => a.title.localeCompare(b.title));
-      });
-    } catch (err) {
-      alert(err.message);
-    }
-  }
-
-  async function handleDiscardProposal(id) {
-    if (!confirm("Discard this proposal? This cannot be undone.")) return;
-    try {
-      await deleteLoreEntry(campaignId, id);
-      setProposals((prev) => prev.filter((p) => p.id !== id));
-    } catch (err) {
-      alert(err.message);
-    }
-  }
-
-  async function handleApproveRelProposal(rel) {
-    try {
-      await approveRelationship(campaignId, rel.id);
-      setRelProposals((prev) => prev.filter((r) => r.id !== rel.id));
-    } catch (err) {
-      alert(err.message);
-    }
-  }
-
-  async function handleDiscardRelProposal(id) {
-    if (!confirm("Discard this relationship proposal?")) return;
-    try {
-      await deleteRelationship(campaignId, id);
-      setRelProposals((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      alert(err.message);
-    }
-  }
 
   // Can only generate if there's at least one completed session with a summary.
   const hasGeneratableSessions = sessions.some(
@@ -463,6 +287,21 @@ export default function CampaignStoryline() {
           <div className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 mb-1 cursor-default">
             <span>Campaign Story</span>
           </div>
+
+          {/* Proposals link (GM only) */}
+          {isGm && (
+            <Link
+              to={`/campaigns/${campaignId}/wiki/proposals`}
+              className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
+            >
+              <span>AI Proposals</span>
+              {(proposals.length + relProposals.length) > 0 && (
+                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
+                  {proposals.length + relProposals.length}
+                </span>
+              )}
+            </Link>
+          )}
 
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
           {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
@@ -606,94 +445,6 @@ export default function CampaignStoryline() {
             </p>
           )}
 
-          {/* Bot entry proposals (GM only) */}
-          {isGm && proposals.length > 0 && (
-            <div className="mt-10 rounded-xl border border-amber-700 bg-amber-950/30 p-5 space-y-4">
-              <div>
-                <h2 className="font-semibold text-amber-300">
-                  Entry Proposals
-                  <span className="ml-2 rounded-full bg-amber-600 px-2 py-0.5 text-xs text-white">
-                    {proposals.length}
-                  </span>
-                </h2>
-                <p className="text-xs text-amber-500 mt-1">
-                  AI-suggested entries from session summaries. Approve to add to the wiki, or discard to remove.
-                </p>
-              </div>
-              <div className="space-y-3">
-                {proposals.map((p) => (
-                  <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900 p-4">
-                    {editingProposalId === p.id ? (
-                      <ProposalEditForm
-                        form={proposalEditForm}
-                        onChange={setProposalEditForm}
-                        onSubmit={handleSaveProposalEdit}
-                        onCancel={() => setEditingProposalId(null)}
-                        error={proposalEditError}
-                        saving={savingProposal}
-                      />
-                    ) : (
-                      <>
-                        <div className="flex items-center gap-2 mb-2 flex-wrap">
-                          <TypeBadge type={p.entry_type} />
-                          {p.proposed_for_entry_id && (
-                            <span className="inline-block rounded border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
-                              Update
-                            </span>
-                          )}
-                          <span className="font-medium text-sm">{p.title}</span>
-                          {p.pronouns && <span className="text-xs text-gray-500">({p.pronouns})</span>}
-                        </div>
-                        <p className="text-sm text-gray-300 whitespace-pre-wrap mb-3">{p.body}</p>
-                        <div className="flex gap-3 flex-wrap">
-                          <button onClick={() => handleApproveProposal(p)} className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs font-medium transition">Approve</button>
-                          <button onClick={() => startEditProposal(p)} className="rounded-lg border border-indigo-800 text-indigo-400 hover:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium transition">Edit</button>
-                          <button onClick={() => handleDiscardProposal(p.id)} className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-3 py-1.5 text-xs font-medium transition">Discard</button>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Relationship proposals (GM only) */}
-          {isGm && relProposals.length > 0 && (
-            <div className="mt-6 rounded-xl border border-violet-700 bg-violet-950/20 p-5 space-y-4">
-              <div>
-                <h2 className="font-semibold text-violet-300">
-                  Relationship Proposals
-                  <span className="ml-2 rounded-full bg-violet-600 px-2 py-0.5 text-xs text-white">
-                    {relProposals.length}
-                  </span>
-                </h2>
-                <p className="text-xs text-violet-400 mt-1">
-                  AI-suggested connections between wiki entries. Approve to add, or discard.
-                </p>
-              </div>
-              <div className="space-y-2">
-                {relProposals.map((r) => {
-                  const fromEntry = entryById[r.from_entry_id];
-                  const toEntry = entryById[r.to_entry_id];
-                  return (
-                    <div key={r.id} className="rounded-lg border border-violet-800 bg-gray-900 px-4 py-3 flex items-center gap-3 flex-wrap">
-                      <span className="font-medium text-sm text-gray-200">{fromEntry?.title ?? r.from_entry_id}</span>
-                      <span className="rounded-full border border-violet-700 bg-violet-950 px-2 py-0.5 text-xs text-violet-300">{r.relation_label}</span>
-                      <span className="font-medium text-sm text-gray-200">{toEntry?.title ?? r.to_entry_id}</span>
-                      {r.inverse_label && (
-                        <span className="text-xs text-gray-500">(reverse: {r.inverse_label})</span>
-                      )}
-                      <div className="ml-auto flex gap-2 shrink-0">
-                        <button onClick={() => handleApproveRelProposal(r)} className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-xs font-medium transition">Approve</button>
-                        <button onClick={() => handleDiscardRelProposal(r.id)} className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-2.5 py-1 text-xs font-medium transition">Discard</button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
         </main>
       </div>
     </div>

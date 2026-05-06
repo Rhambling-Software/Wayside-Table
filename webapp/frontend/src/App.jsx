@@ -15,6 +15,7 @@ import CampaignAnalytics from "./pages/CampaignAnalytics.jsx";
 import WikiArticle from "./pages/WikiArticle.jsx";
 import WikiNewEntry from "./pages/WikiNewEntry.jsx";
 import CampaignStoryline from "./pages/CampaignStoryline.jsx";
+import WikiProposals from "./pages/WikiProposals.jsx";
 import PublicAnalytics from "./pages/PublicAnalytics.jsx";
 import CampaignPlanning from "./pages/CampaignPlanning.jsx";
 
@@ -115,6 +116,14 @@ export default function App() {
           <Route
             path="/campaigns/:id/wiki/entries"
             element={<LegacyWikiRedirect />}
+          />
+          <Route
+            path="/campaigns/:id/wiki/proposals"
+            element={
+              <AuthGuard>
+                <WikiProposals />
+              </AuthGuard>
+            }
           />
           <Route
             path="/campaigns/:id/wiki/new"
