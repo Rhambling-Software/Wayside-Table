@@ -1536,7 +1536,7 @@ export default function WikiArticle({ mode = "read" }) {
 
         {/* Article area */}
         <main className="flex-1 min-w-0 px-6 py-8">
-          <div className="flex gap-8 max-w-5xl">
+          <div className="flex gap-8 w-full">
 
             {/* Article body */}
             <article className="flex-1 min-w-0 space-y-5">
@@ -1562,7 +1562,7 @@ export default function WikiArticle({ mode = "read" }) {
                       ))}
                     </select>
 
-                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Title</label>
+                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Name</label>
                     <input
                       required
                       value={articleEditForm.title}
@@ -1581,8 +1581,10 @@ export default function WikiArticle({ mode = "read" }) {
                         />
                       </>
                     )}
+                  </div>
 
-                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Body</label>
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Body</label>
                     <div className="flex flex-col">
                       <FormatToolbar
                         textareaRef={bodyTextareaRef}
@@ -1592,7 +1594,7 @@ export default function WikiArticle({ mode = "read" }) {
                       <textarea
                         ref={bodyTextareaRef}
                         required
-                        rows={18}
+                        rows={24}
                         value={articleEditForm.body}
                         onChange={(e) => setArticleEditForm((prev) => ({ ...prev, body: e.target.value }))}
                         className="rounded-b-lg rounded-t-none border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y font-mono"

@@ -259,7 +259,7 @@ export default function WikiNewEntry() {
               ))}
             </select>
 
-            <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Title</label>
+            <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Name</label>
             <input
               required
               value={form.title}
