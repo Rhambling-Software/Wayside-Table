@@ -149,6 +149,11 @@ It is intentionally selective.
   numbered lists, external links, inline images, tables); `[[Entry Title]]` wiki-link
   syntax continues to work inside Markdown body text; private character notes scoped
   exclusively to `player_character` entries
+- Lore proposal review queue restored: bot-generated entry and relationship
+  proposals moved from dead `CampaignWiki.jsx` into `CampaignStoryline.jsx`
+  (the active wiki landing at `/campaigns/:id/wiki`); GMs can approve, edit,
+  and discard entry proposals and approve/discard relationship proposals
+  directly from the wiki landing page; `CampaignWiki.jsx` deleted
 
 ### Admin and Operations
 

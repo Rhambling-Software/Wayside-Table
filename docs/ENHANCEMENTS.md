@@ -20,31 +20,6 @@ Priority scale:
 
 ## Near-Term
 
-### Bug: Lore proposal review queue missing after wiki editor refactor
-
-**Priority:** `P1`
-
-**What broke:** `CampaignLore.jsx` was deleted as part of the wiki editor refactor
-and its `/campaigns/:id/lore` route now redirects to `/campaigns/:id/wiki`
-(which renders `CampaignStoryline`, the narrative page). The bot proposal
-review UI — approve, edit, discard — moved with it into the deleted file.
-`CampaignWiki.jsx` still contains the full proposals UI (lines ~607–1137) but
-the file is never routed or imported; it is dead code.
-
-**Effect:** Bot-generated lore proposals accumulate in the database with no
-way for GMs to access or approve them. The "Review proposals →" link in
-`SessionDetail` leads to the campaign storyline, not the review queue.
-
-**Fix needed:**
-- Move the proposals section (bot entry proposals + relationship proposals)
-  from `CampaignWiki.jsx` into `CampaignStoryline.jsx`, or add a dedicated
-  route/tab that surfaces them
-- Update the "Review proposals →" link in `SessionDetail.jsx` to point to
-  wherever the queue lands
-- Consider whether `CampaignWiki.jsx` should be routed again or deleted
-
----
-
 ### Bug: Session summary not re-posted to Discord after GM approval
 
 **Priority:** `P1`
