@@ -320,19 +320,38 @@ async def create_bot_lore_proposals(
     return entries
 
 
-async def approve_lore_proposal(db: AsyncSession, entry: LoreEntry) -> LoreEntry:
-    """Approve a bot proposal, either creating a new entry or updating an existing one."""
+async def approve_lore_proposal(
+    db: AsyncSession,
+    entry: LoreEntry,
+    llm_cfg=None,
+) -> LoreEntry:
+    """Approve a bot proposal, either creating a new entry or updating an existing one.
+
+    When updating an existing entry and llm_cfg is provided, the LLM merges the
+    new content into the existing body — incorporating genuinely new information
+    and discarding duplicates — rather than blindly appending.
+    """
     if entry.proposed_for_entry_id:
         target = await db.get(LoreEntry, entry.proposed_for_entry_id)
         if target and target.campaign_id == entry.campaign_id:
-            # Append new content rather than overwriting — the bot only knows
-            # about the current session, not the full entry history.
             existing_body = (target.body or "").strip()
             new_body = (entry.body or "").strip()
-            if existing_body and new_body:
+
+            if existing_body and new_body and llm_cfg is not None:
+                from app.services.audio_service import merge_lore_entry_body
+                merged_body = await merge_lore_entry_body(
+                    existing_body,
+                    new_body,
+                    target.title,
+                    llm_cfg.endpoint_url,
+                    llm_cfg.api_key or "",
+                    llm_cfg.model or "",
+                )
+            elif existing_body and new_body:
                 merged_body = existing_body + "\n\n" + new_body
             else:
                 merged_body = new_body or existing_body
+
             updated = await update_lore_entry(
                 db,
                 target,
@@ -346,7 +365,6 @@ async def approve_lore_proposal(db: AsyncSession, entry: LoreEntry) -> LoreEntry
             )
             await db.delete(entry)
             await db.commit()
-            # Reload with all collections eagerly so callers can access them without lazy load.
             return await get_lore_entry(db, updated.id, updated.campaign_id) or updated
     entry.proposed_by_bot = False
     entry.bot_proposed_at = None

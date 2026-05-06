@@ -1911,6 +1911,7 @@ async def approve_lore_entry(
 ) -> LoreEntryResponse:
     """Approve a bot-proposed lore entry, making it visible to all members (GM only)."""
     from app.models.lore_entry import LoreEntry
+    from app.services import settings_service
     from sqlalchemy import select as sel
     from sqlalchemy.orm import selectinload
     entry = await db.scalar(
@@ -1924,7 +1925,8 @@ async def approve_lore_entry(
     )
     if entry is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found")
-    approved = await lore_service.approve_lore_proposal(db, entry)
+    llm_cfg = await settings_service.get_llm_config(db)
+    approved = await lore_service.approve_lore_proposal(db, entry, llm_cfg=llm_cfg)
     if not hasattr(approved, "session_appearances") or approved.session_appearances is None:
         approved = await lore_service.get_lore_entry(db, approved.id, campaign_id) or approved
     return _lore_response(approved, is_gm=True)

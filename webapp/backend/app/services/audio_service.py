@@ -109,6 +109,20 @@ _LORE_MATCH_SYSTEM_PROMPT = (
     "Do not invent facts. Prefer high-signal proposals over speculative ones."
 )
 
+_LORE_MERGE_SYSTEM_PROMPT = (
+    "You are a campaign continuity editor for a tabletop RPG wiki. "
+    "You are given an existing wiki entry and a new addition extracted from a recent session. "
+    "Your job is to produce a single, coherent, updated wiki entry body that incorporates any "
+    "genuinely new information from the addition. "
+    "Rules: "
+    "(1) If the addition contains information already present in the existing entry, do not repeat it. "
+    "(2) If the addition is entirely duplicate, return the existing entry unchanged. "
+    "(3) Do not invent facts not present in either input. "
+    "(4) Preserve all existing content — never remove or contradict it. "
+    "(5) Write in the same style and voice as the existing entry. "
+    "(6) Return only the updated body text with no preamble, explanation, or metadata."
+)
+
 # Per-category description instructions for the name generator.
 _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     "npc": (
@@ -624,6 +638,44 @@ async def match_extracts_to_lore(
             "proposed_for_entry_id": item.get("proposed_for_entry_id"),
         })
     return result
+
+
+async def merge_lore_entry_body(
+    existing_body: str,
+    new_content: str,
+    entry_title: str,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> str:
+    """Merge new session-extracted content into an existing wiki entry body.
+
+    Calls the LLM to incorporate genuinely new information, skip duplicates,
+    and produce a coherent result in the same voice as the existing entry.
+    Falls back to a simple append if the LLM call fails.
+    """
+    prompt = (
+        f"Entry title: {entry_title}\n\n"
+        f"Existing entry:\n{existing_body}\n\n"
+        f"New addition from latest session:\n{new_content}"
+    )
+    try:
+        merged = await generate_structured_text(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=_LORE_MERGE_SYSTEM_PROMPT,
+            json_mode=False,
+            max_tokens=2048,
+        )
+        merged = merged.strip()
+        if merged:
+            return merged
+    except Exception:
+        log.warning("merge_lore_entry_body LLM call failed for %r; falling back to append", entry_title)
+    # Fallback: plain append.
+    return existing_body + "\n\n" + new_content
 
 
 async def generate_name_options(
