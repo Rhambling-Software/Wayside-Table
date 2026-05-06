@@ -25,3 +25,5 @@ from app.models.campaign_storyline import CampaignStoryline as CampaignStoryline
 from app.models.unlinked_member import UnlinkedMember as UnlinkedMember  # noqa: F401
 from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner as UnlinkedLoreEntryOwner  # noqa: F401
 from app.models.npc import NPC as NPC, NPCAppearance as NPCAppearance  # noqa: F401
+from app.models.campaign_arc import CampaignArc as CampaignArc  # noqa: F401
+from app.models.plot_thread import PlotThread as PlotThread  # noqa: F401

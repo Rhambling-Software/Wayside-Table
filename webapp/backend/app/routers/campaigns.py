@@ -11,7 +11,7 @@ import zipfile
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import JSONResponse, StreamingResponse
-from sqlalchemy import select as sel
+from sqlalchemy import func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -2662,3 +2662,263 @@ async def get_cached_name_options(
         await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
 
     return {"options": options, "cached": False}
+
+
+# ── Arc board ──────────────────────────────────────────────────────────────────
+
+class ArcCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    status: str = Field(default="planned")
+    notes: str | None = Field(default=None)
+
+class ArcUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    status: str | None = Field(default=None)
+    notes: str | None = Field(default=None)
+    sort_order: int | None = Field(default=None)
+
+class ArcResponse(BaseModel):
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    title: str
+    status: str
+    sort_order: int
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+    model_config = {"from_attributes": True}
+
+
+@router.get("/{campaign_id}/planning/arcs", response_model=list[ArcResponse])
+async def list_arcs(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[ArcResponse]:
+    from app.models.campaign_arc import CampaignArc
+    rows = await db.scalars(
+        sel(CampaignArc)
+        .where(CampaignArc.campaign_id == campaign_id)
+        .order_by(CampaignArc.sort_order, CampaignArc.created_at)
+    )
+    return [ArcResponse.model_validate(r) for r in rows]
+
+
+@router.post("/{campaign_id}/planning/arcs", response_model=ArcResponse, status_code=status.HTTP_201_CREATED)
+async def create_arc(
+    campaign_id: uuid.UUID,
+    data: ArcCreate,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ArcResponse:
+    from app.models.campaign_arc import CampaignArc, ArcStatus
+    try:
+        arc_status = ArcStatus(data.status)
+    except ValueError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid status: {data.status}")
+    # Place new arc at end
+    max_order = await db.scalar(
+        sel(func.max(CampaignArc.sort_order)).where(CampaignArc.campaign_id == campaign_id)
+    )
+    arc = CampaignArc(
+        campaign_id=campaign_id,
+        title=data.title,
+        status=arc_status,
+        notes=data.notes,
+        sort_order=(max_order or 0) + 1,
+    )
+    db.add(arc)
+    await db.commit()
+    await db.refresh(arc)
+    return ArcResponse.model_validate(arc)
+
+
+@router.patch("/{campaign_id}/planning/arcs/{arc_id}", response_model=ArcResponse)
+async def update_arc(
+    campaign_id: uuid.UUID,
+    arc_id: uuid.UUID,
+    data: ArcUpdate,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ArcResponse:
+    from app.models.campaign_arc import CampaignArc, ArcStatus
+    arc = await db.scalar(
+        sel(CampaignArc).where(CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id)
+    )
+    if arc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found.")
+    if data.title is not None:
+        arc.title = data.title
+    if data.status is not None:
+        try:
+            arc.status = ArcStatus(data.status)
+        except ValueError:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid status: {data.status}")
+    if data.notes is not None:
+        arc.notes = data.notes
+    if data.sort_order is not None:
+        arc.sort_order = data.sort_order
+    arc.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(arc)
+    return ArcResponse.model_validate(arc)
+
+
+@router.delete("/{campaign_id}/planning/arcs/{arc_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_arc(
+    campaign_id: uuid.UUID,
+    arc_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    from app.models.campaign_arc import CampaignArc
+    arc = await db.scalar(
+        sel(CampaignArc).where(CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id)
+    )
+    if arc is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found.")
+    await db.delete(arc)
+    await db.commit()
+
+
+# ── Session beat notes ─────────────────────────────────────────────────────────
+
+class BeatNotesUpdate(BaseModel):
+    beat_notes: str | None = None
+
+
+@router.patch("/{campaign_id}/planning/sessions/{session_id}/beat-notes")
+async def update_beat_notes(
+    campaign_id: uuid.UUID,
+    session_id: uuid.UUID,
+    data: BeatNotesUpdate,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    from app.models.session import Session as SessionModel
+    session = await db.scalar(
+        sel(SessionModel).where(
+            SessionModel.id == session_id,
+            SessionModel.campaign_id == campaign_id,
+        )
+    )
+    if session is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+    session.beat_notes = data.beat_notes
+    await db.commit()
+    return {"beat_notes": session.beat_notes}
+
+
+# ── Plot threads ───────────────────────────────────────────────────────────────
+
+class ThreadCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=300)
+    notes: str | None = Field(default=None)
+    introduced_session_id: uuid.UUID | None = Field(default=None)
+    linked_lore_entry_id: uuid.UUID | None = Field(default=None)
+
+class ThreadUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=300)
+    notes: str | None = Field(default=None)
+    resolved: bool | None = Field(default=None)
+    resolved_session_id: uuid.UUID | None = Field(default=None)
+    introduced_session_id: uuid.UUID | None = Field(default=None)
+    linked_lore_entry_id: uuid.UUID | None = Field(default=None)
+
+class ThreadResponse(BaseModel):
+    id: uuid.UUID
+    campaign_id: uuid.UUID
+    title: str
+    notes: str | None
+    resolved: bool
+    introduced_session_id: uuid.UUID | None
+    resolved_session_id: uuid.UUID | None
+    linked_lore_entry_id: uuid.UUID | None
+    created_at: datetime
+    updated_at: datetime
+    model_config = {"from_attributes": True}
+
+
+@router.get("/{campaign_id}/planning/threads", response_model=list[ThreadResponse])
+async def list_threads(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[ThreadResponse]:
+    from app.models.plot_thread import PlotThread
+    rows = await db.scalars(
+        sel(PlotThread)
+        .where(PlotThread.campaign_id == campaign_id)
+        .order_by(PlotThread.resolved, PlotThread.created_at)
+    )
+    return [ThreadResponse.model_validate(r) for r in rows]
+
+
+@router.post("/{campaign_id}/planning/threads", response_model=ThreadResponse, status_code=status.HTTP_201_CREATED)
+async def create_thread(
+    campaign_id: uuid.UUID,
+    data: ThreadCreate,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ThreadResponse:
+    from app.models.plot_thread import PlotThread
+    thread = PlotThread(
+        campaign_id=campaign_id,
+        title=data.title,
+        notes=data.notes,
+        introduced_session_id=data.introduced_session_id,
+        linked_lore_entry_id=data.linked_lore_entry_id,
+    )
+    db.add(thread)
+    await db.commit()
+    await db.refresh(thread)
+    return ThreadResponse.model_validate(thread)
+
+
+@router.patch("/{campaign_id}/planning/threads/{thread_id}", response_model=ThreadResponse)
+async def update_thread(
+    campaign_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    data: ThreadUpdate,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ThreadResponse:
+    from app.models.plot_thread import PlotThread
+    thread = await db.scalar(
+        sel(PlotThread).where(PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id)
+    )
+    if thread is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found.")
+    if data.title is not None:
+        thread.title = data.title
+    if data.notes is not None:
+        thread.notes = data.notes
+    if data.resolved is not None:
+        thread.resolved = data.resolved
+    if data.resolved_session_id is not None:
+        thread.resolved_session_id = data.resolved_session_id
+    if data.introduced_session_id is not None:
+        thread.introduced_session_id = data.introduced_session_id
+    if data.linked_lore_entry_id is not None:
+        thread.linked_lore_entry_id = data.linked_lore_entry_id
+    thread.updated_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(thread)
+    return ThreadResponse.model_validate(thread)
+
+
+@router.delete("/{campaign_id}/planning/threads/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_thread(
+    campaign_id: uuid.UUID,
+    thread_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    from app.models.plot_thread import PlotThread
+    thread = await db.scalar(
+        sel(PlotThread).where(PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id)
+    )
+    if thread is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found.")
+    await db.delete(thread)
+    await db.commit()

@@ -1,9 +1,8 @@
 /**
  * CampaignPlanning — GM-only campaign planning workspace.
  *
- * Phase 1: Name generator with Redis-backed pre-generation so options are
- * ready instantly. On mount, a background prefetch is triggered for all
- * categories; each category's cache is read on demand.
+ * Phase 1: Name generator with Redis-backed pre-generation.
+ * Phase 2: Arc board, session beat planner, plot thread tracker.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -11,9 +10,13 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
-import { fetchSessions } from "../api/sessions.js";
-import { triggerNamePrefetch, getCachedNameOptions, saveCanonicalName } from "../api/planning.js";
-import { generateNameOptions } from "../api/sessions.js";
+import { fetchSessions, generateNameOptions } from "../api/sessions.js";
+import {
+  triggerNamePrefetch, getCachedNameOptions, saveCanonicalName,
+  fetchArcs, createArc, updateArc, deleteArc,
+  updateBeatNotes,
+  fetchThreads, createThread, updateThread, deleteThread,
+} from "../api/planning.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -33,34 +36,495 @@ const NAME_CATEGORY_OPTIONS = [
   { value: "document",         label: "Document" },
 ];
 
+const ARC_STATUS_OPTIONS = [
+  { value: "planned",   label: "Planned",   color: "text-blue-400" },
+  { value: "active",    label: "Active",    color: "text-green-400" },
+  { value: "concluded", label: "Concluded", color: "text-gray-400" },
+];
+
+// ── Shared helpers ────────────────────────────────────────────────────────────
+
+function SectionCard({ title, description, children }) {
+  return (
+    <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
+      <div>
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{title}</h2>
+        {description && (
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">{description}</p>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function InlineError({ msg }) {
+  if (!msg) return null;
+  return (
+    <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">{msg}</p>
+  );
+}
+
+// ── Arc Board ─────────────────────────────────────────────────────────────────
+
+function ArcBoard({ campaignId }) {
+  const [arcs, setArcs] = useState([]);
+  const [error, setError] = useState(null);
+  const [newTitle, setNewTitle] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState({});
+
+  useEffect(() => {
+    fetchArcs(campaignId).then(setArcs).catch((e) => setError(e.message));
+  }, [campaignId]);
+
+  const handleAdd = async (e) => {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+    setAdding(true);
+    setError(null);
+    try {
+      const arc = await createArc(campaignId, { title: newTitle.trim() });
+      setArcs((prev) => [...prev, arc]);
+      setNewTitle("");
+    } catch (e) { setError(e.message); }
+    finally { setAdding(false); }
+  };
+
+  const startEdit = (arc) => {
+    setEditingId(arc.id);
+    setEditDraft({ title: arc.title, status: arc.status, notes: arc.notes || "" });
+  };
+
+  const handleSaveEdit = async (arc) => {
+    setError(null);
+    try {
+      const updated = await updateArc(campaignId, arc.id, editDraft);
+      setArcs((prev) => prev.map((a) => (a.id === arc.id ? updated : a)));
+      setEditingId(null);
+    } catch (e) { setError(e.message); }
+  };
+
+  const handleDelete = async (arcId) => {
+    if (!confirm("Delete this arc?")) return;
+    setError(null);
+    try {
+      await deleteArc(campaignId, arcId);
+      setArcs((prev) => prev.filter((a) => a.id !== arcId));
+    } catch (e) { setError(e.message); }
+  };
+
+  const handleMoveUp = async (arc, idx) => {
+    if (idx === 0) return;
+    const prev = arcs[idx - 1];
+    setError(null);
+    try {
+      const [updatedArc, updatedPrev] = await Promise.all([
+        updateArc(campaignId, arc.id, { sort_order: prev.sort_order }),
+        updateArc(campaignId, prev.id, { sort_order: arc.sort_order }),
+      ]);
+      setArcs((list) => list.map((a) => {
+        if (a.id === arc.id) return updatedArc;
+        if (a.id === prev.id) return updatedPrev;
+        return a;
+      }).sort((a, b) => a.sort_order - b.sort_order));
+    } catch (e) { setError(e.message); }
+  };
+
+  return (
+    <SectionCard
+      title="Story Arcs"
+      description="Named arcs in campaign order. Drag to reorder using the ↑ buttons."
+    >
+      <InlineError msg={error} />
+
+      {arcs.length === 0 && (
+        <p className="text-xs text-gray-500 dark:text-gray-600">No arcs yet — add one below.</p>
+      )}
+
+      <div className="space-y-2">
+        {arcs.map((arc, idx) => {
+          const statusOpt = ARC_STATUS_OPTIONS.find((o) => o.value === arc.status) ?? ARC_STATUS_OPTIONS[0];
+          const isEditing = editingId === arc.id;
+          return (
+            <div key={arc.id} className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-3 space-y-2">
+              {isEditing ? (
+                <div className="space-y-2">
+                  <input
+                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    value={editDraft.title}
+                    onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                  />
+                  <select
+                    value={editDraft.status}
+                    onChange={(e) => setEditDraft((d) => ({ ...d, status: e.target.value }))}
+                    className="rounded bg-gray-100 dark:bg-gray-900 px-2 py-1 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    {ARC_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                  <textarea
+                    rows={2}
+                    placeholder="Notes (optional)"
+                    value={editDraft.notes}
+                    onChange={(e) => setEditDraft((d) => ({ ...d, notes: e.target.value }))}
+                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                  />
+                  <div className="flex gap-2">
+                    <button onClick={() => handleSaveEdit(arc)} className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 transition">Save</button>
+                    <button onClick={() => setEditingId(null)} className="rounded px-2.5 py-1 text-xs text-gray-500 hover:text-gray-300 transition">Cancel</button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-start gap-2">
+                  <div className="flex flex-col gap-1 mr-1">
+                    <button onClick={() => handleMoveUp(arc, idx)} disabled={idx === 0} className="text-gray-400 hover:text-white disabled:opacity-20 text-xs leading-none">↑</button>
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium text-gray-900 dark:text-white truncate">{arc.title}</span>
+                      <span className={`text-xs ${statusOpt.color}`}>{statusOpt.label}</span>
+                    </div>
+                    {arc.notes && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400 whitespace-pre-wrap">{arc.notes}</p>}
+                  </div>
+                  <div className="flex gap-2 shrink-0">
+                    <button onClick={() => startEdit(arc)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Edit</button>
+                    <button onClick={() => handleDelete(arc.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <form onSubmit={handleAdd} className="flex gap-2">
+        <input
+          value={newTitle}
+          onChange={(e) => setNewTitle(e.target.value)}
+          placeholder="New arc title…"
+          className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        <button type="submit" disabled={adding || !newTitle.trim()} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition">
+          {adding ? "Adding…" : "Add Arc"}
+        </button>
+      </form>
+    </SectionCard>
+  );
+}
+
+// ── Session Beat Planner ──────────────────────────────────────────────────────
+
+function BeatPlanner({ campaignId, sessions }) {
+  const [selectedId, setSelectedId] = useState("");
+  const [draft, setDraft] = useState("");
+  const [saved, setSaved] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+
+  const activeSessions = sessions.filter(
+    (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
+  );
+
+  useEffect(() => {
+    if (activeSessions.length > 0 && !selectedId) {
+      const first = activeSessions[0];
+      setSelectedId(first.id);
+      setDraft(first.beat_notes || "");
+    }
+  }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleSessionChange = (id) => {
+    setSelectedId(id);
+    const s = sessions.find((s) => s.id === id);
+    setDraft(s?.beat_notes || "");
+    setSaved(false);
+    setError(null);
+  };
+
+  const handleSave = async () => {
+    if (!selectedId) return;
+    setBusy(true);
+    setError(null);
+    setSaved(false);
+    try {
+      await updateBeatNotes(campaignId, selectedId, draft || null);
+      setSaved(true);
+    } catch (e) { setError(e.message); }
+    finally { setBusy(false); }
+  };
+
+  return (
+    <SectionCard
+      title="Session Beat Planner"
+      description="GM-only notes for an upcoming session — intended outcome, planned encounters, hooks to introduce."
+    >
+      <InlineError msg={error} />
+      {activeSessions.length === 0 ? (
+        <p className="text-xs text-gray-500 dark:text-gray-600">No upcoming sessions.</p>
+      ) : (
+        <div className="space-y-3">
+          <select
+            value={selectedId}
+            onChange={(e) => handleSessionChange(e.target.value)}
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {activeSessions.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled session")}
+                {" "}({s.status})
+              </option>
+            ))}
+          </select>
+          <textarea
+            rows={6}
+            value={draft}
+            onChange={(e) => { setDraft(e.target.value); setSaved(false); }}
+            placeholder="Intended outcome, planned encounters, hooks to introduce…"
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
+          />
+          <div className="flex items-center justify-between">
+            {saved && <span className="text-xs text-emerald-400">Saved.</span>}
+            <button
+              onClick={handleSave}
+              disabled={busy}
+              className="ml-auto rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+            >
+              {busy ? "Saving…" : "Save Notes"}
+            </button>
+          </div>
+        </div>
+      )}
+    </SectionCard>
+  );
+}
+
+// ── Plot Thread Tracker ───────────────────────────────────────────────────────
+
+function ThreadTracker({ campaignId, sessions }) {
+  const [threads, setThreads] = useState([]);
+  const [error, setError] = useState(null);
+  const [showResolved, setShowResolved] = useState(false);
+  const [newTitle, setNewTitle] = useState("");
+  const [newIntroSession, setNewIntroSession] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [expandedId, setExpandedId] = useState(null);
+  const [editDraft, setEditDraft] = useState({});
+
+  useEffect(() => {
+    fetchThreads(campaignId).then(setThreads).catch((e) => setError(e.message));
+  }, [campaignId]);
+
+  const handleAdd = async (e) => {
+    e.preventDefault();
+    if (!newTitle.trim()) return;
+    setAdding(true);
+    setError(null);
+    try {
+      const thread = await createThread(campaignId, {
+        title: newTitle.trim(),
+        introduced_session_id: newIntroSession || null,
+      });
+      setThreads((prev) => [thread, ...prev]);
+      setNewTitle("");
+      setNewIntroSession("");
+    } catch (e) { setError(e.message); }
+    finally { setAdding(false); }
+  };
+
+  const handleToggleResolved = async (thread) => {
+    setError(null);
+    try {
+      const updated = await updateThread(campaignId, thread.id, { resolved: !thread.resolved });
+      setThreads((prev) => prev.map((t) => (t.id === thread.id ? updated : t)));
+    } catch (e) { setError(e.message); }
+  };
+
+  const handleSaveEdit = async (thread) => {
+    setError(null);
+    try {
+      const updated = await updateThread(campaignId, thread.id, editDraft);
+      setThreads((prev) => prev.map((t) => (t.id === thread.id ? updated : t)));
+      setExpandedId(null);
+    } catch (e) { setError(e.message); }
+  };
+
+  const handleDelete = async (threadId) => {
+    if (!confirm("Delete this thread?")) return;
+    setError(null);
+    try {
+      await deleteThread(campaignId, threadId);
+      setThreads((prev) => prev.filter((t) => t.id !== threadId));
+    } catch (e) { setError(e.message); }
+  };
+
+  const visible = showResolved ? threads : threads.filter((t) => !t.resolved);
+  const sessionLabel = (id) => {
+    const s = sessions.find((s) => s.id === id);
+    if (!s) return id?.slice(0, 8);
+    return s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled");
+  };
+
+  return (
+    <SectionCard
+      title="Plot Threads"
+      description="Open story hooks, outstanding player goals, and unresolved narrative threads."
+    >
+      <InlineError msg={error} />
+
+      <div className="flex items-center justify-between">
+        <span className="text-xs text-gray-500 dark:text-gray-500">
+          {threads.filter((t) => !t.resolved).length} open · {threads.filter((t) => t.resolved).length} resolved
+        </span>
+        <button
+          onClick={() => setShowResolved((v) => !v)}
+          className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+        >
+          {showResolved ? "Hide resolved" : "Show resolved"}
+        </button>
+      </div>
+
+      {visible.length === 0 && (
+        <p className="text-xs text-gray-500 dark:text-gray-600">
+          {showResolved ? "No threads yet." : "No open threads."}
+        </p>
+      )}
+
+      <div className="space-y-2">
+        {visible.map((thread) => {
+          const isExpanded = expandedId === thread.id;
+          return (
+            <div
+              key={thread.id}
+              className={`rounded-lg border px-3 py-2.5 space-y-2 ${
+                thread.resolved
+                  ? "border-gray-200 dark:border-gray-800 opacity-60"
+                  : "border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={thread.resolved}
+                  onChange={() => handleToggleResolved(thread)}
+                  className="mt-0.5 accent-indigo-500 shrink-0"
+                  title={thread.resolved ? "Mark open" : "Mark resolved"}
+                />
+                <div className="flex-1 min-w-0">
+                  <p className={`text-sm font-medium ${thread.resolved ? "line-through text-gray-500" : "text-gray-900 dark:text-white"}`}>
+                    {thread.title}
+                  </p>
+                  {thread.introduced_session_id && (
+                    <p className="text-xs text-gray-500 dark:text-gray-500">
+                      Introduced: {sessionLabel(thread.introduced_session_id)}
+                    </p>
+                  )}
+                  {thread.notes && !isExpanded && (
+                    <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">{thread.notes}</p>
+                  )}
+                </div>
+                <div className="flex gap-2 shrink-0">
+                  <button
+                    onClick={() => {
+                      if (isExpanded) { setExpandedId(null); return; }
+                      setExpandedId(thread.id);
+                      setEditDraft({ title: thread.title, notes: thread.notes || "", introduced_session_id: thread.introduced_session_id });
+                    }}
+                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                  >
+                    {isExpanded ? "Cancel" : "Edit"}
+                  </button>
+                  <button onClick={() => handleDelete(thread.id)} className="text-xs text-red-500 hover:text-red-400 transition">Delete</button>
+                </div>
+              </div>
+
+              {isExpanded && (
+                <div className="space-y-2 pt-1 border-t border-gray-200 dark:border-gray-700">
+                  <input
+                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                    value={editDraft.title}
+                    onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
+                    placeholder="Thread title"
+                  />
+                  <textarea
+                    rows={3}
+                    value={editDraft.notes}
+                    onChange={(e) => setEditDraft((d) => ({ ...d, notes: e.target.value }))}
+                    placeholder="Notes…"
+                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                  />
+                  <select
+                    value={editDraft.introduced_session_id || ""}
+                    onChange={(e) => setEditDraft((d) => ({ ...d, introduced_session_id: e.target.value || null }))}
+                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    <option value="">No session linked</option>
+                    {sessions.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled")}
+                      </option>
+                    ))}
+                  </select>
+                  <button onClick={() => handleSaveEdit(thread)} className="rounded bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 transition">Save</button>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <form onSubmit={handleAdd} className="space-y-2 pt-2 border-t border-gray-200 dark:border-gray-800">
+        <div className="flex gap-2">
+          <input
+            value={newTitle}
+            onChange={(e) => setNewTitle(e.target.value)}
+            placeholder="New thread title…"
+            className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+          <button type="submit" disabled={adding || !newTitle.trim()} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition">
+            {adding ? "Adding…" : "Add"}
+          </button>
+        </div>
+        <select
+          value={newIntroSession}
+          onChange={(e) => setNewIntroSession(e.target.value)}
+          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        >
+          <option value="">Introduced in session (optional)…</option>
+          {sessions.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled")}
+            </option>
+          ))}
+        </select>
+      </form>
+    </SectionCard>
+  );
+}
+
 // ── Name Generator ────────────────────────────────────────────────────────────
 
-function NameGeneratorPanel({ campaignId }) {
+function NameGeneratorPanel({ campaignId, sessions }) {
   const [category, setCategory] = useState("npc");
   const [customPrompt, setCustomPrompt] = useState("");
   const [options, setOptions] = useState([]);
   const [activeCategory, setActiveCategory] = useState(null);
   const [editingDesc, setEditingDesc] = useState({});
-  const [busy, setBusy] = useState(null); // "load" | "reroll:{name}" | "select:{name}"
+  const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   const [isCached, setIsCached] = useState(false);
-
-  // Sessions list for the "attach to session" selector
-  const [sessions, setSessions] = useState([]);
   const [selectedSessionId, setSelectedSessionId] = useState("");
 
+  const activeSessions = sessions.filter(
+    (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
+  );
+
   useEffect(() => {
-    fetchSessions(campaignId)
-      .then((list) => {
-        const active = (list || []).filter(
-          (s) => s.status === "confirmed" || s.status === "in_progress" || s.status === "proposed"
-        );
-        setSessions(active);
-        if (active.length > 0) setSelectedSessionId(active[0].id);
-      })
-      .catch(() => {});
-  }, [campaignId]);
+    if (activeSessions.length > 0 && !selectedSessionId) {
+      setSelectedSessionId(activeSessions[0].id);
+    }
+  }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleLoad = useCallback(async () => {
     setBusy("load");
@@ -72,17 +536,14 @@ function NameGeneratorPanel({ campaignId }) {
       setOptions(result.options ?? []);
       setActiveCategory(category);
       setIsCached(result.cached ?? false);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
-    }
+    } catch (err) { setError(err.message); }
+    finally { setBusy(null); }
   }, [campaignId, category]);
 
-  // If the user has a custom prompt, generate fresh instead of using cache.
   const handleGenerateCustom = useCallback(async () => {
-    if (!customPrompt.trim()) {
-      handleLoad();
+    if (!customPrompt.trim()) { handleLoad(); return; }
+    if (!selectedSessionId) {
+      setError("Select a session above to use a custom prompt, or clear the prompt for random suggestions.");
       return;
     }
     setBusy("load");
@@ -90,37 +551,18 @@ function NameGeneratorPanel({ campaignId }) {
     setMessage(null);
     setEditingDesc({});
     try {
-      // Fall through to the synchronous endpoint via getCachedNameOptions won't
-      // work for custom prompts — we call the session-scoped endpoint only when
-      // a session is selected. Otherwise surface a clear message.
-      if (!selectedSessionId) {
-        setError("Select a session above to use a custom prompt, or clear the prompt for random suggestions.");
-        return;
-      }
-      // Reuse the session-scoped generate endpoint for custom prompts.
-      const result = await generateNameOptions(selectedSessionId, {
-        category,
-        prompt: customPrompt.trim(),
-        count: 6,
-      });
+      const result = await generateNameOptions(selectedSessionId, { category, prompt: customPrompt.trim(), count: 6 });
       setOptions(result.options ?? []);
       setActiveCategory(category);
       setIsCached(false);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
-    }
+    } catch (err) { setError(err.message); }
+    finally { setBusy(null); }
   }, [campaignId, category, customPrompt, selectedSessionId, handleLoad]);
 
   const handleRerollDescription = useCallback(async (opt) => {
-    if (!selectedSessionId) {
-      setError("Select a session to re-roll descriptions.");
-      return;
-    }
+    if (!selectedSessionId) { setError("Select a session to re-roll descriptions."); return; }
     const key = `reroll:${opt.name}`;
-    setBusy(key);
-    setError(null);
+    setBusy(key); setError(null);
     try {
       const result = await generateNameOptions(selectedSessionId, {
         category: activeCategory,
@@ -129,27 +571,17 @@ function NameGeneratorPanel({ campaignId }) {
       });
       const refreshed = result.options?.[0];
       if (refreshed) {
-        setOptions((prev) =>
-          prev.map((o) => (o.name === opt.name ? { ...o, description: refreshed.description } : o))
-        );
+        setOptions((prev) => prev.map((o) => o.name === opt.name ? { ...o, description: refreshed.description } : o));
         setEditingDesc((prev) => { const next = { ...prev }; delete next[opt.name]; return next; });
       }
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
-    }
+    } catch (err) { setError(err.message); }
+    finally { setBusy(null); }
   }, [activeCategory, selectedSessionId]);
 
   const handleSelect = useCallback(async (opt) => {
-    if (!selectedSessionId) {
-      setError("Select a session to save a name to campaign lore.");
-      return;
-    }
+    if (!selectedSessionId) { setError("Select a session to save a name to campaign lore."); return; }
     const key = `select:${opt.name}`;
-    setBusy(key);
-    setError(null);
-    setMessage(null);
+    setBusy(key); setError(null); setMessage(null);
     const description = editingDesc[opt.name] ?? opt.description ?? "";
     try {
       await saveCanonicalName(selectedSessionId, {
@@ -157,165 +589,122 @@ function NameGeneratorPanel({ campaignId }) {
         prompt: customPrompt.trim() || null,
         selected_name: opt.name,
         selected_description: description,
-        options: options.map((o) => ({
-          name: o.name,
-          description: editingDesc[o.name] ?? o.description ?? "",
-        })),
+        options: options.map((o) => ({ name: o.name, description: editingDesc[o.name] ?? o.description ?? "" })),
       });
       setMessage(`Saved "${opt.name}" and added it to the campaign lore.`);
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(null);
-    }
+    } catch (err) { setError(err.message); }
+    finally { setBusy(null); }
   }, [activeCategory, customPrompt, editingDesc, options, selectedSessionId]);
 
   return (
-    <div className="space-y-6">
+    <SectionCard
+      title="Name Generator"
+      description="Options are pre-generated in the background for instant results. Leave the prompt blank to use cached suggestions, or enter a prompt for custom options."
+    >
       {/* Session selector */}
-      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-3">
-        <div>
-          <h3 className="text-sm font-medium text-gray-900 dark:text-white">Session context</h3>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
-            Names saved to lore are attached to the selected session. Custom prompts and description re-rolls also use this session.
-          </p>
-        </div>
-        {sessions.length > 0 ? (
+      <div className="space-y-1">
+        <p className="text-xs text-gray-500 dark:text-gray-500">Session context (for saving names to lore)</p>
+        {activeSessions.length > 0 ? (
           <select
             value={selectedSessionId}
             onChange={(e) => setSelectedSessionId(e.target.value)}
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
-            {sessions.map((s) => (
+            {activeSessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title || s.scheduled_for || s.id}
+                {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled")}
               </option>
             ))}
           </select>
         ) : (
-          <p className="text-xs text-gray-500 dark:text-gray-600">
-            No active sessions — create one to save names to lore.
-          </p>
+          <p className="text-xs text-gray-500 dark:text-gray-600">No active sessions — create one to save names to lore.</p>
         )}
       </div>
 
-      {/* Name generator */}
-      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
-        <div>
-          <h3 className="text-sm font-medium text-gray-900 dark:text-white">Name Generator</h3>
-          <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
-            Options are pre-generated in the background for instant results. Leave the prompt blank to use the cached random suggestions, or enter a prompt to generate custom options.
-          </p>
+      <InlineError msg={error} />
+      {message && (
+        <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-xs text-emerald-300">{message}</p>
+      )}
+
+      <div className="space-y-3">
+        <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-500">
+          Category
+          <select
+            value={category}
+            onChange={(e) => { setCategory(e.target.value); setOptions([]); setError(null); setMessage(null); }}
+            className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {NAME_CATEGORY_OPTIONS.map((opt) => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+          </select>
+        </label>
+
+        <textarea
+          rows={2}
+          value={customPrompt}
+          onChange={(e) => setCustomPrompt(e.target.value)}
+          placeholder="Optional — describe what needs a name. Leave blank for pre-generated random suggestions."
+          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+        />
+
+        <div className="flex items-center justify-between">
+          {isCached && options.length > 0 && (
+            <span className="text-xs text-gray-500 dark:text-gray-600">Served from cache</span>
+          )}
+          <button
+            type="button"
+            onClick={customPrompt.trim() ? handleGenerateCustom : handleLoad}
+            disabled={busy === "load"}
+            className="ml-auto rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+          >
+            {busy === "load" ? "Loading…" : customPrompt.trim() ? "Generate Options" : "Load Suggestions"}
+          </button>
         </div>
+      </div>
 
-        {error && (
-          <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
-            {error}
-          </p>
-        )}
-        {message && (
-          <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-xs text-emerald-300">
-            {message}
-          </p>
-        )}
-
+      {options.length > 0 && (
         <div className="space-y-3">
-          <label className="flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-500">
-            Category
-            <select
-              value={category}
-              onChange={(e) => { setCategory(e.target.value); setOptions([]); setError(null); setMessage(null); }}
-              className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            >
-              {NAME_CATEGORY_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </label>
-
-          <textarea
-            rows={2}
-            value={customPrompt}
-            onChange={(e) => setCustomPrompt(e.target.value)}
-            placeholder="Optional — describe what needs a name, e.g. 'smuggler cove outside the capital'. Leave blank for pre-generated random suggestions."
-            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-          />
-
-          <div className="flex items-center justify-between">
-            {isCached && options.length > 0 && (
-              <span className="text-xs text-gray-500 dark:text-gray-600">
-                Served from cache — instant result
-              </span>
-            )}
-            <div className="flex gap-2 ml-auto">
-              <button
-                type="button"
-                onClick={customPrompt.trim() ? handleGenerateCustom : handleLoad}
-                disabled={busy === "load"}
-                className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-              >
-                {busy === "load"
-                  ? "Loading…"
-                  : customPrompt.trim()
-                  ? "Generate Options"
-                  : "Load Suggestions"}
-              </button>
-            </div>
+          <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">Suggestions</p>
+          <div className="space-y-3">
+            {options.map((opt) => {
+              const descValue = editingDesc[opt.name] ?? opt.description ?? "";
+              const isRerolling = busy === `reroll:${opt.name}`;
+              const isSelecting = busy === `select:${opt.name}`;
+              return (
+                <div key={opt.name} className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-3 space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <span className="text-sm font-medium text-gray-900 dark:text-white">{opt.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(opt)}
+                      disabled={Boolean(busy) || !selectedSessionId}
+                      className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                    >
+                      {isSelecting ? "Saving…" : "Use this name"}
+                    </button>
+                  </div>
+                  <textarea
+                    rows={2}
+                    value={descValue}
+                    onChange={(e) => setEditingDesc((prev) => ({ ...prev, [opt.name]: e.target.value }))}
+                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                  />
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => handleRerollDescription(opt)}
+                      disabled={Boolean(busy) || !selectedSessionId}
+                      className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+                    >
+                      {isRerolling ? "Re-rolling…" : "Re-roll description"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
-
-        {options.length > 0 && (
-          <div className="space-y-3">
-            <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide">
-              Suggestions
-            </p>
-            <div className="space-y-3">
-              {options.map((opt) => {
-                const descValue = editingDesc[opt.name] ?? opt.description ?? "";
-                const isRerolling = busy === `reroll:${opt.name}`;
-                const isSelecting = busy === `select:${opt.name}`;
-                return (
-                  <div
-                    key={opt.name}
-                    className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-3 space-y-2"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-sm font-medium text-gray-900 dark:text-white">{opt.name}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleSelect(opt)}
-                        disabled={Boolean(busy) || !selectedSessionId}
-                        className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-                      >
-                        {isSelecting ? "Saving…" : "Use this name"}
-                      </button>
-                    </div>
-                    <textarea
-                      rows={2}
-                      value={descValue}
-                      onChange={(e) =>
-                        setEditingDesc((prev) => ({ ...prev, [opt.name]: e.target.value }))
-                      }
-                      className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
-                    />
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleRerollDescription(opt)}
-                        disabled={Boolean(busy) || !selectedSessionId}
-                        className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
-                      >
-                        {isRerolling ? "Re-rolling…" : "Re-roll description"}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
+      )}
+    </SectionCard>
   );
 }
 
@@ -327,22 +716,20 @@ export default function CampaignPlanning() {
   const navigate = useNavigate();
 
   const [campaign, setCampaign] = useState(null);
+  const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [prefetchStatus, setPrefetchStatus] = useState("idle"); // "idle" | "queued" | "error"
+  const [prefetchStatus, setPrefetchStatus] = useState("idle");
   const prefetchFiredRef = useRef(false);
 
   useEffect(() => {
-    Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId)])
-      .then(([c, members]) => {
+    Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId), fetchSessions(campaignId)])
+      .then(([c, members, sessionList]) => {
         const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
-        if (!isGm) {
-          navigate(`/campaigns/${campaignId}`, { replace: true });
-          return;
-        }
+        if (!isGm) { navigate(`/campaigns/${campaignId}`, { replace: true }); return; }
         setCampaign(c);
+        setSessions(sessionList || []);
 
-        // Trigger prefetch once per page load.
         if (!prefetchFiredRef.current) {
           prefetchFiredRef.current = true;
           triggerNamePrefetch(campaignId)
@@ -384,16 +771,17 @@ export default function CampaignPlanning() {
           <h1 className="text-sm font-semibold text-gray-900 dark:text-white">GM Planning</h1>
         </div>
         {prefetchStatus === "queued" && (
-          <span className="text-xs text-gray-400 dark:text-gray-600">
-            Pre-generating name suggestions in background…
-          </span>
+          <span className="text-xs text-gray-400 dark:text-gray-600">Pre-generating name suggestions…</span>
         )}
       </header>
 
       <NavBar />
 
       <main className="max-w-2xl mx-auto px-4 py-8 space-y-8">
-        <NameGeneratorPanel campaignId={campaignId} />
+        <ArcBoard campaignId={campaignId} />
+        <BeatPlanner campaignId={campaignId} sessions={sessions} />
+        <ThreadTracker campaignId={campaignId} sessions={sessions} />
+        <NameGeneratorPanel campaignId={campaignId} sessions={sessions} />
       </main>
     </div>
   );

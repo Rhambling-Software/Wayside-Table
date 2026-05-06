@@ -146,6 +146,9 @@ class Session(Base):
     )
     lore_generation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # GM-only pre-session planning notes (intended outcome, planned encounters, hooks).
+    beat_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821
         back_populates="sessions"

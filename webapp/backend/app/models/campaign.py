@@ -88,6 +88,12 @@ class Campaign(Base):
     npcs: Mapped[list["NPC"]] = relationship(  # noqa: F821
         back_populates="campaign", cascade="all, delete-orphan"
     )
+    arcs: Mapped[list["CampaignArc"]] = relationship(  # noqa: F821
+        back_populates="campaign", cascade="all, delete-orphan", order_by="CampaignArc.sort_order"
+    )
+    plot_threads: Mapped[list["PlotThread"]] = relationship(  # noqa: F821
+        back_populates="campaign", cascade="all, delete-orphan"
+    )
 
 
 class CampaignMember(Base):
