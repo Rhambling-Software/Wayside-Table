@@ -51,6 +51,59 @@ This item is retained as the minimum viable slice of the larger project.
 
 ---
 
+### GM Campaign Planning Workspace
+
+**Priority:** `P3`
+
+**Why it matters:**
+Campaign planning tools are currently scattered — the name generator lives on the
+session page, arc-level story planning has no dedicated surface, and every name
+generation request waits on a live LLM call. A GM-only planning workspace brings
+these tools together in one place and pre-generates name options in the background
+so results are always ready when the GM needs them.
+
+**Scope:**
+
+*Phase 1 — Planning page and name generator migration:*
+1. Add a GM-only route `/campaigns/:id/planning`.
+2. Move the name generator to this page and remove it from the session page.
+3. Implement background pre-generation: on page load (and on a manual refresh
+   trigger), kick off a backend task that generates a fresh batch of options for
+   each lore category and caches the results (Redis, campaign-scoped, short TTL).
+4. When the GM opens the name generator for a given category the cached options
+   are served immediately; the cache entry is replenished asynchronously.
+5. Keep the existing "add to campaign lore" flow from the current name generator.
+
+*Phase 2 — Arc planning tools:*
+6. Campaign storyline / arc board: a GM-only view of the `campaign_storylines`
+   table rendered as an ordered list of named arcs, each with a status
+   (planned / active / concluded) and a freeform notes field.
+7. Session beat planner: lightweight GM notes attached to a session before it
+   runs — intended outcome, planned encounters, hooks to introduce.
+8. Plot thread tracker: a simple list of open threads (unresolved story hooks,
+   outstanding player goals) linked to the lore entries or sessions that
+   introduced them. Closed when a session is marked complete and the GM ticks
+   the thread off.
+
+**Backend work required:**
+- New endpoint: `POST /api/campaigns/{id}/planning/prefetch-names` — queues a
+  Celery task per lore category that runs `generate_name_options` and writes
+  results to a Redis key `name_cache:{campaign_id}:{category}` with a 2-hour TTL.
+- New endpoint: `GET /api/campaigns/{id}/planning/names/{category}` — returns
+  cached options if present, otherwise generates synchronously (fallback).
+- Phase 2 may reuse `campaign_storylines` table (migration `u1v2w3x4y5z6`); beat
+  planner and thread tracker will need new tables.
+
+**Notes:**
+- Pre-generation should run at most once per campaign per page load — debounce
+  or use a Redis lock to avoid duplicate Celery tasks if the GM opens multiple
+  tabs.
+- The planning page is GM-only; enforce with `require_gm` dependency.
+- Do not remove the name generator until the planning page ships and the cache
+  path is stable.
+
+---
+
 ## Wiki and Lore
 
 ### Wiki Editing UX: Article-Native Wikipedia-Style Editor
