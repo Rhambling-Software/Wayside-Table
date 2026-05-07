@@ -736,7 +736,10 @@ async def rephrase_lore_entry_body(
         model,
         system_prompt=_LORE_REPHRASE_SYSTEM_PROMPT,
         json_mode=False,
-        max_tokens=4096,
+        # No cap: local reasoning models may consume the budget on
+        # chain-of-thought before producing visible output, which surfaces as
+        # finish_reason='length' with empty content.
+        max_tokens=None,
     )
     rewritten = rewritten.strip()
     if not rewritten:
@@ -1150,7 +1153,7 @@ async def generate_structured_text(
     model: str = "",
     *,
     system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
-    max_tokens: int = 2048,
+    max_tokens: int | None = 2048,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
 ) -> str:
@@ -1159,6 +1162,12 @@ async def generate_structured_text(
     By default requests JSON output (json_mode=True) as required by lore
     proposal tasks.  Pass json_mode=False for prose outputs such as the
     campaign storyline.  Pass timeout=_PROSE_TIMEOUT for long-form prose.
+
+    Pass ``max_tokens=None`` to opt out of an output cap entirely, which is
+    useful for prose flows where the model may use reasoning tokens before
+    producing visible output (e.g. local reasoning models). Anthropic still
+    requires a value, so a high fallback is used there; OpenAI / llama.cpp
+    omit the field when None.
     """
     if "anthropic.com" in endpoint_url:
         return await _structured_anthropic(
@@ -1286,7 +1295,7 @@ async def _structured_anthropic(
     model: str,
     *,
     system_prompt: str,
-    max_tokens: int,
+    max_tokens: int | None,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
 ) -> str:
@@ -1301,7 +1310,9 @@ async def _structured_anthropic(
         messages.append({"role": "assistant", "content": "{"})
     body = {
         "model": model or "claude-haiku-4-5-20251001",
-        "max_tokens": max_tokens,
+        # Anthropic requires max_tokens; treat None as "no caller-imposed cap"
+        # by using a high value that's unlikely to clip wiki-scale prose.
+        "max_tokens": max_tokens if max_tokens is not None else 16384,
         "system": system_prompt,
         "messages": messages,
     }
@@ -1323,19 +1334,20 @@ async def _structured_openai(
     model: str,
     *,
     system_prompt: str,
-    max_tokens: int,
+    max_tokens: int | None,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
-    body = {
+    body: dict = {
         "model": model or "gpt-4o-mini",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": max_tokens,
     }
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     async with httpx.AsyncClient(timeout=timeout) as client:
