@@ -1975,14 +1975,11 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
         logger.info("generate_lore_entry_draft: draft %s ready", draft_id)
     except Exception as exc:
         logger.error("generate_lore_entry_draft: LLM call failed for draft %s: %s", draft_id, exc)
-        await db.rollback()
-        draft = await db.scalar(
-            select(LoreEntryDraft).where(LoreEntryDraft.id == draft_id)
-        )
-        if draft is not None:
-            draft.status = LoreDraftStatus.failed
-            draft.last_error = str(exc)[:1000]
-            await db.commit()
+        # The LLM call raises before any draft mutation, so no rollback is
+        # required — just record the failure on the draft we already loaded.
+        draft.status = LoreDraftStatus.failed
+        draft.last_error = str(exc)[:1000]
+        await db.commit()
 
 
 @celery_app.task(
