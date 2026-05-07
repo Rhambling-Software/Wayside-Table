@@ -551,6 +551,44 @@ async def test_approve_audio(
     assert resp.status_code == 200
 
 
+@patch("app.tasks.reminder_tasks.generate_journal_entry")
+async def test_approve_audio_bot_event_extra_shape(
+    mock_journal,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """Payload sent to bot must nest title/summary/campaign_name under 'extra'.
+
+    This is the root cause of the blank-embed bug: the dispatcher reads
+    payload['extra'] and ignores top-level keys, so anything outside 'extra'
+    is silently dropped.
+    """
+    campaign.guild_id = "111222333444555666"
+    campaign.notification_channel_id = "999888777666555444"
+    await db.flush()
+
+    with patch(
+        "app.routers.sessions.publish_bot_event_async", new_callable=AsyncMock
+    ) as mock_publish:
+        resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/approve")
+
+    assert resp.status_code == 200
+    mock_publish.assert_called_once()
+    payload = mock_publish.call_args[0][0]
+
+    assert payload["event_type"] == "session_summary_approved"
+    assert "extra" in payload, "Fields must be nested under 'extra', not at top level"
+    extra = payload["extra"]
+    assert extra["title"] == ready_audio_session.title
+    assert extra["summary"] == ready_audio_session.summary
+    assert "campaign_name" in extra
+    assert "title" not in {k for k in payload if k != "extra"}, (
+        "'title' must not appear at the top level of the payload"
+    )
+
+
 async def test_approve_audio_wrong_status_rejected(
     gm_client: AsyncClient,
     campaign: Campaign,

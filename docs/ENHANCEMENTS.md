@@ -18,48 +18,100 @@ Priority scale:
 
 ---
 
+## Recommended execution order
+
+| # | Item | Priority | Size | Why this position |
+|---|------|----------|------|-------------------|
+| 1 | Fix: summary-approval blank message | P1 | XS | Root cause identified; tiny surgical fix |
+| 2 | Fix: proposed-session post delay | P1 | S–M | User-visible regression; needs telemetry first |
+| 3 | Investigate: `character_lore_entry_id` null after assign | P2 | M | Two failing tests + silent data loss bug |
+| 4 | Fourth Session Reminder Option | P2 | S | Small, additive, well-scoped |
+| 5 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
+| 6 | FoundryVTT Phase 1 (`actor_to_member` only) | P2 | L | High value but big — do after smaller P2s |
+| 7+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
+
+**Execution rules for whoever picks this up:**
+- One roadmap item per PR.
+- Cross-component changes (bot + backend that share an API contract) go in one PR — see root `CLAUDE.md`.
+- After each shipped item, move it to `docs/ROADMAP-COMPLETED.md` and add a `CHANGELOG.md` entry.
+- Migration discipline: every schema change → new Alembic revision; never edit existing ones; import every new model in `models/__init__.py`.
+
+---
+
 ## Near-Term
 
 ### Bug: Session summary not re-posted to Discord after GM approval
 
 **Priority:** `P1`
 
-**What happens:** After the GM approves a session audio recording, the backend
-calls `publish_bot_event_async()` with `session_summary_approved`. The bot
-handler exists and is correct. However the event is silently skipped if either
-`campaign.guild_id` or `campaign.notification_channel_id` is `None` — there
-is no fallback and no error surfaced to the GM.
+**Symptom:** After the GM approves a session audio recording, a Discord embed is posted but it is **blank** — no session name, no summary, no campaign name. The original (pre-approval) summary embed posts correctly.
 
-**Relevant code:**
-- `webapp/backend/app/routers/sessions.py` — `approve_audio` endpoint
-- `bot/questboard_bot/cogs/notifications.py` — `session_summary_approved` handler
+**Root cause (identified):** Payload shape mismatch.
 
-**Fix needed:** Verify `guild_id` and `notification_channel_id` are set on the
-affected campaign. If the guard condition is the right behaviour, surface a
-warning to the GM in the approval response when the event cannot be dispatched
-rather than silently dropping it.
+The bot's `on_bot_notify` dispatcher reads `extra = payload.get("extra") or {}` at [bot/questboard_bot/cogs/notifications.py:159](../bot/questboard_bot/cogs/notifications.py#L159) and passes only `extra` to handlers. All other events (e.g. `session_summarised` at [webapp/backend/app/tasks/reminder_tasks.py:1555-1559](../webapp/backend/app/tasks/reminder_tasks.py#L1555-L1559)) nest their fields under `"extra": {...}`.
+
+But `approve_audio` at [webapp/backend/app/routers/sessions.py:458-469](../webapp/backend/app/routers/sessions.py#L458-L469) puts `title`, `summary`, `campaign_name`, and `summary_discord_message_id` at the **top level** of the payload — so `extra` is `{}`, and `_handle_summary_approved` falls back to `"Untitled Session"` / `""` defaults, producing the blank embed.
+
+**Fix:** In [sessions.py:458-469](../webapp/backend/app/routers/sessions.py#L458-L469), nest the four fields inside an `"extra"` key. Keep `event_type`, `session_id`, `guild_id`, `channel_id` at top level:
+
+```python
+await publish_bot_event_async({
+    "event_type": "session_summary_approved",
+    "session_id": str(session_id),
+    "guild_id": campaign.guild_id,
+    "channel_id": campaign.notification_channel_id,
+    "extra": {
+        "title": session_title or "Untitled Session",
+        "campaign_name": campaign.name,
+        "summary": session_summary or "",
+        "summary_discord_message_id": summary_msg_id,
+    },
+})
+```
+
+**Verification:** Approve a recorded session in the GM UI; confirm the green "Session Summary Approved — *title*" embed posts with summary body, and the original draft embed is deleted. Add a unit test mocking `publish_bot_event_async`, capturing the dict, asserting the `extra` shape — the bug exists *because* nobody asserted on payload shape.
+
+**Don't:** Pursue the guild_id / notification_channel_id guard-condition angle. The user confirmed a message *did* arrive, just empty — guards are working.
 
 ---
 
-### Bug: Vote-mode session proposal not posted to Discord
+### Bug: Vote-mode session proposal not posted to Discord (delayed)
 
 **Priority:** `P1`
 
-**What happens:** When a GM creates a vote-mode session, `send_session_proposed`
-is queued. The task silently returns if `campaign.guild_id` is not set. If
-`guild_id` is present, the event is published via Redis pub/sub
-(`qb:bot:notifications`); there is no HTTP fallback for this event type. A
-Redis pub/sub failure or the bot not being subscribed would also cause a silent
-drop.
+**Symptom:** When a GM creates a vote-mode session, the Discord embed eventually posts, but with a long delay (~30 min observed) instead of near-instant.
+
+**Important: the user's hypothesis is wrong.** The dispatch path is *already designed to be near-instant* — there is no scheduled job involved. The path is:
+
+`create_session` → `send_session_proposed.delay()` (Celery)
+→ `publish_bot_event()` (Redis pub/sub on `qb:bot:notifications`)
+→ bot's `listen_for_bot_notifications` ([bot/questboard_bot/services/redis_bus.py:42-82](../bot/questboard_bot/services/redis_bus.py#L42-L82))
+→ `bot.dispatch("bot_notify", payload)` → `_handle_proposed`.
+
+The only periodic beat task is `poll_session_reminders` (every 60s) — it does **not** deliver `session_proposed` events. So the real delay cause is one of:
+
+1. **Celery worker queue is backed up** (long-running tasks blocking the queue — e.g. a slow `process_audio` ahead of it).
+2. **Celery worker isn't running / has crashed**, and the task only fires after a worker restart.
+3. **Bot's Redis subscriber was disconnected** when the event was published. Pub/sub is fire-and-forget; the retry/reconnect at [redis_bus.py:71-77](../bot/questboard_bot/services/redis_bus.py#L71-L77) backs off up to 30s and any publishes during that window are lost forever.
+
+**Investigate before changing code:**
+
+1. Reproduce by creating a vote-mode session with `docker compose logs -f backend bot redis` running. Note timestamps of:
+   - "Sending session_proposed" (add this log line if missing)
+   - The Redis `PUBLISH qb:bot:notifications` line
+   - The bot's "Subscribed to Redis channel" message
+   - The bot's "Posted session_proposed" log
+2. `docker compose exec backend celery -A app.tasks.celery_app inspect active` and `inspect reserved` — check for backlog.
+3. `redis-cli pubsub numsub qb:bot:notifications` while the bot is running — should be `1`. If `0`, the bot's subscriber is dead.
+
+**Likely fix (only after confirming cause):** Add an HTTP fallback so `send_session_proposed` mirrors the "bot notification routing pattern" from [webapp/CLAUDE.md](../webapp/CLAUDE.md): POST to `{bot_url}/notify` with `X-Bot-Key`, fall through to webhook on failure. This eliminates pub/sub as a single point of delivery. Pattern to copy: `poll_session_reminders` fall-through at [reminder_tasks.py:1137](../webapp/backend/app/tasks/reminder_tasks.py#L1137).
+
+**Don't:** Add a periodic catch-up poll. The user explicitly asked to avoid that complexity, and pub/sub + HTTP fallback already covers the failure modes.
 
 **Relevant code:**
-- `webapp/backend/app/tasks/reminder_tasks.py` — `send_session_proposed`
-- `bot/questboard_bot/cogs/notifications.py` — `session_proposed` handler
-
-**Fix needed:** Check that `guild_id` is set on the campaign, that the bot is
-subscribed to the Redis pub/sub channel on startup, and that Redis connectivity
-is healthy. If the event cannot be dispatched, surface an error rather than
-silently dropping it.
+- [webapp/backend/app/services/session_service.py:194-214](../webapp/backend/app/services/session_service.py#L194-L214) — dispatches `send_session_proposed.delay(...)`
+- [webapp/backend/app/tasks/reminder_tasks.py:1280-1311](../webapp/backend/app/tasks/reminder_tasks.py#L1280-L1311) — task body, publishes pub/sub
+- [bot/questboard_bot/cogs/notifications.py](../bot/questboard_bot/cogs/notifications.py) — `_handle_proposed`
 
 ---
 
@@ -75,13 +127,16 @@ silently dropping it.
 **Production impact:** When a GM assigns an imported member stub to a real user, the character's
 lore entry link silently drops. Only triggered by the campaign import → member assignment flow.
 
-**To investigate:**
-- Check whether a PostgreSQL `ON DELETE SET NULL` cascade is misfiring on `campaign_members`
-  when the `unlinked_members` row is deleted (the lore entry itself isn't deleted, so it shouldn't)
-- Add `echo=True` to the test engine and inspect the SQL sequence around the delete/commit
-- Look for any SQLAlchemy ORM cascade or event that might be nulling the column in-memory
-- Relevant code: `webapp/backend/app/services/campaign_service.py` → `assign_unlinked_member`
-- See `TEST_FIX_STATUS.md` for full investigation notes
+**Investigation order (cheapest first):**
+
+1. **Inspect the SQL.** Set `echo=True` on the test engine in [webapp/backend/tests/conftest.py](../webapp/backend/tests/conftest.py), run only the failing test, grep for any `UPDATE campaign_members SET character_lore_entry_id = NULL`. This tells you whether the null happens Python-side or DB-side.
+2. **Check the FK definition** on `campaign_members.character_lore_entry_id`. If it's `ON DELETE SET NULL` referencing `lore_entries`, and any code path is deleting/replacing a lore entry during the assign flow, that's the cause. The column likely originated in migration `930af97f5798` or a successor.
+3. **Look for ORM cascades / event listeners** on `UnlinkedMember` deletion — `cascade="all, delete-orphan"` or a `before_flush` listener that touches `CampaignMember`.
+4. **Check refresh semantics.** `db.refresh(member)` after a commit re-loads from DB; if step 1 shows the column truly is `NULL` in DB, refresh just confirms it.
+
+**Fix shape (likely):** Either remove the offending cascade, OR explicitly re-set `member.character_lore_entry_id = stub.character_lore_entry_id` *after* the stub deletion and before commit. **Don't** paper over it with a re-fetch — find why it's being nulled.
+
+**Relevant code:** [webapp/backend/app/services/campaign_service.py](../webapp/backend/app/services/campaign_service.py) → `assign_unlinked_member` (~L283). See [TEST_FIX_STATUS.md](../TEST_FIX_STATUS.md) for full investigation notes.
 
 ---
 
@@ -147,14 +202,19 @@ does not help groups who want an earlier planning reminder such as one week
 before the session. The main value here is for Discord reminder workflows,
 rather than recap or reminder emails.
 
-**Scope:**
-- Add support for an optional fourth reminder slot in session reminder settings.
-- Make the fourth reminder configurable alongside the existing reminder timings.
-- Ensure Discord reminder scheduling and delivery support the fourth reminder.
-- Support a one-week-before reminder use case without removing or changing the
-  current day-before, one-hour-before, and fifteen-minutes-before reminders.
-- Ensure reminder delivery logic, validation, and UI copy all reflect the extra
-  reminder consistently.
+**Implementation note:** This is mostly a UI/validation change, **not** a delivery-pipeline change. `campaign.reminder_offsets_minutes` is already a JSONB list, and `poll_session_reminders` ([reminder_tasks.py:1029+](../webapp/backend/app/tasks/reminder_tasks.py#L1029)) already iterates over it generically. The pipeline doesn't care how many entries there are.
+
+**Steps:**
+
+1. Find the validator that caps the list length at 3 (likely in `webapp/backend/app/schemas/campaign.py` and/or a service); raise the cap to 4.
+2. Update the campaign settings UI in `webapp/frontend/src/pages/` (search "reminder_offsets" or the existing 3-slot form) to render a 4th optional slot. Empty/null = unused.
+3. Keep the default for new campaigns at 3 — don't auto-add a fourth.
+4. UI copy: "Optional fourth reminder (e.g., one week before)".
+5. Tests: one campaign-create test asserting 4 offsets are accepted, one asserting 5+ are rejected.
+
+**Don't:**
+- Hardcode "1 week" anywhere — it's just another configurable offset.
+- Change the existing three reminder defaults.
 
 **Notes:**
 - The main target use case is a week-before Discord planning reminder.
@@ -173,12 +233,19 @@ recorded-session knowledge is still harder to retrieve than it should be.
 Search across transcripts and summaries would make the campaign memory features
 much more valuable during play and prep.
 
-**Scope:**
-- Add search across stored summaries and transcripts, scoped to a campaign.
-- Show matching sessions with useful snippets and timestamps when available.
-- Decide whether transcript search remains GM-only while summary search stays
-  available to all campaign members.
-- Consider whether search should eventually compose with lore and journal content.
+**Approach:** Postgres full-text search. No new infra; scales fine for self-hosted. Don't reach for Elasticsearch / pgvector yet.
+
+**Steps:**
+
+1. Add a `tsvector` generated column on `sessions` derived from `summary` + `transcript`. Keep them as **separate** generated columns (or a single column with explicit weighting) so visibility rules can scope which is searched.
+2. GIN index on the tsvector column(s).
+3. New endpoint: `GET /api/campaigns/{campaign_id}/search?q=...&include_transcripts=bool`. Summaries searchable by all members; transcripts GM-only. Reuse `require_campaign_member` / `require_gm` and branch the query based on the caller's role.
+4. Response shape: `[{session_id, session_title, occurred_at, snippet}]`. Use `ts_headline` for snippets.
+5. Frontend: search box on the campaign sidebar; result list links to the session page with the term highlighted.
+
+**Visibility rule (per roadmap):** transcript search GM-only, summary search all members. Enforce in the router.
+
+**Don't:** Add lore/journal search in this slice. Roadmap says "consider whether search should *eventually* compose with lore" — keep first cut to summary + transcript.
 
 **Dependencies:**
 - Existing transcript visibility rules
@@ -330,11 +397,25 @@ New backend package `webapp/backend/app/foundry/`:
   field is intentional — every group's network setup will differ.
 - The Foundry API key is a credential. Store it encrypted at rest, never log
   it, and never include it in API responses — treat it the same as `BOT_API_KEY`.
+  **Mirror the existing `BOT_API_KEY` storage pattern in `app_settings`** rather
+  than introducing a new encryption scheme just for this.
 - The foundryvtt-rest-api module has historically been sensitive to Foundry
   core version upgrades. Document the tested module + core version pair and
   flag compatibility as a maintenance concern when either is updated.
 - Phase 3 and 4 items depend on operating experience with the Phase 1/2
   surface. Do not commit to their scope until Phase 2 is stable.
+
+**Critical sequencing for Phase 1:** Do step 1 (install module) and step 3
+(connection health check) **first and against the real production Foundry
+instance**, before writing adapter code. The REST module is documented as
+version-sensitive — confirm it works on the actual target instance before
+sinking adapter time.
+
+**Smallest valid Phase 1 ship:** server URL + API key + system selector +
+health check + `pf2e` adapter's `actor_to_member` only + manual refresh button +
+last-synced timestamp. **Skip** auto-sync schedules and the `generic` adapter —
+the roadmap puts `generic` in Phase 2 for good reason: without one real adapter
+shipped, the interface shape is still speculative.
 
 **Dependencies:**
 - Existing `character_sheet_url` / `character_sheet_notes` fields on CampaignMember
