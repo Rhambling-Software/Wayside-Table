@@ -31,6 +31,8 @@ import {
   uploadLoreImage,
   importLoreImageFromUrl,
   deleteLoreImage,
+  fetchLoreDraft,
+  startLoreDraft,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
 import {
@@ -216,7 +218,7 @@ function preprocessWikiLinks(body) {
   });
 }
 
-function BodyWithLinks({ body, entryByTitle, campaignId }) {
+export function BodyWithLinks({ body, entryByTitle, campaignId }) {
   if (!body) return null;
 
   const processed = preprocessWikiLinks(body);
@@ -1108,6 +1110,59 @@ function RelationshipManager({
   );
 }
 
+// ── LLM rephrase modal ────────────────────────────────────────────────────────
+
+function RephraseModal({ directives, onChangeDirectives, onSubmit, onCancel, submitting, error }) {
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4"
+      onClick={onCancel}
+    >
+      <div
+        className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-lg font-semibold text-gray-100">Rephrase this article with the LLM</h3>
+        <p className="mt-1 text-sm text-gray-400">
+          The LLM will produce a rewritten draft of the article body. You'll get to review,
+          edit, or send it back with feedback before anything replaces the current article.
+        </p>
+        <label className="mt-4 block text-xs font-medium uppercase tracking-wide text-gray-500">
+          Directives (optional)
+        </label>
+        <textarea
+          value={directives}
+          onChange={(e) => onChangeDirectives(e.target.value)}
+          rows={4}
+          placeholder="e.g. Tighten the prose. Expand the section on the temple. Use a more formal tone."
+          className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm"
+        />
+        {error && (
+          <p className="mt-2 rounded border border-red-700 bg-red-950 px-3 py-2 text-xs text-red-200">{error}</p>
+        )}
+        <div className="mt-4 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={submitting}
+            className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800 disabled:opacity-50 transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={submitting}
+            className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium text-white transition"
+          >
+            {submitting ? "Starting…" : "Start draft"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function WikiArticle({ mode = "read" }) {
@@ -1131,6 +1186,11 @@ export default function WikiArticle({ mode = "read" }) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [currentDraft, setCurrentDraft] = useState(null);
+  const [rephraseOpen, setRephraseOpen] = useState(false);
+  const [rephraseDirectives, setRephraseDirectives] = useState("");
+  const [rephraseSubmitting, setRephraseSubmitting] = useState(false);
+  const [rephraseError, setRephraseError] = useState(null);
   const [articleEditForm, setArticleEditForm] = useState({
     entry_type: "npc",
     title: "",
@@ -1209,6 +1269,43 @@ export default function WikiArticle({ mode = "read" }) {
       .then(setOwners)
       .catch((e) => setOwnersError(e.message));
   }, [isGm, article?.entry?.id, article?.entry?.entry_type, campaignId, entryId]);
+
+  // Fetch current draft (if any) so we can show the pending-review banner.
+  useEffect(() => {
+    if (!isGm || !article?.entry?.id) {
+      setCurrentDraft(null);
+      return;
+    }
+    let cancelled = false;
+    fetchLoreDraft(campaignId, entryId)
+      .then((d) => { if (!cancelled) setCurrentDraft(d); })
+      .catch((e) => {
+        if (cancelled) return;
+        // 404 from the backend means "no draft" — that's the common case.
+        if (/no draft/i.test(e.message) || /not found/i.test(e.message)) {
+          setCurrentDraft(null);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [isGm, article?.entry?.id, campaignId, entryId]);
+
+  async function handleStartRephrase() {
+    if (rephraseSubmitting) return;
+    setRephraseSubmitting(true);
+    setRephraseError(null);
+    try {
+      await startLoreDraft(campaignId, entryId, {
+        directives: rephraseDirectives.trim() || null,
+      });
+      setRephraseOpen(false);
+      setRephraseDirectives("");
+      navigate(`/campaigns/${campaignId}/wiki/${entryId}/draft`);
+    } catch (e) {
+      setRephraseError(e.message);
+    } finally {
+      setRephraseSubmitting(false);
+    }
+  }
 
   // Build lookup by title (and by id) for [[link]] rendering
   const entryByTitle = Object.fromEntries(
@@ -1516,6 +1613,23 @@ export default function WikiArticle({ mode = "read" }) {
               {versionsOpen ? "Hide history" : "History"}
             </button>
           )}
+          {!isEditMode && isGm && !currentDraft && (
+            <button
+              onClick={() => { setRephraseError(null); setRephraseOpen(true); }}
+              className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
+              title="Send this article through the LLM for a rephrasing pass"
+            >
+              Rephrase with LLM
+            </button>
+          )}
+          {!isEditMode && isGm && currentDraft && (
+            <Link
+              to={`/campaigns/${campaignId}/wiki/${entryId}/draft`}
+              className="rounded-lg border border-amber-700 text-amber-300 hover:bg-amber-950 px-3 py-1.5 text-xs transition"
+            >
+              Open draft review
+            </Link>
+          )}
           {!isEditMode && isGm && (
             <button
               onClick={handleDelete}
@@ -1527,6 +1641,17 @@ export default function WikiArticle({ mode = "read" }) {
           <NavBar />
         </div>
       </header>
+
+      {rephraseOpen && (
+        <RephraseModal
+          directives={rephraseDirectives}
+          onChangeDirectives={setRephraseDirectives}
+          onSubmit={handleStartRephrase}
+          onCancel={() => { setRephraseOpen(false); setRephraseDirectives(""); setRephraseError(null); }}
+          submitting={rephraseSubmitting}
+          error={rephraseError}
+        />
+      )}
 
       <div className="flex min-h-[calc(100vh-61px)]">
 
@@ -1738,6 +1863,28 @@ export default function WikiArticle({ mode = "read" }) {
                 </form>
               ) : (
                 <>
+                  {isGm && currentDraft && (
+                    <div className="rounded-lg border border-amber-700 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="font-medium">An LLM draft for this article is awaiting review.</p>
+                          <p className="text-xs text-amber-200/80 mt-0.5">
+                            {currentDraft.status === "generating"
+                              ? `The LLM is working on iteration ${currentDraft.iteration_count + 1}.`
+                              : currentDraft.status === "failed"
+                                ? "The last LLM call failed — open the draft to retry, edit manually, or discard."
+                                : `Ready for review${currentDraft.iteration_count > 0 ? ` (after ${currentDraft.iteration_count} feedback round${currentDraft.iteration_count === 1 ? "" : "s"})` : ""}.`}
+                          </p>
+                        </div>
+                        <Link
+                          to={`/campaigns/${campaignId}/wiki/${entryId}/draft`}
+                          className="shrink-0 rounded-lg border border-amber-600 bg-amber-900/40 hover:bg-amber-800/60 px-3 py-1.5 text-xs font-medium text-amber-100 transition"
+                        >
+                          Open review →
+                        </Link>
+                      </div>
+                    </div>
+                  )}
                   {/* Title */}
                   <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
                     <div className="flex items-center gap-3 flex-wrap mb-1">

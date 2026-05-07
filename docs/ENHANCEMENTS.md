@@ -24,11 +24,14 @@ Priority scale:
 |---|------|----------|------|-------------------|
 | 1 | Fix: summary-approval blank message | P1 | XS | Root cause identified; tiny surgical fix |
 | 2 | Fix: proposed-session post delay | P1 | S–M | User-visible regression; needs telemetry first |
-| 3 | Investigate: `character_lore_entry_id` null after assign | P2 | M | Two failing tests + silent data loss bug |
-| 4 | Fourth Session Reminder Option | P2 | S | Small, additive, well-scoped |
-| 5 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
-| 6 | FoundryVTT Phase 1 (`actor_to_member` only) | P2 | L | High value but big — do after smaller P2s |
-| 7+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
+| 3 | Wiki LLM Drafts — Foundation | P1 | M | Unblocks #4 and #6; pure backend, shippable via Swagger |
+| 4 | Wiki LLM Drafts — GM Rephrase + Review UI | P1 | M | Depends on #3; the user-visible feature |
+| 5 | Investigate: `character_lore_entry_id` null after assign | P2 | M | Two failing tests + silent data loss bug |
+| 6 | Wiki LLM Drafts — Migrate Proposal Approval | P2 | S | Behavior change to shipped flow; review in isolation |
+| 7 | Fourth Session Reminder Option | P2 | S | Small, additive, well-scoped |
+| 8 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
+| 9 | FoundryVTT Phase 1 (`actor_to_member` only) | P2 | L | High value but big — do after smaller P2s |
+| 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
 **Execution rules for whoever picks this up:**
 - One roadmap item per PR.
@@ -137,6 +140,156 @@ lore entry link silently drops. Only triggered by the campaign import → member
 **Fix shape (likely):** Either remove the offending cascade, OR explicitly re-set `member.character_lore_entry_id = stub.character_lore_entry_id` *after* the stub deletion and before commit. **Don't** paper over it with a re-fetch — find why it's being nulled.
 
 **Relevant code:** [webapp/backend/app/services/campaign_service.py](../webapp/backend/app/services/campaign_service.py) → `assign_unlinked_member` (~L283). See [TEST_FIX_STATUS.md](../TEST_FIX_STATUS.md) for full investigation notes.
+
+---
+
+### Wiki LLM Drafts — Foundation
+
+**Priority:** `P1`
+
+**Size:** M
+
+**Why it matters:**
+Two existing/desired flows want a "review the LLM's output before persisting" gate:
+1. **GM-triggered rephrase** of a wiki article (new feature) — see [Wiki LLM Drafts — GM Rephrase + Review UI](#wiki-llm-drafts--gm-rephrase--review-ui).
+2. **Bot lore proposal approval** ([WikiProposals.jsx](../webapp/frontend/src/pages/WikiProposals.jsx)) — currently merges synchronously on click via [`approve_lore_proposal`](../webapp/backend/app/services/lore_service.py#L323) with no chance to review or edit before the merged body overwrites the entry.
+
+This item builds the shared backend mechanism that both flows plug into. Ship it standalone (no UI) — it is exercisable via Swagger and unblocks the other two items.
+
+**Scope:**
+
+1. **New table `lore_entry_drafts`** (one draft at a time per entry, enforced by a unique index on `lore_entry_id`):
+   - `id` (UUID), `lore_entry_id` (FK), `source_proposal_id` (nullable FK to a `lore_entries` row that is itself a bot proposal — used by the proposal-migration item)
+   - `current_title`, `current_body`, `current_pronouns`, `current_sidebar_fields` (JSONB), `current_timeline_events` (JSONB)
+   - `status` (enum: `generating` / `ready` / `failed`)
+   - `iteration_count` (int), `last_directive` (text, nullable — the GM's most recent comment to the LLM), `last_error` (text, nullable)
+   - `requested_by` (FK users), `requested_at`, `updated_at`
+   - New Alembic revision; import the new model in `models/__init__.py`.
+
+2. **Two LLM prompt templates** in [audio_service.py](../webapp/backend/app/services/audio_service.py) (or a new `lore_prompts.py` if cleaner) with **explicit formatting/link preservation rules**:
+   - New `_LORE_REPHRASE_SYSTEM_PROMPT`: rephrase/clean up an existing entry without changing meaning. Accepts optional GM directives and an optional iteration comment.
+   - **Updated** `_LORE_MERGE_SYSTEM_PROMPT` ([audio_service.py:112-124](../webapp/backend/app/services/audio_service.py#L112-L124)): currently says "preserve all existing content" but does not call out wiki-links or markdown specifically. Both prompts must add these clauses verbatim:
+     > Preserve every wiki link of the form `[[Title]]` and `[[Title|Display]]` exactly as written — do not rename, remove, or reformat them.
+     > Preserve all markdown formatting: headers (`#`–`####`), bullet/numbered lists, **bold**, *italics*, blockquotes, horizontal rules, tables, images, code blocks, and `[text](url)` links.
+     > Never invent facts not present in the input.
+
+3. **Service layer** in `lore_service.py` (or new `draft_service.py`):
+   - `start_rephrase_draft(entry, directives)` — creates a draft row in `generating`, queues the Celery task, returns the row.
+   - `start_merge_draft(target_entry, source_proposal, ...)` — same but seeded with target body + proposal body (used by the proposal-migration item later).
+   - `iterate_draft(draft, comments)` — sets status back to `generating`, queues a Celery task with `current_body + comments`.
+   - `apply_draft_inline_edit(draft, updates)` — GM-side edits to the draft fields (no LLM call).
+   - `approve_draft(draft, editor_id)` — calls existing [`update_lore_entry`](../webapp/backend/app/services/lore_service.py#L389) (which already snapshots a `LoreEntryVersion`), then deletes the draft and (if present) the `source_proposal_id` entry. **Reuse the existing version snapshot logic — do not write a new one.**
+   - `discard_draft(draft)` — delete row.
+
+4. **Celery task** in [reminder_tasks.py](../webapp/backend/app/tasks/reminder_tasks.py) or a new `lore_tasks.py`: takes `draft_id`, loads draft + entry, calls the configured LLM via [`generate_structured_text`](../webapp/backend/app/services/audio_service.py), writes the result into `current_body`, sets `status=ready` (or `failed` with `last_error`). The synchronous-on-approve pattern from `approve_lore_proposal` is wrong for this — Ollama can take 10–30s per turn.
+
+5. **New endpoints** under the existing campaign router (`require_gm` dependency on all of them):
+   ```
+   POST   /api/campaigns/{cid}/lore/{entry_id}/drafts            body: {directives?: str, source_proposal_id?: uuid}
+   GET    /api/campaigns/{cid}/lore/{entry_id}/draft             returns current draft or 404
+   PATCH  /api/campaigns/{cid}/lore/{entry_id}/drafts/{did}      GM inline edits to draft fields
+   POST   /api/campaigns/{cid}/lore/{entry_id}/drafts/{did}/iterate   body: {comments: str}
+   POST   /api/campaigns/{cid}/lore/{entry_id}/drafts/{did}/approve   → 200 with the updated LoreEntry
+   DELETE /api/campaigns/{cid}/lore/{entry_id}/drafts/{did}
+   ```
+   - 409 from `POST /drafts` if a draft already exists for the entry (one-at-a-time, per design).
+   - All draft mutations bump `updated_at` so the frontend can poll.
+
+6. **Tests:**
+   - Service: start_rephrase → fake LLM → approve → verify `LoreEntryVersion` snapshot exists and entry body == draft body.
+   - Service: iterate increments `iteration_count` and replays through the LLM.
+   - Service: approve deletes both the draft and any `source_proposal_id` entry.
+   - Router: `POST /drafts` 409 when a draft already exists.
+   - Prompt: snapshot test confirming the rephrase prompt contains the wiki-link and markdown preservation clauses (regression guard for the user's "don't strip my links" requirement).
+
+**Don't:**
+- Don't persist intermediate LLM iterations in their own table — only the current draft body. The user confirmed this.
+- Don't allow more than one draft per entry — keep it one-at-a-time. Confirmed by the user.
+- Don't call `update_lore_entry` from anywhere except `approve_draft` in this feature; the existing `LoreEntryVersion` snapshot inside it is the single write point.
+- Don't merge synchronously inside the approve endpoint. The LLM call is the Celery task; approve only persists the already-`ready` draft.
+
+**Dependencies:** none. This ships before any UI.
+
+**Relevant code (for the implementer):**
+- [lore_service.py:323-373](../webapp/backend/app/services/lore_service.py#L323-L373) — current `approve_lore_proposal`; logic to lift into the new draft pipeline (but do not delete it yet — the proposal-migration item handles that)
+- [audio_service.py:643-678](../webapp/backend/app/services/audio_service.py#L643-L678) — `merge_lore_entry_body`; the LLM call shape to mirror
+- [lore_entry_version.py](../webapp/backend/app/models/lore_entry_version.py) — existing version snapshot, reused by approve
+- [settings_service.py](../webapp/backend/app/services/settings_service.py) — `LLMConfig` retrieval pattern
+
+---
+
+### Wiki LLM Drafts — GM Rephrase + Review UI
+
+**Priority:** `P1`
+
+**Size:** M
+
+**Depends on:** Wiki LLM Drafts — Foundation
+
+**Why it matters:**
+GMs want to clean up or rephrase a wiki article through the LLM, but only after reviewing the output — and want the option to either edit the result inline or send it back with comments for another pass. Today the only LLM-touch on the wiki is during bot-proposal approval, and there is no review gate at all.
+
+**Scope:**
+
+1. **New "Rephrase with LLM" button** on the wiki article read view at [WikiArticle.jsx:~1198](../webapp/frontend/src/pages/WikiArticle.jsx#L1198), gated by the existing `isGm` check (mirror [WikiArticle.jsx:1519-1525](../webapp/frontend/src/pages/WikiArticle.jsx#L1519-L1525) — the delete button pattern). Clicking it opens a small modal with an optional "directives" textarea ("e.g. tighten the prose; expand the temple section"). Submitting calls `POST /drafts`.
+
+2. **New DraftReview UI** (new page or a modal — page is probably cleaner given the side-by-side diff):
+   - Loads via `GET /lore/{entry_id}/draft`. Polls every 2s while `status=generating`.
+   - Side-by-side or stacked diff: current body (read-only) vs. proposed body (editable textarea). Use the same `[[wiki-link]]` rendering pipeline as the read view ([WikiArticle.jsx:206-279](../webapp/frontend/src/pages/WikiArticle.jsx#L206-L279)) on the rendered preview pane.
+   - Three actions:
+     - **Approve** → `POST /drafts/{did}/approve` → redirect back to the article (now showing the new version).
+     - **Send back to LLM with comments** → opens an inline comment textarea, then `POST /drafts/{did}/iterate`. UI returns to the loading state.
+     - **Discard** → confirm dialog → `DELETE /drafts/{did}`.
+   - Inline edits to title/pronouns/body autosave via `PATCH /drafts/{did}` (debounced).
+
+3. **Banner on the wiki article read view** when a draft exists for that entry: "An LLM draft for this article is awaiting review — [Open review →]". Only visible to GMs.
+
+4. **API client functions** in [frontend/src/api/campaigns.js](../webapp/frontend/src/api/campaigns.js): `startRephraseDraft`, `getCurrentDraft`, `patchDraft`, `iterateDraft`, `approveDraft`, `discardDraft`.
+
+5. **Tests:** Vitest component test for the gating (Rephrase button only renders for GM); one test confirming the polling stops when status hits `ready` or `failed`.
+
+**Don't:**
+- Don't auto-open the review UI on draft creation — the LLM call is async; let the user navigate to the banner when ready.
+- Don't render the wiki-link preview on the editable side; only on the read-only side. The editor is plain markdown text. (Same as the existing edit mode at [WikiArticle.jsx:~1500](../webapp/frontend/src/pages/WikiArticle.jsx).)
+- Don't support multiple drafts per entry — see foundation item.
+
+**Verification (manual):**
+- GM presses Rephrase → banner appears, draft generates, review page shows the LLM output → GM edits inline, presses Approve → new `LoreEntryVersion` row exists, body matches the GM's edited text, the entry's edit-history UI ([WikiArticle.jsx:1848-1881](../webapp/frontend/src/pages/WikiArticle.jsx#L1848-L1881)) shows the new version.
+- Same flow but with "Send back with comments" → confirms the directive reached the LLM (check `iteration_count == 2` in DB) and a new draft body returned.
+- Inspect a rephrased article that originally contained `[[Some Other Page]]` — the link must still be present and resolvable (regression guard for the user's preservation requirement).
+
+---
+
+### Wiki LLM Drafts — Migrate Proposal Approval to Draft Pipeline
+
+**Priority:** `P2`
+
+**Size:** S
+
+**Depends on:** Wiki LLM Drafts — Foundation, Wiki LLM Drafts — GM Rephrase + Review UI
+
+**Why it matters:**
+Today, approving a bot lore proposal at [WikiProposals.jsx](../webapp/frontend/src/pages/WikiProposals.jsx) calls [`approve_lore_proposal`](../webapp/backend/app/services/lore_service.py#L323-L373) which runs `merge_lore_entry_body` synchronously and overwrites the target entry's body in one step — the GM never gets to see the merged result before it persists. Routing this through the same draft pipeline gives the same review/edit/iterate gate as the GM-triggered rephrase, which is what the user actually wants.
+
+**Scope:**
+
+1. Change [WikiProposals.jsx](../webapp/frontend/src/pages/WikiProposals.jsx) approve action: instead of calling the existing approve endpoint directly, call `POST /lore/{target_entry_id}/drafts` with `source_proposal_id` set to the proposal's id, then redirect to the DraftReview page from the previous item.
+
+2. **Edge case — proposal has no target** (`proposed_for_entry_id is null`, i.e. it's a brand-new entry, not a merge): keep the current direct-approve behavior in this case. There is nothing to merge into. Branch on `proposed_for_entry_id` in the frontend; only route through the draft pipeline when it's set.
+
+3. **Backend cleanup:** once approval routes through the draft pipeline, the LLM merge call inside [`approve_lore_proposal`](../webapp/backend/app/services/lore_service.py#L323-L373) is dead code for the merge case. Either:
+   - Delete the merge branch from `approve_lore_proposal` and have it only handle the new-entry case, **or**
+   - Keep `approve_lore_proposal` as a fallback for direct API callers and just stop calling it from the frontend for the merge case.
+   Recommend the first — fewer code paths, clearer ownership of "where does the LLM merge happen".
+
+4. Tests: integration test that approving a proposal with `proposed_for_entry_id` set creates a draft (not a version), and a separate approve-draft call creates the version and deletes the proposal.
+
+**Don't:**
+- Don't ship this before the foundation and UI items — there's no review surface for the GM to land on.
+- Don't change the bot-side proposal creation flow — only the GM-side approval.
+- Don't migrate the new-entry case (no target) into the draft pipeline. There's nothing to review-vs.-existing; the proposal *is* the new content. Keep it direct.
+
+**Verification:** Approve a bot proposal that targets an existing entry → DraftReview opens with the LLM-merged body shown next to the existing body → GM optionally edits, then approves → entry is updated with a new version, proposal row is gone, no orphaned drafts remain.
 
 ---
 

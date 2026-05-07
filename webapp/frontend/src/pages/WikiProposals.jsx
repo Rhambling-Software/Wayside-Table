@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
@@ -16,6 +16,7 @@ import {
   updateLoreEntry,
   deleteLoreEntry,
   approveLoreEntry,
+  startLoreDraft,
   fetchRelationshipProposals,
   deleteRelationship,
   approveRelationship,
@@ -139,6 +140,7 @@ function ProposalEditForm({ form, onChange, onSubmit, onCancel, error, saving })
 
 export default function WikiProposals() {
   const { id: campaignId } = useParams();
+  const navigate = useNavigate();
   const { user } = useAuth();
 
   const [campaign, setCampaign] = useState(null);
@@ -206,6 +208,17 @@ export default function WikiProposals() {
 
   async function handleApproveProposal(proposal) {
     try {
+      // For proposals that target an existing entry, route through the draft
+      // pipeline so the GM can review the LLM-merged result before it
+      // overwrites the article. New-entry proposals (no target) are still
+      // approved directly — there is nothing to merge into.
+      if (proposal.proposed_for_entry_id) {
+        await startLoreDraft(campaignId, proposal.proposed_for_entry_id, {
+          sourceProposalId: proposal.id,
+        });
+        navigate(`/campaigns/${campaignId}/wiki/${proposal.proposed_for_entry_id}/draft`);
+        return;
+      }
       const approved = await approveLoreEntry(campaignId, proposal.id);
       setProposals((prev) => prev.filter((p) => p.id !== proposal.id));
       setAllEntries((prev) => {

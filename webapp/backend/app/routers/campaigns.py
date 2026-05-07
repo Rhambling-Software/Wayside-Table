@@ -1932,6 +1932,274 @@ async def approve_lore_entry(
     return _lore_response(approved, is_gm=True)
 
 
+# ── Wiki LLM drafts (rephrase / merge review pipeline) ─────────────────────────
+
+
+class LoreDraftCreate(BaseModel):
+    """Body for ``POST /lore/{entry_id}/drafts``.
+
+    ``directives`` is the GM's optional one-shot intent for the rephrase pass.
+    ``source_proposal_id`` is set by the proposal-merge flow only — when present,
+    the draft seeds the LLM with the target's body + the proposal's body and
+    runs the merge prompt instead of the rephrase prompt.
+    """
+    directives: str | None = Field(default=None, max_length=2000)
+    source_proposal_id: uuid.UUID | None = None
+
+
+class LoreDraftPatch(BaseModel):
+    """Body for ``PATCH /lore/{entry_id}/drafts/{draft_id}`` — GM inline edits."""
+    current_title: str | None = Field(default=None, max_length=200)
+    current_pronouns: str | None = Field(default=None, max_length=100)
+    current_body: str | None = Field(default=None, max_length=100000)
+
+
+class LoreDraftIterate(BaseModel):
+    """Body for ``POST /lore/.../drafts/{draft_id}/iterate``."""
+    comments: str = Field(min_length=1, max_length=2000)
+
+
+class LoreDraftResponse(BaseModel):
+    id: uuid.UUID
+    lore_entry_id: uuid.UUID
+    source_proposal_id: uuid.UUID | None = None
+    status: str
+    current_title: str
+    current_pronouns: str | None = None
+    current_body: str
+    current_linked_session_id: uuid.UUID | None = None
+    iteration_count: int
+    last_directive: str | None = None
+    last_error: str | None = None
+    requested_by: uuid.UUID | None = None
+    requested_at: datetime
+    updated_at: datetime
+
+
+def _draft_response(draft) -> LoreDraftResponse:
+    status_value = (
+        draft.status.value if hasattr(draft.status, "value") else str(draft.status)
+    )
+    return LoreDraftResponse(
+        id=draft.id,
+        lore_entry_id=draft.lore_entry_id,
+        source_proposal_id=draft.source_proposal_id,
+        status=status_value,
+        current_title=draft.current_title,
+        current_pronouns=draft.current_pronouns,
+        current_body=draft.current_body or "",
+        current_linked_session_id=draft.current_linked_session_id,
+        iteration_count=draft.iteration_count or 0,
+        last_directive=draft.last_directive,
+        last_error=draft.last_error,
+        requested_by=draft.requested_by,
+        requested_at=draft.requested_at,
+        updated_at=draft.updated_at,
+    )
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/drafts",
+    response_model=LoreDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_lore_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: LoreDraftCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreDraftResponse:
+    """Start an LLM rephrase or merge draft for a lore entry (GM only).
+
+    409 if a draft already exists for the entry — only one draft per entry.
+    """
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+    if entry.proposed_by_bot:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This entry is itself a pending proposal — approve or discard it first.",
+        )
+
+    try:
+        if payload.source_proposal_id is not None:
+            proposal = await lore_service.get_lore_entry(db, payload.source_proposal_id, campaign_id)
+            if proposal is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Source proposal not found",
+                )
+            if not proposal.proposed_by_bot:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="source_proposal_id must reference a pending bot proposal",
+                )
+            if proposal.proposed_for_entry_id != entry.id:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Proposal does not target this entry",
+                )
+            draft = await draft_service.start_merge_draft(
+                db, entry, proposal, requested_by=current_user.id
+            )
+        else:
+            draft = await draft_service.start_rephrase_draft(
+                db, entry, directives=payload.directives, requested_by=current_user.id
+            )
+    except draft_service.DraftAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+    return _draft_response(draft)
+
+
+@router.get(
+    "/{campaign_id}/lore/{entry_id}/draft",
+    response_model=LoreDraftResponse,
+)
+async def get_lore_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreDraftResponse:
+    """Return the current draft for a lore entry, or 404 if there is none (GM only)."""
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+
+    draft = await draft_service.get_draft_for_entry(db, entry_id)
+    if draft is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No draft for this entry")
+    return _draft_response(draft)
+
+
+@router.patch(
+    "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}",
+    response_model=LoreDraftResponse,
+)
+async def patch_lore_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    payload: LoreDraftPatch,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreDraftResponse:
+    """Apply GM inline edits to the draft (no LLM call)."""
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+
+    draft = await draft_service.get_draft(db, draft_id, entry_id)
+    if draft is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+    try:
+        updated = await draft_service.patch_draft(db, draft, updates)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return _draft_response(updated)
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/iterate",
+    response_model=LoreDraftResponse,
+)
+async def iterate_lore_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    payload: LoreDraftIterate,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreDraftResponse:
+    """Send the current draft back to the LLM with GM feedback. Returns the draft in 'generating' state."""
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+
+    draft = await draft_service.get_draft(db, draft_id, entry_id)
+    if draft is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+
+    try:
+        updated = await draft_service.iterate_draft(db, draft, comments=payload.comments)
+    except draft_service.DraftNotReadyError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return _draft_response(updated)
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/approve",
+    response_model=LoreEntryResponse,
+)
+async def approve_lore_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreEntryResponse:
+    """Persist the draft to the lore entry as a new version, then delete the draft.
+
+    If the draft was created from a bot proposal, the proposal is also deleted
+    in the same transaction.
+    """
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+
+    draft = await draft_service.get_draft(db, draft_id, entry_id)
+    if draft is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+
+    try:
+        updated_entry = await draft_service.approve_draft(db, draft, editor_id=current_user.id)
+    except draft_service.DraftNotReadyError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return _lore_response(updated_entry, current_user_id=current_user.id, is_gm=True)
+
+
+@router.delete(
+    "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def discard_lore_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Discard a draft without persisting any changes."""
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+
+    draft = await draft_service.get_draft(db, draft_id, entry_id)
+    if draft is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+
+    await draft_service.discard_draft(db, draft)
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/regenerate-summary",
     status_code=status.HTTP_202_ACCEPTED,

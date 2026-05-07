@@ -109,6 +109,18 @@ _LORE_MATCH_SYSTEM_PROMPT = (
     "Do not invent facts. Prefer high-signal proposals over speculative ones."
 )
 
+# Shared preservation clauses appended to every wiki-editing system prompt.
+# The wiki uses `[[Title]]` and `[[Title|Display]]` internal links plus full
+# CommonMark / GFM markdown — losing either silently breaks reader navigation
+# and rendering, so the LLM is told explicitly that they are load-bearing.
+_WIKI_PRESERVATION_CLAUSES = (
+    "Preserve every wiki link of the form [[Title]] and [[Title|Display]] exactly as written — "
+    "do not rename, remove, reformat, or convert them. "
+    "Preserve all markdown formatting: headers (#, ##, ###, ####), bullet and numbered lists, "
+    "**bold**, *italics*, blockquotes, horizontal rules, tables, images, fenced code blocks, "
+    "and [text](url) links. Do not invent facts not present in the input."
+)
+
 _LORE_MERGE_SYSTEM_PROMPT = (
     "You are a campaign continuity editor for a tabletop RPG wiki. "
     "You are given an existing wiki entry and a new addition extracted from a recent session. "
@@ -120,7 +132,22 @@ _LORE_MERGE_SYSTEM_PROMPT = (
     "(3) Do not invent facts not present in either input. "
     "(4) Preserve all existing content — never remove or contradict it. "
     "(5) Write in the same style and voice as the existing entry. "
-    "(6) Return only the updated body text with no preamble, explanation, or metadata."
+    "(6) Return only the updated body text with no preamble, explanation, or metadata. "
+    + _WIKI_PRESERVATION_CLAUSES
+)
+
+_LORE_REPHRASE_SYSTEM_PROMPT = (
+    "You are a copy editor for a tabletop RPG wiki. "
+    "You are given the body of an existing wiki entry. Your job is to return an improved "
+    "version of the same body — clearer, better-structured, and free of typos or awkward "
+    "phrasing — without changing what the entry says. "
+    "Rules: "
+    "(1) Do not add facts, names, dates, or claims not present in the input. "
+    "(2) Do not remove facts present in the input. "
+    "(3) The optional 'Directives' section gives the GM's intent for this pass — follow them within the bounds of (1) and (2). "
+    "(4) The optional 'Reviewer feedback' section is the GM's response to your previous draft — incorporate it. "
+    "(5) Return only the rewritten body text with no preamble, explanation, or metadata. "
+    + _WIKI_PRESERVATION_CLAUSES
 )
 
 # Per-category description instructions for the name generator.
@@ -676,6 +703,45 @@ async def merge_lore_entry_body(
         log.warning("merge_lore_entry_body LLM call failed for %r; falling back to append", entry_title)
     # Fallback: plain append.
     return existing_body + "\n\n" + new_content
+
+
+async def rephrase_lore_entry_body(
+    current_body: str,
+    entry_title: str,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+    *,
+    directives: str | None = None,
+    feedback: str | None = None,
+) -> str:
+    """Rephrase / clean up a wiki entry body without changing its meaning.
+
+    `directives` is the GM's intent for the first pass ("tighten the prose").
+    `feedback` is the GM's response to the previous draft on iteration turns.
+    Raises RuntimeError if the LLM returns an empty result — unlike the merge
+    function there is no sensible silent fallback for a rephrase pass.
+    """
+    sections = [f"Entry title: {entry_title}", f"Current body:\n{current_body}"]
+    if directives and directives.strip():
+        sections.append(f"Directives:\n{directives.strip()}")
+    if feedback and feedback.strip():
+        sections.append(f"Reviewer feedback on previous draft:\n{feedback.strip()}")
+    prompt = "\n\n".join(sections)
+
+    rewritten = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_LORE_REPHRASE_SYSTEM_PROMPT,
+        json_mode=False,
+        max_tokens=4096,
+    )
+    rewritten = rewritten.strip()
+    if not rewritten:
+        raise RuntimeError("LLM returned an empty rephrase result")
+    return rewritten
 
 
 async def generate_name_options(

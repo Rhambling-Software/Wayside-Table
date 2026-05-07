@@ -200,6 +200,42 @@ export const replaceLoreOwners = (campaignId, entryId, data) =>
 export const regenerateLoreSummary = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/regenerate-summary`, { method: "POST" });
 
+// ── Wiki LLM drafts (rephrase / merge review pipeline) ────────────────────────
+
+export const startLoreDraft = (campaignId, entryId, { directives = null, sourceProposalId = null } = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/drafts`, {
+    method: "POST",
+    body: JSON.stringify({
+      directives,
+      source_proposal_id: sourceProposalId,
+    }),
+  });
+
+export const fetchLoreDraft = (campaignId, entryId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/draft`);
+
+export const patchLoreDraft = (campaignId, entryId, draftId, data) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const iterateLoreDraft = (campaignId, entryId, draftId, comments) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}/iterate`, {
+    method: "POST",
+    body: JSON.stringify({ comments }),
+  });
+
+export const approveLoreDraft = (campaignId, entryId, draftId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}/approve`, {
+    method: "POST",
+  });
+
+export const discardLoreDraft = (campaignId, entryId, draftId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}`, {
+    method: "DELETE",
+  });
+
 export const uploadLoreImage = async (campaignId, entryId, file) => {
   const form = new FormData();
   form.append("file", file);

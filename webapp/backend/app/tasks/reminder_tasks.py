@@ -1868,6 +1868,124 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.generate_lore_entry_draft",
+    bind=True,
+    max_retries=2,
+    default_retry_delay=30,
+)
+def generate_lore_entry_draft(self, draft_id: str) -> None:
+    """Run the LLM for a wiki entry draft (rephrase or merge) and update the row.
+
+    The draft enters this task with status='generating'. The task runs either
+    `rephrase_lore_entry_body` (for a plain rephrase, identified by
+    source_proposal_id IS NULL) or `merge_lore_entry_body` (when seeded with
+    a bot proposal as source), updates `current_body` with the LLM result,
+    and flips status to 'ready'. On failure, status flips to 'failed' and
+    `last_error` is populated; the GM can iterate or discard.
+    """
+    import asyncio
+    asyncio.run(_generate_lore_entry_draft_async(draft_id))
+
+
+async def _generate_lore_entry_draft_async(draft_id: str) -> None:
+    """Celery task body — opens its own session and delegates to the testable core."""
+    import logging
+    import uuid as _uuid
+
+    from app.database import AsyncSessionLocal
+
+    logger = logging.getLogger(__name__)
+
+    try:
+        did = _uuid.UUID(draft_id)
+    except ValueError:
+        logger.error("generate_lore_entry_draft: invalid draft_id %s", draft_id)
+        return
+
+    async with AsyncSessionLocal() as db:
+        await run_lore_entry_draft_generation(db, did)
+
+
+async def run_lore_entry_draft_generation(db, draft_id) -> None:
+    """Run the LLM for a draft on an open session.
+
+    Split out from the Celery wrapper so tests can drive it with the per-test
+    transactional session without having to patch ``AsyncSessionLocal``.
+    """
+    import logging
+    from app.models.lore_entry import LoreEntry
+    from app.models.lore_entry_draft import LoreDraftStatus, LoreEntryDraft
+    from app.services import settings_service
+    from sqlalchemy import select
+
+    logger = logging.getLogger(__name__)
+
+    draft = await db.scalar(
+        select(LoreEntryDraft).where(LoreEntryDraft.id == draft_id)
+    )
+    if draft is None:
+        logger.warning("generate_lore_entry_draft: draft %s not found", draft_id)
+        return
+
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        draft.status = LoreDraftStatus.failed
+        draft.last_error = "LLM is not configured. Configure it in Admin → Bot Settings."
+        await db.commit()
+        return
+
+    try:
+        if draft.source_proposal_id is not None:
+            # Merge case: pull the proposal's body and merge into target body.
+            proposal = await db.scalar(
+                select(LoreEntry).where(LoreEntry.id == draft.source_proposal_id)
+            )
+            if proposal is None:
+                raise RuntimeError("Source proposal no longer exists")
+            from app.services.audio_service import merge_lore_entry_body
+            merged = await merge_lore_entry_body(
+                (draft.current_body or "").strip(),
+                (proposal.body or "").strip(),
+                draft.current_title,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key or "",
+                llm_cfg.model or "",
+            )
+            draft.current_body = merged
+        else:
+            # Rephrase case: rewrite the current body, optionally with directives /
+            # iteration feedback (`last_directive` carries both — directive on the
+            # first pass, GM feedback on subsequent passes).
+            from app.services.audio_service import rephrase_lore_entry_body
+            is_first_pass = (draft.iteration_count or 0) == 0
+            rewritten = await rephrase_lore_entry_body(
+                draft.current_body or "",
+                draft.current_title,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key or "",
+                llm_cfg.model or "",
+                directives=draft.last_directive if is_first_pass else None,
+                feedback=draft.last_directive if not is_first_pass else None,
+            )
+            draft.current_body = rewritten
+
+        draft.status = LoreDraftStatus.ready
+        draft.last_error = None
+        await db.commit()
+        logger.info("generate_lore_entry_draft: draft %s ready", draft_id)
+    except Exception as exc:
+        logger.error("generate_lore_entry_draft: LLM call failed for draft %s: %s", draft_id, exc)
+        await db.rollback()
+        draft = await db.scalar(
+            select(LoreEntryDraft).where(LoreEntryDraft.id == draft_id)
+        )
+        if draft is not None:
+            draft.status = LoreDraftStatus.failed
+            draft.last_error = str(exc)[:1000]
+            await db.commit()
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.propose_lore_relationships",
     bind=True,
     max_retries=2,

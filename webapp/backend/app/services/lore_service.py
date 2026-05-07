@@ -330,6 +330,12 @@ async def approve_lore_proposal(
     When updating an existing entry and llm_cfg is provided, the LLM merges the
     new content into the existing body — incorporating genuinely new information
     and discarding duplicates — rather than blindly appending.
+
+    NOTE: As of the wiki draft pipeline (see ``draft_service``), the frontend
+    routes merge-style approvals (proposed_for_entry_id is set) through
+    ``draft_service.start_merge_draft`` so the GM can review the LLM-merged
+    result before it overwrites the entry. The merge branch below is preserved
+    as a fallback for direct API callers and the existing test suite.
     """
     if entry.proposed_for_entry_id:
         target = await db.get(LoreEntry, entry.proposed_for_entry_id)

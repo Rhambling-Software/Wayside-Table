@@ -10,6 +10,34 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Wiki LLM drafts (review-before-persist for all LLM edits)
+
+- **[webapp] GM-triggered LLM rephrase of wiki articles** — new "Rephrase with
+  LLM" button on the wiki article read view (GM-only, mirrors the Delete button
+  gating). The LLM produces a draft of the article body which the GM reviews on
+  a new `/campaigns/:id/wiki/:entryId/draft` page. The GM can edit the draft
+  inline (autosaved), send it back to the LLM with comments for another pass,
+  approve it (which snapshots the previous version into `LoreEntryVersion` and
+  replaces the article body), or discard it.
+
+- **[webapp] Bot proposal approval routes through draft review** — approving a
+  bot lore proposal that targets an existing entry (via `WikiProposals` or the
+  campaign-detail proposal queue) now creates a draft and redirects to the
+  review page instead of overwriting the article in one click. New-entry
+  proposals still approve directly. The legacy `approve_lore_proposal` merge
+  branch is retained as a fallback for direct API callers.
+
+- **[webapp] Wiki link + markdown preservation in LLM passes** — the rephrase
+  and merge system prompts now explicitly instruct the model to preserve every
+  `[[Title]]` / `[[Title|Display]]` wiki link verbatim and to keep all markdown
+  formatting (headers, lists, emphasis, blockquotes, hr, tables, images, code
+  blocks, `[text](url)`). Regression-guarded by a snapshot test on the prompt
+  text.
+
+- New `lore_entry_drafts` table (one draft per entry, enforced by unique index
+  on `lore_entry_id`); new Celery task `generate_lore_entry_draft` runs the LLM
+  asynchronously so the request returns immediately and the frontend polls.
+
 ### Campaign memory and AI features
 
 - **[webapp+bot] Re-post approved summary to Discord** — when the GM approves a

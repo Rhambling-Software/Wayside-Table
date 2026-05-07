@@ -15,6 +15,7 @@ import {
   assignUnlinkedMember,
   searchNonMembers,
   approveLoreEntry,
+  startLoreDraft,
   archiveCampaign,
   createMilestone,
   deleteCampaign,
@@ -788,23 +789,23 @@ export default function CampaignDetail() {
 
   const handleApproveProposal = async (proposal) => {
     try {
+      // Proposals targeting an existing entry route through the draft review
+      // pipeline so the GM can review the LLM-merged result. New-entry
+      // proposals (no target) are still approved directly.
+      if (proposal.proposed_for_entry_id) {
+        await startLoreDraft(id, proposal.proposed_for_entry_id, {
+          sourceProposalId: proposal.id,
+        });
+        navigate(`/campaigns/${id}/wiki/${proposal.proposed_for_entry_id}/draft`);
+        return;
+      }
       const approved = await approveLoreEntry(id, proposal.id);
       setLoreProposals((prev) => prev.filter((p) => p.id !== proposal.id));
-      if (proposal.proposed_for_entry_id) {
-        setLoreEntries((prev) =>
-          prev
-            .map((e) => (e.id === approved.id ? approved : e))
-            .sort((a, b) =>
-              a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
-            )
-        );
-      } else {
-        setLoreEntries((prev) =>
-          [...prev, approved].sort((a, b) =>
-            a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
-          )
-        );
-      }
+      setLoreEntries((prev) =>
+        [...prev, approved].sort((a, b) =>
+          a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
+        )
+      );
     } catch (err) {
       setActionError(err.message);
     }
