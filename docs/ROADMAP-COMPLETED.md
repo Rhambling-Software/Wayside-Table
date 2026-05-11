@@ -32,6 +32,10 @@ It is intentionally selective.
 
 - Discord webhook notifications with campaign and global configuration
 - Discord bot integration, bot API key flow, and bot-routed notifications
+- Vote-mode session proposal delivery now posts directly to the bot's
+  `/notify` endpoint when `bot_url` is configured, falling back to Redis
+  pub/sub only if HTTP delivery fails so a temporarily disconnected Redis
+  subscriber no longer loses the proposal event.
 - Reaction voting, attendance RSVP reactions, and Discord account linking
 - `/next`, `/recap`, `/note`, and `/ask` Discord commands
 - Voice recording upload pipeline, attributed transcripts, summary feedback, and

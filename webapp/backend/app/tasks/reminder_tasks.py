@@ -51,6 +51,23 @@ def _claim_reminder_delivery(
         return True
 
 
+def _post_bot_notification(bot_url: str, bot_key: str, payload: dict) -> bool:
+    """POST a notification directly to the bot when a bot URL is configured."""
+    if not bot_url:
+        return False
+
+    import httpx
+
+    response = httpx.post(
+        f"{bot_url.rstrip('/')}/notify",
+        json=payload,
+        headers={"X-Bot-Key": bot_key},
+        timeout=10,
+    )
+    response.raise_for_status()
+    return True
+
+
 @celery_app.task(
     bind=True,
     max_retries=3,
@@ -1292,21 +1309,29 @@ def send_session_proposed(
     """Notify the bot when a vote-mode session is proposed."""
     if not guild_id:
         return
+    payload = {
+        "event_type": "session_proposed",
+        "session_id": session_id,
+        "campaign_id": campaign_id,
+        "guild_id": guild_id,
+        "channel_id": notification_channel_id,
+        "extra": {
+            "slot_ids": slot_ids,
+            "title": session_title,
+            "campaign_name": campaign_name,
+        },
+    }
     try:
-        publish_bot_event(
-            {
-                "event_type": "session_proposed",
-                "session_id": session_id,
-                "campaign_id": campaign_id,
-                "guild_id": guild_id,
-                "channel_id": notification_channel_id,
-                "extra": {
-                    "slot_ids": slot_ids,
-                    "title": session_title,
-                    "campaign_name": campaign_name,
-                },
-            },
-        )
+        try:
+            if _post_bot_notification(bot_url, bot_key, payload):
+                return
+        except Exception as exc:
+            logger.warning(
+                "Bot HTTP notify (session_proposed) failed, falling back to Redis pub/sub: %s",
+                exc,
+            )
+
+        publish_bot_event(payload)
     except Exception as exc:
         raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 

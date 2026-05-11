@@ -71,6 +71,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   page link from an exact matching preserved lore-owner row when the stub's
   direct character FK is missing.
 
+- **[webapp+bot] Vote-mode session proposals use direct bot delivery first** —
+  `send_session_proposed` now POSTs to the configured bot `/notify` endpoint
+  with `X-Bot-Key` before falling back to Redis pub/sub, avoiding lost proposal
+  embeds when the bot's Redis subscriber is briefly disconnected.
+
 - **[webapp] Wiki editor link suggestions** â€” the lore create/edit forms can
   manually refresh internal-link suggestions for article body text using
   approved same-campaign entries and aliases; ambiguous alias/title collisions,

@@ -22,10 +22,9 @@ Priority scale:
 
 | # | Item | Priority | Size | Why this position |
 |---|------|----------|------|-------------------|
-| 1 | Fix: proposed-session post delay | P1 | S–M | User-visible regression; needs telemetry first |
-| 2 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
-| 3 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
-| 4 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
+| 1 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
+| 2 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
+| 3 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
 | 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
 **Execution rules for whoever picks this up:**
@@ -37,46 +36,6 @@ Priority scale:
 ---
 
 ## Near-Term
-
-### Bug: Vote-mode session proposal not posted to Discord (delayed)
-
-**Priority:** `P1`
-
-**Symptom:** When a GM creates a vote-mode session, the Discord embed eventually posts, but with a long delay (~30 min observed) instead of near-instant.
-
-**Important: the user's hypothesis is wrong.** The dispatch path is *already designed to be near-instant* — there is no scheduled job involved. The path is:
-
-`create_session` → `send_session_proposed.delay()` (Celery)
-→ `publish_bot_event()` (Redis pub/sub on `qb:bot:notifications`)
-→ bot's `listen_for_bot_notifications` ([bot/questboard_bot/services/redis_bus.py:42-82](../bot/questboard_bot/services/redis_bus.py#L42-L82))
-→ `bot.dispatch("bot_notify", payload)` → `_handle_proposed`.
-
-The only periodic beat task is `poll_session_reminders` (every 60s) — it does **not** deliver `session_proposed` events. So the real delay cause is one of:
-
-1. **Celery worker queue is backed up** (long-running tasks blocking the queue — e.g. a slow `process_audio` ahead of it).
-2. **Celery worker isn't running / has crashed**, and the task only fires after a worker restart.
-3. **Bot's Redis subscriber was disconnected** when the event was published. Pub/sub is fire-and-forget; the retry/reconnect at [redis_bus.py:71-77](../bot/questboard_bot/services/redis_bus.py#L71-L77) backs off up to 30s and any publishes during that window are lost forever.
-
-**Investigate before changing code:**
-
-1. Reproduce by creating a vote-mode session with `docker compose logs -f backend bot redis` running. Note timestamps of:
-   - "Sending session_proposed" (add this log line if missing)
-   - The Redis `PUBLISH qb:bot:notifications` line
-   - The bot's "Subscribed to Redis channel" message
-   - The bot's "Posted session_proposed" log
-2. `docker compose exec backend celery -A app.tasks.celery_app inspect active` and `inspect reserved` — check for backlog.
-3. `redis-cli pubsub numsub qb:bot:notifications` while the bot is running — should be `1`. If `0`, the bot's subscriber is dead.
-
-**Likely fix (only after confirming cause):** Add an HTTP fallback so `send_session_proposed` mirrors the "bot notification routing pattern" from [webapp/CLAUDE.md](../webapp/CLAUDE.md): POST to `{bot_url}/notify` with `X-Bot-Key`, fall through to webhook on failure. This eliminates pub/sub as a single point of delivery. Pattern to copy: `poll_session_reminders` fall-through at [reminder_tasks.py:1137](../webapp/backend/app/tasks/reminder_tasks.py#L1137).
-
-**Don't:** Add a periodic catch-up poll. The user explicitly asked to avoid that complexity, and pub/sub + HTTP fallback already covers the failure modes.
-
-**Relevant code:**
-- [webapp/backend/app/services/session_service.py:194-214](../webapp/backend/app/services/session_service.py#L194-L214) — dispatches `send_session_proposed.delay(...)`
-- [webapp/backend/app/tasks/reminder_tasks.py:1280-1311](../webapp/backend/app/tasks/reminder_tasks.py#L1280-L1311) — task body, publishes pub/sub
-- [bot/questboard_bot/cogs/notifications.py](../bot/questboard_bot/cogs/notifications.py) — `_handle_proposed`
-
----
 
 ### FoundryVTT Character Sheet Integration
 
