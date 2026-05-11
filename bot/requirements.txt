@@ -19,7 +19,7 @@ certifi==2025.11.12
     # via httpcore, httpx
 cffi==2.0.0
     # via pynacl
-discord.py[voice]==2.7.1
+discord.py==2.7.1
     # via requirements.in
 discord-ext-voice-recv @ git+https://github.com/vocolboy/discord-ext-voice-recv@ee160c0f36516927b6214bc9d6babe524016770f
     # via requirements.in — PR #56 fix for DAVE double-decryption (discord-ext-voice-recv issue #53)
@@ -48,7 +48,7 @@ pydantic-core==2.41.5
 pydantic-settings==2.13.1
     # via requirements.in
 pynacl==1.6.2
-    # via discord.py
+    # via requirements.in
 python-dotenv==1.2.2
     # via pydantic-settings
 redis==5.2.1
