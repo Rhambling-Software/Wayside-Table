@@ -2006,6 +2006,72 @@ async def test_import_creates_new_campaign(
     assert "id" in data
 
 
+async def test_import_maps_legacy_milestone_session_ids(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+):
+    import json
+    import uuid
+    from app.models.milestone import Milestone
+
+    legacy_session_id = str(uuid.uuid4())
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "schema_version": "5",
+                    "campaign": {"name": "Legacy Campaign"},
+                    "members": [],
+                    "sessions": [
+                        {
+                            "key": "0",
+                            "id": legacy_session_id,
+                            "title": "Legacy Session",
+                            "scheduling_mode": "direct",
+                            "status": "completed",
+                            "confirmed_time": "2026-03-24T00:00:00+00:00",
+                        }
+                    ],
+                    "milestones": [
+                        {
+                            "key": "0",
+                            "title": "Game Start",
+                            "description": "First session.",
+                            "session_id": legacy_session_id,
+                            "milestone_date": "2026-03-24T00:00:00+00:00",
+                            "icon": "star",
+                        }
+                    ],
+                    "lore_entries": [],
+                    "lore_relationships": [],
+                    "npcs": [],
+                }
+            ),
+        )
+    buf.seek(0)
+
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("legacy.zip", buf.read(), "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    milestone = await db.scalar(
+        select(Milestone).where(Milestone.campaign_id == new_campaign_id)
+    )
+    assert milestone is not None
+    assert str(milestone.session_id) != legacy_session_id
+
+    imported_session = await db.scalar(
+        select(Session).where(Session.campaign_id == new_campaign_id)
+    )
+    assert imported_session is not None
+    assert milestone.session_id == imported_session.id
+
+
 async def test_import_original_campaign_unchanged(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):

@@ -60,6 +60,14 @@ def _require(obj: dict, key: str, context: str):
     return obj[key]
 
 
+def _first_present(obj: dict, *keys: str):
+    for key in keys:
+        value = obj.get(key)
+        if value is not None:
+            return value
+    return None
+
+
 async def import_campaign(
     zip_bytes: bytes,
     importing_user: User,
@@ -193,6 +201,9 @@ async def import_campaign(
         )
         db.add(session)
         session_by_key[key] = session
+        for legacy_ref in (s.get("id"), s.get("session_id")):
+            if legacy_ref is not None:
+                session_by_key[str(legacy_ref)] = session
 
         # Notes — the unique constraint is (session_id, user_id, visibility), so we
         # merge all notes of the same visibility into one, attributing each with
@@ -233,11 +244,12 @@ async def import_campaign(
             ))
 
     # ── Milestones ────────────────────────────────────────────────────────────
+    await db.flush()
     milestone_by_key: dict[str, Milestone] = {}
     for m in milestones_data:
         key = str(_require(m, "key", "milestone"))
         title = _require(m, "title", f"milestone[{key}]")
-        session_key_ref = m.get("session_key")
+        session_key_ref = _first_present(m, "session_key", "session_id")
         linked_session = session_by_key.get(str(session_key_ref)) if session_key_ref is not None else None
         milestone = Milestone(
             id=uuid.uuid4(),
