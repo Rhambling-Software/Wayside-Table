@@ -59,7 +59,7 @@ FROM node:20-alpine AS frontend-dev
 WORKDIR /app
 
 COPY webapp/frontend/package*.json ./
-RUN npm install
+RUN npm ci
 
 # In development, source is bind-mounted.
 # node_modules lives inside the container as an anonymous volume
@@ -75,7 +75,7 @@ FROM node:20-alpine AS frontend-builder
 WORKDIR /app
 
 COPY webapp/frontend/package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY webapp/frontend/ .
 
