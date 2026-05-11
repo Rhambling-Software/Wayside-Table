@@ -30,7 +30,7 @@ Priority scale:
 | 6 | Wiki LLM Drafts — Migrate Proposal Approval | P2 | S | Behavior change to shipped flow; review in isolation |
 | 7 | Fourth Session Reminder Option | P2 | S | Small, additive, well-scoped |
 | 8 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
-| 9 | FoundryVTT Phase 1 (`actor_to_member` only) | P2 | L | High value but big — do after smaller P2s |
+| 9 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
 | 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
 **Execution rules for whoever picks this up:**
@@ -410,7 +410,7 @@ much more valuable during play and prep.
 
 ### Character Timeline and Structured Sidebar Fields — Visibility and Relationships
 
-**Priority:** `P3`
+**Priority:** `P2`
 
 **Depends on:** Character Timeline and Structured Sidebar Fields (shipped — see ROADMAP-COMPLETED.md).
 
@@ -455,7 +455,7 @@ more portable for groups that do not use Discord.
 
 ### FoundryVTT Bidirectional Integration
 
-**Priority:** `P2`
+**Priority:** `P3`
 
 **Why it matters:**
 Quest Board already stores character sheet URLs and notes, but groups using
