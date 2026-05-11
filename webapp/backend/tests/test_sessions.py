@@ -570,7 +570,7 @@ async def test_approve_audio_bot_event_extra_shape(
     await db.flush()
 
     with patch(
-        "app.routers.sessions.publish_bot_event_async", new_callable=AsyncMock
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
     ) as mock_publish:
         resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/approve")
 
