@@ -17,6 +17,7 @@ from app.models.milestone import Milestone as Milestone  # noqa: F401
 from app.models.transcript_feedback import TranscriptFeedback as TranscriptFeedback  # noqa: F401
 from app.models.lore_entry import LoreEntry as LoreEntry, LoreEntryAlias as LoreEntryAlias, LoreEntryOwner as LoreEntryOwner, LoreSessionAppearance as LoreSessionAppearance, LoreRelationship as LoreRelationship  # noqa: F401
 from app.models.lore_entry_version import LoreEntryVersion as LoreEntryVersion  # noqa: F401
+from app.models.lore_entry_draft import LoreEntryDraft as LoreEntryDraft, LoreDraftStatus as LoreDraftStatus  # noqa: F401
 from app.models.backup_log import BackupLog as BackupLog  # noqa: F401
 from app.models.audit_log import AuditLog as AuditLog  # noqa: F401
 from app.models.session_reminder_sent import SessionReminderSent as SessionReminderSent  # noqa: F401

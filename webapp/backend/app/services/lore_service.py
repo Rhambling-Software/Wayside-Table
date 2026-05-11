@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Text, cast, delete, select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -40,6 +40,50 @@ def _coerce_uuid(value: str | None) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except ValueError:
         return None
+
+
+def _structured_visibility(item: dict) -> str:
+    visibility = item.get("visibility") or "public"
+    return visibility if visibility in {"public", "gm", "player_private"} else "public"
+
+
+def _owner_role_for(entry: LoreEntry, user_id: uuid.UUID | None) -> LoreEntryOwnerRole | None:
+    if user_id is None:
+        return None
+    for owner in getattr(entry, "owners", []):
+        if owner.user_id == user_id:
+            return owner.owner_role
+    return None
+
+
+def _can_view_structured_item(
+    item: dict,
+    *,
+    is_gm: bool,
+    owner_role: LoreEntryOwnerRole | None,
+) -> bool:
+    visibility = _structured_visibility(item)
+    if visibility == "public":
+        return True
+    if visibility == "gm":
+        return is_gm
+    return is_gm or owner_role == LoreEntryOwnerRole.primary
+
+
+def _visible_structured_text(
+    entry: LoreEntry,
+    *,
+    is_gm: bool,
+    owner_role: LoreEntryOwnerRole | None,
+) -> str:
+    parts: list[str] = []
+    for item in (entry.sidebar_fields or []):
+        if _can_view_structured_item(item, is_gm=is_gm, owner_role=owner_role):
+            parts.extend(str(item.get(key) or "") for key in ("label", "value"))
+    for item in (entry.timeline_events or []):
+        if _can_view_structured_item(item, is_gm=is_gm, owner_role=owner_role):
+            parts.extend(str(item.get(key) or "") for key in ("title", "details"))
+    return " ".join(parts)
 
 
 def chunk_text(text: str, target_chars: int = _CHUNK_TARGET_CHARS, overlap_chars: int = _CHUNK_OVERLAP_CHARS) -> list[str]:
@@ -112,7 +156,6 @@ async def list_lore_entries(
     Optional *search* filters by title or body (case-insensitive).
     Optional *entry_type* filters to a single LoreType value.
     """
-    from sqlalchemy import and_, or_
     from sqlalchemy.orm import selectinload
 
     q = (
@@ -127,34 +170,6 @@ async def list_lore_entries(
             LoreEntry.proposed_by_bot == False,  # noqa: E712
         )
     )
-    if search:
-        term = f"%{search}%"
-        search_filters = [
-            LoreEntry.title.ilike(term),
-            LoreEntry.body.ilike(term),
-            cast(LoreEntry.sidebar_fields, Text).ilike(term),
-            cast(LoreEntry.timeline_events, Text).ilike(term),
-        ]
-        if include_gm_private_search:
-            search_filters.append(LoreEntry.player_private_notes.ilike(term))
-        elif viewer_user_id is not None:
-            search_filters.append(
-                and_(
-                    LoreEntry.id.in_(
-                        select(LoreEntryOwner.lore_entry_id).where(
-                            LoreEntryOwner.user_id == viewer_user_id,
-                            LoreEntryOwner.owner_role == LoreEntryOwnerRole.primary,
-                        )
-                    ),
-                    LoreEntry.player_private_notes.ilike(term),
-                )
-            )
-        search_filters.append(
-            LoreEntry.id.in_(
-                select(LoreEntryAlias.lore_entry_id).where(LoreEntryAlias.alias.ilike(term))
-            )
-        )
-        q = q.where(or_(*search_filters))
     if entry_type:
         try:
             q = q.where(LoreEntry.entry_type == LoreType(entry_type))
@@ -162,7 +177,31 @@ async def list_lore_entries(
             pass
     q = q.order_by(LoreEntry.entry_type, LoreEntry.title)
     result = await db.execute(q)
-    return list(result.scalars().all())
+    entries = list(result.scalars().all())
+    if not search:
+        return entries
+
+    needle = search.casefold()
+    filtered: list[LoreEntry] = []
+    for entry in entries:
+        owner_role = _owner_role_for(entry, viewer_user_id)
+        can_view_private = include_gm_private_search or owner_role == LoreEntryOwnerRole.primary
+        haystack_parts = [
+            entry.title,
+            entry.body,
+            _visible_structured_text(
+                entry,
+                is_gm=include_gm_private_search,
+                owner_role=owner_role,
+            ),
+            " ".join(alias.alias for alias in getattr(entry, "aliases", [])),
+        ]
+        if can_view_private:
+            haystack_parts.append(entry.player_private_notes or "")
+        haystack = " ".join(part or "" for part in haystack_parts).casefold()
+        if needle in haystack:
+            filtered.append(entry)
+    return filtered
 
 
 async def list_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> list[LoreEntry]:
@@ -320,25 +359,57 @@ async def create_bot_lore_proposals(
     return entries
 
 
-async def approve_lore_proposal(db: AsyncSession, entry: LoreEntry) -> LoreEntry:
-    """Approve a bot proposal, either creating a new entry or updating an existing one."""
+async def approve_lore_proposal(
+    db: AsyncSession,
+    entry: LoreEntry,
+    llm_cfg=None,
+) -> LoreEntry:
+    """Approve a bot proposal, either creating a new entry or updating an existing one.
+
+    When updating an existing entry and llm_cfg is provided, the LLM merges the
+    new content into the existing body — incorporating genuinely new information
+    and discarding duplicates — rather than blindly appending.
+
+    NOTE: As of the wiki draft pipeline (see ``draft_service``), the frontend
+    routes merge-style approvals (proposed_for_entry_id is set) through
+    ``draft_service.start_merge_draft`` so the GM can review the LLM-merged
+    result before it overwrites the entry. The merge branch below is preserved
+    as a fallback for direct API callers and the existing test suite.
+    """
     if entry.proposed_for_entry_id:
         target = await db.get(LoreEntry, entry.proposed_for_entry_id)
         if target and target.campaign_id == entry.campaign_id:
+            existing_body = (target.body or "").strip()
+            new_body = (entry.body or "").strip()
+
+            if existing_body and new_body and llm_cfg is not None:
+                from app.services.audio_service import merge_lore_entry_body
+                merged_body = await merge_lore_entry_body(
+                    existing_body,
+                    new_body,
+                    target.title,
+                    llm_cfg.endpoint_url,
+                    llm_cfg.api_key or "",
+                    llm_cfg.model or "",
+                )
+            elif existing_body and new_body:
+                merged_body = existing_body + "\n\n" + new_body
+            else:
+                merged_body = new_body or existing_body
+
             updated = await update_lore_entry(
                 db,
                 target,
                 {
                     "entry_type": entry.entry_type,
                     "title": entry.title,
-                    "body": entry.body,
+                    "body": merged_body,
                     "linked_session_id": entry.linked_session_id,
                 },
                 editor_id=None,
             )
             await db.delete(entry)
             await db.commit()
-            # Reload with all collections eagerly so callers can access them without lazy load.
             return await get_lore_entry(db, updated.id, updated.campaign_id) or updated
     entry.proposed_by_bot = False
     entry.bot_proposed_at = None

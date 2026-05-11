@@ -76,6 +76,24 @@ async def test_create_campaign_requires_auth(anon_client: AsyncClient):
     assert resp.status_code == 401
 
 
+async def test_create_campaign_accepts_four_reminder_offsets(gm_client: AsyncClient):
+    offsets = [10080, 1440, 60, 15]
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={"name": "Four Reminders", "reminder_offsets_minutes": offsets},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["reminder_offsets_minutes"] == offsets
+
+
+async def test_create_campaign_rejects_more_than_four_reminder_offsets(gm_client: AsyncClient):
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={"name": "Too Many Reminders", "reminder_offsets_minutes": [10080, 1440, 60, 15, 5]},
+    )
+    assert resp.status_code == 422
+
+
 # ── Get campaign ───────────────────────────────────────────────────────────────
 
 async def test_get_campaign(gm_client: AsyncClient, campaign: Campaign):
@@ -251,7 +269,107 @@ async def test_leave_campaign(
     assert resp.status_code == 204
 
 
-# ── Invite code ────────────────────────────────────────────────────────────────
+# -- Session search ------------------------------------------------------------
+
+async def test_session_search_finds_summaries_for_members(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Moonlit Ambush",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime(2026, 5, 1, 1, 0, tzinfo=timezone.utc),
+        created_by=gm_user.id,
+        summary="The party survived a moonlit ambush outside the old keep.",
+        transcript="The table discussed supplies and marching order.",
+    )
+    db.add(session)
+    await db.flush()
+
+    resp = await player_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=moonlit"
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["session_id"] == str(session.id)
+    assert data[0]["session_title"] == "Moonlit Ambush"
+    assert "@@QB_HIT_START@@" in data[0]["snippet"]
+
+
+async def test_session_search_transcripts_are_gm_only(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Hidden Vault",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime(2026, 5, 2, 1, 0, tzinfo=timezone.utc),
+        created_by=gm_user.id,
+        summary="The party regrouped in town.",
+        transcript="The GM described an obsidian reliquary beneath the chapel.",
+    )
+    db.add(session)
+    await db.flush()
+
+    gm_no_transcript = await gm_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=obsidian"
+    )
+    assert gm_no_transcript.status_code == 200
+    assert gm_no_transcript.json() == []
+
+    gm_with_transcript = await gm_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=obsidian&include_transcripts=true"
+    )
+    assert gm_with_transcript.status_code == 200
+    assert [row["session_id"] for row in gm_with_transcript.json()] == [str(session.id)]
+
+
+async def test_session_search_transcripts_are_hidden_from_players(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Hidden Vault",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime(2026, 5, 2, 1, 0, tzinfo=timezone.utc),
+        created_by=gm_user.id,
+        summary="The party regrouped in town.",
+        transcript="The GM described an obsidian reliquary beneath the chapel.",
+    )
+    db.add(session)
+    await db.flush()
+
+    player_with_transcript = await player_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=obsidian&include_transcripts=true"
+    )
+    assert player_with_transcript.status_code == 200
+    assert player_with_transcript.json() == []
+
+
+async def test_session_search_non_member_forbidden(
+    player_client: AsyncClient,
+    campaign: Campaign,
+):
+    resp = await player_client.get(f"/api/campaigns/{campaign.id}/search?q=moonlit")
+
+    assert resp.status_code == 403
+
+
+# -- Invite code ---------------------------------------------------------------
 
 async def test_regenerate_invite_code(gm_client: AsyncClient, campaign: Campaign):
     resp = await gm_client.post(f"/api/campaigns/{campaign.id}/invite/regenerate")
@@ -650,6 +768,198 @@ async def test_primary_owner_can_update_player_character_structured_fields(
     await db.refresh(entry)
     assert entry.sidebar_fields[0]["label"] == "Rank"
     assert entry.timeline_events[0]["title"] == "Promoted to captain"
+
+
+async def test_structured_fields_filter_visibility_for_players(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    gm_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A wandering captain.",
+        created_by=gm_user.id,
+        sidebar_fields=[
+            {"id": "field-public", "label": "Rank", "value": "Captain", "visibility": "public"},
+            {"id": "field-gm", "label": "Secret Patron", "value": "The Veil", "visibility": "gm"},
+            {"id": "field-private", "label": "Private Vow", "value": "Find the heir", "visibility": "player_private"},
+        ],
+        timeline_events=[
+            {"id": "event-public", "title": "Joined the crew", "visibility": "public"},
+            {"id": "event-gm", "title": "Secretly marked", "visibility": "gm"},
+            {"id": "event-private", "title": "Swore a private oath", "visibility": "player_private"},
+        ],
+    )
+    db.add(entry)
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}")
+    assert resp.status_code == 200
+    data = resp.json()["entry"]
+    assert [field["id"] for field in data["sidebar_fields"]] == ["field-public"]
+    assert [event["id"] for event in data["timeline_events"]] == ["event-public"]
+
+
+async def test_primary_owner_can_view_player_private_structured_fields(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    gm_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A wandering captain.",
+        created_by=gm_user.id,
+        sidebar_fields=[
+            {"id": "field-public", "label": "Rank", "value": "Captain", "visibility": "public"},
+            {"id": "field-gm", "label": "Secret Patron", "value": "The Veil", "visibility": "gm"},
+            {"id": "field-private", "label": "Private Vow", "value": "Find the heir", "visibility": "player_private"},
+        ],
+        timeline_events=[
+            {"id": "event-public", "title": "Joined the crew", "visibility": "public"},
+            {"id": "event-gm", "title": "Secretly marked", "visibility": "gm"},
+            {"id": "event-private", "title": "Swore a private oath", "visibility": "player_private"},
+        ],
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}")
+    assert resp.status_code == 200
+    data = resp.json()["entry"]
+    assert [field["id"] for field in data["sidebar_fields"]] == ["field-public", "field-private"]
+    assert [event["id"] for event in data["timeline_events"]] == ["event-public", "event-private"]
+
+
+async def test_primary_owner_structured_update_preserves_hidden_gm_items(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    gm_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A wandering captain.",
+        created_by=gm_user.id,
+        sidebar_fields=[
+            {"id": "field-public", "label": "Rank", "value": "Captain", "visibility": "public"},
+            {"id": "field-gm", "label": "Secret Patron", "value": "The Veil", "visibility": "gm"},
+        ],
+        timeline_events=[
+            {"id": "event-public", "title": "Joined the crew", "visibility": "public"},
+            {"id": "event-gm", "title": "Secretly marked", "visibility": "gm"},
+        ],
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}",
+        json={
+            "sidebar_fields": [
+                {"id": "field-public", "label": "Rank", "value": "Commander", "visibility": "public"},
+                {"id": "field-private", "label": "Private Vow", "value": "Find the heir", "visibility": "player_private"},
+            ],
+            "timeline_events": [
+                {"id": "event-public", "title": "Took command", "visibility": "public"},
+                {"id": "event-private", "title": "Swore a private oath", "visibility": "player_private"},
+            ],
+        },
+    )
+    assert resp.status_code == 200
+    await db.refresh(entry)
+    assert [field["id"] for field in entry.sidebar_fields] == ["field-public", "field-private", "field-gm"]
+    assert [event["id"] for event in entry.timeline_events] == ["event-public", "event-private", "event-gm"]
+
+
+async def test_non_gm_cannot_set_gm_structured_visibility(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    player_user: User,
+    gm_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A wandering captain.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=entry.id,
+            user_id=player_user.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/lore/{entry.id}",
+        json={
+            "sidebar_fields": [
+                {"label": "Secret Patron", "value": "The Veil", "visibility": "gm"},
+            ],
+        },
+    )
+    assert resp.status_code == 403
+
+
+async def test_lore_search_respects_structured_field_visibility(
+    campaign_with_player: Campaign,
+    player_client: AsyncClient,
+    gm_user: User,
+    db: AsyncSession,
+):
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.player_character,
+        title="Captain Zara",
+        body="A wandering captain.",
+        created_by=gm_user.id,
+        sidebar_fields=[
+            {"id": "field-public", "label": "Rank", "value": "Harbor Captain", "visibility": "public"},
+            {"id": "field-gm", "label": "Secret Patron", "value": "The Veil", "visibility": "gm"},
+        ],
+    )
+    db.add(entry)
+    await db.flush()
+
+    public_resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore?search=Harbor Captain")
+    assert public_resp.status_code == 200
+    assert [row["id"] for row in public_resp.json()] == [str(entry.id)]
+
+    hidden_resp = await player_client.get(f"/api/campaigns/{campaign_with_player.id}/lore?search=The Veil")
+    assert hidden_resp.status_code == 200
+    assert hidden_resp.json() == []
 
 
 async def test_secondary_owner_cannot_view_or_edit_private_notes(
@@ -1142,11 +1452,17 @@ async def test_approve_lore_update_proposal_updates_existing_entry(
     assert resp.status_code == 200
     data = resp.json()
     assert data["id"] == str(target.id)
-    assert data["body"] == "Archivist Pell secretly serves the Ashen Circle."
+    assert data["body"] == (
+        "A careful city archivist.\n\n"
+        "Archivist Pell secretly serves the Ashen Circle."
+    )
     assert data["proposed_by_bot"] is False
 
     await db.refresh(target)
-    assert target.body == "Archivist Pell secretly serves the Ashen Circle."
+    assert target.body == (
+        "A careful city archivist.\n\n"
+        "Archivist Pell secretly serves the Ashen Circle."
+    )
 
     deleted_proposal = await db.get(LoreEntry, proposal.id)
     assert deleted_proposal is None
@@ -1194,11 +1510,17 @@ async def test_approve_player_character_proposal_preserves_private_notes(
     assert resp.status_code == 200
     data = resp.json()
     assert data["id"] == str(target.id)
-    assert data["body"] == "Captain Zara was publicly promoted after the battle."
+    assert data["body"] == (
+        "A careful naval officer.\n\n"
+        "Captain Zara was publicly promoted after the battle."
+    )
     assert data["player_private_notes"] == "Secretly planning a mutiny."
 
     await db.refresh(target)
-    assert target.body == "Captain Zara was publicly promoted after the battle."
+    assert target.body == (
+        "A careful naval officer.\n\n"
+        "Captain Zara was publicly promoted after the battle."
+    )
     assert target.player_private_notes == "Secretly planning a mutiny."
 
     versions = (
@@ -1315,7 +1637,7 @@ async def test_export_data_json_schema_version(gm_client: AsyncClient, campaign:
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "6"
+    assert data["schema_version"] == "7"
     assert "exported_at" in data
 
 
@@ -1511,6 +1833,7 @@ async def test_export_and_import_preserve_structured_character_data(
                 "id": "field-1",
                 "label": "Rank",
                 "value": "Captain",
+                "visibility": "player_private",
                 "start_session_id": str(confirmed_session.id),
             }
         ],
@@ -1519,6 +1842,7 @@ async def test_export_and_import_preserve_structured_character_data(
                 "id": "event-1",
                 "title": "Promoted to captain",
                 "details": "Recognized after the harbor battle.",
+                "visibility": "gm",
                 "session_id": str(confirmed_session.id),
             }
         ],
@@ -1543,7 +1867,9 @@ async def test_export_and_import_preserve_structured_character_data(
     )
     assert imported_entry is not None
     assert imported_entry.sidebar_fields[0]["label"] == "Rank"
+    assert imported_entry.sidebar_fields[0]["visibility"] == "player_private"
     assert imported_entry.timeline_events[0]["title"] == "Promoted to captain"
+    assert imported_entry.timeline_events[0]["visibility"] == "gm"
 
 
 async def test_export_data_json_includes_session_notes(
@@ -1690,6 +2016,72 @@ async def test_import_creates_new_campaign(
     data = resp.json()
     assert data["name"] == "Test Campaign"
     assert "id" in data
+
+
+async def test_import_maps_legacy_milestone_session_ids(
+    gm_client: AsyncClient,
+    db: AsyncSession,
+):
+    import json
+    import uuid
+    from app.models.milestone import Milestone
+
+    legacy_session_id = str(uuid.uuid4())
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "schema_version": "5",
+                    "campaign": {"name": "Legacy Campaign"},
+                    "members": [],
+                    "sessions": [
+                        {
+                            "key": "0",
+                            "id": legacy_session_id,
+                            "title": "Legacy Session",
+                            "scheduling_mode": "direct",
+                            "status": "completed",
+                            "confirmed_time": "2026-03-24T00:00:00+00:00",
+                        }
+                    ],
+                    "milestones": [
+                        {
+                            "key": "0",
+                            "title": "Game Start",
+                            "description": "First session.",
+                            "session_id": legacy_session_id,
+                            "milestone_date": "2026-03-24T00:00:00+00:00",
+                            "icon": "star",
+                        }
+                    ],
+                    "lore_entries": [],
+                    "lore_relationships": [],
+                    "npcs": [],
+                }
+            ),
+        )
+    buf.seek(0)
+
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("legacy.zip", buf.read(), "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    milestone = await db.scalar(
+        select(Milestone).where(Milestone.campaign_id == new_campaign_id)
+    )
+    assert milestone is not None
+    assert str(milestone.session_id) != legacy_session_id
+
+    imported_session = await db.scalar(
+        select(Session).where(Session.campaign_id == new_campaign_id)
+    )
+    assert imported_session is not None
+    assert milestone.session_id == imported_session.id
 
 
 async def test_import_original_campaign_unchanged(

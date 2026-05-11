@@ -10,7 +10,41 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Wiki LLM drafts (review-before-persist for all LLM edits)
+
+- **[webapp] GM-triggered LLM rephrase of wiki articles** — new "Rephrase with
+  LLM" button on the wiki article read view (GM-only, mirrors the Delete button
+  gating). The LLM produces a draft of the article body which the GM reviews on
+  a new `/campaigns/:id/wiki/:entryId/draft` page. The GM can edit the draft
+  inline (autosaved), send it back to the LLM with comments for another pass,
+  approve it (which snapshots the previous version into `LoreEntryVersion` and
+  replaces the article body), or discard it.
+
+- **[webapp] Bot proposal approval routes through draft review** — approving a
+  bot lore proposal that targets an existing entry (via `WikiProposals` or the
+  campaign-detail proposal queue) now creates a draft and redirects to the
+  review page instead of overwriting the article in one click. New-entry
+  proposals still approve directly. The legacy `approve_lore_proposal` merge
+  branch is retained as a fallback for direct API callers.
+
+- **[webapp] Wiki link + markdown preservation in LLM passes** — the rephrase
+  and merge system prompts now explicitly instruct the model to preserve every
+  `[[Title]]` / `[[Title|Display]]` wiki link verbatim and to keep all markdown
+  formatting (headers, lists, emphasis, blockquotes, hr, tables, images, code
+  blocks, `[text](url)`). Regression-guarded by a snapshot test on the prompt
+  text.
+
+- New `lore_entry_drafts` table (one draft per entry, enforced by unique index
+  on `lore_entry_id`); new Celery task `generate_lore_entry_draft` runs the LLM
+  asynchronously so the request returns immediately and the frontend polls.
+
 ### Campaign memory and AI features
+
+- **[webapp] Session summary and transcript search** â€” campaign pages now have
+  a session search panel backed by Postgres full-text search; summaries are
+  searchable by all campaign members, GMs can opt into transcript search, and
+  result snippets link back to the matching session without exposing
+  transcripts to players.
 
 - **[webapp+bot] Re-post approved summary to Discord** — when the GM approves a
   session transcript, the bot's draft summary embed (with 👍/⚠️/❌ feedback
@@ -32,6 +66,33 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   queues sessions from enabled campaigns (migration `w3x4y5z6a7b8`)
 
 ### Enhancements
+
+- **[webapp] Visibility-aware character sidebar and timeline items** — wiki
+  sidebar fields and timeline events now support public, GM-only, and
+  player-private visibility; article responses, version history, lore search,
+  and export/import respect those visibility rules while preserving hidden GM
+  items during player edits.
+
+- **[webapp+bot] Default-on vote non-responder reminders** — vote-mode
+  sessions now schedule a one-time nudge three days after voting opens when the
+  session is still proposed; the task detects player members who have not voted
+  on any proposed slot, directly notifies the bot before falling back to Redis,
+  pings linked Discord users, and includes unlinked player names for GM context.
+
+- **[webapp] Optional fourth session reminder** — campaign settings now allow
+  GMs to add a fourth reminder offset for earlier planning nudges while keeping
+  the existing three-reminder default; the API accepts up to four reminder
+  offsets and rejects five or more.
+
+- **[webapp] Imported member assignment preserves character wiki links** —
+  assigning an imported member stub to a real user now recovers the character
+  page link from an exact matching preserved lore-owner row when the stub's
+  direct character FK is missing.
+
+- **[webapp+bot] Vote-mode session proposals use direct bot delivery first** —
+  `send_session_proposed` now POSTs to the configured bot `/notify` endpoint
+  with `X-Bot-Key` before falling back to Redis pub/sub, avoiding lost proposal
+  embeds when the bot's Redis subscriber is briefly disconnected.
 
 - **[webapp] Wiki editor link suggestions** â€” the lore create/edit forms can
   manually refresh internal-link suggestions for article body text using
@@ -510,7 +571,7 @@ Aligns the API client with Quest Board v0.2.0 bot endpoints.
 ### Added
 
 - **[webapp]** Apple Calendar (`webcal://`) link on confirmed sessions
-- **[webapp]** Dependabot configuration for Python, JavaScript, and GitHub Actions
+- **[webapp]** Dependency update configuration for Python, JavaScript, and CI
 
 ### Fixed
 
@@ -562,4 +623,4 @@ Initial release of both components.
 
 ---
 
-[Unreleased]: https://github.com/10thTARDIS/Questboard/compare/v0.3.3...HEAD
+[Unreleased]: https://git.rhoving.com/rbrooks/Quest-Board/compare/v0.3.3...main

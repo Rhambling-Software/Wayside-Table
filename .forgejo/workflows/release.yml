@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+jobs:
+  release:
+    name: Create Forgejo release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v4
+
+      - name: Extract changelog for this version
+        id: changelog
+        env:
+          TAG_NAME: ${{ forge.ref_name }}
+        run: |
+          python3 - <<'PYEOF'
+          import os
+          import re
+          import sys
+
+          version = os.environ["TAG_NAME"].lstrip("v")
+          with open("CHANGELOG.md", encoding="utf-8") as f:
+              text = f.read()
+
+          pattern = rf"## \[{re.escape(version)}\][^\n]*\n(.*?)(?=\n## \[|\Z)"
+          match = re.search(pattern, text, re.DOTALL)
+          if not match:
+              print(f"WARNING: No CHANGELOG entry found for {version}", file=sys.stderr)
+              notes = "No changelog entry found for this version."
+          else:
+              notes = match.group(1).strip()
+
+          delimiter = "EOF_NOTES"
+          with open(os.environ["FORGEJO_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"notes<<{delimiter}\n{notes}\n{delimiter}\n")
+          PYEOF
+
+      - name: Prepare release directory
+        run: mkdir -p dist/release
+
+      - name: Create release
+        uses: https://data.forgejo.org/actions/forgejo-release@v2.11.1
+        with:
+          direction: upload
+          release-dir: dist/release
+          title: ${{ forge.ref_name }}
+          release-notes: ${{ steps.changelog.outputs.notes }}
+          prerelease: ${{ contains(forge.ref_name, '-') }}
+          skip-assets: true

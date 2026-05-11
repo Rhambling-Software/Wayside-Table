@@ -47,7 +47,7 @@ describe("wikiLinkSuggestions", () => {
   });
 
   it("matches case-insensitively", () => {
-    const body = "captain zara reached SILVER COURT.";
+    const body = "zara vale reached SILVER COURT.";
     const suggestions = buildLinkSuggestions({ body, entries });
     expect(suggestions.map((s) => s.entry_title)).toEqual([
       "Captain Zara",

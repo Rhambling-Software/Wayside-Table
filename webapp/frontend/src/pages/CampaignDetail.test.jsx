@@ -49,6 +49,7 @@ vi.mock("../api/sessions.js", () => ({
 
 vi.mock("../api/campaigns.js", () => ({
   addMember: vi.fn(),
+  assignUnlinkedMember: vi.fn(),
   searchNonMembers: vi.fn(),
   approveLoreEntry: vi.fn(),
   archiveCampaign: vi.fn(),
@@ -67,11 +68,13 @@ vi.mock("../api/campaigns.js", () => ({
   fetchLoreVersions: vi.fn(),
   fetchMembers: vi.fn(),
   fetchMilestones: vi.fn(),
+  fetchUnlinkedMembers: vi.fn(),
   fetchNpcs: vi.fn(),
   leaveCampaign: vi.fn(),
   regenerateInviteCode: vi.fn(),
   removeMember: vi.fn(),
   restoreCampaign: vi.fn(),
+  startLoreDraft: vi.fn(),
   updateCampaign: vi.fn(),
   updateLoreEntry: vi.fn(),
   updateMember: vi.fn(),
@@ -105,6 +108,7 @@ function buildCampaign(overrides = {}) {
 async function renderPage(campaignOverrides = {}, members = [], loreEntries = []) {
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
   campaignsApi.fetchMembers.mockResolvedValue(members);
+  campaignsApi.fetchUnlinkedMembers.mockResolvedValue([]);
   campaignsApi.fetchCampaignNotes.mockResolvedValue([]);
   campaignsApi.fetchLoreEntries.mockResolvedValue(loreEntries);
   campaignsApi.fetchLoreProposals.mockResolvedValue([]);
@@ -195,5 +199,22 @@ describe("CampaignDetail", () => {
     const launcher = screen.getByRole("link", { name: "Open wiki" });
     expect(launcher).toHaveAttribute("href", "/campaigns/campaign-1/wiki");
     expect(launcher).toHaveAttribute("target", "_blank");
+  });
+
+  it("allows GMs to add an optional fourth reminder", async () => {
+    const user = userEvent.setup();
+    await renderPage(
+      { reminder_offsets_minutes: [1440, 60, 15] },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    expect(screen.getByText("Reminders (up to 4)")).toBeInTheDocument();
+    const addFourth = screen.getByRole("button", { name: "+ Optional fourth reminder" });
+    await user.click(addFourth);
+
+    expect(screen.getAllByText("before session")).toHaveLength(4);
+    expect(screen.queryByRole("button", { name: "+ Optional fourth reminder" })).not.toBeInTheDocument();
   });
 });

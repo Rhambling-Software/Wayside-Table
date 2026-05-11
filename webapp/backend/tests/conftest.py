@@ -25,17 +25,29 @@ External services (Celery, Redis, outbound httpx) are mocked per test using
 
 import os
 import asyncio
+from urllib.parse import urlparse
 
 # ── Environment vars must be set before any app module is imported ─────────────
 os.environ.setdefault("SECRET_KEY", "test-secret-key-at-least-32-chars!!")
-os.environ.setdefault(
-    "DATABASE_URL",
-    os.environ.get(
-        "TEST_DATABASE_URL",
-        "postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test",
-    ),
-)
-os.environ.setdefault("DATABASE_MIGRATE_URL", os.environ["DATABASE_URL"])
+
+DEFAULT_TEST_DATABASE_URL = "postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test"
+
+
+def _database_name(url: str) -> str:
+    parsed = urlparse(url.replace("+asyncpg", ""))
+    return parsed.path.lstrip("/")
+
+
+if os.environ.get("TEST_DATABASE_URL"):
+    os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+elif not os.environ.get("DATABASE_URL"):
+    os.environ["DATABASE_URL"] = DEFAULT_TEST_DATABASE_URL
+elif not _database_name(os.environ["DATABASE_URL"]).endswith("_test"):
+    raise RuntimeError(
+        "Refusing to run tests against a non-test DATABASE_URL. "
+        "Set TEST_DATABASE_URL to an isolated database whose name ends with '_test'."
+    )
+os.environ["DATABASE_MIGRATE_URL"] = os.environ["DATABASE_URL"]
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
 os.environ.setdefault("OIDC_DISCOVERY_URL", "http://localhost/oidc/.well-known/openid-configuration")
 os.environ.setdefault("OIDC_CLIENT_ID", "test-client-id")
@@ -44,6 +56,7 @@ os.environ.setdefault("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback"
 os.environ.setdefault("AUDIO_TEMP_DIR", "/tmp/questboard-audio-test")
 os.environ.setdefault("MEDIA_ROOT", "/tmp/questboard-media-test")
 os.environ.setdefault("BACKUP_ROOT", "/tmp/questboard-backups-test")
+os.environ["ALLOW_PRIVATE_SERVICE_URLS"] = "false"
 
 import uuid
 from datetime import datetime, timedelta, timezone

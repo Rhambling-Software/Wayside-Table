@@ -12,13 +12,15 @@ import Profile from "./pages/Profile.jsx";
 import Admin from "./pages/Admin.jsx";
 import CampaignNotes from "./pages/CampaignNotes.jsx";
 import CampaignAnalytics from "./pages/CampaignAnalytics.jsx";
-import CampaignLore from "./pages/CampaignLore.jsx";
 import WikiArticle from "./pages/WikiArticle.jsx";
+import WikiNewEntry from "./pages/WikiNewEntry.jsx";
 import CampaignStoryline from "./pages/CampaignStoryline.jsx";
+import WikiProposals from "./pages/WikiProposals.jsx";
+import WikiDraftReview from "./pages/WikiDraftReview.jsx";
 import PublicAnalytics from "./pages/PublicAnalytics.jsx";
 import CampaignPlanning from "./pages/CampaignPlanning.jsx";
 
-function LegacyWikiEntriesRedirect() {
+function LegacyWikiRedirect() {
   const { id } = useParams();
   return <Navigate to={`/campaigns/${id}/wiki`} replace />;
 }
@@ -102,11 +104,7 @@ export default function App() {
           />
           <Route
             path="/campaigns/:id/lore"
-            element={
-              <AuthGuard>
-                <CampaignLore />
-              </AuthGuard>
-            }
+            element={<LegacyWikiRedirect />}
           />
           <Route
             path="/campaigns/:id/wiki"
@@ -118,9 +116,21 @@ export default function App() {
           />
           <Route
             path="/campaigns/:id/wiki/entries"
+            element={<LegacyWikiRedirect />}
+          />
+          <Route
+            path="/campaigns/:id/wiki/proposals"
             element={
               <AuthGuard>
-                <LegacyWikiEntriesRedirect />
+                <WikiProposals />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/campaigns/:id/wiki/new"
+            element={
+              <AuthGuard>
+                <WikiNewEntry />
               </AuthGuard>
             }
           />
@@ -129,6 +139,14 @@ export default function App() {
             element={
               <AuthGuard>
                 <WikiArticle mode="edit" />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/campaigns/:id/wiki/:entryId/draft"
+            element={
+              <AuthGuard>
+                <WikiDraftReview />
               </AuthGuard>
             }
           />

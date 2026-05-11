@@ -22,9 +22,16 @@ from app.models.user import User
 
 # ── Create session ─────────────────────────────────────────────────────────────
 
+@patch("app.tasks.reminder_tasks.send_vote_nonresponders_reminder")
 @patch("app.tasks.reminder_tasks.send_session_proposed")
-async def test_create_vote_session(mock_task, gm_client: AsyncClient, campaign: Campaign):
+async def test_create_vote_session(
+    mock_task,
+    mock_vote_reminder,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+):
     mock_task.delay = lambda *a, **kw: None
+    mock_vote_reminder.apply_async.return_value = SimpleNamespace(id="vote-reminder-task")
     future = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
     future2 = (datetime.now(timezone.utc) + timedelta(days=8)).isoformat()
     resp = await gm_client.post(
@@ -40,13 +47,22 @@ async def test_create_vote_session(mock_task, gm_client: AsyncClient, campaign: 
     assert data["scheduling_mode"] == "vote"
     assert data["status"] == "proposed"
     assert len(data["time_slots"]) == 2
+    mock_vote_reminder.apply_async.assert_called_once()
+    assert mock_vote_reminder.apply_async.call_args.kwargs["args"] == [data["id"]]
+    eta = mock_vote_reminder.apply_async.call_args.kwargs["eta"]
+    assert timedelta(days=2, hours=23) <= eta - datetime.now(timezone.utc) <= timedelta(
+        days=3, minutes=1
+    )
 
 
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
 async def test_create_direct_session_auto_confirms(
-    mock_task, gm_client: AsyncClient, campaign: Campaign
+    mock_task, gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
-    mock_task.delay = lambda *a, **kw: None
+    campaign.guild_id = "guild-123"
+    campaign.notification_channel_id = "channel-456"
+    await db.flush()
+
     future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
     resp = await gm_client.post(
         f"/api/campaigns/{campaign.id}/sessions",
@@ -58,6 +74,9 @@ async def test_create_direct_session_auto_confirms(
     )
     assert resp.status_code == 201
     assert resp.json()["status"] == "confirmed"
+    mock_task.delay.assert_called_once()
+    assert mock_task.delay.call_args.kwargs["guild_id"] == "guild-123"
+    assert mock_task.delay.call_args.kwargs["notification_channel_id"] == "channel-456"
 
 
 async def test_create_direct_session_uses_admin_webhook_fallback(
@@ -293,7 +312,11 @@ async def test_confirm_vote_session(
     vote_session: Session,
     db: AsyncSession,
 ):
-    mock_task.delay = lambda *a, **kw: None
+    campaign = await db.get(Campaign, vote_session.campaign_id)
+    assert campaign is not None
+    campaign.guild_id = "guild-123"
+    campaign.notification_channel_id = "channel-456"
+    await db.flush()
 
     # Fetch the first slot id
     from sqlalchemy import select
@@ -307,6 +330,9 @@ async def test_confirm_vote_session(
     )
     assert resp.status_code == 200
     assert resp.json()["status"] == "confirmed"
+    mock_task.delay.assert_called_once()
+    assert mock_task.delay.call_args.kwargs["guild_id"] == "guild-123"
+    assert mock_task.delay.call_args.kwargs["notification_channel_id"] == "channel-456"
 
 
 @patch("app.tasks.reminder_tasks.send_session_cancelled")
@@ -549,6 +575,44 @@ async def test_approve_audio(
 ):
     resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/approve")
     assert resp.status_code == 200
+
+
+@patch("app.tasks.reminder_tasks.generate_journal_entry")
+async def test_approve_audio_bot_event_extra_shape(
+    mock_journal,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    """Payload sent to bot must nest title/summary/campaign_name under 'extra'.
+
+    This is the root cause of the blank-embed bug: the dispatcher reads
+    payload['extra'] and ignores top-level keys, so anything outside 'extra'
+    is silently dropped.
+    """
+    campaign.guild_id = "111222333444555666"
+    campaign.notification_channel_id = "999888777666555444"
+    await db.flush()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as mock_publish:
+        resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/approve")
+
+    assert resp.status_code == 200
+    mock_publish.assert_called_once()
+    payload = mock_publish.call_args[0][0]
+
+    assert payload["event_type"] == "session_summary_approved"
+    assert "extra" in payload, "Fields must be nested under 'extra', not at top level"
+    extra = payload["extra"]
+    assert extra["title"] == ready_audio_session.title
+    assert extra["summary"] == ready_audio_session.summary
+    assert "campaign_name" in extra
+    assert "title" not in {k for k in payload if k != "extra"}, (
+        "'title' must not appear at the top level of the payload"
+    )
 
 
 async def test_approve_audio_wrong_status_rejected(

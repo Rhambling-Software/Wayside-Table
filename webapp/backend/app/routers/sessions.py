@@ -461,10 +461,12 @@ async def approve_audio(
                     "session_id": str(session_id),
                     "guild_id": campaign.guild_id,
                     "channel_id": campaign.notification_channel_id,
-                    "title": session_title or "Untitled Session",
-                    "campaign_name": campaign.name,
-                    "summary": session_summary or "",
-                    "summary_discord_message_id": summary_msg_id,
+                    "extra": {
+                        "title": session_title or "Untitled Session",
+                        "campaign_name": campaign.name,
+                        "summary": session_summary or "",
+                        "summary_discord_message_id": summary_msg_id,
+                    },
                 },
             )
         except Exception as exc:

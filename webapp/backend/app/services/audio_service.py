@@ -109,6 +109,47 @@ _LORE_MATCH_SYSTEM_PROMPT = (
     "Do not invent facts. Prefer high-signal proposals over speculative ones."
 )
 
+# Shared preservation clauses appended to every wiki-editing system prompt.
+# The wiki uses `[[Title]]` and `[[Title|Display]]` internal links plus full
+# CommonMark / GFM markdown — losing either silently breaks reader navigation
+# and rendering, so the LLM is told explicitly that they are load-bearing.
+_WIKI_PRESERVATION_CLAUSES = (
+    "Preserve every wiki link of the form [[Title]] and [[Title|Display]] exactly as written — "
+    "do not rename, remove, reformat, or convert them. "
+    "Preserve all markdown formatting: headers (#, ##, ###, ####), bullet and numbered lists, "
+    "**bold**, *italics*, blockquotes, horizontal rules, tables, images, fenced code blocks, "
+    "and [text](url) links. Do not invent facts not present in the input."
+)
+
+_LORE_MERGE_SYSTEM_PROMPT = (
+    "You are a campaign continuity editor for a tabletop RPG wiki. "
+    "You are given an existing wiki entry and a new addition extracted from a recent session. "
+    "Your job is to produce a single, coherent, updated wiki entry body that incorporates any "
+    "genuinely new information from the addition. "
+    "Rules: "
+    "(1) If the addition contains information already present in the existing entry, do not repeat it. "
+    "(2) If the addition is entirely duplicate, return the existing entry unchanged. "
+    "(3) Do not invent facts not present in either input. "
+    "(4) Preserve all existing content — never remove or contradict it. "
+    "(5) Write in the same style and voice as the existing entry. "
+    "(6) Return only the updated body text with no preamble, explanation, or metadata. "
+    + _WIKI_PRESERVATION_CLAUSES
+)
+
+_LORE_REPHRASE_SYSTEM_PROMPT = (
+    "You are a copy editor for a tabletop RPG wiki. "
+    "You are given the body of an existing wiki entry. Your job is to return an improved "
+    "version of the same body — clearer, better-structured, and free of typos or awkward "
+    "phrasing — without changing what the entry says. "
+    "Rules: "
+    "(1) Do not add facts, names, dates, or claims not present in the input. "
+    "(2) Do not remove facts present in the input. "
+    "(3) The optional 'Directives' section gives the GM's intent for this pass — follow them within the bounds of (1) and (2). "
+    "(4) The optional 'Reviewer feedback' section is the GM's response to your previous draft — incorporate it. "
+    "(5) Return only the rewritten body text with no preamble, explanation, or metadata. "
+    + _WIKI_PRESERVATION_CLAUSES
+)
+
 # Per-category description instructions for the name generator.
 _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     "npc": (
@@ -626,6 +667,86 @@ async def match_extracts_to_lore(
     return result
 
 
+async def merge_lore_entry_body(
+    existing_body: str,
+    new_content: str,
+    entry_title: str,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> str:
+    """Merge new session-extracted content into an existing wiki entry body.
+
+    Calls the LLM to incorporate genuinely new information, skip duplicates,
+    and produce a coherent result in the same voice as the existing entry.
+    Falls back to a simple append if the LLM call fails.
+    """
+    prompt = (
+        f"Entry title: {entry_title}\n\n"
+        f"Existing entry:\n{existing_body}\n\n"
+        f"New addition from latest session:\n{new_content}"
+    )
+    try:
+        merged = await generate_structured_text(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=_LORE_MERGE_SYSTEM_PROMPT,
+            json_mode=False,
+            max_tokens=2048,
+        )
+        merged = merged.strip()
+        if merged:
+            return merged
+    except Exception:
+        log.warning("merge_lore_entry_body LLM call failed for %r; falling back to append", entry_title)
+    # Fallback: plain append.
+    return existing_body + "\n\n" + new_content
+
+
+async def rephrase_lore_entry_body(
+    current_body: str,
+    entry_title: str,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+    *,
+    directives: str | None = None,
+    feedback: str | None = None,
+) -> str:
+    """Rephrase / clean up a wiki entry body without changing its meaning.
+
+    `directives` is the GM's intent for the first pass ("tighten the prose").
+    `feedback` is the GM's response to the previous draft on iteration turns.
+    Raises RuntimeError if the LLM returns an empty result — unlike the merge
+    function there is no sensible silent fallback for a rephrase pass.
+    """
+    sections = [f"Entry title: {entry_title}", f"Current body:\n{current_body}"]
+    if directives and directives.strip():
+        sections.append(f"Directives:\n{directives.strip()}")
+    if feedback and feedback.strip():
+        sections.append(f"Reviewer feedback on previous draft:\n{feedback.strip()}")
+    prompt = "\n\n".join(sections)
+
+    rewritten = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_LORE_REPHRASE_SYSTEM_PROMPT,
+        json_mode=False,
+        # No cap: local reasoning models may consume the budget on
+        # chain-of-thought before producing visible output, which surfaces as
+        # finish_reason='length' with empty content.
+        max_tokens=None,
+    )
+    rewritten = rewritten.strip()
+    if not rewritten:
+        raise RuntimeError("LLM returned an empty rephrase result")
+    return rewritten
+
+
 async def generate_name_options(
     *,
     category: str,
@@ -1032,7 +1153,7 @@ async def generate_structured_text(
     model: str = "",
     *,
     system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
-    max_tokens: int = 2048,
+    max_tokens: int | None = 2048,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
 ) -> str:
@@ -1041,6 +1162,12 @@ async def generate_structured_text(
     By default requests JSON output (json_mode=True) as required by lore
     proposal tasks.  Pass json_mode=False for prose outputs such as the
     campaign storyline.  Pass timeout=_PROSE_TIMEOUT for long-form prose.
+
+    Pass ``max_tokens=None`` to opt out of an output cap entirely, which is
+    useful for prose flows where the model may use reasoning tokens before
+    producing visible output (e.g. local reasoning models). Anthropic still
+    requires a value, so a high fallback is used there; OpenAI / llama.cpp
+    omit the field when None.
     """
     if "anthropic.com" in endpoint_url:
         return await _structured_anthropic(
@@ -1168,7 +1295,7 @@ async def _structured_anthropic(
     model: str,
     *,
     system_prompt: str,
-    max_tokens: int,
+    max_tokens: int | None,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
 ) -> str:
@@ -1183,7 +1310,9 @@ async def _structured_anthropic(
         messages.append({"role": "assistant", "content": "{"})
     body = {
         "model": model or "claude-haiku-4-5-20251001",
-        "max_tokens": max_tokens,
+        # Anthropic requires max_tokens; treat None as "no caller-imposed cap"
+        # by using a high value that's unlikely to clip wiki-scale prose.
+        "max_tokens": max_tokens if max_tokens is not None else 16384,
         "system": system_prompt,
         "messages": messages,
     }
@@ -1205,19 +1334,20 @@ async def _structured_openai(
     model: str,
     *,
     system_prompt: str,
-    max_tokens: int,
+    max_tokens: int | None,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
-    body = {
+    body: dict = {
         "model": model or "gpt-4o-mini",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": max_tokens,
     }
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
     if json_mode:
         body["response_format"] = {"type": "json_object"}
     async with httpx.AsyncClient(timeout=timeout) as client:

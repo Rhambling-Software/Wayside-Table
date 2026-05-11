@@ -17,8 +17,8 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Text, func, text
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy import Computed, DateTime, Enum as SAEnum, ForeignKey, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -104,11 +104,31 @@ class Session(Base):
     celery_task_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Celery task ID for the vote auto-close task (vote-mode sessions only)
     vote_close_task_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set after the one-time "please vote" nudge for non-responders is delivered.
+    vote_reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # v2.0 transcription fields — populated by the recording bot; null in v1.0
     recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     transcript: Mapped[str | None] = mapped_column(Text, nullable=True)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+    summary_search_vector: Mapped[str | None] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english'::regconfig, coalesce(summary, ''))",
+            persisted=True,
+        ),
+        nullable=True,
+    )
+    transcript_search_vector: Mapped[str | None] = mapped_column(
+        TSVECTOR,
+        Computed(
+            "to_tsvector('english'::regconfig, coalesce(transcript, ''))",
+            persisted=True,
+        ),
+        nullable=True,
+    )
     canonical_names: Mapped[list] = mapped_column(
         JSONB,
         nullable=False,

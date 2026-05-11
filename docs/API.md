@@ -237,7 +237,7 @@ Creates a new campaign. The creator is automatically assigned the GM role.
 
 - `discord_webhook_url` must start with `https://discord.com/api/webhooks/` or the request will be rejected with `422`.
 - `guild_id` and `notification_channel_id` must be numeric Discord snowflake strings if provided.
-- `reminder_offsets_minutes` is an array of integers (minutes before session); up to 3 values.
+- `reminder_offsets_minutes` is an array of integers (minutes before session); up to 4 values.
 
 **Response `201`:** Full `CampaignResponse` (see GET below).
 

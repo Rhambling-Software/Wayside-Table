@@ -19,6 +19,8 @@ import {
   updateStoryline,
   regenerateStoryline,
   appendStorylineChapter,
+  fetchLoreProposals,
+  fetchRelationshipProposals,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
 
@@ -129,6 +131,10 @@ export default function CampaignStoryline() {
   const [actionMsg, setActionMsg] = useState(null);
   const [actionBusy, setActionBusy] = useState(false);
 
+  // Proposals (GM only)
+  const [proposals, setProposals] = useState([]);
+  const [relProposals, setRelProposals] = useState([]);
+
   // Sidebar
   const [openSections, setOpenSections] = useState(() => {
     try {
@@ -174,6 +180,13 @@ export default function CampaignStoryline() {
   }, [campaignId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  useEffect(() => {
+    if (!isGm) return;
+    fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
+    fetchRelationshipProposals(campaignId).then(setRelProposals).catch(() => {});
+  }, [campaignId, isGm]);
+
 
   // Can only generate if there's at least one completed session with a summary.
   const hasGeneratableSessions = sessions.some(
@@ -274,6 +287,21 @@ export default function CampaignStoryline() {
           <div className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 mb-1 cursor-default">
             <span>Campaign Story</span>
           </div>
+
+          {/* Proposals link (GM only) */}
+          {isGm && (
+            <Link
+              to={`/campaigns/${campaignId}/wiki/proposals`}
+              className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
+            >
+              <span>AI Proposals</span>
+              {(proposals.length + relProposals.length) > 0 && (
+                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
+                  {proposals.length + relProposals.length}
+                </span>
+              )}
+            </Link>
+          )}
 
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
           {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
@@ -416,6 +444,7 @@ export default function CampaignStoryline() {
               Last updated {new Date(storyline.generated_at).toLocaleString()}
             </p>
           )}
+
         </main>
       </div>
     </div>

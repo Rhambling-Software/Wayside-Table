@@ -21,7 +21,7 @@ See [INTEGRATIONS.md](INTEGRATIONS.md) for OIDC and Discord setup.
 ### 1. Clone and configure
 
 ```bash
-git clone https://github.com/10thTARDIS/Questboard quest-board
+git clone https://git.rhoving.com/rbrooks/Quest-Board.git quest-board
 cd quest-board
 cp .env.example .env
 ```

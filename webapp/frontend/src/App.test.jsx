@@ -24,8 +24,8 @@ vi.mock("./pages/Profile.jsx", () => ({ default: () => <div>Profile</div> }));
 vi.mock("./pages/Admin.jsx", () => ({ default: () => <div>Admin</div> }));
 vi.mock("./pages/CampaignNotes.jsx", () => ({ default: () => <div>Campaign Notes</div> }));
 vi.mock("./pages/CampaignAnalytics.jsx", () => ({ default: () => <div>Campaign Analytics</div> }));
-vi.mock("./pages/CampaignLore.jsx", () => ({ default: () => <div>Campaign Lore</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
+vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/PublicAnalytics.jsx", () => ({ default: () => <div>Public Analytics</div> }));
 
@@ -36,6 +36,22 @@ describe("App routes", () => {
     render(<App />);
 
     expect(await screen.findByText("Campaign Storyline")).toBeInTheDocument();
+  });
+
+  it("redirects legacy lore URLs to the wiki landing page", async () => {
+    window.history.pushState({}, "", "/campaigns/campaign-1/lore");
+
+    render(<App />);
+
+    expect(await screen.findByText("Campaign Storyline")).toBeInTheDocument();
+  });
+
+  it("routes /wiki/new to the new entry page", async () => {
+    window.history.pushState({}, "", "/campaigns/campaign-1/wiki/new");
+
+    render(<App />);
+
+    expect(await screen.findByText("Wiki New Entry")).toBeInTheDocument();
   });
 
   it("routes article edit URLs to wiki article edit mode", async () => {

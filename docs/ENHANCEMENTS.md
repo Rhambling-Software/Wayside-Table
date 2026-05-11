@@ -18,29 +18,22 @@ Priority scale:
 
 ---
 
-## Near-Term
+## Recommended execution order
 
-### Investigate: character_lore_entry_id lost on unlinked member assignment
+| # | Item | Priority | Size | Why this position |
+|---|------|----------|------|-------------------|
+| 1 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big; next major integration slice |
+| 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
-**Priority:** `P2`
-
-**Context:** Two backend tests remain failing (`test_gm_can_assign_unlinked_member_to_real_user`,
-`test_import_preserves_member_stub_character_lore_link`). Both fail because after
-`assign_unlinked_member` commits, the new `CampaignMember.character_lore_entry_id` comes back
-`NULL` from the DB — even though it was set correctly before the commit.
-
-**Production impact:** When a GM assigns an imported member stub to a real user, the character's
-lore entry link silently drops. Only triggered by the campaign import → member assignment flow.
-
-**To investigate:**
-- Check whether a PostgreSQL `ON DELETE SET NULL` cascade is misfiring on `campaign_members`
-  when the `unlinked_members` row is deleted (the lore entry itself isn't deleted, so it shouldn't)
-- Add `echo=True` to the test engine and inspect the SQL sequence around the delete/commit
-- Look for any SQLAlchemy ORM cascade or event that might be nulling the column in-memory
-- Relevant code: `webapp/backend/app/services/campaign_service.py` → `assign_unlinked_member`
-- See `TEST_FIX_STATUS.md` for full investigation notes
+**Execution rules for whoever picks this up:**
+- One roadmap item per PR.
+- Cross-component changes (bot + backend that share an API contract) go in one PR — see root `CLAUDE.md`.
+- After each shipped item, move it to `docs/ROADMAP-COMPLETED.md` and add a `CHANGELOG.md` entry.
+- Migration discipline: every schema change → new Alembic revision; never edit existing ones; import every new model in `models/__init__.py`.
 
 ---
+
+## Near-Term
 
 ### FoundryVTT Character Sheet Integration
 
@@ -48,119 +41,6 @@ lore entry link silently drops. Only triggered by the campaign import → member
 
 **Superseded by:** FoundryVTT Bidirectional Integration (see Long-Term section).
 This item is retained as the minimum viable slice of the larger project.
-
----
-
-## Wiki and Lore
-
-### Wiki Editing UX: Article-Native Wikipedia-Style Editor
-
-**Priority:** `P1`
-
-**Depends on:** Wiki IA Cleanup: Remove List-Style Wiki Views (shipped — see `docs/ROADMAP-COMPLETED.md`).
-
-**Why it matters:**
-If the wiki is meant to feel like Wikipedia, editing should happen from the
-article context, not from a detached entries-management screen. A user should
-read a page, click `Edit`, and land in an editing interface that still feels
-like they are editing that article, not manipulating a record in a dropdown
-list.
-
-**Goal for this slice:**
-- Move wiki editing to an article-native interface.
-- Eliminate the pattern where editing a page requires going back to a generic
-  entries index.
-- Make the edit experience feel recognisably Wikipedia-inspired: article-first,
-  focused, and clearly separated from list-management UI.
-
-**Recommended product shape:**
-- Reading route remains article-first:
-  `/campaigns/:id/wiki/:entryId`
-- Editing gets its own article-scoped route:
-  `/campaigns/:id/wiki/:entryId/edit`
-- New entries get a dedicated wiki-native creation route rather than opening in
-  a list manager:
-  `/campaigns/:id/wiki/new`
-
-**Editor UX requirements:**
-1. `Edit` from an article page opens an article editor, not the old entries page.
-2. The editor layout should visually derive from the article layout:
-   - retain wiki breadcrumbs
-   - retain clear page identity/title context
-   - avoid card-list or accordion framing
-3. The editing experience should feel like a full-page composition surface.
-4. The user should be able to save and return to the article they were editing.
-5. The user should be able to cancel and return to the read view without route
-   confusion or stale state.
-6. The editor should support at least the current public wiki-editing fields
-   that users expect to maintain on a page:
-   - entry type
-   - title
-   - pronouns where applicable
-   - article body
-   - existing structured article metadata already exposed on the article page
-     such as sidebar fields / timeline data, either in the same screen or in a
-     clearly related editing panel
-7. Existing link-suggestion tooling for article body text should be preserved
-   and moved into this new editor rather than left behind on a deleted list page.
-
-**Layout guidance:**
-- Prefer a two-mode article page model:
-  - read mode
-  - edit mode
-- The edit mode can be:
-  - a dedicated route with a distinct page component, or
-  - a route-controlled mode inside `WikiArticle.jsx`
-- Recommended default: route-controlled mode with a dedicated edit URL, so the
-  browser history, reload behavior, and deep-linking are all explicit.
-- Keep the page wide enough for long-form writing.
-- Avoid modal editing for full article edits.
-- Avoid side-by-side row management UI or collapsible cards.
-
-**Functional requirements:**
-1. Editing an article must not require visiting `/wiki/entries`.
-2. Creating a new article must not require visiting `/wiki/entries`.
-3. Save should continue to use the existing lore create/update APIs if possible.
-4. Permissions must remain unchanged:
-   - GMs keep full wiki edit access where they have it today
-   - owner/player rules for player-character pages must continue to apply
-5. Existing article URL links must remain stable after edit unless the route is
-   intentionally title-independent (which it currently is by ID).
-6. If title changes, internal link rendering should continue to resolve through
-   entry IDs/backend associations as it does now, without depending on the
-   deleted entries page.
-
-**Migration / compatibility notes:**
-- Any current `Edit` buttons that point to `/wiki/entries?edit=...` should be
-  moved to the new article edit route.
-- If a temporary compatibility shim is needed, it should redirect to
-  `/campaigns/:id/wiki/:entryId/edit`.
-- Do not preserve the old UI just to avoid moving tests; update the tests.
-
-**Files likely involved:**
-- `webapp/frontend/src/pages/WikiArticle.jsx`
-- `webapp/frontend/src/pages/CampaignStoryline.jsx`
-- `webapp/frontend/src/pages/CampaignLore.jsx` if its remaining edit logic is
-  migrated or deleted
-- `webapp/frontend/src/App.jsx`
-- related tests for wiki navigation and edit permissions
-
-**Acceptance criteria:**
-1. Clicking `Edit` on a wiki article opens a Wikipedia-style article editing
-   interface, not an entries list page.
-2. There is a dedicated article-scoped route for editing.
-3. Creating a new wiki page also uses a wiki-native full-page editor.
-4. The old list-based edit flow is completely removed from normal use.
-5. Link suggestions and existing save behavior continue to work inside the new
-   editor.
-
-**Open design decisions to resolve during implementation:**
-- Whether structured sidebar fields and timeline events should be edited in the
-  exact same screen as body text on day one, or whether the first slice should
-  move body/title editing first and fold structured metadata in immediately
-  after.
-- Whether the edit surface should expose a preview tab / preview mode similar to
-  wiki software, or remain plain edit-only for the first pass.
 
 ---
 
@@ -206,82 +86,7 @@ decide what they receive without relying only on scattered settings.
 
 ---
 
-### Fourth Session Reminder Option
-
-**Priority:** `P2`
-
-**Why it matters:**
-Current session reminders cover the day before, one hour before, and fifteen
-minutes before a session. That works for short-term attendance nudges, but it
-does not help groups who want an earlier planning reminder such as one week
-before the session. The main value here is for Discord reminder workflows,
-rather than recap or reminder emails.
-
-**Scope:**
-- Add support for an optional fourth reminder slot in session reminder settings.
-- Make the fourth reminder configurable alongside the existing reminder timings.
-- Ensure Discord reminder scheduling and delivery support the fourth reminder.
-- Support a one-week-before reminder use case without removing or changing the
-  current day-before, one-hour-before, and fifteen-minutes-before reminders.
-- Ensure reminder delivery logic, validation, and UI copy all reflect the extra
-  reminder consistently.
-
-**Notes:**
-- The main target use case is a week-before Discord planning reminder.
-- This should remain optional so campaigns that only want three reminders keep
-  the current simpler behavior.
-
----
-
-### Recording and Transcript Search
-
-**Priority:** `P2`
-
-**Why it matters:**
-Quest Board now stores summaries, transcripts, lore, notes, and milestones, but
-recorded-session knowledge is still harder to retrieve than it should be.
-Search across transcripts and summaries would make the campaign memory features
-much more valuable during play and prep.
-
-**Scope:**
-- Add search across stored summaries and transcripts, scoped to a campaign.
-- Show matching sessions with useful snippets and timestamps when available.
-- Decide whether transcript search remains GM-only while summary search stays
-  available to all campaign members.
-- Consider whether search should eventually compose with lore and journal content.
-
-**Dependencies:**
-- Existing transcript visibility rules
-- Session summary and transcript storage
-
----
-
 ## Long-Term
-
-### Character Timeline and Structured Sidebar Fields — Visibility and Relationships
-
-**Priority:** `P3`
-
-**Depends on:** Character Timeline and Structured Sidebar Fields (shipped — see ROADMAP-COMPLETED.md).
-
-**Why it matters:**
-The initial structured sidebar and timeline implementation covers public data only.
-These follow-on slices add visibility control and richer relationship semantics.
-
-**Remaining scope:**
-- Visibility-aware structured fields beyond public wiki data, such as GM-only or
-  player-private infobox/timeline items.
-- Richer relationship-aware sidebar semantics: current-vs-historical field
-  specialization and lightweight relationship-aware fields (allegiances, memberships,
-  mentors, titles granted by, offices held under another lore entry).
-- Deeper Foundry-oriented mapping once Phase 1 of FoundryVTT integration is stable.
-
-**Notes:**
-- Keep the model flexible enough to map into future Foundry character-sheet sync.
-- A good long-term shape is "timeline event plus current snapshot" rather than only
-  a flat bag of fields, since many character facts change over the life of a campaign.
-
----
 
 ### Matrix / Element Bot Parity
 
@@ -305,7 +110,7 @@ more portable for groups that do not use Discord.
 
 ### FoundryVTT Bidirectional Integration
 
-**Priority:** `P2`
+**Priority:** `P3`
 
 **Why it matters:**
 Quest Board already stores character sheet URLs and notes, but groups using
@@ -400,11 +205,25 @@ New backend package `webapp/backend/app/foundry/`:
   field is intentional — every group's network setup will differ.
 - The Foundry API key is a credential. Store it encrypted at rest, never log
   it, and never include it in API responses — treat it the same as `BOT_API_KEY`.
+  **Mirror the existing `BOT_API_KEY` storage pattern in `app_settings`** rather
+  than introducing a new encryption scheme just for this.
 - The foundryvtt-rest-api module has historically been sensitive to Foundry
   core version upgrades. Document the tested module + core version pair and
   flag compatibility as a maintenance concern when either is updated.
 - Phase 3 and 4 items depend on operating experience with the Phase 1/2
   surface. Do not commit to their scope until Phase 2 is stable.
+
+**Critical sequencing for Phase 1:** Do step 1 (install module) and step 3
+(connection health check) **first and against the real production Foundry
+instance**, before writing adapter code. The REST module is documented as
+version-sensitive — confirm it works on the actual target instance before
+sinking adapter time.
+
+**Smallest valid Phase 1 ship:** server URL + API key + system selector +
+health check + `pf2e` adapter's `actor_to_member` only + manual refresh button +
+last-synced timestamp. **Skip** auto-sync schedules and the `generic` adapter —
+the roadmap puts `generic` in Phase 2 for good reason: without one real adapter
+shipped, the interface shape is still speculative.
 
 **Dependencies:**
 - Existing `character_sheet_url` / `character_sheet_notes` fields on CampaignMember

@@ -1,0 +1,84 @@
+"""ORM model for in-progress LLM drafts of lore entry edits.
+
+A draft is a scratch area between LLM output and the persisted lore entry.
+The GM can review, edit inline, send back to the LLM with feedback, then
+approve — at which point the draft is converted into a real edit
+(`update_lore_entry`, which snapshots a `LoreEntryVersion`) and deleted.
+
+One draft per entry at a time, enforced by the unique index on
+`lore_entry_id`.
+"""
+
+import uuid
+from datetime import datetime
+from enum import Enum
+
+from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Integer, Text, UniqueConstraint, func, text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class LoreDraftStatus(str, Enum):
+    generating = "generating"
+    ready = "ready"
+    failed = "failed"
+
+
+class LoreEntryDraft(Base):
+    """An in-progress LLM draft awaiting GM review for a lore entry."""
+
+    __tablename__ = "lore_entry_drafts"
+    __table_args__ = (
+        UniqueConstraint("lore_entry_id", name="uq_lore_entry_drafts_entry_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    lore_entry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    # When set, the draft was created by approving a bot proposal targeting
+    # `lore_entry_id`. The proposal's row in `lore_entries` is deleted on
+    # approve, mirroring the legacy `approve_lore_proposal` behaviour.
+    source_proposal_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    status: Mapped[LoreDraftStatus] = mapped_column(
+        SAEnum(LoreDraftStatus, name="loredraftstatus"),
+        nullable=False,
+        server_default=text("'generating'"),
+    )
+    current_title: Mapped[str] = mapped_column(Text, nullable=False)
+    current_pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
+    current_body: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    current_linked_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    iteration_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    last_directive: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    requested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )

@@ -18,6 +18,9 @@ It is intentionally selective.
 - Vote, direct, and tentative scheduling modes
 - Voting grid, score calculation, best-slot highlighting, and vote auto-close
 - Configurable reminders and automatic session completion
+- Optional fourth session reminder: campaign settings now support up to four
+  reminder offsets while preserving the existing three-reminder default; the
+  backend accepts four offsets and rejects five or more.
 - Session detail completion controls with backend-aligned eligibility handling
 - Session dashboard responsive layout with mobile single-column fallback and
   multi-column left/main/right rails on larger screens
@@ -29,6 +32,14 @@ It is intentionally selective.
 
 - Discord webhook notifications with campaign and global configuration
 - Discord bot integration, bot API key flow, and bot-routed notifications
+- Vote-mode session proposal delivery now posts directly to the bot's
+  `/notify` endpoint when `bot_url` is configured, falling back to Redis
+  pub/sub only if HTTP delivery fails so a temporarily disconnected Redis
+  subscriber no longer loses the proposal event.
+- Vote non-responder reminders: vote-mode sessions now schedule a default-on,
+  one-time three-day nudge for still-proposed sessions; linked Discord players
+  who have not voted on any proposed slot are pinged through the bot, while
+  unlinked non-responders are included by name for GM context.
 - Reaction voting, attendance RSVP reactions, and Discord account linking
 - `/next`, `/recap`, `/note`, and `/ask` Discord commands
 - Voice recording upload pipeline, attributed transcripts, summary feedback, and
@@ -37,6 +48,10 @@ It is intentionally selective.
 ### Campaign Memory and Reference Tools
 
 - Session notes, campaign journal, attendance tracking, and milestones
+- Session summary and transcript search: campaign pages include a compact
+  session search panel backed by Postgres full-text search; summaries are
+  available to all members, transcript matching is GM-only, and snippets link
+  back to the matching session.
 - Campaign wiki / lore entries
 - Bot-proposed lore additions and updates with GM review, approval, and
   version-safe edits against existing lore
@@ -70,6 +85,10 @@ It is intentionally selective.
   `session_summary_approved` bot event; bot deletes draft and reposts clean
   approved embed without feedback reactions; `NotFound`/`Forbidden` handled
   gracefully
+- Session summary approval payload hardening: `session_summary_approved` bot
+  events now nest title, campaign name, summary, and draft message id under
+  `extra`, matching the bot dispatcher contract and preventing blank approved
+  summary embeds.
 - Campaign journal auto-update: `generate_journal_entry` Celery task produces
   a single-paragraph public `SessionNote` (attributed to the GM) via LLM after
   transcript approval; idempotent (skips if public note already exists);
@@ -122,6 +141,9 @@ It is intentionally selective.
   content (sessions, notes, attendance, lore with gm_notes/relationships/appearances,
   NPCs, milestones, storyline); atomic failure with descriptive errors; available
   to any GM from the Dashboard and to admins from the Admin panel
+- Imported member assignment now preserves player-character wiki links even when
+  the imported stub's direct character FK is missing but an exact matching
+  preserved lore-owner row identifies the character page.
 - Campaign analytics, including public share links
 - Lore pipeline Step 4c (player-editable entries): ownership data model with primary/secondary
   roles and player-private notes; permission-aware API responses; player and owner editing
@@ -133,12 +155,37 @@ It is intentionally selective.
   private notes; alias and name-history with non-destructive rename and effective
   date/session ranges; public structured sidebar fields and timeline events with editor
   support, article rendering, version history, and export/import persistence
+- Visibility-aware structured character data: sidebar fields and timeline events
+  now support public, GM-only, and player-private visibility; API responses,
+  article/version views, and lore search respect the viewer's GM/owner role;
+  player edits preserve hidden GM items; export/import schema `7` preserves
+  structured item visibility.
 - GM Campaign Planning Workspace: GM-only `/campaigns/:id/planning` route with four panels —
   name generator (with Redis-cached background pre-generation via Celery, 2-hour TTL,
   per-campaign Redis lock to prevent duplicate tasks), arc board (CRUD + reorder for
   `campaign_arcs` with planned/active/concluded status), session beat planner (GM notes
   attached to a session before it runs), and plot thread tracker (open threads linked to
   sessions and lore entries); name generator removed from session detail page
+- Wiki article-native editor: article edit and create flows move to
+  `/campaigns/:id/wiki/:entryId/edit` and `/campaigns/:id/wiki/new`; route-controlled
+  read/edit modes inside `WikiArticle.jsx`; editor preserves breadcrumbs, page identity,
+  and wiki context with no card-list or accordion framing; all public fields (title, entry
+  type, pronouns, body, GM notes, private character notes for player characters) are
+  editable inline; link suggestions carry over from the old form; article body rendered as
+  Markdown with a formatting toolbar (bold, italic, underline, headings H1–H3, bullet and
+  numbered lists, external links, inline images, tables); `[[Entry Title]]` wiki-link
+  syntax continues to work inside Markdown body text; private character notes scoped
+  exclusively to `player_character` entries
+- Lore proposal review queue restored: bot-generated entry and relationship
+  proposals moved from dead `CampaignWiki.jsx` into `CampaignStoryline.jsx`
+  (the active wiki landing at `/campaigns/:id/wiki`); GMs can approve, edit,
+  and discard entry proposals and approve/discard relationship proposals
+  directly from the wiki landing page; `CampaignWiki.jsx` deleted
+- Wiki LLM draft review pipeline: `lore_entry_drafts` stores one in-progress
+  LLM draft per article; GM-triggered rephrase and bot proposal merges now run
+  asynchronously through Celery, preserve wiki links and markdown in prompts,
+  show a dedicated draft review page, support inline edits, feedback iterations,
+  approval with `LoreEntryVersion` snapshots, and discard.
 
 ### Admin and Operations
 
@@ -178,8 +225,8 @@ It is intentionally selective.
   CampaignLore, Admin, Profile, Login, AuthGuard (75 tests across 8 files)
 - GM-vs-player permission tests across all major pages
 - API error state and loading state coverage
-- CI workflow (`.github/workflows/ci.yml`) running frontend and backend tests
-  on every push and PR to main
+- Forgejo CI workflow (`.forgejo/workflows/ci.yml`) running frontend and
+  backend tests on every push and pull request to main
 
 ---
 

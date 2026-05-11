@@ -288,7 +288,7 @@ async def assign_unlinked_member(
 ) -> CampaignMember:
     """Assign an imported member stub to a real user account."""
     from sqlalchemy.orm import selectinload
-    from app.models.lore_entry import LoreEntryOwner
+    from app.models.lore_entry import LoreEntryOwner, LoreType
     from app.models.unlinked_member import UnlinkedMember
     from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner
 
@@ -314,13 +314,26 @@ async def assign_unlinked_member(
     if stub is None:
         raise ValueError("Imported member stub not found")
 
+    character_lore_entry_id = stub.character_lore_entry_id
+    if character_lore_entry_id is None and stub.character_name:
+        normalized_character_name = stub.character_name.strip().casefold()
+        for assignment in stub.lore_entry_owners:
+            entry = assignment.lore_entry
+            if (
+                entry is not None
+                and entry.entry_type == LoreType.player_character
+                and entry.title.strip().casefold() == normalized_character_name
+            ):
+                character_lore_entry_id = entry.id
+                break
+
     member = CampaignMember(
         campaign_id=campaign_id,
         user_id=user_id,
         role=stub.role,
         character_name=stub.character_name,
         character_pronouns=stub.character_pronouns,
-        character_lore_entry_id=stub.character_lore_entry_id,
+        character_lore_entry_id=character_lore_entry_id,
         character_sheet_url=stub.character_sheet_url,
         character_sheet_notes=stub.character_sheet_notes,
         joined_at=stub.original_joined_at or datetime.now(timezone.utc),

@@ -33,6 +33,36 @@ async def _effective_webhook(db: AsyncSession, campaign: Campaign) -> str | None
     )
 
 
+async def _send_confirmation_notice(
+    db: AsyncSession,
+    session: Session,
+    campaign: Campaign,
+    confirmed_time: datetime,
+) -> None:
+    """Queue the immediate notification that a session has been confirmed."""
+    from app.tasks.reminder_tasks import send_session_confirmed
+
+    webhook_url = await _effective_webhook(db, campaign)
+    use_bot = bool(campaign.guild_id)
+    if not use_bot and not webhook_url:
+        return
+
+    bot_url = await settings_service.get_bot_url(db) or ""
+    bot_key = await settings_service.get_bot_api_key(db) or ""
+    send_session_confirmed.delay(
+        str(session.id),
+        campaign.name,
+        session.title or "Untitled Session",
+        confirmed_time.astimezone(timezone.utc).isoformat(),
+        webhook_url or "",
+        guild_id=campaign.guild_id or "",
+        notification_channel_id=campaign.notification_channel_id or "",
+        campaign_id=str(campaign.id),
+        bot_url=bot_url,
+        bot_key=bot_key,
+    )
+
+
 def _schedule_reminders(
     session: Session,
     campaign: Campaign,
@@ -136,6 +166,14 @@ def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
     return task.id
 
 
+def _schedule_vote_nonresponder_reminder(session: Session) -> None:
+    """Schedule the default-on one-time nudge for vote-mode non-responders."""
+    from app.tasks.reminder_tasks import send_vote_nonresponders_reminder
+
+    eta = datetime.now(timezone.utc) + timedelta(days=3)
+    send_vote_nonresponders_reminder.apply_async(args=[str(session.id)], eta=eta)
+
+
 def _revoke_vote_close(session: Session) -> None:
     """Cancel the pending vote auto-close task if one was scheduled."""
     if not session.vote_close_task_id:
@@ -180,17 +218,20 @@ async def create_session(
 
     campaign = await db.get(Campaign, campaign_id)
     if campaign:
-        webhook_url = await _effective_webhook(db, campaign)
-        bot_url = await settings_service.get_bot_url(db)
-        bot_key = await settings_service.get_bot_api_key(db) or ""
         if is_direct:
+            confirmed_time = session.confirmed_time
+            if confirmed_time is not None:
+                await _send_confirmation_notice(db, session, campaign, confirmed_time)
             # Reminders are delivered by the poll_session_reminders beat task.
             pass
         elif data.scheduling_mode == SchedulingMode.vote:
+            bot_url = await settings_service.get_bot_url(db)
+            bot_key = await settings_service.get_bot_api_key(db) or ""
             # Vote mode: schedule auto-close if configured
             task_id = _schedule_vote_close(session, campaign)
             if task_id:
                 session.vote_close_task_id = task_id
+            _schedule_vote_nonresponder_reminder(session)
             # Notify bot of proposed session if Discord routing is configured
             if campaign.guild_id:
                 await db.flush()  # ensure time slots have IDs
@@ -554,6 +595,10 @@ async def confirm_session(
     session.status = SessionStatus.confirmed
     session.confirmed_time = confirmed_time
     await db.flush()
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign:
+        await _send_confirmation_notice(db, session, campaign, confirmed_time)
 
     # Reminders are delivered by the poll_session_reminders beat task.
     await db.commit()

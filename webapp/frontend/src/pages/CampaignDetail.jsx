@@ -14,7 +14,9 @@ import {
   addMember,
   assignUnlinkedMember,
   searchNonMembers,
+  searchSessionMemory,
   approveLoreEntry,
+  startLoreDraft,
   archiveCampaign,
   createMilestone,
   deleteCampaign,
@@ -66,6 +68,7 @@ const MODE_LABELS = {
 
 const UNITS = ["minutes", "hours", "days"];
 const UNIT_MULTIPLIER = { minutes: 1, hours: 60, days: 1440 };
+const MAX_REMINDERS = 4;
 
 const LORE_TYPES = [
   "player_character", "npc", "settlement", "country", "geography",
@@ -146,6 +149,29 @@ function fmtDate(iso) {
 function sessionSummary(session) {
   const date = session.confirmed_time ? fmtDate(session.confirmed_time) : null;
   return date ? `${session.title ?? "Untitled Session"} (${date})` : (session.title ?? "Untitled Session");
+}
+
+function renderSearchSnippet(snippet) {
+  const parts = String(snippet ?? "").split(/(@@QB_HIT_START@@|@@QB_HIT_END@@)/g);
+  let highlighted = false;
+  return parts.map((part, index) => {
+    if (part === "@@QB_HIT_START@@") {
+      highlighted = true;
+      return null;
+    }
+    if (part === "@@QB_HIT_END@@") {
+      highlighted = false;
+      return null;
+    }
+    if (!part) return null;
+    return highlighted ? (
+      <mark key={index} className="rounded bg-amber-300 px-0.5 text-gray-950">
+        {part}
+      </mark>
+    ) : (
+      <React.Fragment key={index}>{part}</React.Fragment>
+    );
+  });
 }
 
 function normaliseCharacterTitle(value) {
@@ -270,6 +296,12 @@ export default function CampaignDetail() {
   });
   const [sessionError, setSessionError]     = useState(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [sessionSearchQuery, setSessionSearchQuery] = useState("");
+  const [sessionSearchResults, setSessionSearchResults] = useState([]);
+  const [sessionSearchLoading, setSessionSearchLoading] = useState(false);
+  const [sessionSearchError, setSessionSearchError] = useState(null);
+  const [sessionSearchHasRun, setSessionSearchHasRun] = useState(false);
+  const [includeTranscriptSearch, setIncludeTranscriptSearch] = useState(false);
 
   // ── Milestones ─────────────────────────────────────────────────────────────
   const [showNewMilestone, setShowNewMilestone] = useState(false);
@@ -336,6 +368,7 @@ export default function CampaignDetail() {
   useEffect(() => {
     if (!isGm) {
       setUnlinkedMembers([]);
+      setIncludeTranscriptSearch(false);
       return;
     }
     fetchUnlinkedMembers(id).then(setUnlinkedMembers).catch(() => {});
@@ -727,6 +760,29 @@ export default function CampaignDetail() {
     }
   };
 
+  const handleSessionSearch = async (e) => {
+    e.preventDefault();
+    const query = sessionSearchQuery.trim();
+    if (query.length < 2) {
+      setSessionSearchResults([]);
+      setSessionSearchHasRun(false);
+      return;
+    }
+    setSessionSearchLoading(true);
+    setSessionSearchError(null);
+    try {
+      const results = await searchSessionMemory(id, query, {
+        includeTranscripts: isGm && includeTranscriptSearch,
+      });
+      setSessionSearchResults(results);
+      setSessionSearchHasRun(true);
+    } catch (err) {
+      setSessionSearchError(err.message);
+    } finally {
+      setSessionSearchLoading(false);
+    }
+  };
+
   const handleOpenMergeNotes = async (cancelledSession) => {
     setMergeSource(cancelledSession);
     setMergeTargetId("");
@@ -788,23 +844,23 @@ export default function CampaignDetail() {
 
   const handleApproveProposal = async (proposal) => {
     try {
+      // Proposals targeting an existing entry route through the draft review
+      // pipeline so the GM can review the LLM-merged result. New-entry
+      // proposals (no target) are still approved directly.
+      if (proposal.proposed_for_entry_id) {
+        await startLoreDraft(id, proposal.proposed_for_entry_id, {
+          sourceProposalId: proposal.id,
+        });
+        navigate(`/campaigns/${id}/wiki/${proposal.proposed_for_entry_id}/draft`);
+        return;
+      }
       const approved = await approveLoreEntry(id, proposal.id);
       setLoreProposals((prev) => prev.filter((p) => p.id !== proposal.id));
-      if (proposal.proposed_for_entry_id) {
-        setLoreEntries((prev) =>
-          prev
-            .map((e) => (e.id === approved.id ? approved : e))
-            .sort((a, b) =>
-              a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
-            )
-        );
-      } else {
-        setLoreEntries((prev) =>
-          [...prev, approved].sort((a, b) =>
-            a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
-          )
-        );
-      }
+      setLoreEntries((prev) =>
+        [...prev, approved].sort((a, b) =>
+          a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
+        )
+      );
     } catch (err) {
       setActionError(err.message);
     }
@@ -1460,7 +1516,7 @@ export default function CampaignDetail() {
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Reminders (up to 3)</label>
+                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Reminders (up to 4)</label>
                     <div className="space-y-2">
                       {editForm.reminders.map((r, i) => (
                         <div key={i} className="flex items-center gap-2">
@@ -1481,9 +1537,9 @@ export default function CampaignDetail() {
                           <button type="button" onClick={() => setEditForm((f) => ({ ...f, reminders: f.reminders.filter((_, j) => j !== i) }))} className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-sm transition">✕</button>
                         </div>
                       ))}
-                      {editForm.reminders.length < 3 && (
+                      {editForm.reminders.length < MAX_REMINDERS && (
                         <button type="button" onClick={() => setEditForm((f) => ({ ...f, reminders: [...f.reminders, { value: 1, unit: "hours" }] }))} className="text-xs text-indigo-400 hover:text-indigo-300 transition">
-                          + Add reminder
+                          {editForm.reminders.length >= 3 ? "+ Optional fourth reminder" : "+ Add reminder"}
                         </button>
                       )}
                     </div>
@@ -1559,6 +1615,91 @@ export default function CampaignDetail() {
                     </button>
                   </div>
                 </form>
+              )}
+            </section>
+
+            <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">
+                  Session Search
+                </h3>
+                {sessionSearchResults.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSessionSearchQuery("");
+                      setSessionSearchResults([]);
+                      setSessionSearchError(null);
+                      setSessionSearchHasRun(false);
+                    }}
+                    className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+              <form onSubmit={handleSessionSearch} className="space-y-2">
+                <input
+                  type="search"
+                  minLength={2}
+                  value={sessionSearchQuery}
+                  onChange={(e) => setSessionSearchQuery(e.target.value)}
+                  placeholder="Search summaries"
+                  className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                <div className="flex items-center justify-between gap-3">
+                  {isGm ? (
+                    <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                      <input
+                        type="checkbox"
+                        checked={includeTranscriptSearch}
+                        onChange={(e) => setIncludeTranscriptSearch(e.target.checked)}
+                        className="h-3.5 w-3.5 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                      />
+                      Include transcripts
+                    </label>
+                  ) : (
+                    <span className="text-xs text-gray-500">Summaries only</span>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={sessionSearchLoading || sessionSearchQuery.trim().length < 2}
+                    className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                  >
+                    {sessionSearchLoading ? "Searching..." : "Search"}
+                  </button>
+                </div>
+              </form>
+              {sessionSearchError && (
+                <p className="text-xs text-red-400">{sessionSearchError}</p>
+              )}
+              {sessionSearchResults.length > 0 && (
+                <div className="space-y-2">
+                  {sessionSearchResults.map((result) => (
+                    <Link
+                      key={result.session_id}
+                      to={`/sessions/${result.session_id}`}
+                      className="block rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 px-3 py-2 hover:border-indigo-500/70 transition"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-medium">
+                          {result.session_title || "Untitled Session"}
+                        </p>
+                        {result.occurred_at && (
+                          <span className="shrink-0 text-xs text-gray-500">
+                            {fmtDate(result.occurred_at)}
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-gray-600 dark:text-gray-400">
+                        {renderSearchSnippet(result.snippet)}
+                      </p>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              {!sessionSearchLoading && sessionSearchHasRun && sessionSearchResults.length === 0 && (
+                <p className="text-xs text-gray-500">No matching sessions.</p>
               )}
             </section>
 

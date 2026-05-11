@@ -9,7 +9,8 @@
  * URL: /campaigns/:id/wiki/:entryId
  */
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
+import ReactMarkdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
@@ -26,11 +27,19 @@ import {
   deleteRelationship,
   replaceLoreOwners,
   updateLoreEntry,
+  deleteLoreEntry,
   uploadLoreImage,
   importLoreImageFromUrl,
   deleteLoreImage,
+  fetchLoreDraft,
+  startLoreDraft,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
+import {
+  buildLinkSuggestions,
+  applySuggestionToBody,
+  applySuggestionsToBody,
+} from "../utils/wikiLinkSuggestions.js";
 
 // ── Constants (mirrored from CampaignWiki) ─────────────────────────────────────
 
@@ -74,48 +83,200 @@ const TYPE_COLOURS = {
 
 const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
 
-// ── [[link]] body renderer ─────────────────────────────────────────────────────
+// ── Formatting toolbar ─────────────────────────────────────────────────────────
 
-/**
- * Parse body text for [[Entry Title]] tokens and render as React Router Links.
- * Unresolved tokens render as dimmed text. Falls back to plain text if no tokens.
- */
-function BodyWithLinks({ body, entryByTitle, campaignId }) {
-  if (!body) return null;
+function ToolbarButton({ title, onClick, children }) {
+  return (
+    <button
+      type="button"
+      title={title}
+      onClick={onClick}
+      className="px-2 py-1 rounded text-xs font-medium text-gray-300 hover:bg-gray-700 hover:text-white transition select-none"
+    >
+      {children}
+    </button>
+  );
+}
 
-  const parts = body.split(/(\[\[[^\]]+\]\])/g);
-  if (parts.length === 1) {
-    return <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">{body}</p>;
+function FormatToolbar({ textareaRef, value, onChange }) {
+  function wrap(before, after = before, placeholder = "") {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = value.slice(start, end) || placeholder;
+    const next = value.slice(0, start) + before + selected + after + value.slice(end);
+    onChange(next);
+    // Restore cursor inside the inserted content
+    requestAnimationFrame(() => {
+      el.focus();
+      const newStart = start + before.length;
+      const newEnd = newStart + selected.length;
+      el.setSelectionRange(newStart, newEnd);
+    });
+  }
+
+  function insertAtLineStart(prefix) {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const lineStart = value.lastIndexOf("\n", start - 1) + 1;
+    const next = value.slice(0, lineStart) + prefix + value.slice(lineStart);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(start + prefix.length, start + prefix.length);
+    });
+  }
+
+  function insertBlock(text) {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const needsNewline = start > 0 && value[start - 1] !== "\n";
+    const insertion = (needsNewline ? "\n" : "") + text + "\n";
+    const next = value.slice(0, start) + insertion + value.slice(start);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const pos = start + insertion.length;
+      el.setSelectionRange(pos, pos);
+    });
+  }
+
+  function insertLink() {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const end = el.selectionEnd;
+    const selected = value.slice(start, end);
+    const text = selected || "link text";
+    const insertion = `[${text}](https://)`;
+    const next = value.slice(0, start) + insertion + value.slice(end);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      // Select the URL placeholder so the user can type over it
+      const urlStart = start + text.length + 3;
+      el.setSelectionRange(urlStart, urlStart + "https://".length);
+    });
+  }
+
+  function insertImage() {
+    const el = textareaRef.current;
+    if (!el) return;
+    const start = el.selectionStart;
+    const selected = value.slice(start, el.selectionEnd) || "alt text";
+    const insertion = `![${selected}](https://)`;
+    const next = value.slice(0, start) + insertion + value.slice(el.selectionEnd);
+    onChange(next);
+    requestAnimationFrame(() => {
+      el.focus();
+      const urlStart = start + selected.length + 4;
+      el.setSelectionRange(urlStart, urlStart + "https://".length);
+    });
+  }
+
+  function insertTable() {
+    insertBlock("| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n| Cell | Cell | Cell |");
   }
 
   return (
-    <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap leading-relaxed">
-      {parts.map((part, i) => {
-        const match = part.match(/^\[\[(.+)\]\]$/);
-        if (!match) return part;
-        const raw = match[1];
-        // Support [[entry_id|Display Text]] or [[Entry Title]]
-        const [ref, display] = raw.includes("|") ? raw.split("|", 2) : [raw, raw];
-        const target = entryByTitle[ref.trim()] ?? entryByTitle[display?.trim()];
+    <div className="flex flex-wrap items-center gap-0.5 px-2 py-1.5 rounded-t-lg border border-b-0 border-gray-300 dark:border-gray-700 bg-gray-900/60">
+      {/* Text style */}
+      <ToolbarButton title="Bold" onClick={() => wrap("**", "**", "bold text")}><strong>B</strong></ToolbarButton>
+      <ToolbarButton title="Italic" onClick={() => wrap("_", "_", "italic text")}><em>I</em></ToolbarButton>
+      <ToolbarButton title="Underline" onClick={() => wrap("<u>", "</u>", "underlined text")}><u>U</u></ToolbarButton>
+      <span className="w-px h-4 bg-gray-700 mx-1" />
+      {/* Headings */}
+      <ToolbarButton title="Heading 1" onClick={() => insertAtLineStart("# ")}>H1</ToolbarButton>
+      <ToolbarButton title="Heading 2" onClick={() => insertAtLineStart("## ")}>H2</ToolbarButton>
+      <ToolbarButton title="Heading 3" onClick={() => insertAtLineStart("### ")}>H3</ToolbarButton>
+      <span className="w-px h-4 bg-gray-700 mx-1" />
+      {/* Lists */}
+      <ToolbarButton title="Bullet list" onClick={() => insertAtLineStart("- ")}>• List</ToolbarButton>
+      <ToolbarButton title="Numbered list" onClick={() => insertAtLineStart("1. ")}>1. List</ToolbarButton>
+      <span className="w-px h-4 bg-gray-700 mx-1" />
+      {/* Links, images, table */}
+      <ToolbarButton title="External link" onClick={insertLink}>Link</ToolbarButton>
+      <ToolbarButton title="Inline image" onClick={insertImage}>Image</ToolbarButton>
+      <ToolbarButton title="Insert table" onClick={insertTable}>Table</ToolbarButton>
+    </div>
+  );
+}
+
+// ── Markdown + [[link]] body renderer ─────────────────────────────────────────
+
+// Converts [[Title]] and [[Title|Display]] tokens to placeholder links that
+// react-markdown's custom `a` renderer then resolves to React Router Links.
+const WIKI_LINK_RE = /\[\[([^\]]+)\]\]/g;
+
+function preprocessWikiLinks(body) {
+  return body.replace(WIKI_LINK_RE, (_, inner) => {
+    const [ref, display] = inner.includes("|") ? inner.split("|", 2) : [inner, inner];
+    return `[${display.trim()}](wiki-link:${encodeURIComponent(ref.trim())})`;
+  });
+}
+
+export function BodyWithLinks({ body, entryByTitle, campaignId }) {
+  if (!body) return null;
+
+  const processed = preprocessWikiLinks(body);
+
+  const components = {
+    // Intercept links: wiki-link: scheme → React Router Link; external → plain <a>
+    a({ href, children }) {
+      if (href?.startsWith("wiki-link:")) {
+        const ref = decodeURIComponent(href.slice("wiki-link:".length));
+        const target = entryByTitle[ref];
         if (target) {
           const colour = TYPE_COLOURS[target.entry_type]?.split(" ")[0] ?? "text-indigo-400";
           return (
-            <Link
-              key={i}
-              to={`/campaigns/${campaignId}/wiki/${target.id}`}
-              className={`${colour} hover:underline font-medium`}
-            >
-              {display ?? ref}
+            <Link to={`/campaigns/${campaignId}/wiki/${target.id}`} className={`${colour} hover:underline font-medium`}>
+              {children}
             </Link>
           );
         }
-        return (
-          <span key={i} className="text-gray-500 dark:text-gray-600" title="No matching wiki entry">
-            {display ?? ref}
-          </span>
-        );
-      })}
-    </p>
+        return <span className="text-gray-500 dark:text-gray-600" title="No matching wiki entry">{children}</span>;
+      }
+      return <a href={href} target="_blank" rel="noopener noreferrer" className="text-indigo-400 hover:underline">{children}</a>;
+    },
+    // Prose styling for Markdown elements
+    p: ({ children }) => <p className="text-sm text-gray-700 dark:text-gray-300 leading-relaxed mb-3 last:mb-0">{children}</p>,
+    h1: ({ children }) => <h1 className="text-2xl font-bold text-gray-100 mt-6 mb-2 border-b border-gray-700 pb-1">{children}</h1>,
+    h2: ({ children }) => <h2 className="text-xl font-semibold text-gray-100 mt-5 mb-2 border-b border-gray-700 pb-1">{children}</h2>,
+    h3: ({ children }) => <h3 className="text-lg font-semibold text-gray-200 mt-4 mb-1.5">{children}</h3>,
+    h4: ({ children }) => <h4 className="text-base font-semibold text-gray-200 mt-3 mb-1">{children}</h4>,
+    ul: ({ children }) => <ul className="list-disc list-inside text-sm text-gray-300 space-y-0.5 mb-3 pl-2">{children}</ul>,
+    ol: ({ children }) => <ol className="list-decimal list-inside text-sm text-gray-300 space-y-0.5 mb-3 pl-2">{children}</ol>,
+    li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+    strong: ({ children }) => <strong className="font-semibold text-gray-100">{children}</strong>,
+    em: ({ children }) => <em className="italic text-gray-200">{children}</em>,
+    u: ({ children }) => <u className="underline">{children}</u>,
+    blockquote: ({ children }) => <blockquote className="border-l-4 border-gray-600 pl-4 italic text-gray-400 my-3">{children}</blockquote>,
+    hr: () => <hr className="border-gray-700 my-4" />,
+    img: ({ src, alt }) => (
+      <figure className="my-4">
+        <img src={src} alt={alt ?? ""} className="rounded-lg max-w-full h-auto border border-gray-700" />
+        {alt && <figcaption className="text-xs text-gray-500 mt-1 text-center">{alt}</figcaption>}
+      </figure>
+    ),
+    table: ({ children }) => (
+      <div className="overflow-x-auto my-4">
+        <table className="min-w-full text-sm border border-gray-700 rounded-lg overflow-hidden">{children}</table>
+      </div>
+    ),
+    thead: ({ children }) => <thead className="bg-gray-800 text-gray-300">{children}</thead>,
+    tbody: ({ children }) => <tbody className="divide-y divide-gray-700">{children}</tbody>,
+    tr: ({ children }) => <tr>{children}</tr>,
+    th: ({ children }) => <th className="px-3 py-2 text-left font-medium text-gray-300 border-b border-gray-700">{children}</th>,
+    td: ({ children }) => <td className="px-3 py-2 text-gray-300">{children}</td>,
+  };
+
+  return (
+    <div className="wiki-body">
+      <ReactMarkdown components={components}>{processed}</ReactMarkdown>
+    </div>
   );
 }
 
@@ -154,6 +315,19 @@ function renderStructuredFactValue(field, relatedEntriesById, campaignId, sessio
         </p>
       )}
     </div>
+  );
+}
+
+function VisibilityBadge({ visibility }) {
+  if (!visibility || visibility === "public") return null;
+  const label = visibility === "gm" ? "GM only" : "Player private";
+  const classes = visibility === "gm"
+    ? "border-red-800 bg-red-950/40 text-red-300"
+    : "border-amber-800 bg-amber-950/40 text-amber-300";
+  return (
+    <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${classes}`}>
+      {label}
+    </span>
   );
 }
 
@@ -353,7 +527,10 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
             )}
             {(entry.sidebar_fields ?? []).map((field) => (
               <InfoRow key={field.id} label={field.label}>
-                {renderStructuredFactValue(field, relatedEntriesById, campaignId, sessionById)}
+                <div className="space-y-1">
+                  <VisibilityBadge visibility={field.visibility} />
+                  {renderStructuredFactValue(field, relatedEntriesById, campaignId, sessionById)}
+                </div>
               </InfoRow>
             ))}
 
@@ -414,7 +591,10 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
                     const sourceMilestone = event.milestone_id ? milestoneById[event.milestone_id] : null;
                     return (
                       <li key={event.id} className="border-b border-gray-200 dark:border-gray-700 pb-2 last:border-0 last:pb-0">
-                        <p className="font-medium text-sm">{event.title}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium text-sm">{event.title}</p>
+                          <VisibilityBadge visibility={event.visibility} />
+                        </div>
                         {event.details && (
                           <p className="mt-1 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap">{event.details}</p>
                         )}
@@ -482,22 +662,144 @@ function SidebarSection({ type, entries, campaignId, activeEntryId, isOpen, onTo
 
 // ── GM notes ──────────────────────────────────────────────────────────────────
 
-function GmNotesBox({ notes }) {
-  if (!notes) return null;
+function GmNotesBox({ notes, campaignId, entryId, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(notes ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateLoreEntry(campaignId, entryId, { gm_notes: draft.trim() || null });
+      onSaved(updated);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3">
-      <p className="text-xs font-medium text-red-400 mb-1">GM notes</p>
-      <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+    <div className="rounded-lg border border-red-900/60 bg-red-950/20 px-4 py-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-red-400">GM notes</p>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => { setDraft(notes ?? ""); setEditing(true); setError(null); }}
+            className="text-xs text-red-400 hover:text-red-300 transition"
+          >
+            {notes ? "Edit" : "Add"}
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <form onSubmit={handleSave} className="space-y-2">
+          <textarea
+            rows={4}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Secret motivations, hidden stats, plot hooks…"
+            className="w-full rounded border border-red-900/60 bg-red-950/30 px-2 py-1.5 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:ring-1 focus:ring-red-700"
+          />
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded bg-red-800 hover:bg-red-700 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      ) : notes ? (
+        <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+      ) : (
+        <p className="text-xs text-gray-600 italic">No GM notes yet.</p>
+      )}
     </div>
   );
 }
 
-function PrivateNotesBox({ notes }) {
-  if (!notes) return null;
+function PrivateNotesBox({ notes, campaignId, entryId, onSaved }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(notes ?? "");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  async function handleSave(e) {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await updateLoreEntry(campaignId, entryId, { player_private_notes: draft.trim() || null });
+      onSaved(updated);
+      setEditing(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3">
-      <p className="text-xs font-medium text-amber-300 mb-1">Private character notes</p>
-      <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+    <div className="rounded-lg border border-amber-900/60 bg-amber-950/20 px-4 py-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium text-amber-300">Private character notes</p>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => { setDraft(notes ?? ""); setEditing(true); setError(null); }}
+            className="text-xs text-amber-400 hover:text-amber-300 transition"
+          >
+            {notes ? "Edit" : "Add"}
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <form onSubmit={handleSave} className="space-y-2">
+          <textarea
+            rows={4}
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            placeholder="Secrets, plans, and private character context…"
+            className="w-full rounded border border-amber-900/60 bg-amber-950/30 px-2 py-1.5 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:ring-1 focus:ring-amber-700"
+          />
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex gap-2 justify-end">
+            <button
+              type="button"
+              onClick={() => setEditing(false)}
+              className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="rounded bg-amber-800 hover:bg-amber-700 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
+            >
+              {saving ? "Saving…" : "Save"}
+            </button>
+          </div>
+        </form>
+      ) : notes ? (
+        <p className="text-sm text-gray-300 whitespace-pre-wrap leading-relaxed">{notes}</p>
+      ) : (
+        <p className="text-xs text-gray-600 italic">No private notes yet.</p>
+      )}
     </div>
   );
 }
@@ -827,6 +1129,59 @@ function RelationshipManager({
   );
 }
 
+// ── LLM rephrase modal ────────────────────────────────────────────────────────
+
+function RephraseModal({ directives, onChangeDirectives, onSubmit, onCancel, submitting, error }) {
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4"
+      onClick={onCancel}
+    >
+      <div
+        className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h3 className="text-lg font-semibold text-gray-100">Rephrase this article with the LLM</h3>
+        <p className="mt-1 text-sm text-gray-400">
+          The LLM will produce a rewritten draft of the article body. You'll get to review,
+          edit, or send it back with feedback before anything replaces the current article.
+        </p>
+        <label className="mt-4 block text-xs font-medium uppercase tracking-wide text-gray-500">
+          Directives (optional)
+        </label>
+        <textarea
+          value={directives}
+          onChange={(e) => onChangeDirectives(e.target.value)}
+          rows={4}
+          placeholder="e.g. Tighten the prose. Expand the section on the temple. Use a more formal tone."
+          className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm"
+        />
+        {error && (
+          <p className="mt-2 rounded border border-red-700 bg-red-950 px-3 py-2 text-xs text-red-200">{error}</p>
+        )}
+        <div className="mt-4 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={submitting}
+            className="rounded-lg border border-gray-700 px-3 py-1.5 text-sm text-gray-300 hover:bg-gray-800 disabled:opacity-50 transition"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onSubmit}
+            disabled={submitting}
+            className="rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-3 py-1.5 text-sm font-medium text-white transition"
+          >
+            {submitting ? "Starting…" : "Start draft"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ── Main page ──────────────────────────────────────────────────────────────────
 
 export default function WikiArticle({ mode = "read" }) {
@@ -850,6 +1205,11 @@ export default function WikiArticle({ mode = "read" }) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  const [currentDraft, setCurrentDraft] = useState(null);
+  const [rephraseOpen, setRephraseOpen] = useState(false);
+  const [rephraseDirectives, setRephraseDirectives] = useState("");
+  const [rephraseSubmitting, setRephraseSubmitting] = useState(false);
+  const [rephraseError, setRephraseError] = useState(null);
   const [articleEditForm, setArticleEditForm] = useState({
     entry_type: "npc",
     title: "",
@@ -858,6 +1218,9 @@ export default function WikiArticle({ mode = "read" }) {
   });
   const [articleSaving, setArticleSaving] = useState(false);
   const [articleEditError, setArticleEditError] = useState(null);
+  const bodyTextareaRef = useRef(null);
+  const [editSuggestions, setEditSuggestions] = useState([]);
+  const [dismissedEditSuggestions, setDismissedEditSuggestions] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -899,6 +1262,8 @@ export default function WikiArticle({ mode = "read" }) {
           title: art.entry.title ?? "",
           pronouns: art.entry.pronouns ?? "",
           body: art.entry.body ?? "",
+          gm_notes: art.entry.gm_notes ?? "",
+          player_private_notes: art.entry.player_private_notes ?? "",
         });
         setAllEntries(entries);
         setMembers(m);
@@ -923,6 +1288,43 @@ export default function WikiArticle({ mode = "read" }) {
       .then(setOwners)
       .catch((e) => setOwnersError(e.message));
   }, [isGm, article?.entry?.id, article?.entry?.entry_type, campaignId, entryId]);
+
+  // Fetch current draft (if any) so we can show the pending-review banner.
+  useEffect(() => {
+    if (!isGm || !article?.entry?.id) {
+      setCurrentDraft(null);
+      return;
+    }
+    let cancelled = false;
+    fetchLoreDraft(campaignId, entryId)
+      .then((d) => { if (!cancelled) setCurrentDraft(d); })
+      .catch((e) => {
+        if (cancelled) return;
+        // 404 from the backend means "no draft" — that's the common case.
+        if (/no draft/i.test(e.message) || /not found/i.test(e.message)) {
+          setCurrentDraft(null);
+        }
+      });
+    return () => { cancelled = true; };
+  }, [isGm, article?.entry?.id, campaignId, entryId]);
+
+  async function handleStartRephrase() {
+    if (rephraseSubmitting) return;
+    setRephraseSubmitting(true);
+    setRephraseError(null);
+    try {
+      await startLoreDraft(campaignId, entryId, {
+        directives: rephraseDirectives.trim() || null,
+      });
+      setRephraseOpen(false);
+      setRephraseDirectives("");
+      navigate(`/campaigns/${campaignId}/wiki/${entryId}/draft`);
+    } catch (e) {
+      setRephraseError(e.message);
+    } finally {
+      setRephraseSubmitting(false);
+    }
+  }
 
   // Build lookup by title (and by id) for [[link]] rendering
   const entryByTitle = Object.fromEntries(
@@ -1029,18 +1431,18 @@ export default function WikiArticle({ mode = "read" }) {
     setArticleSaving(true);
     setArticleEditError(null);
     try {
+      const showPronouns = articleEditForm.entry_type === "npc" || articleEditForm.entry_type === "player_character";
       const payload = {
         entry_type: articleEditForm.entry_type,
         title: articleEditForm.title.trim(),
-        pronouns: articleEditForm.entry_type === "npc"
-          ? (articleEditForm.pronouns.trim() || null)
-          : null,
+        pronouns: showPronouns ? (articleEditForm.pronouns.trim() || null) : null,
         body: articleEditForm.body,
+        gm_notes: isGm ? (articleEditForm.gm_notes.trim() || null) : (article?.entry?.gm_notes ?? null),
         sidebar_fields: article?.entry?.sidebar_fields ?? [],
         timeline_events: article?.entry?.timeline_events ?? [],
       };
       if (article?.entry?.can_view_private_notes) {
-        payload.player_private_notes = article.entry.player_private_notes ?? null;
+        payload.player_private_notes = articleEditForm.player_private_notes.trim() || null;
       }
       const updated = await updateLoreEntry(campaignId, entryId, payload);
       setArticle((prev) => prev ? { ...prev, entry: updated } : prev);
@@ -1051,6 +1453,40 @@ export default function WikiArticle({ mode = "read" }) {
       setArticleSaving(false);
     }
   }, [article, articleEditForm, campaignId, entryId, navigate]);
+
+  const handleDelete = useCallback(async () => {
+    if (!confirm(`Delete "${article?.entry?.title}"? This cannot be undone.`)) return;
+    try {
+      await deleteLoreEntry(campaignId, entryId);
+      navigate(`/campaigns/${campaignId}/wiki`, { replace: true });
+    } catch (err) {
+      alert(err.message);
+    }
+  }, [article?.entry?.title, campaignId, entryId, navigate]);
+
+  const refreshEditSuggestions = useCallback(() => {
+    const all = buildLinkSuggestions({
+      body: articleEditForm.body,
+      entries: allEntries,
+      currentEntryId: entryId,
+    });
+    setEditSuggestions(all.filter((s) => !dismissedEditSuggestions.has(s.id)));
+  }, [articleEditForm.body, allEntries, entryId, dismissedEditSuggestions]);
+
+  const applyEditSuggestion = useCallback((suggestion) => {
+    setArticleEditForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, suggestion) }));
+    setEditSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+  }, []);
+
+  const dismissEditSuggestion = useCallback((suggestion) => {
+    setDismissedEditSuggestions((prev) => new Set([...prev, suggestion.id]));
+    setEditSuggestions((prev) => prev.filter((s) => s.id !== suggestion.id));
+  }, []);
+
+  const applyAllEditSuggestions = useCallback(() => {
+    setArticleEditForm((prev) => ({ ...prev, body: applySuggestionsToBody(prev.body, editSuggestions) }));
+    setEditSuggestions([]);
+  }, [editSuggestions]);
 
   const startAddRelationship = useCallback(() => {
     setEditingRelationshipId("new");
@@ -1196,9 +1632,45 @@ export default function WikiArticle({ mode = "read" }) {
               {versionsOpen ? "Hide history" : "History"}
             </button>
           )}
+          {!isEditMode && isGm && !currentDraft && (
+            <button
+              onClick={() => { setRephraseError(null); setRephraseOpen(true); }}
+              className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
+              title="Send this article through the LLM for a rephrasing pass"
+            >
+              Rephrase with LLM
+            </button>
+          )}
+          {!isEditMode && isGm && currentDraft && (
+            <Link
+              to={`/campaigns/${campaignId}/wiki/${entryId}/draft`}
+              className="rounded-lg border border-amber-700 text-amber-300 hover:bg-amber-950 px-3 py-1.5 text-xs transition"
+            >
+              Open draft review
+            </Link>
+          )}
+          {!isEditMode && isGm && (
+            <button
+              onClick={handleDelete}
+              className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-3 py-1.5 text-xs transition"
+            >
+              Delete
+            </button>
+          )}
           <NavBar />
         </div>
       </header>
+
+      {rephraseOpen && (
+        <RephraseModal
+          directives={rephraseDirectives}
+          onChangeDirectives={setRephraseDirectives}
+          onSubmit={handleStartRephrase}
+          onCancel={() => { setRephraseOpen(false); setRephraseDirectives(""); setRephraseError(null); }}
+          submitting={rephraseSubmitting}
+          error={rephraseError}
+        />
+      )}
 
       <div className="flex min-h-[calc(100vh-61px)]">
 
@@ -1227,7 +1699,7 @@ export default function WikiArticle({ mode = "read" }) {
 
         {/* Article area */}
         <main className="flex-1 min-w-0 px-6 py-8">
-          <div className="flex gap-8 max-w-5xl">
+          <div className="flex gap-8 w-full">
 
             {/* Article body */}
             <article className="flex-1 min-w-0 space-y-5">
@@ -1253,7 +1725,7 @@ export default function WikiArticle({ mode = "read" }) {
                       ))}
                     </select>
 
-                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Title</label>
+                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Name</label>
                     <input
                       required
                       value={articleEditForm.title}
@@ -1261,7 +1733,7 @@ export default function WikiArticle({ mode = "read" }) {
                       className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm"
                     />
 
-                    {articleEditForm.entry_type === "npc" && (
+                    {(articleEditForm.entry_type === "npc" || articleEditForm.entry_type === "player_character") && (
                       <>
                         <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Pronouns</label>
                         <input
@@ -1272,16 +1744,122 @@ export default function WikiArticle({ mode = "read" }) {
                         />
                       </>
                     )}
-
-                    <label className="text-sm font-medium text-gray-600 dark:text-gray-300 pt-2">Body</label>
-                    <textarea
-                      required
-                      rows={18}
-                      value={articleEditForm.body}
-                      onChange={(e) => setArticleEditForm((prev) => ({ ...prev, body: e.target.value }))}
-                      className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y"
-                    />
                   </div>
+
+                  <div>
+                    <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">Body</label>
+                    <div className="flex flex-col">
+                      <FormatToolbar
+                        textareaRef={bodyTextareaRef}
+                        value={articleEditForm.body}
+                        onChange={(next) => setArticleEditForm((prev) => ({ ...prev, body: next }))}
+                      />
+                      <textarea
+                        ref={bodyTextareaRef}
+                        required
+                        rows={24}
+                        value={articleEditForm.body}
+                        onChange={(e) => setArticleEditForm((prev) => ({ ...prev, body: e.target.value }))}
+                        className="rounded-b-lg rounded-t-none border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-3 py-2 text-sm leading-relaxed resize-y font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {isGm && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        GM notes <span className="text-xs text-gray-500 font-normal">(private — players never see this)</span>
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={articleEditForm.gm_notes}
+                        onChange={(e) => setArticleEditForm((prev) => ({ ...prev, gm_notes: e.target.value }))}
+                        placeholder="Secret motivations, hidden stats, plot hooks…"
+                        className="w-full rounded-lg border border-red-900/60 bg-red-950/20 px-3 py-2 text-sm resize-y text-gray-100 placeholder-gray-600"
+                      />
+                    </div>
+                  )}
+
+                  {article?.entry?.entry_type === "player_character" && article?.entry?.can_view_private_notes && (
+                    <div>
+                      <label className="block text-sm font-medium text-gray-600 dark:text-gray-300 mb-1">
+                        Private character notes <span className="text-xs text-gray-500 font-normal">(visible to you and the GM)</span>
+                      </label>
+                      <textarea
+                        rows={4}
+                        value={articleEditForm.player_private_notes}
+                        onChange={(e) => setArticleEditForm((prev) => ({ ...prev, player_private_notes: e.target.value }))}
+                        placeholder="Secrets, plans, and private character context…"
+                        className="w-full rounded-lg border border-amber-900/60 bg-amber-950/20 px-3 py-2 text-sm resize-y text-gray-100 placeholder-gray-600"
+                      />
+                    </div>
+                  )}
+
+                  {editSuggestions.length > 0 && (
+                    <div className="rounded-lg border border-indigo-800 bg-indigo-950/30 p-4 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="text-xs font-semibold text-indigo-300 uppercase tracking-wide">
+                          Link suggestions ({editSuggestions.length})
+                        </p>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={applyAllEditSuggestions}
+                            className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium hover:bg-indigo-500 transition"
+                          >
+                            Apply all
+                          </button>
+                          <button
+                            type="button"
+                            onClick={refreshEditSuggestions}
+                            className="rounded-lg border border-indigo-700 px-2.5 py-1 text-xs text-indigo-300 hover:bg-indigo-900/40 transition"
+                          >
+                            Refresh
+                          </button>
+                        </div>
+                      </div>
+                      <div className="space-y-2">
+                        {editSuggestions.map((s) => (
+                          <div key={s.id} className="flex items-start gap-2 text-xs">
+                            <span className="flex-1 text-gray-300">
+                              <span className="font-medium text-white">{s.matched_text}</span>
+                              {s.context_snippet && (
+                                <span className="ml-1 text-gray-500">— {s.context_snippet}</span>
+                              )}
+                            </span>
+                            <div className="flex gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => applyEditSuggestion(s)}
+                                className="rounded bg-indigo-700 px-2 py-0.5 text-xs hover:bg-indigo-600 transition"
+                              >
+                                Apply
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => dismissEditSuggestion(s)}
+                                className="rounded border border-gray-700 px-2 py-0.5 text-xs text-gray-400 hover:bg-gray-800 transition"
+                              >
+                                Dismiss
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {editSuggestions.length === 0 && articleEditForm.body && (
+                    <div className="flex justify-start">
+                      <button
+                        type="button"
+                        onClick={refreshEditSuggestions}
+                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                      >
+                        Check for link suggestions
+                      </button>
+                    </div>
+                  )}
 
                   {articleEditError && <p className="text-sm text-red-400">{articleEditError}</p>}
 
@@ -1304,6 +1882,28 @@ export default function WikiArticle({ mode = "read" }) {
                 </form>
               ) : (
                 <>
+                  {isGm && currentDraft && (
+                    <div className="rounded-lg border border-amber-700 bg-amber-950/40 px-4 py-3 text-sm text-amber-100">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <p className="font-medium">An LLM draft for this article is awaiting review.</p>
+                          <p className="text-xs text-amber-200/80 mt-0.5">
+                            {currentDraft.status === "generating"
+                              ? `The LLM is working on iteration ${currentDraft.iteration_count + 1}.`
+                              : currentDraft.status === "failed"
+                                ? "The last LLM call failed — open the draft to retry, edit manually, or discard."
+                                : `Ready for review${currentDraft.iteration_count > 0 ? ` (after ${currentDraft.iteration_count} feedback round${currentDraft.iteration_count === 1 ? "" : "s"})` : ""}.`}
+                          </p>
+                        </div>
+                        <Link
+                          to={`/campaigns/${campaignId}/wiki/${entryId}/draft`}
+                          className="shrink-0 rounded-lg border border-amber-600 bg-amber-900/40 hover:bg-amber-800/60 px-3 py-1.5 text-xs font-medium text-amber-100 transition"
+                        >
+                          Open review →
+                        </Link>
+                      </div>
+                    </div>
+                  )}
                   {/* Title */}
                   <div className="border-b border-gray-200 dark:border-gray-700 pb-4">
                     <div className="flex items-center gap-3 flex-wrap mb-1">
@@ -1351,7 +1951,10 @@ export default function WikiArticle({ mode = "read" }) {
                       const sourceMilestone = event.milestone_id ? milestones.find((milestone) => milestone.id === event.milestone_id) : null;
                       return (
                         <div key={event.id} className="border-l-2 border-indigo-500/40 pl-4">
-                          <p className="font-medium">{event.title}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="font-medium">{event.title}</p>
+                            <VisibilityBadge visibility={event.visibility} />
+                          </div>
                           {event.details && (
                             <p className="mt-1 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{event.details}</p>
                           )}
@@ -1376,8 +1979,22 @@ export default function WikiArticle({ mode = "read" }) {
               )}
 
               {/* GM notes */}
-              {!isEditMode && isGm && <GmNotesBox notes={entry.gm_notes} />}
-              {!isEditMode && entry.can_view_private_notes && <PrivateNotesBox notes={entry.player_private_notes} />}
+              {!isEditMode && isGm && (
+                <GmNotesBox
+                  notes={entry.gm_notes}
+                  campaignId={campaignId}
+                  entryId={entryId}
+                  onSaved={(updated) => setArticle((prev) => prev ? { ...prev, entry: updated } : prev)}
+                />
+              )}
+              {!isEditMode && entry.entry_type === "player_character" && entry.can_view_private_notes && (
+                <PrivateNotesBox
+                  notes={entry.player_private_notes}
+                  campaignId={campaignId}
+                  entryId={entryId}
+                  onSaved={(updated) => setArticle((prev) => prev ? { ...prev, entry: updated } : prev)}
+                />
+              )}
               {!isEditMode && (relationships.length > 0 || canEditRelationships) && (
                 <RelationshipManager
                   entry={entry}
