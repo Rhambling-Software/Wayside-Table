@@ -66,6 +66,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the existing three-reminder default; the API accepts up to four reminder
   offsets and rejects five or more.
 
+- **[webapp] Imported member assignment preserves character wiki links** —
+  assigning an imported member stub to a real user now recovers the character
+  page link from an exact matching preserved lore-owner row when the stub's
+  direct character FK is missing.
+
 - **[webapp] Wiki editor link suggestions** â€” the lore create/edit forms can
   manually refresh internal-link suggestions for article body text using
   approved same-campaign entries and aliases; ambiguous alias/title collisions,

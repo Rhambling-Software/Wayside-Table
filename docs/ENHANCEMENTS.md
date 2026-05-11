@@ -23,10 +23,9 @@ Priority scale:
 | # | Item | Priority | Size | Why this position |
 |---|------|----------|------|-------------------|
 | 1 | Fix: proposed-session post delay | P1 | S–M | User-visible regression; needs telemetry first |
-| 2 | Investigate: `character_lore_entry_id` null after assign | P2 | M | Silent data loss risk in import assignment flow |
-| 3 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
-| 4 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
-| 5 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
+| 2 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
+| 3 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
+| 4 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
 | 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
 **Execution rules for whoever picks this up:**
@@ -76,31 +75,6 @@ The only periodic beat task is `poll_session_reminders` (every 60s) — it does 
 - [webapp/backend/app/services/session_service.py:194-214](../webapp/backend/app/services/session_service.py#L194-L214) — dispatches `send_session_proposed.delay(...)`
 - [webapp/backend/app/tasks/reminder_tasks.py:1280-1311](../webapp/backend/app/tasks/reminder_tasks.py#L1280-L1311) — task body, publishes pub/sub
 - [bot/questboard_bot/cogs/notifications.py](../bot/questboard_bot/cogs/notifications.py) — `_handle_proposed`
-
----
-
-### Investigate: character_lore_entry_id lost on unlinked member assignment
-
-**Priority:** `P2`
-
-**Context:** Two backend tests remain failing (`test_gm_can_assign_unlinked_member_to_real_user`,
-`test_import_preserves_member_stub_character_lore_link`). Both fail because after
-`assign_unlinked_member` commits, the new `CampaignMember.character_lore_entry_id` comes back
-`NULL` from the DB — even though it was set correctly before the commit.
-
-**Production impact:** When a GM assigns an imported member stub to a real user, the character's
-lore entry link silently drops. Only triggered by the campaign import → member assignment flow.
-
-**Investigation order (cheapest first):**
-
-1. **Inspect the SQL.** Set `echo=True` on the test engine in [webapp/backend/tests/conftest.py](../webapp/backend/tests/conftest.py), run only the failing test, grep for any `UPDATE campaign_members SET character_lore_entry_id = NULL`. This tells you whether the null happens Python-side or DB-side.
-2. **Check the FK definition** on `campaign_members.character_lore_entry_id`. If it's `ON DELETE SET NULL` referencing `lore_entries`, and any code path is deleting/replacing a lore entry during the assign flow, that's the cause. The column likely originated in migration `930af97f5798` or a successor.
-3. **Look for ORM cascades / event listeners** on `UnlinkedMember` deletion — `cascade="all, delete-orphan"` or a `before_flush` listener that touches `CampaignMember`.
-4. **Check refresh semantics.** `db.refresh(member)` after a commit re-loads from DB; if step 1 shows the column truly is `NULL` in DB, refresh just confirms it.
-
-**Fix shape (likely):** Either remove the offending cascade, OR explicitly re-set `member.character_lore_entry_id = stub.character_lore_entry_id` *after* the stub deletion and before commit. **Don't** paper over it with a re-fetch — find why it's being nulled.
-
-**Relevant code:** [webapp/backend/app/services/campaign_service.py](../webapp/backend/app/services/campaign_service.py) → `assign_unlinked_member` (~L283). See [TEST_FIX_STATUS.md](../TEST_FIX_STATUS.md) for full investigation notes.
 
 ---
 

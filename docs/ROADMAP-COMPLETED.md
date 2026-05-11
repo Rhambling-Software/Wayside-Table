@@ -129,6 +129,9 @@ It is intentionally selective.
   content (sessions, notes, attendance, lore with gm_notes/relationships/appearances,
   NPCs, milestones, storyline); atomic failure with descriptive errors; available
   to any GM from the Dashboard and to admins from the Admin panel
+- Imported member assignment now preserves player-character wiki links even when
+  the imported stub's direct character FK is missing but an exact matching
+  preserved lore-owner row identifies the character page.
 - Campaign analytics, including public share links
 - Lore pipeline Step 4c (player-editable entries): ownership data model with primary/secondary
   roles and player-private notes; permission-aware API responses; player and owner editing
