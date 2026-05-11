@@ -67,6 +67,7 @@ const MODE_LABELS = {
 
 const UNITS = ["minutes", "hours", "days"];
 const UNIT_MULTIPLIER = { minutes: 1, hours: 60, days: 1440 };
+const MAX_REMINDERS = 4;
 
 const LORE_TYPES = [
   "player_character", "npc", "settlement", "country", "geography",
@@ -1461,7 +1462,7 @@ export default function CampaignDetail() {
                     </select>
                   </div>
                   <div>
-                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Reminders (up to 3)</label>
+                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Reminders (up to 4)</label>
                     <div className="space-y-2">
                       {editForm.reminders.map((r, i) => (
                         <div key={i} className="flex items-center gap-2">
@@ -1482,9 +1483,9 @@ export default function CampaignDetail() {
                           <button type="button" onClick={() => setEditForm((f) => ({ ...f, reminders: f.reminders.filter((_, j) => j !== i) }))} className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-sm transition">✕</button>
                         </div>
                       ))}
-                      {editForm.reminders.length < 3 && (
+                      {editForm.reminders.length < MAX_REMINDERS && (
                         <button type="button" onClick={() => setEditForm((f) => ({ ...f, reminders: [...f.reminders, { value: 1, unit: "hours" }] }))} className="text-xs text-indigo-400 hover:text-indigo-300 transition">
-                          + Add reminder
+                          {editForm.reminders.length >= 3 ? "+ Optional fourth reminder" : "+ Add reminder"}
                         </button>
                       )}
                     </div>

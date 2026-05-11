@@ -18,6 +18,9 @@ It is intentionally selective.
 - Vote, direct, and tentative scheduling modes
 - Voting grid, score calculation, best-slot highlighting, and vote auto-close
 - Configurable reminders and automatic session completion
+- Optional fourth session reminder: campaign settings now support up to four
+  reminder offsets while preserving the existing three-reminder default; the
+  backend accepts four offsets and rejects five or more.
 - Session detail completion controls with backend-aligned eligibility handling
 - Session dashboard responsive layout with mobile single-column fallback and
   multi-column left/main/right rails on larger screens
@@ -70,6 +73,10 @@ It is intentionally selective.
   `session_summary_approved` bot event; bot deletes draft and reposts clean
   approved embed without feedback reactions; `NotFound`/`Forbidden` handled
   gracefully
+- Session summary approval payload hardening: `session_summary_approved` bot
+  events now nest title, campaign name, summary, and draft message id under
+  `extra`, matching the bot dispatcher contract and preventing blank approved
+  summary embeds.
 - Campaign journal auto-update: `generate_journal_entry` Celery task produces
   a single-paragraph public `SessionNote` (attributed to the GM) via LLM after
   transcript approval; idempotent (skips if public note already exists);
@@ -154,6 +161,11 @@ It is intentionally selective.
   (the active wiki landing at `/campaigns/:id/wiki`); GMs can approve, edit,
   and discard entry proposals and approve/discard relationship proposals
   directly from the wiki landing page; `CampaignWiki.jsx` deleted
+- Wiki LLM draft review pipeline: `lore_entry_drafts` stores one in-progress
+  LLM draft per article; GM-triggered rephrase and bot proposal merges now run
+  asynchronously through Celery, preserve wiki links and markdown in prompts,
+  show a dedicated draft review page, support inline edits, feedback iterations,
+  approval with `LoreEntryVersion` snapshots, and discard.
 
 ### Admin and Operations
 

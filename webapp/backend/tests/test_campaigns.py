@@ -76,6 +76,24 @@ async def test_create_campaign_requires_auth(anon_client: AsyncClient):
     assert resp.status_code == 401
 
 
+async def test_create_campaign_accepts_four_reminder_offsets(gm_client: AsyncClient):
+    offsets = [10080, 1440, 60, 15]
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={"name": "Four Reminders", "reminder_offsets_minutes": offsets},
+    )
+    assert resp.status_code == 201
+    assert resp.json()["reminder_offsets_minutes"] == offsets
+
+
+async def test_create_campaign_rejects_more_than_four_reminder_offsets(gm_client: AsyncClient):
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={"name": "Too Many Reminders", "reminder_offsets_minutes": [10080, 1440, 60, 15, 5]},
+    )
+    assert resp.status_code == 422
+
+
 # ── Get campaign ───────────────────────────────────────────────────────────────
 
 async def test_get_campaign(gm_client: AsyncClient, campaign: Campaign):

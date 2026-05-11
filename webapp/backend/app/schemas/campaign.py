@@ -23,11 +23,22 @@ def _validate_webhook(v: str | None) -> str | None:
 # ── Input schemas ─────────────────────────────────────────────────────────────
 
 _VOTE_NOTIFICATION_MODES = {"each_vote", "all_voted"}
+_MAX_REMINDER_OFFSETS = 4
 
 
 def _validate_vote_notification_mode(v: str | None) -> str | None:
     if v is not None and v not in _VOTE_NOTIFICATION_MODES:
         raise ValueError("vote_notification_mode must be 'each_vote', 'all_voted', or null")
+    return v
+
+
+def _validate_reminder_offsets(v: list[int] | None) -> list[int] | None:
+    if v is None:
+        return None
+    if len(v) > _MAX_REMINDER_OFFSETS:
+        raise ValueError(f"reminder_offsets_minutes can contain at most {_MAX_REMINDER_OFFSETS} values")
+    if any(offset <= 0 for offset in v):
+        raise ValueError("reminder_offsets_minutes values must be positive")
     return v
 
 
@@ -55,6 +66,11 @@ class CampaignCreate(BaseModel):
     @classmethod
     def validate_vote_notification_mode(cls, v: str | None) -> str | None:
         return _validate_vote_notification_mode(v)
+
+    @field_validator("reminder_offsets_minutes")
+    @classmethod
+    def validate_reminder_offsets(cls, v: list[int] | None) -> list[int] | None:
+        return _validate_reminder_offsets(v)
 
     @field_validator("guild_id", "notification_channel_id")
     @classmethod
@@ -88,6 +104,11 @@ class CampaignUpdate(BaseModel):
     @classmethod
     def validate_vote_notification_mode(cls, v: str | None) -> str | None:
         return _validate_vote_notification_mode(v)
+
+    @field_validator("reminder_offsets_minutes")
+    @classmethod
+    def validate_reminder_offsets(cls, v: list[int] | None) -> list[int] | None:
+        return _validate_reminder_offsets(v)
 
     @field_validator("guild_id", "notification_channel_id")
     @classmethod

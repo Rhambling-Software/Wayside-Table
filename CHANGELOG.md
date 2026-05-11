@@ -61,6 +61,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Enhancements
 
+- **[webapp] Optional fourth session reminder** — campaign settings now allow
+  GMs to add a fourth reminder offset for earlier planning nudges while keeping
+  the existing three-reminder default; the API accepts up to four reminder
+  offsets and rejects five or more.
+
 - **[webapp] Wiki editor link suggestions** â€” the lore create/edit forms can
   manually refresh internal-link suggestions for article body text using
   approved same-campaign entries and aliases; ambiguous alias/title collisions,
