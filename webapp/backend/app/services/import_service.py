@@ -1,6 +1,6 @@
 """Campaign import service.
 
-Parses a Quest Board export zip (schema_version 2, 3, or 4) and atomically restores it
+Parses a Quest Board export zip and atomically restores it
 as a brand-new campaign owned by the requesting user.
 
 Design invariants:
@@ -37,7 +37,7 @@ from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.services.image_service import ImageError, restore_exported_image
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7"}
 
 
 class ImportError(Exception):
@@ -333,6 +333,7 @@ async def import_campaign(
                     "id": field.get("id") or str(uuid.uuid4()),
                     "label": str(label).strip(),
                     "value": str(value).strip(),
+                    "visibility": field.get("visibility") if field.get("visibility") in {"public", "gm", "player_private"} else "public",
                     "related_entry_id": str(related_entry.id) if related_entry else None,
                     "start_session_id": str(start_session.id) if start_session else None,
                     "end_session_id": str(end_session.id) if end_session else None,
@@ -352,6 +353,7 @@ async def import_campaign(
                     "id": event.get("id") or str(uuid.uuid4()),
                     "title": str(title_text).strip(),
                     "details": str(event.get("details")).strip() if event.get("details") else None,
+                    "visibility": event.get("visibility") if event.get("visibility") in {"public", "gm", "player_private"} else "public",
                     "related_entry_id": str(related_entry.id) if related_entry else None,
                     "session_id": str(linked_session.id) if linked_session else None,
                     "milestone_id": str(linked_milestone.id) if linked_milestone else None,

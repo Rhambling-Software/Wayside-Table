@@ -67,6 +67,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Enhancements
 
+- **[webapp] Visibility-aware character sidebar and timeline items** — wiki
+  sidebar fields and timeline events now support public, GM-only, and
+  player-private visibility; article responses, version history, lore search,
+  and export/import respect those visibility rules while preserving hidden GM
+  items during player edits.
+
 - **[webapp+bot] Default-on vote non-responder reminders** — vote-mode
   sessions now schedule a one-time nudge three days after voting opens when the
   session is still proposed; the task detects player members who have not voted

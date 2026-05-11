@@ -180,6 +180,7 @@ class LoreSidebarFieldInput(BaseModel):
     id: str | None = Field(default=None, max_length=100)
     label: str = Field(max_length=80)
     value: str = Field(max_length=300)
+    visibility: str = Field(default="public", max_length=20)
     related_entry_id: uuid.UUID | None = None
     start_session_id: uuid.UUID | None = None
     end_session_id: uuid.UUID | None = None
@@ -192,11 +193,20 @@ class LoreSidebarFieldInput(BaseModel):
             raise ValueError("Field must not be blank")
         return v
 
+    @field_validator("visibility")
+    @classmethod
+    def validate_visibility(cls, v: str) -> str:
+        v = v.strip()
+        if v not in {"public", "gm", "player_private"}:
+            raise ValueError("visibility must be public, gm, or player_private")
+        return v
+
 
 class LoreTimelineEventInput(BaseModel):
     id: str | None = Field(default=None, max_length=100)
     title: str = Field(max_length=120)
     details: str | None = Field(default=None, max_length=2000)
+    visibility: str = Field(default="public", max_length=20)
     related_entry_id: uuid.UUID | None = None
     session_id: uuid.UUID | None = None
     milestone_id: uuid.UUID | None = None
@@ -215,6 +225,14 @@ class LoreTimelineEventInput(BaseModel):
     @classmethod
     def validate_details(cls, v: str | None) -> str | None:
         return v.strip() if isinstance(v, str) else v
+
+    @field_validator("visibility")
+    @classmethod
+    def validate_visibility(cls, v: str) -> str:
+        v = v.strip()
+        if v not in {"public", "gm", "player_private"}:
+            raise ValueError("visibility must be public, gm, or player_private")
+        return v
 
 
 LoreEntryCreate.model_rebuild()
@@ -366,6 +384,72 @@ def _can_view_private_notes(is_gm: bool, owner_role: str | None) -> bool:
     return is_gm or owner_role == "primary"
 
 
+def _structured_visibility(item: dict) -> str:
+    visibility = item.get("visibility") or "public"
+    return visibility if visibility in {"public", "gm", "player_private"} else "public"
+
+
+def _can_view_structured_item(item: dict, is_gm: bool, owner_role: str | None) -> bool:
+    visibility = _structured_visibility(item)
+    if visibility == "public":
+        return True
+    if visibility == "gm":
+        return is_gm
+    return _can_view_private_notes(is_gm, owner_role)
+
+
+def _filter_structured_items(
+    items: list[dict] | None,
+    is_gm: bool,
+    owner_role: str | None,
+) -> list[dict]:
+    return [
+        item
+        for item in (items or [])
+        if _can_view_structured_item(item, is_gm, owner_role)
+    ]
+
+
+def _validate_structured_item_visibility(
+    items: list[dict],
+    *,
+    is_gm: bool,
+    owner_role: str | None,
+) -> None:
+    if is_gm:
+        return
+    allowed = {"public"}
+    if owner_role == "primary":
+        allowed.add("player_private")
+    disallowed = {
+        _structured_visibility(item)
+        for item in items
+        if _structured_visibility(item) not in allowed
+    }
+    if disallowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot set that structured item visibility",
+        )
+
+
+def _merge_hidden_structured_items(
+    existing_items: list[dict] | None,
+    incoming_items: list[dict],
+    *,
+    is_gm: bool,
+    owner_role: str | None,
+) -> list[dict]:
+    if is_gm:
+        return incoming_items
+    hidden_existing = [
+        item
+        for item in (existing_items or [])
+        if not _can_view_structured_item(item, is_gm, owner_role)
+    ]
+    return incoming_items + hidden_existing
+
+
 def _lore_response(entry, current_user_id: uuid.UUID | None = None, is_gm: bool = True) -> "LoreEntryResponse":
     """Build a LoreEntryResponse with viewer-specific visibility and permissions."""
     appearance_ids = [
@@ -382,8 +466,8 @@ def _lore_response(entry, current_user_id: uuid.UUID | None = None, is_gm: bool 
         body=entry.body,
         gm_notes=entry.gm_notes if is_gm else None,
         player_private_notes=entry.player_private_notes if can_view_private_notes else None,
-        sidebar_fields=getattr(entry, "sidebar_fields", []) or [],
-        timeline_events=getattr(entry, "timeline_events", []) or [],
+        sidebar_fields=_filter_structured_items(getattr(entry, "sidebar_fields", []) or [], is_gm, owner_role),
+        timeline_events=_filter_structured_items(getattr(entry, "timeline_events", []) or [], is_gm, owner_role),
         summary=entry.summary,
         image_url=entry.image_url,
         session_appearance_ids=appearance_ids,
@@ -464,6 +548,7 @@ async def _normalise_sidebar_fields(
             "id": field.id or str(uuid.uuid4()),
             "label": field.label.strip(),
             "value": field.value.strip(),
+            "visibility": field.visibility,
             "related_entry_id": str(field.related_entry_id) if field.related_entry_id else None,
             "start_session_id": str(field.start_session_id) if field.start_session_id else None,
             "end_session_id": str(field.end_session_id) if field.end_session_id else None,
@@ -548,6 +633,7 @@ async def _normalise_timeline_events(
             "id": event.id or str(uuid.uuid4()),
             "title": event.title.strip(),
             "details": event.details.strip() if isinstance(event.details, str) and event.details.strip() else None,
+            "visibility": event.visibility,
             "related_entry_id": str(event.related_entry_id) if event.related_entry_id else None,
             "session_id": str(event.session_id) if event.session_id else None,
             "milestone_id": str(event.milestone_id) if event.milestone_id else None,
@@ -1719,8 +1805,8 @@ async def list_lore_versions(
             "body": v.body,
             "gm_notes": v.gm_notes if is_gm else None,
             "player_private_notes": v.player_private_notes if (is_gm or owner_role == "primary") else None,
-            "sidebar_fields": v.sidebar_fields or [],
-            "timeline_events": v.timeline_events or [],
+            "sidebar_fields": _filter_structured_items(v.sidebar_fields or [], is_gm, owner_role),
+            "timeline_events": _filter_structured_items(v.timeline_events or [], is_gm, owner_role),
             "edited_by": str(v.edited_by) if v.edited_by else None,
             "created_at": v.created_at.isoformat(),
         }
@@ -1869,9 +1955,23 @@ async def update_lore_entry(
     updates = data.model_dump(exclude_unset=True)
     session_appearance_ids = updates.pop("session_appearance_ids", None)
     if "sidebar_fields" in updates:
-        updates["sidebar_fields"] = await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields)
+        sidebar_fields = await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields)
+        _validate_structured_item_visibility(sidebar_fields, is_gm=is_gm, owner_role=owner_role)
+        updates["sidebar_fields"] = _merge_hidden_structured_items(
+            entry.sidebar_fields,
+            sidebar_fields,
+            is_gm=is_gm,
+            owner_role=owner_role,
+        )
     if "timeline_events" in updates:
-        updates["timeline_events"] = await _normalise_timeline_events(db, campaign_id, data.timeline_events)
+        timeline_events = await _normalise_timeline_events(db, campaign_id, data.timeline_events)
+        _validate_structured_item_visibility(timeline_events, is_gm=is_gm, owner_role=owner_role)
+        updates["timeline_events"] = _merge_hidden_structured_items(
+            entry.timeline_events,
+            timeline_events,
+            is_gm=is_gm,
+            owner_role=owner_role,
+        )
     if "entry_type" in updates:
         try:
             updates["entry_type"] = LoreType(updates["entry_type"])
@@ -2470,7 +2570,7 @@ async def append_storyline_chapter(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "6"
+EXPORT_SCHEMA_VERSION = "7"
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
     """Sanitise a string for use as a filename component."""
@@ -2743,6 +2843,7 @@ async def export_campaign(
                         "id": field.get("id"),
                         "label": field.get("label"),
                         "value": field.get("value"),
+                        "visibility": field.get("visibility") or "public",
                         "related_entry_key": lore_key.get(uuid.UUID(field["related_entry_id"])) if field.get("related_entry_id") else None,
                         "start_session_key": session_key.get(uuid.UUID(field["start_session_id"])) if field.get("start_session_id") else None,
                         "end_session_key": session_key.get(uuid.UUID(field["end_session_id"])) if field.get("end_session_id") else None,
@@ -2755,6 +2856,7 @@ async def export_campaign(
                         "id": event.get("id"),
                         "title": event.get("title"),
                         "details": event.get("details"),
+                        "visibility": event.get("visibility") or "public",
                         "related_entry_key": lore_key.get(uuid.UUID(event["related_entry_id"])) if event.get("related_entry_id") else None,
                         "session_key": session_key.get(uuid.UUID(event["session_id"])) if event.get("session_id") else None,
                         "milestone_key": milestone_key.get(uuid.UUID(event["milestone_id"])) if event.get("milestone_id") else None,
@@ -2889,6 +2991,8 @@ async def export_campaign(
                     if not label or not value:
                         continue
                     lines.append(f"- **{label}:** {value}")
+                    if (field.get("visibility") or "public") != "public":
+                        lines.append(f"  - Visibility: {field.get('visibility')}")
             if entry.timeline_events:
                 lines += ["", "## Character Timeline", ""]
                 for event in entry.timeline_events:
@@ -2899,6 +3003,8 @@ async def export_campaign(
                     lines.append(f"- **{title}**")
                     if details:
                         lines.append(f"  - {details}")
+                    if (event.get("visibility") or "public") != "public":
+                        lines.append(f"  - Visibility: {event.get('visibility')}")
             if entry.summary:
                 lines += ["", "## Summary", "", entry.summary]
             zf.writestr(fname, "\n".join(lines))

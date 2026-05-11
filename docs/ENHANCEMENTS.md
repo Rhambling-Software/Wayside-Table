@@ -22,8 +22,7 @@ Priority scale:
 
 | # | Item | Priority | Size | Why this position |
 |---|------|----------|------|-------------------|
-| 1 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
-| 2 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
+| 1 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big; next major integration slice |
 | 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
 **Execution rules for whoever picks this up:**
@@ -88,31 +87,6 @@ decide what they receive without relying only on scattered settings.
 ---
 
 ## Long-Term
-
-### Character Timeline and Structured Sidebar Fields — Visibility and Relationships
-
-**Priority:** `P2`
-
-**Depends on:** Character Timeline and Structured Sidebar Fields (shipped — see ROADMAP-COMPLETED.md).
-
-**Why it matters:**
-The initial structured sidebar and timeline implementation covers public data only.
-These follow-on slices add visibility control and richer relationship semantics.
-
-**Remaining scope:**
-- Visibility-aware structured fields beyond public wiki data, such as GM-only or
-  player-private infobox/timeline items.
-- Richer relationship-aware sidebar semantics: current-vs-historical field
-  specialization and lightweight relationship-aware fields (allegiances, memberships,
-  mentors, titles granted by, offices held under another lore entry).
-- Deeper Foundry-oriented mapping once Phase 1 of FoundryVTT integration is stable.
-
-**Notes:**
-- Keep the model flexible enough to map into future Foundry character-sheet sync.
-- A good long-term shape is "timeline event plus current snapshot" rather than only
-  a flat bag of fields, since many character facts change over the life of a campaign.
-
----
 
 ### Matrix / Element Bot Parity
 

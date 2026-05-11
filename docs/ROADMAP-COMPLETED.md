@@ -155,6 +155,11 @@ It is intentionally selective.
   private notes; alias and name-history with non-destructive rename and effective
   date/session ranges; public structured sidebar fields and timeline events with editor
   support, article rendering, version history, and export/import persistence
+- Visibility-aware structured character data: sidebar fields and timeline events
+  now support public, GM-only, and player-private visibility; API responses,
+  article/version views, and lore search respect the viewer's GM/owner role;
+  player edits preserve hidden GM items; export/import schema `7` preserves
+  structured item visibility.
 - GM Campaign Planning Workspace: GM-only `/campaigns/:id/planning` route with four panels —
   name generator (with Redis-cached background pre-generation via Celery, 2-hour TTL,
   per-campaign Redis lock to prevent duplicate tasks), arc board (CRUD + reorder for

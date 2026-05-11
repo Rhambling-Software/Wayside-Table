@@ -318,6 +318,19 @@ function renderStructuredFactValue(field, relatedEntriesById, campaignId, sessio
   );
 }
 
+function VisibilityBadge({ visibility }) {
+  if (!visibility || visibility === "public") return null;
+  const label = visibility === "gm" ? "GM only" : "Player private";
+  const classes = visibility === "gm"
+    ? "border-red-800 bg-red-950/40 text-red-300"
+    : "border-amber-800 bg-amber-950/40 text-amber-300";
+  return (
+    <span className={`inline-flex rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${classes}`}>
+      {label}
+    </span>
+  );
+}
+
 function Infobox({ entry, relationships, sessions, allSessions, milestones, allEntries, campaignId, isGm, onImageSave, onImageDelete }) {
   const [editingImage, setEditingImage] = useState(false);
   const [imageTab, setImageTab] = useState("upload"); // "upload" | "url"
@@ -514,7 +527,10 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
             )}
             {(entry.sidebar_fields ?? []).map((field) => (
               <InfoRow key={field.id} label={field.label}>
-                {renderStructuredFactValue(field, relatedEntriesById, campaignId, sessionById)}
+                <div className="space-y-1">
+                  <VisibilityBadge visibility={field.visibility} />
+                  {renderStructuredFactValue(field, relatedEntriesById, campaignId, sessionById)}
+                </div>
               </InfoRow>
             ))}
 
@@ -575,7 +591,10 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
                     const sourceMilestone = event.milestone_id ? milestoneById[event.milestone_id] : null;
                     return (
                       <li key={event.id} className="border-b border-gray-200 dark:border-gray-700 pb-2 last:border-0 last:pb-0">
-                        <p className="font-medium text-sm">{event.title}</p>
+                        <div className="flex items-center gap-2">
+                          <p className="font-medium text-sm">{event.title}</p>
+                          <VisibilityBadge visibility={event.visibility} />
+                        </div>
                         {event.details && (
                           <p className="mt-1 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap">{event.details}</p>
                         )}
@@ -1932,7 +1951,10 @@ export default function WikiArticle({ mode = "read" }) {
                       const sourceMilestone = event.milestone_id ? milestones.find((milestone) => milestone.id === event.milestone_id) : null;
                       return (
                         <div key={event.id} className="border-l-2 border-indigo-500/40 pl-4">
-                          <p className="font-medium">{event.title}</p>
+                          <div className="flex items-center gap-2">
+                            <p className="font-medium">{event.title}</p>
+                            <VisibilityBadge visibility={event.visibility} />
+                          </div>
                           {event.details && (
                             <p className="mt-1 text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{event.details}</p>
                           )}

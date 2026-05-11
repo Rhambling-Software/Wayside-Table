@@ -62,22 +62,22 @@ function makeClientId() {
 }
 
 function blankSidebarField() {
-  return { id: makeClientId(), label: "", value: "", related_entry_id: "", start_session_id: "", end_session_id: "" };
+  return { id: makeClientId(), label: "", value: "", visibility: "public", related_entry_id: "", start_session_id: "", end_session_id: "" };
 }
 
 function blankTimelineEvent() {
-  return { id: makeClientId(), title: "", details: "", related_entry_id: "", session_id: "", milestone_id: "", start_session_id: "", end_session_id: "" };
+  return { id: makeClientId(), title: "", details: "", visibility: "public", related_entry_id: "", session_id: "", milestone_id: "", start_session_id: "", end_session_id: "" };
 }
 
 function buildSidebarFieldPayload(fields) {
   return (fields ?? [])
-    .map((f) => ({ id: f.id || makeClientId(), label: f.label.trim(), value: f.value.trim(), related_entry_id: f.related_entry_id || null, start_session_id: f.start_session_id || null, end_session_id: f.end_session_id || null }))
+    .map((f) => ({ id: f.id || makeClientId(), label: f.label.trim(), value: f.value.trim(), visibility: f.visibility || "public", related_entry_id: f.related_entry_id || null, start_session_id: f.start_session_id || null, end_session_id: f.end_session_id || null }))
     .filter((f) => f.label && f.value);
 }
 
 function buildTimelineEventPayload(events) {
   return (events ?? [])
-    .map((e) => ({ id: e.id || makeClientId(), title: e.title.trim(), details: e.details.trim() || null, related_entry_id: e.related_entry_id || null, session_id: e.session_id || null, milestone_id: e.milestone_id || null, start_session_id: e.start_session_id || null, end_session_id: e.end_session_id || null }))
+    .map((e) => ({ id: e.id || makeClientId(), title: e.title.trim(), details: e.details.trim() || null, visibility: e.visibility || "public", related_entry_id: e.related_entry_id || null, session_id: e.session_id || null, milestone_id: e.milestone_id || null, start_session_id: e.start_session_id || null, end_session_id: e.end_session_id || null }))
     .filter((e) => e.title);
 }
 
@@ -441,6 +441,15 @@ export default function WikiNewEntry() {
                             ))}
                           </select>
                           <select
+                            value={field.visibility ?? "public"}
+                            onChange={(e) => setForm((f) => ({ ...f, sidebar_fields: (f.sidebar_fields ?? []).map((item) => item.id === field.id ? { ...item, visibility: e.target.value } : item) }))}
+                            className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                          >
+                            <option value="public">Public</option>
+                            <option value="player_private">Player private</option>
+                            {isGm && <option value="gm">GM only</option>}
+                          </select>
+                          <select
                             value={field.start_session_id}
                             onChange={(e) => setForm((f) => ({ ...f, sidebar_fields: (f.sidebar_fields ?? []).map((item) => item.id === field.id ? { ...item, start_session_id: e.target.value } : item) }))}
                             className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
@@ -522,7 +531,7 @@ export default function WikiNewEntry() {
                           className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm resize-y"
                           placeholder="What changed, and why does it matter?"
                         />
-                        <div className="grid gap-2 sm:grid-cols-4">
+                        <div className="grid gap-2 sm:grid-cols-5">
                           <select
                             value={event.session_id}
                             onChange={(e) => setForm((f) => ({ ...f, timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, session_id: e.target.value } : item) }))}
@@ -542,6 +551,15 @@ export default function WikiNewEntry() {
                             {milestones.map((m) => (
                               <option key={m.id} value={m.id}>{m.title}</option>
                             ))}
+                          </select>
+                          <select
+                            value={event.visibility ?? "public"}
+                            onChange={(e) => setForm((f) => ({ ...f, timeline_events: (f.timeline_events ?? []).map((item) => item.id === event.id ? { ...item, visibility: e.target.value } : item) }))}
+                            className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-1.5 text-sm"
+                          >
+                            <option value="public">Public</option>
+                            <option value="player_private">Player private</option>
+                            {isGm && <option value="gm">GM only</option>}
                           </select>
                           <select
                             value={event.start_session_id}
