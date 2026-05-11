@@ -1452,11 +1452,17 @@ async def test_approve_lore_update_proposal_updates_existing_entry(
     assert resp.status_code == 200
     data = resp.json()
     assert data["id"] == str(target.id)
-    assert data["body"] == "Archivist Pell secretly serves the Ashen Circle."
+    assert data["body"] == (
+        "A careful city archivist.\n\n"
+        "Archivist Pell secretly serves the Ashen Circle."
+    )
     assert data["proposed_by_bot"] is False
 
     await db.refresh(target)
-    assert target.body == "Archivist Pell secretly serves the Ashen Circle."
+    assert target.body == (
+        "A careful city archivist.\n\n"
+        "Archivist Pell secretly serves the Ashen Circle."
+    )
 
     deleted_proposal = await db.get(LoreEntry, proposal.id)
     assert deleted_proposal is None
@@ -1504,11 +1510,17 @@ async def test_approve_player_character_proposal_preserves_private_notes(
     assert resp.status_code == 200
     data = resp.json()
     assert data["id"] == str(target.id)
-    assert data["body"] == "Captain Zara was publicly promoted after the battle."
+    assert data["body"] == (
+        "A careful naval officer.\n\n"
+        "Captain Zara was publicly promoted after the battle."
+    )
     assert data["player_private_notes"] == "Secretly planning a mutiny."
 
     await db.refresh(target)
-    assert target.body == "Captain Zara was publicly promoted after the battle."
+    assert target.body == (
+        "A careful naval officer.\n\n"
+        "Captain Zara was publicly promoted after the battle."
+    )
     assert target.player_private_notes == "Secretly planning a mutiny."
 
     versions = (

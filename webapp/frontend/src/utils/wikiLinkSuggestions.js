@@ -33,14 +33,13 @@ function makeSnippet(text, start, end, radius = 30) {
 
 export function buildLinkSuggestions({ body, entries, currentEntryId = null }) {
   if (!body || !body.trim()) return [];
-  const approved = (entries ?? []).filter((entry) => {
+  const nonProposed = (entries ?? []).filter((entry) => {
     if (entry?.proposed_by_bot) return false;
-    if (currentEntryId && String(entry.id) === String(currentEntryId)) return false;
     return true;
   });
 
   const titleMap = new Map();
-  for (const entry of approved) {
+  for (const entry of nonProposed) {
     const key = (entry.title ?? "").trim().toLowerCase();
     if (!key) continue;
     const list = titleMap.get(key) ?? [];
@@ -49,7 +48,7 @@ export function buildLinkSuggestions({ body, entries, currentEntryId = null }) {
   }
 
   const aliasMap = new Map();
-  for (const entry of approved) {
+  for (const entry of nonProposed) {
     for (const aliasObj of entry.aliases ?? []) {
       const alias = (aliasObj?.alias ?? "").trim();
       if (!alias) continue;
@@ -61,10 +60,20 @@ export function buildLinkSuggestions({ body, entries, currentEntryId = null }) {
   }
 
   const candidates = [];
+  const isTitleAliasCollision = (key, entry) => {
+    const aliasMatches = aliasMap.get(key) ?? [];
+    const titleMatches = titleMap.get(key) ?? [];
+    return (
+      aliasMatches.some((aliasEntry) => String(aliasEntry.id) !== String(entry.id)) ||
+      titleMatches.some((titleEntry) => String(titleEntry.id) !== String(entry.id))
+    );
+  };
 
   for (const [key, matches] of titleMap.entries()) {
     if (matches.length !== 1) continue;
     const entry = matches[0];
+    if (currentEntryId && String(entry.id) === String(currentEntryId)) continue;
+    if (isTitleAliasCollision(key, entry)) continue;
     candidates.push({
       token: key,
       entry,
@@ -77,11 +86,8 @@ export function buildLinkSuggestions({ body, entries, currentEntryId = null }) {
     const uniqueById = new Map(matches.map((entry) => [String(entry.id), entry]));
     if (uniqueById.size !== 1) continue;
     const entry = [...uniqueById.values()][0];
-
-    const sameKeyTitles = titleMap.get(key) ?? [];
-    if (sameKeyTitles.some((titleEntry) => String(titleEntry.id) !== String(entry.id))) {
-      continue;
-    }
+    if (currentEntryId && String(entry.id) === String(currentEntryId)) continue;
+    if (isTitleAliasCollision(key, entry)) continue;
 
     candidates.push({
       token: key,
