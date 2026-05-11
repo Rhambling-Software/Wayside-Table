@@ -571,7 +571,7 @@ Aligns the API client with Quest Board v0.2.0 bot endpoints.
 ### Added
 
 - **[webapp]** Apple Calendar (`webcal://`) link on confirmed sessions
-- **[webapp]** Dependabot configuration for Python, JavaScript, and GitHub Actions
+- **[webapp]** Dependency update configuration for Python, JavaScript, and CI
 
 ### Fixed
 
@@ -623,4 +623,4 @@ Initial release of both components.
 
 ---
 
-[Unreleased]: https://github.com/10thTARDIS/Questboard/compare/v0.3.3...HEAD
+[Unreleased]: https://git.rhoving.com/rbrooks/Quest-Board/compare/v0.3.3...main

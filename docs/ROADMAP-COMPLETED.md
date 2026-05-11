@@ -225,8 +225,8 @@ It is intentionally selective.
   CampaignLore, Admin, Profile, Login, AuthGuard (75 tests across 8 files)
 - GM-vs-player permission tests across all major pages
 - API error state and loading state coverage
-- CI workflow (`.github/workflows/ci.yml`) running frontend and backend tests
-  on every push and PR to main
+- Forgejo CI workflow (`.forgejo/workflows/ci.yml`) running frontend and
+  backend tests on every push and pull request to main
 
 ---
 
