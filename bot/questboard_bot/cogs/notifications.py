@@ -12,7 +12,8 @@ time slots without a round-trip to Quest Board.
 Payload shape from Quest Board (all events):
     {
         "event_type": "session_proposed" | "session_confirmed"
-                     | "session_reminder" | "session_cancelled" | "vote_update",
+                     | "session_reminder" | "session_vote_reminder"
+                     | "session_cancelled" | "vote_update",
         "session_id": "<UUID>",
         "campaign_id": "<UUID>",
         "guild_id": "<snowflake string>",
@@ -166,6 +167,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_proposed": self._handle_proposed,
             "session_confirmed": self._handle_confirmed,
             "session_reminder": self._handle_reminder,
+            "session_vote_reminder": self._handle_vote_reminder,
             "session_cancelled": self._handle_cancelled,
             "session_completed": self._handle_session_completed,
             "session_summarised": self._handle_session_summarised,
@@ -333,6 +335,66 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         await channel.send(embed=embed)
         log.info(
             "Posted session_reminder (session_id=%s hours_until=%s)", session_id, hours_until
+        )
+
+    async def _handle_vote_reminder(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Ping linked players who have not voted on a proposed session."""
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+        discord_user_ids = [
+            str(uid) for uid in (extra.get("discord_user_ids") or []) if uid
+        ]
+        unlinked_names: list[str] = extra.get("unlinked_names") or []
+        nonresponder_count = extra.get("nonresponder_count") or (
+            len(discord_user_ids) + len(unlinked_names)
+        )
+        session_url = extra.get("session_url") or ""
+
+        mention_ids = discord_user_ids[:40]
+        mention_content = " ".join(f"<@{uid}>" for uid in mention_ids)
+
+        embed = discord.Embed(
+            title=f"Vote reminder - {title}",
+            description="Please vote on the next session when you have a moment.",
+            color=_COLOR_REMINDER,
+        )
+        if session_url:
+            embed.add_field(
+                name="Session",
+                value=f"[Open in Quest Board]({session_url})",
+                inline=False,
+            )
+        embed.add_field(
+            name="Waiting on",
+            value=f"{nonresponder_count} player{'s' if nonresponder_count != 1 else ''}",
+            inline=True,
+        )
+        if len(discord_user_ids) > len(mention_ids):
+            embed.add_field(
+                name="Additional linked players",
+                value=(
+                    f"{len(discord_user_ids) - len(mention_ids)} more could not "
+                    "be mentioned in one message."
+                ),
+                inline=True,
+            )
+        if unlinked_names:
+            names = unlinked_names[:10]
+            overflow = len(unlinked_names) - len(names)
+            value = "\n".join(names)
+            if overflow:
+                value += f"\n...and {overflow} more"
+            embed.add_field(name="Not linked in Discord", value=value, inline=False)
+        embed.set_footer(text=campaign_name)
+
+        await channel.send(content=mention_content or None, embed=embed)
+        log.info(
+            "Posted session_vote_reminder (session_id=%s linked=%d unlinked=%d)",
+            session_id,
+            len(discord_user_ids),
+            len(unlinked_names),
         )
 
     async def _handle_cancelled(

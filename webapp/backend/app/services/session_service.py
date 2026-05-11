@@ -136,6 +136,14 @@ def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
     return task.id
 
 
+def _schedule_vote_nonresponder_reminder(session: Session) -> None:
+    """Schedule the default-on one-time nudge for vote-mode non-responders."""
+    from app.tasks.reminder_tasks import send_vote_nonresponders_reminder
+
+    eta = datetime.now(timezone.utc) + timedelta(days=3)
+    send_vote_nonresponders_reminder.apply_async(args=[str(session.id)], eta=eta)
+
+
 def _revoke_vote_close(session: Session) -> None:
     """Cancel the pending vote auto-close task if one was scheduled."""
     if not session.vote_close_task_id:
@@ -191,6 +199,7 @@ async def create_session(
             task_id = _schedule_vote_close(session, campaign)
             if task_id:
                 session.vote_close_task_id = task_id
+            _schedule_vote_nonresponder_reminder(session)
             # Notify bot of proposed session if Discord routing is configured
             if campaign.guild_id:
                 await db.flush()  # ensure time slots have IDs

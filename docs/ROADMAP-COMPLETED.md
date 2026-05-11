@@ -36,6 +36,10 @@ It is intentionally selective.
   `/notify` endpoint when `bot_url` is configured, falling back to Redis
   pub/sub only if HTTP delivery fails so a temporarily disconnected Redis
   subscriber no longer loses the proposal event.
+- Vote non-responder reminders: vote-mode sessions now schedule a default-on,
+  one-time three-day nudge for still-proposed sessions; linked Discord players
+  who have not voted on any proposed slot are pinged through the bot, while
+  unlinked non-responders are included by name for GM context.
 - Reaction voting, attendance RSVP reactions, and Discord account linking
 - `/next`, `/recap`, `/note`, and `/ask` Discord commands
 - Voice recording upload pipeline, attributed transcripts, summary feedback, and

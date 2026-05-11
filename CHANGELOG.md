@@ -61,6 +61,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Enhancements
 
+- **[webapp+bot] Default-on vote non-responder reminders** — vote-mode
+  sessions now schedule a one-time nudge three days after voting opens when the
+  session is still proposed; the task detects player members who have not voted
+  on any proposed slot, directly notifies the bot before falling back to Redis,
+  pings linked Discord users, and includes unlinked player names for GM context.
+
 - **[webapp] Optional fourth session reminder** — campaign settings now allow
   GMs to add a fourth reminder offset for earlier planning nudges while keeping
   the existing three-reminder default; the API accepts up to four reminder

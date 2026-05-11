@@ -1,6 +1,6 @@
 """Celery reminder tasks for Quest Board sessions."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import logging
 
 from app.notifications.discord import discord_backend
@@ -13,6 +13,7 @@ _BACKENDS = [discord_backend, email_backend]
 logger = logging.getLogger(__name__)
 
 _REMINDER_DEDUP_TTL_SECONDS = 14 * 24 * 3600
+_VOTE_NONRESPONDER_DELAY = timedelta(days=3)
 
 
 def _claim_reminder_delivery(
@@ -1334,6 +1335,170 @@ def send_session_proposed(
         publish_bot_event(payload)
     except Exception as exc:
         raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+
+
+async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
+    """Send the default-on three-day nudge to players who have not voted.
+
+    Returns True when a reminder was sent. Returns False for no-op cases such as
+    the session being confirmed/cancelled, being too new, or everyone having
+    already voted.
+    """
+    import uuid
+    from sqlalchemy import and_, select
+
+    from app.config import settings
+    from app.database import task_session
+    from app.models.campaign import Campaign, CampaignMember, MemberRole
+    from app.models.platform_link import PlatformLink, PlatformType
+    from app.models.session import SchedulingMode, Session, SessionStatus
+    from app.models.timeslot import TimeSlot
+    from app.models.user import User
+    from app.models.vote import Vote
+    from app.services.settings_service import get_bot_api_key, get_bot_url
+
+    now = datetime.now(timezone.utc)
+    session_uuid = uuid.UUID(session_id)
+
+    async with task_session() as db:
+        session = await db.get(Session, session_uuid)
+        if session is None:
+            return False
+        if session.vote_reminder_sent_at is not None:
+            return False
+        if (
+            session.scheduling_mode != SchedulingMode.vote
+            or session.status != SessionStatus.proposed
+        ):
+            return False
+
+        created_at = session.created_at
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        if created_at > now - _VOTE_NONRESPONDER_DELAY:
+            return False
+
+        campaign = await db.get(Campaign, session.campaign_id)
+        if campaign is None:
+            return False
+
+        voted_user_ids = set(
+            (
+                await db.execute(
+                    select(Vote.user_id)
+                    .join(TimeSlot, TimeSlot.id == Vote.time_slot_id)
+                    .where(TimeSlot.session_id == session.id)
+                    .distinct()
+                )
+            ).scalars().all()
+        )
+
+        rows = (
+            await db.execute(
+                select(CampaignMember, User, PlatformLink)
+                .join(User, User.id == CampaignMember.user_id)
+                .outerjoin(
+                    PlatformLink,
+                    and_(
+                        PlatformLink.user_id == CampaignMember.user_id,
+                        PlatformLink.platform == PlatformType.discord,
+                        PlatformLink.verified_at.is_not(None),
+                    ),
+                )
+                .where(
+                    CampaignMember.campaign_id == campaign.id,
+                    CampaignMember.role == MemberRole.player,
+                )
+                .order_by(User.display_name)
+            )
+        ).all()
+
+        nonresponders = [
+            (member, user, link)
+            for member, user, link in rows
+            if member.user_id not in voted_user_ids
+        ]
+        if not nonresponders:
+            session.vote_reminder_sent_at = now
+            await db.commit()
+            return False
+
+        if not campaign.guild_id or not campaign.notification_channel_id:
+            logger.info(
+                "Skipping vote non-responder reminder for session %s: campaign is not bot-connected",
+                session.id,
+            )
+            return False
+
+        discord_user_ids = [
+            link.platform_user_id
+            for _, _, link in nonresponders
+            if link is not None and link.platform_user_id
+        ]
+        unlinked_names = [
+            user.effective_display_name
+            for _, user, link in nonresponders
+            if link is None
+        ]
+        session_url = f"{settings.app_url.rstrip('/')}/sessions/{session.id}"
+        payload = {
+            "event_type": "session_vote_reminder",
+            "session_id": str(session.id),
+            "campaign_id": str(campaign.id),
+            "guild_id": campaign.guild_id,
+            "channel_id": campaign.notification_channel_id,
+            "extra": {
+                "title": session.title or "Untitled Session",
+                "campaign_name": campaign.name,
+                "discord_user_ids": discord_user_ids,
+                "unlinked_names": unlinked_names,
+                "nonresponder_count": len(nonresponders),
+                "session_url": session_url,
+            },
+        }
+
+        bot_url = await get_bot_url(db)
+        bot_key = await get_bot_api_key(db) or ""
+
+        try:
+            try:
+                if _post_bot_notification(bot_url, bot_key, payload):
+                    session.vote_reminder_sent_at = now
+                    await db.commit()
+                    return True
+            except Exception as exc:
+                logger.warning(
+                    "Bot HTTP notify (session_vote_reminder) failed, falling back to Redis pub/sub: %s",
+                    exc,
+                )
+
+            publish_bot_event(payload)
+        except Exception:
+            await db.rollback()
+            raise
+
+        session.vote_reminder_sent_at = now
+        await db.commit()
+        return True
+
+
+@celery_app.task(
+    bind=True,
+    max_retries=3,
+    default_retry_delay=60,
+    name="app.tasks.reminder_tasks.send_vote_nonresponders_reminder",
+)
+def send_vote_nonresponders_reminder(self, session_id: str) -> None:
+    """Nudge linked players who have not voted three days after voting opens."""
+    import asyncio
+
+    try:
+        asyncio.run(_send_vote_nonresponders_reminder_async(session_id))
+    except Exception as exc:
+        raise self.retry(
+            exc=exc,
+            countdown=self.default_retry_delay * (2 ** self.request.retries),
+        )
 
 
 @celery_app.task(

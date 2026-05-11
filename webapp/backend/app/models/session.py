@@ -104,6 +104,10 @@ class Session(Base):
     celery_task_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Celery task ID for the vote auto-close task (vote-mode sessions only)
     vote_close_task_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set after the one-time "please vote" nudge for non-responders is delivered.
+    vote_reminder_sent_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # v2.0 transcription fields — populated by the recording bot; null in v1.0
     recording_url: Mapped[str | None] = mapped_column(Text, nullable=True)

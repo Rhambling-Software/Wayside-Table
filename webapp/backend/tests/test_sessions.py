@@ -22,9 +22,16 @@ from app.models.user import User
 
 # ── Create session ─────────────────────────────────────────────────────────────
 
+@patch("app.tasks.reminder_tasks.send_vote_nonresponders_reminder")
 @patch("app.tasks.reminder_tasks.send_session_proposed")
-async def test_create_vote_session(mock_task, gm_client: AsyncClient, campaign: Campaign):
+async def test_create_vote_session(
+    mock_task,
+    mock_vote_reminder,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+):
     mock_task.delay = lambda *a, **kw: None
+    mock_vote_reminder.apply_async.return_value = SimpleNamespace(id="vote-reminder-task")
     future = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
     future2 = (datetime.now(timezone.utc) + timedelta(days=8)).isoformat()
     resp = await gm_client.post(
@@ -40,6 +47,12 @@ async def test_create_vote_session(mock_task, gm_client: AsyncClient, campaign: 
     assert data["scheduling_mode"] == "vote"
     assert data["status"] == "proposed"
     assert len(data["time_slots"]) == 2
+    mock_vote_reminder.apply_async.assert_called_once()
+    assert mock_vote_reminder.apply_async.call_args.kwargs["args"] == [data["id"]]
+    eta = mock_vote_reminder.apply_async.call_args.kwargs["eta"]
+    assert timedelta(days=2, hours=23) <= eta - datetime.now(timezone.utc) <= timedelta(
+        days=3, minutes=1
+    )
 
 
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
