@@ -22,9 +22,10 @@ Priority scale:
 
 | # | Item | Priority | Size | Why this position |
 |---|------|----------|------|-------------------|
-| 1 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
-| 2 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
-| 3 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
+| 1 | Vote Non-Responder Reminder | P2 | S | Small additive notification; uses existing member/vote data |
+| 2 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
+| 3 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
+| 4 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
 | 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
 **Execution rules for whoever picks this up:**
@@ -47,6 +48,57 @@ This item is retained as the minimum viable slice of the larger project.
 ---
 
 ## Platform and Delivery
+
+### Vote Non-Responder Reminder
+
+**Priority:** `P2`
+
+**Why it matters:**
+Vote-mode scheduling works best when everyone answers quickly. Quest Board
+already knows campaign membership and can tell who has not cast any availability
+vote for a proposed session, so it should gently nudge non-responders three days
+after voting opens instead of leaving that follow-up to the GM.
+
+**Scope:**
+
+1. Add a one-time reminder for vote-mode sessions that are still `proposed`
+   three days after voting opens. For the first cut, "voting opens" can be
+   `Session.created_at`; introduce an explicit `voting_opened_at` only if the
+   existing timestamp proves ambiguous.
+2. Determine non-responders from campaign members who have no `Vote` row on any
+   `TimeSlot` for that session. Include players by default; decide explicitly
+   whether GM members should be included when they are also expected voters.
+3. Add idempotency so a session only sends this nudge once, even if the worker
+   restarts. A nullable `vote_reminder_sent_at` on `sessions` is likely enough.
+4. Delivery:
+   - If the campaign is bot-connected, send a bot notification that mentions
+     linked Discord users who have not voted and links back to the session.
+   - For campaign members without a Discord link, either omit them from the
+     mention list and include a count/name list for the GM, or send email if a
+     suitable user notification channel already exists.
+5. Add a bot handler for a new event type such as `session_vote_reminder`, using
+   the same direct `/notify` first, Redis fallback delivery pattern as proposed
+   session notifications.
+6. Tests:
+   - Backend task/service identifies non-voters correctly across multiple slots.
+   - No reminder is sent if the session is confirmed/cancelled/completed before
+     day 3.
+   - Reminder is idempotent.
+   - Bot payload includes only linked Discord mentions and preserves enough
+     context for unlinked members.
+
+**Don't:**
+- Don't ping people repeatedly in this slice. One nudge at three days is the
+  whole feature.
+- Don't require every campaign member to have Discord linked before sending the
+  reminder; partial mention coverage is still useful.
+- Don't include users who have voted on at least one proposed time slot.
+
+**Open question:** Should this be always-on for vote-mode sessions, or should
+there be a campaign-level toggle? Defaulting on seems reasonable unless groups
+find it noisy.
+
+---
 
 ### Weekly Email Digest
 
