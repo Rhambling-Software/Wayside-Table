@@ -22,9 +22,8 @@ Priority scale:
 
 | # | Item | Priority | Size | Why this position |
 |---|------|----------|------|-------------------|
-| 1 | Recording and Transcript Search | P2 | M | High user value, no new infra needed |
-| 2 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
-| 3 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
+| 1 | Character Timeline and Structured Sidebar Fields — Visibility and Relationships | P2 | L | Follow-on to shipped structured fields; defer until smaller P2s land |
+| 2 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big — do after smaller P2s |
 | 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
 
 **Execution rules for whoever picks this up:**
@@ -85,36 +84,6 @@ decide what they receive without relying only on scattered settings.
 - Keep the UX simple; avoid creating a matrix of confusing toggles.
 - A good rule is campaign settings enable a capability, while user settings opt
   that user in or out of receiving it.
-
----
-
-### Recording and Transcript Search
-
-**Priority:** `P2`
-
-**Why it matters:**
-Quest Board now stores summaries, transcripts, lore, notes, and milestones, but
-recorded-session knowledge is still harder to retrieve than it should be.
-Search across transcripts and summaries would make the campaign memory features
-much more valuable during play and prep.
-
-**Approach:** Postgres full-text search. No new infra; scales fine for self-hosted. Don't reach for Elasticsearch / pgvector yet.
-
-**Steps:**
-
-1. Add a `tsvector` generated column on `sessions` derived from `summary` + `transcript`. Keep them as **separate** generated columns (or a single column with explicit weighting) so visibility rules can scope which is searched.
-2. GIN index on the tsvector column(s).
-3. New endpoint: `GET /api/campaigns/{campaign_id}/search?q=...&include_transcripts=bool`. Summaries searchable by all members; transcripts GM-only. Reuse `require_campaign_member` / `require_gm` and branch the query based on the caller's role.
-4. Response shape: `[{session_id, session_title, occurred_at, snippet}]`. Use `ts_headline` for snippets.
-5. Frontend: search box on the campaign sidebar; result list links to the session page with the term highlighted.
-
-**Visibility rule (per roadmap):** transcript search GM-only, summary search all members. Enforce in the router.
-
-**Don't:** Add lore/journal search in this slice. Roadmap says "consider whether search should *eventually* compose with lore" — keep first cut to summary + transcript.
-
-**Dependencies:**
-- Existing transcript visibility rules
-- Session summary and transcript storage
 
 ---
 

@@ -48,6 +48,10 @@ It is intentionally selective.
 ### Campaign Memory and Reference Tools
 
 - Session notes, campaign journal, attendance tracking, and milestones
+- Session summary and transcript search: campaign pages include a compact
+  session search panel backed by Postgres full-text search; summaries are
+  available to all members, transcript matching is GM-only, and snippets link
+  back to the matching session.
 - Campaign wiki / lore entries
 - Bot-proposed lore additions and updates with GM review, approval, and
   version-safe edits against existing lore

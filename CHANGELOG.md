@@ -40,6 +40,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Campaign memory and AI features
 
+- **[webapp] Session summary and transcript search** â€” campaign pages now have
+  a session search panel backed by Postgres full-text search; summaries are
+  searchable by all campaign members, GMs can opt into transcript search, and
+  result snippets link back to the matching session without exposing
+  transcripts to players.
+
 - **[webapp+bot] Re-post approved summary to Discord** — when the GM approves a
   session transcript, the bot's draft summary embed (with 👍/⚠️/❌ feedback
   reactions) is deleted and a clean approved embed is reposted with a footer

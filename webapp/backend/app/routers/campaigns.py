@@ -22,7 +22,8 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.limiter import limiter
-from app.models.campaign import Campaign
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.session import Session
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignCreate,
@@ -65,6 +66,13 @@ class CampaignAnalyticsResponse(BaseModel):
     average_gap_days: float | None
     sessions_last_30_days: int
     members: list[MemberAnalyticsResponse]
+
+
+class CampaignSessionSearchResult(BaseModel):
+    session_id: uuid.UUID
+    session_title: str | None = None
+    occurred_at: datetime | None = None
+    snippet: str
 
 
 # ── Lore schemas (inline) ──────────────────────────────────────────────────────
@@ -778,6 +786,109 @@ async def search_non_members(
         {"user_id": str(u.id), "display_name": u.effective_display_name, "avatar_url": u.avatar_url}
         for u in users
     ]
+
+
+@router.get("/{campaign_id}/search", response_model=list[CampaignSessionSearchResult])
+async def search_session_memory(
+    campaign_id: uuid.UUID,
+    q: str = Query(min_length=2, max_length=200),
+    include_transcripts: bool = Query(default=False),
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[CampaignSessionSearchResult]:
+    """Search session summaries for members, and transcripts for GMs."""
+    query_text = q.strip()
+    if not query_text:
+        return []
+
+    membership = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = membership is not None and membership.role == MemberRole.gm
+    search_transcripts = include_transcripts and is_gm
+
+    ts_query = func.websearch_to_tsquery("english", query_text)
+    headline_options = (
+        "StartSel=@@QB_HIT_START@@, StopSel=@@QB_HIT_END@@, "
+        "MaxWords=32, MinWords=8, ShortWord=3"
+    )
+    occurred_at = func.coalesce(Session.confirmed_time, Session.created_at)
+    results_by_session: dict[uuid.UUID, CampaignSessionSearchResult] = {}
+
+    summary_rows = (
+        await db.execute(
+            sel(
+                Session.id,
+                Session.title,
+                occurred_at.label("occurred_at"),
+                func.ts_headline(
+                    "english",
+                    func.coalesce(Session.summary, ""),
+                    ts_query,
+                    headline_options,
+                ).label("snippet"),
+            )
+            .where(
+                Session.campaign_id == campaign_id,
+                Session.summary.is_not(None),
+                Session.summary_search_vector.op("@@")(ts_query),
+            )
+            .order_by(occurred_at.desc())
+            .limit(20)
+        )
+    ).all()
+
+    for row in summary_rows:
+        results_by_session[row.id] = CampaignSessionSearchResult(
+            session_id=row.id,
+            session_title=row.title,
+            occurred_at=row.occurred_at,
+            snippet=row.snippet,
+        )
+
+    if search_transcripts:
+        transcript_rows = (
+            await db.execute(
+                sel(
+                    Session.id,
+                    Session.title,
+                    occurred_at.label("occurred_at"),
+                    func.ts_headline(
+                        "english",
+                        func.coalesce(Session.transcript, ""),
+                        ts_query,
+                        headline_options,
+                    ).label("snippet"),
+                )
+                .where(
+                    Session.campaign_id == campaign_id,
+                    Session.transcript.is_not(None),
+                    Session.transcript_search_vector.op("@@")(ts_query),
+                )
+                .order_by(occurred_at.desc())
+                .limit(20)
+            )
+        ).all()
+
+        for row in transcript_rows:
+            results_by_session.setdefault(
+                row.id,
+                CampaignSessionSearchResult(
+                    session_id=row.id,
+                    session_title=row.title,
+                    occurred_at=row.occurred_at,
+                    snippet=row.snippet,
+                ),
+            )
+
+    return sorted(
+        results_by_session.values(),
+        key=lambda result: result.occurred_at or datetime.min.replace(tzinfo=timezone.utc),
+        reverse=True,
+    )[:20]
 
 
 @router.post("/{campaign_id}/members", response_model=MemberResponse, status_code=201)

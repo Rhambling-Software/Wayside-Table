@@ -88,6 +88,12 @@ export const assignUnlinkedMember = (campaignId, unlinkedMemberId, userId) =>
 export const searchNonMembers = (campaignId, q) =>
   request(`${BASE}/${campaignId}/members/search?q=${encodeURIComponent(q)}`);
 
+export const searchSessionMemory = (campaignId, q, { includeTranscripts = false } = {}) => {
+  const params = new URLSearchParams({ q });
+  if (includeTranscripts) params.set("include_transcripts", "true");
+  return request(`${BASE}/${campaignId}/search?${params.toString()}`);
+};
+
 export const addMember = (campaignId, userId) =>
   request(`${BASE}/${campaignId}/members`, {
     method: "POST",

@@ -269,7 +269,107 @@ async def test_leave_campaign(
     assert resp.status_code == 204
 
 
-# ── Invite code ────────────────────────────────────────────────────────────────
+# -- Session search ------------------------------------------------------------
+
+async def test_session_search_finds_summaries_for_members(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Moonlit Ambush",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime(2026, 5, 1, 1, 0, tzinfo=timezone.utc),
+        created_by=gm_user.id,
+        summary="The party survived a moonlit ambush outside the old keep.",
+        transcript="The table discussed supplies and marching order.",
+    )
+    db.add(session)
+    await db.flush()
+
+    resp = await player_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=moonlit"
+    )
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert len(data) == 1
+    assert data[0]["session_id"] == str(session.id)
+    assert data[0]["session_title"] == "Moonlit Ambush"
+    assert "@@QB_HIT_START@@" in data[0]["snippet"]
+
+
+async def test_session_search_transcripts_are_gm_only(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Hidden Vault",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime(2026, 5, 2, 1, 0, tzinfo=timezone.utc),
+        created_by=gm_user.id,
+        summary="The party regrouped in town.",
+        transcript="The GM described an obsidian reliquary beneath the chapel.",
+    )
+    db.add(session)
+    await db.flush()
+
+    gm_no_transcript = await gm_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=obsidian"
+    )
+    assert gm_no_transcript.status_code == 200
+    assert gm_no_transcript.json() == []
+
+    gm_with_transcript = await gm_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=obsidian&include_transcripts=true"
+    )
+    assert gm_with_transcript.status_code == 200
+    assert [row["session_id"] for row in gm_with_transcript.json()] == [str(session.id)]
+
+
+async def test_session_search_transcripts_are_hidden_from_players(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Hidden Vault",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        confirmed_time=datetime(2026, 5, 2, 1, 0, tzinfo=timezone.utc),
+        created_by=gm_user.id,
+        summary="The party regrouped in town.",
+        transcript="The GM described an obsidian reliquary beneath the chapel.",
+    )
+    db.add(session)
+    await db.flush()
+
+    player_with_transcript = await player_client.get(
+        f"/api/campaigns/{campaign_with_player.id}/search?q=obsidian&include_transcripts=true"
+    )
+    assert player_with_transcript.status_code == 200
+    assert player_with_transcript.json() == []
+
+
+async def test_session_search_non_member_forbidden(
+    player_client: AsyncClient,
+    campaign: Campaign,
+):
+    resp = await player_client.get(f"/api/campaigns/{campaign.id}/search?q=moonlit")
+
+    assert resp.status_code == 403
+
+
+# -- Invite code ---------------------------------------------------------------
 
 async def test_regenerate_invite_code(gm_client: AsyncClient, campaign: Campaign):
     resp = await gm_client.post(f"/api/campaigns/{campaign.id}/invite/regenerate")
