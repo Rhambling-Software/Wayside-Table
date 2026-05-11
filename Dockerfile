@@ -107,8 +107,9 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY bot/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+COPY bot/requirements.txt bot/requirements-git.txt ./
+RUN pip install --no-cache-dir -r requirements.txt \
+    && pip install --no-cache-dir --no-deps -r requirements-git.txt
 
 RUN mkdir -p /tmp/questboard-audio && chown botuser /tmp/questboard-audio
 
