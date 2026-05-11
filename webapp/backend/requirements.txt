@@ -31,7 +31,7 @@ slowapi==0.1.9
 python-json-logger==3.3.0
 
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
-cryptography==46.0.6
+cryptography==46.0.7
 
 # ── Image processing ───────────────────────────────────────────────────────────
 Pillow==12.2.0
