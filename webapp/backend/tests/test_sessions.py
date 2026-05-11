@@ -57,9 +57,12 @@ async def test_create_vote_session(
 
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
 async def test_create_direct_session_auto_confirms(
-    mock_task, gm_client: AsyncClient, campaign: Campaign
+    mock_task, gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
-    mock_task.delay = lambda *a, **kw: None
+    campaign.guild_id = "guild-123"
+    campaign.notification_channel_id = "channel-456"
+    await db.flush()
+
     future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
     resp = await gm_client.post(
         f"/api/campaigns/{campaign.id}/sessions",
@@ -71,6 +74,9 @@ async def test_create_direct_session_auto_confirms(
     )
     assert resp.status_code == 201
     assert resp.json()["status"] == "confirmed"
+    mock_task.delay.assert_called_once()
+    assert mock_task.delay.call_args.kwargs["guild_id"] == "guild-123"
+    assert mock_task.delay.call_args.kwargs["notification_channel_id"] == "channel-456"
 
 
 async def test_create_direct_session_uses_admin_webhook_fallback(
@@ -306,7 +312,11 @@ async def test_confirm_vote_session(
     vote_session: Session,
     db: AsyncSession,
 ):
-    mock_task.delay = lambda *a, **kw: None
+    campaign = await db.get(Campaign, vote_session.campaign_id)
+    assert campaign is not None
+    campaign.guild_id = "guild-123"
+    campaign.notification_channel_id = "channel-456"
+    await db.flush()
 
     # Fetch the first slot id
     from sqlalchemy import select
@@ -320,6 +330,9 @@ async def test_confirm_vote_session(
     )
     assert resp.status_code == 200
     assert resp.json()["status"] == "confirmed"
+    mock_task.delay.assert_called_once()
+    assert mock_task.delay.call_args.kwargs["guild_id"] == "guild-123"
+    assert mock_task.delay.call_args.kwargs["notification_channel_id"] == "channel-456"
 
 
 @patch("app.tasks.reminder_tasks.send_session_cancelled")
