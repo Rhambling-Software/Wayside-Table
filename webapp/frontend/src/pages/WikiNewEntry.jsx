@@ -133,7 +133,6 @@ export default function WikiNewEntry() {
   }, [campaignId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
-  const isOwner = members.some((m) => m.user_id === user?.id);
 
   const refreshSuggestions = useCallback(() => {
     const all = buildLinkSuggestions({ body: form.body, entries, currentEntryId: null });
@@ -197,7 +196,7 @@ export default function WikiNewEntry() {
     );
   }
 
-  if (!isGm && !isOwner) {
+  if (!isGm) {
     return (
       <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
         <p className="text-gray-500">You don't have permission to create wiki entries.</p>

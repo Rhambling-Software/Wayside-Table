@@ -1607,6 +1607,14 @@ export default function WikiArticle({ mode = "read" }) {
           )}
         </div>
         <div className="flex items-center gap-3">
+          {isGm && (
+            <Link
+              to={`/campaigns/${campaignId}/wiki/new`}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+            >
+              New article
+            </Link>
+          )}
           {entry.can_edit && (
             isEditMode ? (
               <Link
@@ -1683,6 +1691,15 @@ export default function WikiArticle({ mode = "read" }) {
           >
             <span>Campaign Story</span>
           </Link>
+          {isGm && (
+            <Link
+              to={`/campaigns/${campaignId}/wiki/new`}
+              className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
+            >
+              <span>New article</span>
+              <span className="text-xs text-gray-500">+</span>
+            </Link>
+          )}
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
           {LORE_TYPES.filter((t) => byType[t]?.length > 0).map((t) => (
             <SidebarSection

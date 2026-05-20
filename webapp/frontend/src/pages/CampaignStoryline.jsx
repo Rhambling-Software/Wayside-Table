@@ -288,19 +288,28 @@ export default function CampaignStoryline() {
             <span>Campaign Story</span>
           </div>
 
-          {/* Proposals link (GM only) */}
+          {/* GM wiki actions */}
           {isGm && (
-            <Link
-              to={`/campaigns/${campaignId}/wiki/proposals`}
-              className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
-            >
-              <span>AI Proposals</span>
-              {(proposals.length + relProposals.length) > 0 && (
-                <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
-                  {proposals.length + relProposals.length}
-                </span>
-              )}
-            </Link>
+            <>
+              <Link
+                to={`/campaigns/${campaignId}/wiki/new`}
+                className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
+              >
+                <span>New article</span>
+                <span className="text-xs text-gray-500">+</span>
+              </Link>
+              <Link
+                to={`/campaigns/${campaignId}/wiki/proposals`}
+                className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
+              >
+                <span>AI Proposals</span>
+                {(proposals.length + relProposals.length) > 0 && (
+                  <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
+                    {proposals.length + relProposals.length}
+                  </span>
+                )}
+              </Link>
+            </>
           )}
 
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-1 mt-3">Categories</p>
@@ -329,6 +338,12 @@ export default function CampaignStoryline() {
               <div className="flex flex-wrap gap-2 shrink-0">
                 {!editing && (
                   <>
+                    <Link
+                      to={`/campaigns/${campaignId}/wiki/new`}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                    >
+                      New article
+                    </Link>
                     <button
                       onClick={openEdit}
                       className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
