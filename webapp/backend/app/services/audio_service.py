@@ -67,12 +67,17 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
     "Prefer 0-6 high-signal proposals over speculative or low-value ones."
 )
 
+_MAX_LORE_EXTRACTS_PER_CHUNK = 12
+_MAX_LORE_DEDUPED_EXTRACTS = 36
+_MAX_LORE_MATCH_PROPOSALS_PER_TYPE = 6
+
 # ── Multi-pass lore pipeline prompts ──────────────────────────────────────────
 
 _LORE_EXTRACT_SYSTEM_PROMPT = (
     "You are a continuity editor for a tabletop RPG campaign wiki. "
     "You are given a chunk of session transcript or summary text. "
-    "Your job is to identify every lore-worthy entity or fact mentioned: "
+    "Your job is to identify only lore-worthy entities or facts that materially "
+    "changed, were newly introduced, or need wiki follow-up: "
     "characters, locations, organisations, deities, events, objects, creatures, concepts, and documents. "
     "Return ONLY JSON shaped like "
     "{\"extracts\":[{\"title\":\"...\",\"entry_type\":\"<type>\",\"description\":\"...\"}]}. "
@@ -80,7 +85,9 @@ _LORE_EXTRACT_SYSTEM_PROMPT = (
     "organization, deity, business, historical_event, artifact, creature, concept, document. "
     "Keep descriptions factual and based only on what is stated in this chunk — do not invent. "
     "A short phrase is enough for description (1-3 sentences). "
-    "Include every distinct named entity even if you are unsure of its importance."
+    f"Return at most {_MAX_LORE_EXTRACTS_PER_CHUNK} high-signal extracts. "
+    "Do not include casual mentions, repeated references, rules chatter, table talk, "
+    "or entities with no new public lore."
 )
 
 _LORE_DEDUP_SYSTEM_PROMPT = (
@@ -91,6 +98,7 @@ _LORE_DEDUP_SYSTEM_PROMPT = (
     "Return ONLY JSON shaped like "
     "{\"extracts\":[{\"title\":\"...\",\"entry_type\":\"<type>\",\"description\":\"...\"}]}. "
     "Use the most complete or canonical spelling for merged titles. "
+    f"Return at most {_MAX_LORE_DEDUPED_EXTRACTS} extracts after merging. "
     "Do not add information not present in the inputs."
 )
 
@@ -106,6 +114,7 @@ _LORE_MATCH_SYSTEM_PROMPT = (
     "{\"proposals\":[{\"entry_type\":\"<type>\","
     "\"title\":\"...\",\"body\":\"...\",\"proposed_for_entry_id\":\"uuid-or-null\"}]}. "
     "Write body text as a concise wiki paragraph. "
+    f"Return at most {_MAX_LORE_MATCH_PROPOSALS_PER_TYPE} proposals for this category. "
     "Do not invent facts. Prefer high-signal proposals over speculative ones."
 )
 
@@ -563,7 +572,7 @@ async def extract_lore_from_chunk(
         description = (item.get("description") or "").strip()
         if title:
             result.append({"title": title, "entry_type": entry_type, "description": description})
-    return result
+    return result[:_MAX_LORE_EXTRACTS_PER_CHUNK]
 
 
 async def deduplicate_extracts(
@@ -602,7 +611,7 @@ async def deduplicate_extracts(
                 description = (item.get("description") or "").strip()
                 if title:
                     result.append({"title": title, "entry_type": entry_type, "description": description})
-            return result
+            return result[:_MAX_LORE_DEDUPED_EXTRACTS]
     except Exception:
         pass
     # Fallback: simple case-insensitive title dedup.
@@ -613,7 +622,7 @@ async def deduplicate_extracts(
         if key and key not in seen:
             seen.add(key)
             result.append(item)
-    return result
+    return result[:_MAX_LORE_DEDUPED_EXTRACTS]
 
 
 async def match_extracts_to_lore(
@@ -664,7 +673,7 @@ async def match_extracts_to_lore(
             "body": body,
             "proposed_for_entry_id": item.get("proposed_for_entry_id"),
         })
-    return result
+    return result[:_MAX_LORE_MATCH_PROPOSALS_PER_TYPE]
 
 
 async def merge_lore_entry_body(

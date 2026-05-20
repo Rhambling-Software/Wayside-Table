@@ -210,25 +210,49 @@ function FormatToolbar({ textareaRef, value, onChange }) {
 // Converts [[Title]] and [[Title|Display]] tokens to placeholder links that
 // react-markdown's custom `a` renderer then resolves to React Router Links.
 const WIKI_LINK_RE = /\[\[([^\]]+)\]\]/g;
+const WIKI_LINK_PREFIX = "__qb_wiki_link__/";
+
+function normaliseWikiRef(value) {
+  return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
 
 function preprocessWikiLinks(body) {
   return body.replace(WIKI_LINK_RE, (_, inner) => {
     const [ref, display] = inner.includes("|") ? inner.split("|", 2) : [inner, inner];
-    return `[${display.trim()}](wiki-link:${encodeURIComponent(ref.trim())})`;
+    return `[${display.trim()}](${WIKI_LINK_PREFIX}${encodeURIComponent(ref.trim())})`;
   });
+}
+
+export function buildWikiEntryLookup(entries) {
+  const lookup = {};
+  for (const entry of entries ?? []) {
+    if (!entry) continue;
+    const keys = [
+      entry.id,
+      entry.title,
+      normaliseWikiRef(entry.title),
+      ...(entry.aliases ?? []).map((alias) => alias.alias),
+      ...(entry.aliases ?? []).map((alias) => normaliseWikiRef(alias.alias)),
+    ];
+    for (const key of keys) {
+      if (key) lookup[key] = entry;
+    }
+  }
+  return lookup;
 }
 
 export function BodyWithLinks({ body, entryByTitle, campaignId }) {
   if (!body) return null;
 
   const processed = preprocessWikiLinks(body);
+  const entryLookup = entryByTitle ?? {};
 
   const components = {
-    // Intercept links: wiki-link: scheme → React Router Link; external → plain <a>
+    // Intercept synthetic relative wiki links; external links stay plain anchors.
     a({ href, children }) {
-      if (href?.startsWith("wiki-link:")) {
-        const ref = decodeURIComponent(href.slice("wiki-link:".length));
-        const target = entryByTitle[ref];
+      if (href?.startsWith(WIKI_LINK_PREFIX)) {
+        const ref = decodeURIComponent(href.slice(WIKI_LINK_PREFIX.length));
+        const target = entryLookup[ref] ?? entryLookup[normaliseWikiRef(ref)];
         if (target) {
           const colour = TYPE_COLOURS[target.entry_type]?.split(" ")[0] ?? "text-indigo-400";
           return (
@@ -1326,14 +1350,7 @@ export default function WikiArticle({ mode = "read" }) {
     }
   }
 
-  // Build lookup by title (and by id) for [[link]] rendering
-  const entryByTitle = Object.fromEntries(
-    allEntries.map((e) => [e.title, e])
-  );
-  // Also index by id so [[uuid|Display]] works
-  const entryById = Object.fromEntries(allEntries.map((e) => [e.id, e]));
-  // Merge both into the lookup so [[uuid]] also resolves
-  const entryLookup = { ...entryByTitle, ...entryById };
+  const entryLookup = buildWikiEntryLookup(allEntries);
 
   // Group entries by type for sidebar
   const byType = {};
