@@ -1075,10 +1075,10 @@ async def _poll_session_reminders_async() -> None:
     from app.services.session_service import _effective_webhook
 
     now = datetime.now(timezone.utc)
-    # Look ahead 2 minutes to catch tasks the beat scheduler fires slightly early,
-    # and look back 2 minutes to recover from a brief outage without missing reminders.
-    window_start = now - timedelta(minutes=2)
-    window_end = now + timedelta(minutes=2)
+    # Look ahead 30 seconds to tolerate beat scheduler drift,
+    # and look back 5 minutes to recover from a brief outage without missing reminders.
+    window_start = now - timedelta(minutes=5)
+    window_end = now + timedelta(seconds=30)
 
     async with task_session() as db:
         # Fetch all confirmed sessions that have a confirmed_time in the future
