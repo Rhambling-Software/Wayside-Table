@@ -64,6 +64,21 @@ class ConfirmRequest(BaseModel):
     time_slot_id: uuid.UUID | None = None
 
 
+class ReopenForVotingRequest(BaseModel):
+    """Move a confirmed/in-progress session back to a fresh vote.
+
+    Replaces the existing time slots with new candidates and reopens the
+    session for player voting instead of the GM picking a time directly.
+    """
+    proposed_times: list[datetime]
+
+    @model_validator(mode="after")
+    def validate_proposed_times(self) -> "ReopenForVotingRequest":
+        if len(self.proposed_times) < 2 or len(self.proposed_times) > 5:
+            raise ValueError("Reopening for a vote requires 2–5 proposed times")
+        return self
+
+
 # ── Session output ────────────────────────────────────────────────────────────
 
 class SessionListItem(BaseModel):

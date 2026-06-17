@@ -19,6 +19,7 @@ from app.schemas.session import (
     SessionUpdate,
     TranscriptFeedbackCounts,
 )
+from app.models.session_reminder_sent import SessionReminderSent
 from app.services import settings_service
 
 
@@ -487,6 +488,7 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
     """Mark the session as cancelled."""
     if session.status == SessionStatus.cancelled:
         raise ValueError("Session is already cancelled")
+    _revoke_reminders(session)
     _revoke_vote_close(session)
     session.status = SessionStatus.cancelled
     campaign = await db.get(Campaign, session.campaign_id)
@@ -601,6 +603,79 @@ async def confirm_session(
         await _send_confirmation_notice(db, session, campaign, confirmed_time)
 
     # Reminders are delivered by the poll_session_reminders beat task.
+    await db.commit()
+    return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
+
+
+async def reopen_session_for_voting(
+    db: AsyncSession,
+    session: Session,
+    proposed_times: list[datetime],
+) -> Session:
+    """Move a confirmed/in-progress session back to a fresh vote.
+
+    Used when a previously-scheduled session falls through and the GM wants
+    the group to vote on a new time rather than the GM picking one directly.
+    Replaces the time slots, switches scheduling_mode to vote, and re-runs
+    the same proposal flow as creating a new vote-mode session.
+    """
+    if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
+        raise ValueError(
+            f"Cannot reopen a session with status '{session.status.value}' for voting"
+        )
+
+    _revoke_reminders(session)
+    _revoke_vote_close(session)
+
+    # Clear sent-reminder records so the poller treats this as a fresh session.
+    sent = await db.execute(
+        select(SessionReminderSent).where(SessionReminderSent.session_id == session.id)
+    )
+    for row in sent.scalars().all():
+        await db.delete(row)
+
+    # Replace the existing time slots with the new candidates.
+    existing = await db.execute(
+        select(TimeSlot).where(TimeSlot.session_id == session.id)
+    )
+    for slot in existing.scalars().all():
+        await db.delete(slot)
+    for t in proposed_times:
+        db.add(TimeSlot(session_id=session.id, proposed_time=t))
+
+    session.scheduling_mode = SchedulingMode.vote
+    session.status = SessionStatus.proposed
+    session.confirmed_time = None
+    await db.flush()
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign:
+        bot_url = await settings_service.get_bot_url(db)
+        bot_key = await settings_service.get_bot_api_key(db) or ""
+        task_id = _schedule_vote_close(session, campaign)
+        if task_id:
+            session.vote_close_task_id = task_id
+        _schedule_vote_nonresponder_reminder(session)
+        if campaign.guild_id:
+            slots_result = await db.execute(
+                select(TimeSlot)
+                .where(TimeSlot.session_id == session.id)
+                .order_by(TimeSlot.created_at)
+            )
+            slot_ids = [str(s.id) for s in slots_result.scalars().all()]
+            from app.tasks.reminder_tasks import send_session_proposed
+            send_session_proposed.delay(
+                str(session.id),
+                str(session.campaign_id),
+                campaign.name,
+                session.title or "Untitled Session",
+                campaign.guild_id,
+                campaign.notification_channel_id or "",
+                slot_ids,
+                bot_url,
+                bot_key,
+            )
+
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 

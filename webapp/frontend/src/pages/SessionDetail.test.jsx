@@ -54,6 +54,7 @@ vi.mock("../api/sessions.js", () => ({
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   generateLoreProposals: vi.fn(),
+  reopenForVoting: vi.fn(),
   retryAudio: vi.fn(),
   setAttendance: vi.fn(),
   updateSession: vi.fn(),
@@ -137,6 +138,40 @@ describe("SessionDetail", () => {
     await renderPage("in_progress");
 
     expect(await screen.findByRole("link", { name: "Dashboard →" })).toBeInTheDocument();
+  });
+
+  // ── Cancel / reschedule controls ───────────────────────────────────────────
+
+  it("shows the cancel control for confirmed sessions that haven't started", async () => {
+    await renderPage("confirmed");
+
+    expect(await screen.findByRole("button", { name: "Cancel Session" })).toBeInTheDocument();
+  });
+
+  it("hides the cancel control for completed sessions", async () => {
+    await renderPage("completed");
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Cancel Session" })).not.toBeInTheDocument();
+  });
+
+  it("reopens a confirmed session for voting with the new proposed times", async () => {
+    const user = userEvent.setup();
+    sessionsApi.reopenForVoting.mockResolvedValue(
+      buildSession("proposed", { scheduling_mode: "vote", confirmed_time: null })
+    );
+    await renderPage("confirmed");
+
+    await user.click(await screen.findByRole("button", { name: "Reopen for voting" }));
+    const pickers = await screen.findAllByLabelText("date-time-picker");
+    await user.type(pickers[0], "2026-05-01T18:00");
+    await user.type(pickers[1], "2026-05-02T18:00");
+    await user.click(screen.getByRole("button", { name: "Reopen for Voting" }));
+
+    await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalledWith(
+      "session-1",
+      [new Date("2026-05-01T18:00").toISOString(), new Date("2026-05-02T18:00").toISOString()]
+    ));
   });
 
 

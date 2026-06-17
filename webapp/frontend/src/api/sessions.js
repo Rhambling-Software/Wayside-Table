@@ -59,6 +59,12 @@ export const confirmSession = (sessionId, timeSlotId = null) =>
 export const completeSession = (sessionId) =>
   request(`/api/sessions/${sessionId}/complete`, { method: "POST" });
 
+export const reopenForVoting = (sessionId, proposedTimes) =>
+  request(`/api/sessions/${sessionId}/reopen-for-voting`, {
+    method: "POST",
+    body: JSON.stringify({ proposed_times: proposedTimes }),
+  });
+
 export const generateLoreProposals = (sessionId) =>
   request(`/api/sessions/${sessionId}/lore-proposals/generate`, { method: "POST" });
 

@@ -346,6 +346,77 @@ async def test_cancel_confirmed_session(
     assert resp.status_code == 204
 
 
+@patch("app.tasks.reminder_tasks.send_session_cancelled")
+async def test_cancel_confirmed_session_revokes_pending_reminders(
+    mock_task,
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    """A confirmed session may carry ETA-scheduled reminder tasks from a prior
+    reschedule; cancelling must revoke them so they don't fire after the fact."""
+    mock_task.delay = lambda *a, **kw: None
+    confirmed_session.celery_task_ids = ["reminder-task-1", "reminder-task-2"]
+
+    with patch("app.tasks.celery_app.celery_app.control.revoke") as mock_revoke:
+        resp = await gm_client.delete(f"/api/sessions/{confirmed_session.id}")
+        assert resp.status_code == 204
+        revoked_ids = {call.args[0] for call in mock_revoke.call_args_list}
+        assert revoked_ids == {"reminder-task-1", "reminder-task-2"}
+
+
+# ── Reopen for voting ─────────────────────────────────────────────────────────
+
+@patch("app.tasks.reminder_tasks.send_vote_nonresponders_reminder")
+@patch("app.tasks.reminder_tasks.send_session_proposed")
+async def test_reopen_confirmed_session_for_voting(
+    mock_proposed,
+    mock_vote_reminder,
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    db: AsyncSession,
+):
+    mock_proposed.delay = lambda *a, **kw: None
+    mock_vote_reminder.apply_async.return_value = SimpleNamespace(id="vote-reminder-task")
+
+    future1 = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    future2 = (datetime.now(timezone.utc) + timedelta(days=11)).isoformat()
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/reopen-for-voting",
+        json={"proposed_times": [future1, future2]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "proposed"
+    assert body["scheduling_mode"] == "vote"
+    assert body["confirmed_time"] is None
+    assert len(body["time_slots"]) == 2
+
+
+async def test_reopen_for_voting_requires_two_to_five_times(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    future = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/reopen-for-voting",
+        json={"proposed_times": [future]},
+    )
+    assert resp.status_code == 422
+
+
+async def test_reopen_for_voting_rejects_proposed_session(
+    gm_client: AsyncClient,
+    vote_session: Session,
+):
+    future1 = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
+    future2 = (datetime.now(timezone.utc) + timedelta(days=11)).isoformat()
+    resp = await gm_client.post(
+        f"/api/sessions/{vote_session.id}/reopen-for-voting",
+        json={"proposed_times": [future1, future2]},
+    )
+    assert resp.status_code == 400
+
+
 @patch("app.tasks.reminder_tasks.send_session_reminder")
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
 async def test_reschedule_session_preserves_bot_routing(

@@ -7,7 +7,8 @@
  * GMs see additional controls:
  *   - Confirm tentative sessions (no slot selection needed)
  *   - Confirm vote-mode sessions by clicking "Confirm this slot" on the winner
- *   - Cancel any proposed session
+ *   - Cancel any session that hasn't completed (proposed, confirmed, or in progress)
+ *   - Reschedule a confirmed session directly, or reopen it for a fresh vote
  *   - Add/edit post-session notes
  *
  * Data is loaded sequentially: session first, then members + votes in parallel
@@ -28,6 +29,7 @@ import {
   fetchSession,
   fetchVotes,
   generateLoreProposals,
+  reopenForVoting,
   retryAudio,
   setAttendance as apiSetAttendance,
   updateSession,
@@ -413,6 +415,11 @@ export default function SessionDetail() {
   const [rescheduleTime, setRescheduleTime] = useState("");
   const [savingTime, setSavingTime] = useState(false);
 
+  // Reopen-for-voting form (confirmed/in-progress sessions only)
+  const [editingReopen, setEditingReopen] = useState(false);
+  const [reopenTimes, setReopenTimes] = useState(["", ""]);
+  const [savingReopen, setSavingReopen] = useState(false);
+
   // Per-user notes (one private, one public for GMs)
   const [myNotes, setMyNotes] = useState([]);
   const [editingPrivate, setEditingPrivate] = useState(false);
@@ -553,6 +560,37 @@ export default function SessionDetail() {
     }
   };
 
+  const setReopenTime = (idx, val) =>
+    setReopenTimes((prev) => { const next = [...prev]; next[idx] = val; return next; });
+  const addReopenTimeSlot = () =>
+    setReopenTimes((prev) => [...prev, ""]);
+  const removeReopenTimeSlot = (idx) =>
+    setReopenTimes((prev) => prev.filter((_, i) => i !== idx));
+
+  const handleReopenForVoting = async (e) => {
+    e.preventDefault();
+    const times = reopenTimes.filter(Boolean);
+    if (times.length < 2) {
+      setActionError("Please provide at least 2 proposed times.");
+      return;
+    }
+    setSavingReopen(true);
+    setActionError(null);
+    try {
+      const updated = await reopenForVoting(
+        id,
+        times.map((t) => new Date(t).toISOString())
+      );
+      setSession(updated);
+      setEditingReopen(false);
+      setReopenTimes(["", ""]);
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setSavingReopen(false);
+    }
+  };
+
   const handleSaveNote = async (visibility, content, setSaving, setEditing) => {
     setSaving(true);
     try {
@@ -682,7 +720,7 @@ export default function SessionDetail() {
                     </p>
                   )}
 
-                  {/* Reschedule form (confirmed or in-progress sessions) */}
+                  {/* Reschedule / reopen-for-voting (confirmed or in-progress sessions) */}
                   {isGm && (isConfirmed || session.status === "in_progress") && (
                     <div className="mt-3">
                       {editingTime ? (
@@ -694,8 +732,30 @@ export default function SessionDetail() {
                           <button type="submit" disabled={savingTime} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingTime ? "…" : "Reschedule"}</button>
                           <button type="button" onClick={() => setEditingTime(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">Cancel</button>
                         </form>
+                      ) : editingReopen ? (
+                        <form onSubmit={handleReopenForVoting} className="space-y-2">
+                          <p className="text-xs text-gray-500 dark:text-gray-500">Propose 2–5 new times for the group to vote on.</p>
+                          {reopenTimes.map((t, idx) => (
+                            <div key={idx} className="flex items-center gap-2">
+                              <DateTimePicker value={t} onChange={(v) => setReopenTime(idx, v)} />
+                              {reopenTimes.length > 2 && (
+                                <button type="button" onClick={() => removeReopenTimeSlot(idx)} className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-xs transition">✕</button>
+                              )}
+                            </div>
+                          ))}
+                          {reopenTimes.length < 5 && (
+                            <button type="button" onClick={addReopenTimeSlot} className="text-xs text-indigo-400 hover:text-indigo-300 transition">+ Add time slot</button>
+                          )}
+                          <div className="flex items-center gap-2">
+                            <button type="submit" disabled={savingReopen} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingReopen ? "…" : "Reopen for Voting"}</button>
+                            <button type="button" onClick={() => { setEditingReopen(false); setReopenTimes(["", ""]); }} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">Cancel</button>
+                          </div>
+                        </form>
                       ) : (
-                        <button onClick={() => setEditingTime(true)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Reschedule</button>
+                        <div className="flex items-center gap-3">
+                          <button onClick={() => setEditingTime(true)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Reschedule</button>
+                          <button onClick={() => setEditingReopen(true)} className="text-xs text-indigo-400 hover:text-indigo-300 transition">Reopen for voting</button>
+                        </div>
                       )}
                     </div>
                   )}
@@ -726,7 +786,7 @@ export default function SessionDetail() {
                           Complete Session
                         </button>
                       )}
-                      {(isProposed || session.status === "in_progress") && (
+                      {(isProposed || isConfirmed || session.status === "in_progress") && (
                         <button
                           onClick={handleCancel}
                           className="rounded-lg border border-red-900 px-3 py-1.5 text-sm text-red-400 hover:border-red-700 transition"
