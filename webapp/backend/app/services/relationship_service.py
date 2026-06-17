@@ -9,6 +9,26 @@ from sqlalchemy.orm import selectinload
 
 from app.models.lore_entry import LoreEntry, LoreRelationship
 
+_MAX_RELATIONSHIP_PROPOSALS_PER_SESSION = 12
+
+
+def _normalise_label(value: str | None) -> str:
+    return " ".join((value or "").lower().split())
+
+
+def _relationship_keys(
+    from_entry_id,
+    to_entry_id,
+    relation_label: str,
+    inverse_label: str | None = None,
+) -> set[tuple[str, str, str]]:
+    keys = {
+        (str(from_entry_id), str(to_entry_id), _normalise_label(relation_label)),
+    }
+    if inverse_label:
+        keys.add((str(to_entry_id), str(from_entry_id), _normalise_label(inverse_label)))
+    return {key for key in keys if key[2]}
+
 
 async def list_relationships(
     db: AsyncSession,
@@ -119,16 +139,22 @@ async def create_bot_relationship_proposals(
     session_id: uuid.UUID,
     proposals: list[dict],
 ) -> list[LoreRelationship]:
-    """Persist bot-proposed relationships, skipping exact duplicates of approved ones.
+    """Persist bot-proposed relationships, skipping duplicates of existing ones.
 
     Each proposal dict: {from_entry_id, to_entry_id, relation_label, inverse_label (optional)}
     """
-    # Load approved relationships to deduplicate.
-    existing = await list_relationships(db, campaign_id, approved_only=True)
-    existing_keys = {
-        (str(r.from_entry_id), str(r.to_entry_id), r.relation_label.lower().strip())
-        for r in existing
-    }
+    # Include pending bot proposals so reruns do not stack duplicates in the queue.
+    existing = await list_relationships(db, campaign_id, approved_only=False)
+    existing_keys: set[tuple[str, str, str]] = set()
+    for rel in existing:
+        existing_keys.update(
+            _relationship_keys(
+                rel.from_entry_id,
+                rel.to_entry_id,
+                rel.relation_label,
+                rel.inverse_label,
+            )
+        )
 
     now = datetime.now(timezone.utc)
     created = []
@@ -138,16 +164,19 @@ async def create_bot_relationship_proposals(
         label = (p.get("relation_label") or "").strip()
         if not from_id or not to_id or not label:
             continue
-        key = (str(from_id), str(to_id), label.lower())
-        if key in existing_keys:
+        inverse = (p.get("inverse_label") or "").strip() or None
+        candidate_keys = _relationship_keys(from_id, to_id, label, inverse)
+        if existing_keys.intersection(candidate_keys):
             continue
-        existing_keys.add(key)
+        if len(created) >= _MAX_RELATIONSHIP_PROPOSALS_PER_SESSION:
+            break
+        existing_keys.update(candidate_keys)
         rel = LoreRelationship(
             campaign_id=campaign_id,
             from_entry_id=from_id,
             to_entry_id=to_id,
             relation_label=label,
-            inverse_label=(p.get("inverse_label") or "").strip() or None,
+            inverse_label=inverse,
             proposed_by_bot=True,
             bot_proposed_at=now,
         )

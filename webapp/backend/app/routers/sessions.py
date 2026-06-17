@@ -33,6 +33,7 @@ from app.schemas.session import (
     ConfirmRequest,
     NameGenerationRequest,
     NameGenerationResponse,
+    ReopenForVotingRequest,
     SessionCreate,
     SessionListItem,
     SessionNoteResponse,
@@ -155,6 +156,27 @@ async def confirm_session(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
+
+
+@router.post("/sessions/{session_id}/reopen-for-voting", response_model=SessionResponse)
+async def reopen_session_for_voting(
+    session_id: uuid.UUID,
+    body: ReopenForVotingRequest,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Reopen a confirmed/in-progress session for a fresh vote (GM only).
+
+    Replaces the time slots with the supplied candidates, switches the
+    session to vote mode, and moves it back to 'proposed' so players can
+    vote on a new time instead of the GM picking one directly.
+    """
+    try:
+        return await session_service.reopen_session_for_voting(
+            db, session, body.proposed_times
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
 @router.post("/sessions/{session_id}/complete", response_model=SessionResponse)

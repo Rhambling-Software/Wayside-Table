@@ -25,7 +25,7 @@ import {
   approveLoreDraft,
   discardLoreDraft,
 } from "../api/campaigns.js";
-import { BodyWithLinks } from "./WikiArticle.jsx";
+import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
 
 const POLL_INTERVAL_MS = 2000;
 const AUTOSAVE_DEBOUNCE_MS = 1000;
@@ -269,7 +269,7 @@ export default function WikiDraftReview() {
     );
   }
 
-  const entryByTitle = Object.fromEntries(allEntries.map((e) => [e.title, e]));
+  const entryByTitle = buildWikiEntryLookup(allEntries);
   const isGenerating = draft.status === "generating";
   const isReady = draft.status === "ready";
   const isFailed = draft.status === "failed";

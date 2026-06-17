@@ -1,6 +1,8 @@
 """Campaign lore entry business logic."""
 
+import re
 import uuid
+from collections import defaultdict
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, select
@@ -14,6 +16,8 @@ from app.models.session import Session
 _MAX_CONTEXT_LORE_ENTRIES = 40
 _MAX_CONTEXT_BODY_CHARS = 1200
 _MAX_TRANSCRIPT_CHARS = 16000
+_MAX_SESSION_LORE_PROPOSALS = 12
+_MAX_SESSION_LORE_PROPOSALS_PER_TYPE = 6
 
 # Multi-pass pipeline constants
 # ~4000 tokens ≈ 16000 chars for most models; 200-char overlap keeps context
@@ -33,6 +37,29 @@ def _normalise_key(value: str) -> str:
     return " ".join(value.lower().split())
 
 
+def _normalise_entity_key(value: str) -> str:
+    text = _normalise_key(value)
+    text = re.sub(r"[^\w\s]", " ", text)
+    text = re.sub(r"\b(a|an|the)\b", " ", text)
+    return " ".join(text.split())
+
+
+def _body_contains(existing_body: str | None, candidate_body: str | None) -> bool:
+    existing = _normalise_key(existing_body or "")
+    candidate = _normalise_key(candidate_body or "")
+    return bool(existing and candidate and (candidate in existing or existing == candidate))
+
+
+def _merge_unique_body(existing_body: str, candidate_body: str) -> str:
+    existing = (existing_body or "").strip()
+    candidate = (candidate_body or "").strip()
+    if not candidate or _body_contains(existing, candidate):
+        return existing
+    if not existing:
+        return candidate
+    return f"{existing}\n\n{candidate}"
+
+
 def _coerce_uuid(value: str | None) -> uuid.UUID | None:
     if not value:
         return None
@@ -40,6 +67,112 @@ def _coerce_uuid(value: str | None) -> uuid.UUID | None:
         return uuid.UUID(str(value))
     except ValueError:
         return None
+
+
+def _entry_entity_keys(entry: LoreEntry) -> set[str]:
+    keys = {_normalise_entity_key(entry.title)}
+    for alias in getattr(entry, "aliases", []) or []:
+        keys.add(_normalise_entity_key(alias.alias))
+    keys.discard("")
+    return keys
+
+
+def _find_existing_lore_match(
+    approved_entries: list[LoreEntry],
+    entry_type: LoreType,
+    title: str,
+) -> LoreEntry | None:
+    key = _normalise_entity_key(title)
+    if not key:
+        return None
+    for entry in approved_entries:
+        if entry.entry_type == entry_type and key in _entry_entity_keys(entry):
+            return entry
+    return None
+
+
+def _prepare_lore_proposals(
+    items: list[dict],
+    approved_entries: list[LoreEntry],
+    session_id: uuid.UUID,
+) -> tuple[list[dict], dict[str, int]]:
+    """Validate, merge, and cap raw LLM lore proposals before persistence."""
+    approved_by_id = {entry.id: entry for entry in approved_entries}
+    prepared_by_key: dict[tuple, dict] = {}
+    ordered_keys: list[tuple] = []
+    per_type_counts: dict[str, int] = defaultdict(int)
+    stats = {
+        "skipped_existing": 0,
+        "skipped_duplicate": 0,
+        "skipped_over_limit": 0,
+        "skipped_invalid": 0,
+    }
+
+    for item in items:
+        if not isinstance(item, dict):
+            stats["skipped_invalid"] += 1
+            continue
+        title = (item.get("title") or "").strip()
+        body = (item.get("body") or "").strip()
+        if not title or not body:
+            stats["skipped_invalid"] += 1
+            continue
+
+        try:
+            entry_type = _validate_lore_type(str(item.get("entry_type") or "concept"))
+        except ValueError:
+            entry_type = LoreType.concept
+
+        target_id = _coerce_uuid(item.get("proposed_for_entry_id"))
+        if target_id and target_id not in approved_by_id:
+            target_id = None
+
+        if target_id is None:
+            matched_entry = _find_existing_lore_match(approved_entries, entry_type, title)
+            if matched_entry is not None:
+                target_id = matched_entry.id
+
+        if target_id:
+            target = approved_by_id[target_id]
+            if _body_contains(target.body, body):
+                stats["skipped_existing"] += 1
+                continue
+            entry_type = target.entry_type
+            title = target.title
+            dedupe_key = ("target", target_id)
+        else:
+            dedupe_key = ("new", entry_type.value, _normalise_entity_key(title))
+            if not dedupe_key[2]:
+                stats["skipped_invalid"] += 1
+                continue
+
+        existing = prepared_by_key.get(dedupe_key)
+        if existing is not None:
+            merged_body = _merge_unique_body(existing["body"], body)
+            if merged_body == existing["body"]:
+                stats["skipped_duplicate"] += 1
+            else:
+                existing["body"] = merged_body
+            continue
+
+        if (
+            len(ordered_keys) >= _MAX_SESSION_LORE_PROPOSALS
+            or per_type_counts[entry_type.value] >= _MAX_SESSION_LORE_PROPOSALS_PER_TYPE
+        ):
+            stats["skipped_over_limit"] += 1
+            continue
+
+        prepared_by_key[dedupe_key] = {
+            "entry_type": entry_type.value,
+            "title": title,
+            "body": body,
+            "linked_session_id": session_id,
+            "proposed_for_entry_id": target_id,
+        }
+        ordered_keys.append(dedupe_key)
+        per_type_counts[entry_type.value] += 1
+
+    return [prepared_by_key[key] for key in ordered_keys], stats
 
 
 def _structured_visibility(item: dict) -> str:
@@ -340,7 +473,7 @@ async def create_bot_lore_proposals(
         )
     )
     entries = []
-    for p in proposals:
+    for p in proposals[:_MAX_SESSION_LORE_PROPOSALS]:
         entry = LoreEntry(
             campaign_id=campaign_id,
             entry_type=LoreType(p["entry_type"]),
@@ -569,7 +702,6 @@ async def generate_session_lore_proposals(
         raise ValueError("Campaign not found for this session.")
 
     approved_entries = await list_lore_entries(db, session.campaign_id)
-    approved_by_id = {entry.id: entry for entry in approved_entries}
     approved_lines = []
     for entry in approved_entries[:_MAX_CONTEXT_LORE_ENTRIES]:
         approved_lines.append(
@@ -624,59 +756,11 @@ async def generate_session_lore_proposals(
     if not isinstance(items, list):
         raise ValueError("LLM response 'proposals' must be an array.")
 
-    valid_proposals: list[dict] = []
-    seen_keys: set[tuple[str | uuid.UUID | None, str, str]] = set()
-    skipped_existing = 0
-
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        title = (item.get("title") or "").strip()
-        body = (item.get("body") or "").strip()
-        if not title or not body:
-            continue
-        entry_type = _validate_lore_type(str(item.get("entry_type") or "concept"))
-        target_id = _coerce_uuid(item.get("proposed_for_entry_id"))
-        if target_id and target_id not in approved_by_id:
-            target_id = None
-
-        dedupe_key = (
-            target_id,
-            entry_type.value,
-            _normalise_key(title),
-        )
-        if dedupe_key in seen_keys:
-            continue
-
-        if target_id:
-            target = approved_by_id[target_id]
-            if (
-                target.entry_type == entry_type
-                and _normalise_key(target.title) == _normalise_key(title)
-                and _normalise_key(target.body) == _normalise_key(body)
-            ):
-                skipped_existing += 1
-                continue
-        else:
-            if any(
-                existing.entry_type == entry_type
-                and _normalise_key(existing.title) == _normalise_key(title)
-                and _normalise_key(existing.body) == _normalise_key(body)
-                for existing in approved_entries
-            ):
-                skipped_existing += 1
-                continue
-
-        seen_keys.add(dedupe_key)
-        valid_proposals.append(
-            {
-                "entry_type": entry_type.value,
-                "title": title,
-                "body": body,
-                "linked_session_id": session.id,
-                "proposed_for_entry_id": target_id,
-            }
-        )
+    valid_proposals, proposal_stats = _prepare_lore_proposals(
+        items,
+        approved_entries,
+        session.id,
+    )
 
     created = await create_bot_lore_proposals(
         db,
@@ -688,5 +772,8 @@ async def generate_session_lore_proposals(
         "count": len(created),
         "updated_count": sum(1 for item in valid_proposals if item["proposed_for_entry_id"]),
         "new_count": sum(1 for item in valid_proposals if not item["proposed_for_entry_id"]),
-        "skipped_existing": skipped_existing,
+        "skipped_existing": proposal_stats["skipped_existing"],
+        "skipped_duplicate": proposal_stats["skipped_duplicate"],
+        "skipped_over_limit": proposal_stats["skipped_over_limit"],
+        "skipped_invalid": proposal_stats["skipped_invalid"],
     }

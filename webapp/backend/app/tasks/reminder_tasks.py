@@ -747,69 +747,18 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
                     session_id, len(all_proposals),
                 )
 
-                # Delegate to existing lore_service to validate, dedup, and write.
-                from app.models.lore_entry import LoreType
+                # Delegate to existing lore_service to validate, dedup, cap, and write.
                 from app.services.lore_service import (
-                    _coerce_uuid, _normalise_key, _validate_lore_type,
-                    list_lore_entries, create_bot_lore_proposals,
+                    _prepare_lore_proposals,
+                    list_lore_entries,
+                    create_bot_lore_proposals,
                 )
                 approved_entries = await list_lore_entries(db, session.campaign_id)
-                approved_by_id = {e.id: e for e in approved_entries}
-
-                valid_proposals: list[dict] = []
-                seen_keys: set = set()
-                skipped = 0
-
-                for item in all_proposals:
-                    if not isinstance(item, dict):
-                        continue
-                    title = (item.get("title") or "").strip()
-                    body = (item.get("body") or "").strip()
-                    if not title or not body:
-                        continue
-                    try:
-                        entry_type = _validate_lore_type(
-                            str(item.get("entry_type") or "concept")
-                        )
-                    except ValueError:
-                        entry_type_val = LoreType.concept
-                    else:
-                        entry_type_val = entry_type
-                    target_id = _coerce_uuid(item.get("proposed_for_entry_id"))
-                    if target_id and target_id not in approved_by_id:
-                        target_id = None
-
-                    dedupe_key = (target_id, entry_type_val.value, _normalise_key(title))
-                    if dedupe_key in seen_keys:
-                        continue
-
-                    if target_id:
-                        target = approved_by_id[target_id]
-                        if (
-                            target.entry_type == entry_type_val
-                            and _normalise_key(target.title) == _normalise_key(title)
-                            and _normalise_key(target.body) == _normalise_key(body)
-                        ):
-                            skipped += 1
-                            continue
-                    else:
-                        if any(
-                            e.entry_type == entry_type_val
-                            and _normalise_key(e.title) == _normalise_key(title)
-                            and _normalise_key(e.body) == _normalise_key(body)
-                            for e in approved_entries
-                        ):
-                            skipped += 1
-                            continue
-
-                    seen_keys.add(dedupe_key)
-                    valid_proposals.append({
-                        "entry_type": entry_type_val.value,
-                        "title": title,
-                        "body": body,
-                        "linked_session_id": session.id,
-                        "proposed_for_entry_id": target_id,
-                    })
+                valid_proposals, proposal_stats = _prepare_lore_proposals(
+                    all_proposals,
+                    approved_entries,
+                    session.id,
+                )
 
                 await create_bot_lore_proposals(
                     db,
@@ -830,8 +779,13 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
                 await db.commit()
 
                 _logger.info(
-                    "lore_consolidate_proposals: session=%s done — %d proposals, %d skipped",
-                    session_id, len(valid_proposals), skipped,
+                    "lore_consolidate_proposals: session=%s done — %d proposals, %d existing, %d duplicate, %d over limit, %d invalid skipped",
+                    session_id,
+                    len(valid_proposals),
+                    proposal_stats["skipped_existing"],
+                    proposal_stats["skipped_duplicate"],
+                    proposal_stats["skipped_over_limit"],
+                    proposal_stats["skipped_invalid"],
                 )
 
                 # Fire relationship proposal task after entry proposals are ready.
@@ -2264,6 +2218,7 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
             "connection exists (e.g. membership, location, ownership, alliance, opposition). "
             "Prioritise pairs where at least one entry appeared this session. "
             "Do not invent connections not implied by the entry types and titles.\n\n"
+            "Return at most 12 high-signal relationship proposals. "
             "Return JSON only:\n"
             '{"proposals": [{"from_entry_id": "<uuid>", "to_entry_id": "<uuid>", '
             '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
