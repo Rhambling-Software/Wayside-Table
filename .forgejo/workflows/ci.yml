@@ -63,9 +63,12 @@ jobs:
 
     env:
       SECRET_KEY: ci-secret-not-used-in-tests
-      DATABASE_URL: postgresql+asyncpg://questboard:testpass@localhost:5432/questboard_test
-      DATABASE_MIGRATE_URL: postgresql+asyncpg://questboard:testpass@localhost:5432/questboard_test
-      TEST_DATABASE_URL: postgresql+asyncpg://questboard:testpass@localhost:5432/questboard_test
+      # Forgejo runs jobs in a container, so the postgres service is reached by
+      # its service name (`postgres`), not localhost (the ports: mapping binds
+      # the runner host, which the job container cannot see).
+      DATABASE_URL: postgresql+asyncpg://questboard:testpass@postgres:5432/questboard_test
+      DATABASE_MIGRATE_URL: postgresql+asyncpg://questboard:testpass@postgres:5432/questboard_test
+      TEST_DATABASE_URL: postgresql+asyncpg://questboard:testpass@postgres:5432/questboard_test
       # Required by app.config.Settings() — Alembic env.py imports it at startup.
       # Dummy values: CI never reaches the OIDC provider.
       OIDC_DISCOVERY_URL: https://oidc.example.test/.well-known/openid-configuration
