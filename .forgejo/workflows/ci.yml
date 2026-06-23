@@ -27,14 +27,6 @@ jobs:
         working-directory: webapp/frontend
         run: npm ci
 
-      - name: Audit production dependencies
-        working-directory: webapp/frontend
-        run: npm audit --omit=dev
-
-      - name: Audit all dependencies
-        working-directory: webapp/frontend
-        run: npm audit
-
       - name: Run Vitest
         working-directory: webapp/frontend
         run: npm test
@@ -42,6 +34,13 @@ jobs:
       - name: Build frontend
         working-directory: webapp/frontend
         run: npm run build
+
+      # Merge gate: production dependencies only, high/critical only.
+      # The full audit (incl. dev + all severities) runs daily in
+      # dependency-audit.yml so it never blocks a green build.
+      - name: Audit production dependencies (high/critical)
+        working-directory: webapp/frontend
+        run: npm audit --omit=dev --audit-level=high
 
   backend:
     name: Backend migration, tests, and audit
@@ -85,14 +84,6 @@ jobs:
         working-directory: webapp/backend
         run: pip install -r requirements-dev.txt
 
-      - name: Audit runtime dependencies
-        working-directory: webapp/backend
-        run: pip-audit -r requirements.txt
-
-      - name: Audit development dependencies
-        working-directory: webapp/backend
-        run: pip-audit -r requirements-dev.txt
-
       - name: Run Alembic migrations
         working-directory: webapp/backend
         run: alembic upgrade head
@@ -100,6 +91,13 @@ jobs:
       - name: Run pytest
         working-directory: webapp/backend
         run: pytest -x -q
+
+      # Merge gate: runtime dependencies only. The dev-dependency audit and
+      # the full sweep run daily in dependency-audit.yml. (pip-audit has no
+      # severity threshold, so this still trips on any prod-dep CVE.)
+      - name: Audit runtime dependencies
+        working-directory: webapp/backend
+        run: pip-audit -r requirements.txt
 
   bot:
     name: Bot tests and audit
@@ -125,10 +123,12 @@ jobs:
           pip install -r requirements.txt -r requirements-dev.txt
           pip install --no-deps -r requirements-git.txt
 
-      - name: Audit runtime dependencies
-        working-directory: bot
-        run: pip-audit -r requirements.txt
-
       - name: Run pytest
         working-directory: bot
         run: pytest -x -q
+
+      # Merge gate: runtime dependencies only (full sweep runs daily in
+      # dependency-audit.yml).
+      - name: Audit runtime dependencies
+        working-directory: bot
+        run: pip-audit -r requirements.txt
