@@ -4,7 +4,7 @@
 # ── Web framework ──────────────────────────────────────────────────────────────
 fastapi==0.135.1
 uvicorn[standard]==0.41.0
-python-multipart==0.0.27
+python-multipart==0.0.31
 
 # ── Database ───────────────────────────────────────────────────────────────────
 sqlalchemy[asyncio]==2.0.48
@@ -12,7 +12,7 @@ asyncpg==0.31.0
 alembic==1.18.4
 
 # ── Authentication ─────────────────────────────────────────────────────────────
-authlib==1.6.11
+authlib==1.6.12
 httpx==0.28.1
 
 # ── Cache / sessions ───────────────────────────────────────────────────────────
@@ -22,7 +22,7 @@ redis==5.2.1
 celery[redis]==5.6.2
 
 # ── Configuration ──────────────────────────────────────────────────────────────
-pydantic-settings==2.13.1
+pydantic-settings==2.14.2
 
 # ── Rate limiting ──────────────────────────────────────────────────────────────
 slowapi==0.1.9
@@ -31,7 +31,7 @@ slowapi==0.1.9
 python-json-logger==3.3.0
 
 # ── Cryptography (AES-GCM for at-rest secrets encryption) ─────────────────────
-cryptography==46.0.7
+cryptography==48.0.1
 
 # ── Image processing ───────────────────────────────────────────────────────────
 Pillow==12.2.0
