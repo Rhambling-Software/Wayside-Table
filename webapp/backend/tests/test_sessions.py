@@ -79,7 +79,9 @@ async def test_create_direct_session_auto_confirms(
     assert mock_task.delay.call_args.kwargs["notification_channel_id"] == "channel-456"
 
 
+@patch("app.tasks.reminder_tasks.send_session_confirmed")
 async def test_create_direct_session_uses_admin_webhook_fallback(
+    mock_task,
     gm_client: AsyncClient,
     campaign: Campaign,
     db: AsyncSession,
