@@ -8,7 +8,7 @@ Quest Board is a self-hosted TTRPG campaign hub for groups who want scheduling, 
 - [Development Guide](docs/DEVELOPMENT.md)
 - [OIDC and Discord Integrations](docs/INTEGRATIONS.md)
 - [API Reference](docs/API.md)
-- [Enhancement Roadmap](docs/ENHANCEMENTS.md)
+- [Roadmap](docs/ENHANCEMENTS.md) (open work tracked in [Forgejo milestones](https://git.rhoving.com/rbrooks/Quest-Board/milestones))
 - [Completed Roadmap Work](docs/ROADMAP-COMPLETED.md)
 
 ## What It Does

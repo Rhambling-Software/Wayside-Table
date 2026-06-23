@@ -1,130 +1,65 @@
 # Quest Board Roadmap
 
-This is the canonical roadmap for Quest Board.
+**Open roadmap work is tracked in Forgejo, not in this file.**
 
-Use this file for open work only.
+As of 2026-06-22, all unfinished work lives in
+[Forgejo milestones and issues](https://git.rhoving.com/rbrooks/Quest-Board/milestones).
+Add, prioritize, and close work there. This document is now an index plus
+design reference only — do not re-add open work items here.
 
-- Add new roadmap items here.
-- Remove items from here when they ship.
-- Move notable completed items to `docs/ROADMAP-COMPLETED.md`.
-- Use `CHANGELOG.md` for release-by-release detail.
-
-Priority scale:
-
-- `P1` = next up / high value
-- `P2` = important, but not urgent
-- `P3` = worthwhile backlog
-- `P4` = long-term / speculative
+- **Milestones:** https://git.rhoving.com/rbrooks/Quest-Board/milestones
+- **Issues:** https://git.rhoving.com/rbrooks/Quest-Board/issues
+- Completed history: `docs/ROADMAP-COMPLETED.md` and the Forgejo
+  [releases](https://git.rhoving.com/rbrooks/Quest-Board/releases) (`v0.x`–`v3.x`).
 
 ---
 
-## Recommended execution order
+## Current milestones
 
-| # | Item | Priority | Size | Why this position |
-|---|------|----------|------|-------------------|
-| 1 | FoundryVTT Phase 1 (`actor_to_member` only) | P3 | L | High value but big; next major integration slice |
-| 10+ | P3/P4 backlog | P3–P4 | varies | Don't pull forward |
+| Milestone | Priority | Issues |
+|-----------|----------|--------|
+| [v4.0.0 — FoundryVTT Phase 1: Foundation](https://git.rhoving.com/rbrooks/Quest-Board/issues?milestone=14) | P3 (next up) | [#4](https://git.rhoving.com/rbrooks/Quest-Board/issues/4) install/validate module · [#5](https://git.rhoving.com/rbrooks/Quest-Board/issues/5) connection settings · [#6](https://git.rhoving.com/rbrooks/Quest-Board/issues/6) health check · [#7](https://git.rhoving.com/rbrooks/Quest-Board/issues/7) adapter scaffolding + `actor_to_member` · [#8](https://git.rhoving.com/rbrooks/Quest-Board/issues/8) member-list sync |
+| [v4.1.0 — FoundryVTT Phase 2: NPC Push](https://git.rhoving.com/rbrooks/Quest-Board/issues?milestone=15) | P3 | [#9](https://git.rhoving.com/rbrooks/Quest-Board/issues/9) `npc_to_actor` + Send to Foundry · [#10](https://git.rhoving.com/rbrooks/Quest-Board/issues/10) `generic` adapter |
+| [v4.2.0 — Notification Controls](https://git.rhoving.com/rbrooks/Quest-Board/issues?milestone=16) | P4 | [#11](https://git.rhoving.com/rbrooks/Quest-Board/issues/11) Weekly Email Digest · [#12](https://git.rhoving.com/rbrooks/Quest-Board/issues/12) Notification Preference Granularity |
+| [v4.3.0 — FoundryVTT Phase 3: Lore Sync & Deeper Pulls](https://git.rhoving.com/rbrooks/Quest-Board/issues?milestone=17) | P3 (scope TBD) | [#13](https://git.rhoving.com/rbrooks/Quest-Board/issues/13) `journal_to_entry` · [#14](https://git.rhoving.com/rbrooks/Quest-Board/issues/14) `member_to_actor` writeback · [#15](https://git.rhoving.com/rbrooks/Quest-Board/issues/15) more system adapters |
+| [Backlog — Speculative / Long-Term](https://git.rhoving.com/rbrooks/Quest-Board/issues?milestone=18) | P4 | [#16](https://git.rhoving.com/rbrooks/Quest-Board/issues/16) Foundry Phase 4 ops hooks · [#17](https://git.rhoving.com/rbrooks/Quest-Board/issues/17) Matrix / Element parity |
 
-**Execution rules for whoever picks this up:**
-- One roadmap item per PR.
-- Cross-component changes (bot + backend that share an API contract) go in one PR — see root `CLAUDE.md`.
-- After each shipped item, move it to `docs/ROADMAP-COMPLETED.md` and add a `CHANGELOG.md` entry.
-- Migration discipline: every schema change → new Alembic revision; never edit existing ones; import every new model in `models/__init__.py`.
-
----
-
-## Near-Term
-
-### FoundryVTT Character Sheet Integration
-
-**Priority:** `P3`
-
-**Superseded by:** FoundryVTT Bidirectional Integration (see Long-Term section).
-This item is retained as the minimum viable slice of the larger project.
+Priority scale: `P1` next up / high value · `P2` important, not urgent ·
+`P3` worthwhile backlog · `P4` long-term / speculative.
 
 ---
 
-## Platform and Delivery
+## Execution rules
 
-### Weekly Email Digest
+These apply to whoever picks up a milestone issue:
 
-**Priority:** `P4`
-
-**Why it matters:**
-Recap emails already exist for recorded sessions, but there is still no
-cross-campaign weekly summary for users who want a lightweight overview of
-their upcoming and recently completed sessions.
-
-**Scope:**
-1. Add `digest_email_opt_in` to `User`.
-2. Add a weekly Celery Beat task to build one digest per opted-in user.
-3. Include upcoming sessions, recent completions, and unresolved vote-mode sessions.
-4. Add the opt-in control to the Profile page.
+- **One roadmap item per PR.**
+- Cross-component changes (bot + backend that share an API contract) go in
+  **one PR** — see root `CLAUDE.md`.
+- After each shipped item: close the Forgejo issue, and when a milestone's
+  issues are all closed, publish the matching `vX.Y.0` release. Move notable
+  items to `docs/ROADMAP-COMPLETED.md`; keep `CHANGELOG.md` for release detail.
+- Migration discipline: every schema change → new Alembic revision; never edit
+  existing ones; import every new model in `models/__init__.py`.
 
 ---
 
-### Notification Preference Granularity
+## Design reference — FoundryVTT Bidirectional Integration
 
-**Priority:** `P4`
+This section is **design reference**, not a task list. The actionable work is
+tracked in issues [#4–#15](https://git.rhoving.com/rbrooks/Quest-Board/issues).
+It is retained here because the architecture spans multiple phases and informs
+every Foundry issue.
 
-**Why it matters:**
-Notification behavior is growing across reminders, recap emails, weekly digests,
-Discord bot events, and campaign-level controls. Users need a clearer way to
-decide what they receive without relying only on scattered settings.
-
-**Scope:**
-- Add a more explicit per-user notification preferences model.
-- Let users control categories such as reminder emails, recap emails, weekly
-  digests, and optional bot-driven nudges where applicable.
-- Make campaign-level settings and user-level settings compose in a predictable way.
-- Surface the effective notification behavior clearly in the Profile page.
-
-**Notes:**
-- Keep the UX simple; avoid creating a matrix of confusing toggles.
-- A good rule is campaign settings enable a capability, while user settings opt
-  that user in or out of receiving it.
-
----
-
-## Long-Term
-
-### Matrix / Element Bot Parity
-
-**Priority:** `P4`
-
-**Why it matters:**
-Quest Board already models connected accounts for more than one platform, but
-the feature set is still Discord-first. Matrix parity would make the project
-more portable for groups that do not use Discord.
-
-**Scope:**
-- Build a separate Matrix bot/service.
-- Support linking, notifications, reaction-style voting, and attendance flows.
-- Investigate whether recording support is feasible through Element Call or a
-  compatible bridge before committing to full parity.
-
-**Notes:**
-- This remains a long-term research item, especially for voice recording.
-
----
-
-### FoundryVTT Bidirectional Integration
-
-**Priority:** `P3`
-
-**Why it matters:**
 Quest Board already stores character sheet URLs and notes, but groups using
 Foundry still manage those links manually and have no way to push content the
-other direction. A proper bidirectional integration would let Quest Board pull
-live character data into the campaign member list, push AI-generated NPCs
-directly into Foundry, sync lore entries to Foundry journals, and eventually
-trigger scene or playlist changes from session events — all without leaving
-Quest Board. Because tabletop systems vary enormously in their data models,
-the integration is built around a per-campaign system adapter so that PF2e,
-Honey Heist, Ryuutama, and the Discworld RPG can each be wired in on their
-own terms without touching shared code.
-
-**Architecture:**
+other direction. A proper bidirectional integration lets Quest Board pull live
+character data into the member list, push AI-generated NPCs into Foundry, sync
+lore entries to Foundry journals, and eventually trigger scene or playlist
+changes from session events — all without leaving Quest Board. Because tabletop
+systems vary enormously, the integration is built around a per-campaign system
+adapter so PF2e, Honey Heist, Ryuutama, and the Discworld RPG can each be wired
+in on their own terms without touching shared code.
 
 ```
 Quest Board data model
@@ -147,7 +82,7 @@ New backend package `webapp/backend/app/foundry/`:
 - `adapters/generic.py` — raw JSON passthrough for unknown systems
 - `registry.py` — maps system identifier strings to adapter classes
 
-**Adapter interface** (each method is optional; return `None` to declare unsupported):
+**Adapter interface** (each method optional; return `None` to declare unsupported):
 - `actor_to_member(foundry_actor)` — pull actor data onto a CampaignMember
 - `member_to_actor(campaign_member)` — push a member's sheet back to Foundry
 - `npc_to_actor(generated_npc)` — push a Quest Board-generated NPC to Foundry
@@ -156,82 +91,31 @@ New backend package `webapp/backend/app/foundry/`:
   to Foundry's Items directory; needed when the item doesn't already exist in a
   compendium and can't be resolved by name during an NPC or loot push
 
-**Scope:**
-
-*Phase 1 — Foundation (minimum viable slice of the old character sheet item):*
-1. Install and configure the **ThreeHats/foundryvtt-rest-api** module on the
-   Foundry instance. Document the required module version, API key setup, and
-   the Foundry core version the integration is tested against.
-2. Add per-campaign settings: Foundry server URL, API key, system selector.
-3. Add a connection health check in campaign settings: a lightweight API call
-   that verifies the URL and API key are valid and surfaces a clear error before
-   any real operation is attempted.
-4. Implement `pf2e` adapter: `actor_to_member` only.
-5. Fetch actor data by character name and store the payload on CampaignMember,
-   recording a `foundry_synced_at` timestamp alongside it.
-6. Show "last synced" timestamp and a manual refresh action in the member list
-   so stale data is visible and recoverable.
-7. Render key stats and a deep link from the stored payload in the member list.
-8. Keep the existing manual `character_sheet_url` / `character_sheet_notes`
-   fallback for non-Foundry campaigns.
-
-*Phase 2 — NPC push:*
-7. Extend the `pf2e` adapter with `npc_to_actor`.
-8. Add a "Send to Foundry" button on the NPC generation UI.
-9. POST the generated stat block to Foundry's actor directory via the REST API.
-10. Add `generic` passthrough adapter so other system users can still attempt
-    a push with raw JSON.
-
-*Phase 3 — Lore sync and deeper pulls:*
-11. Extend `pf2e` adapter with `journal_to_entry`; add a "Push to Foundry"
-    action on lore entries.
-12. Add `member_to_actor` push (e.g. write XP or milestone level-ups back
-    after a session is marked complete).
-13. Add adapters for additional systems as campaigns using them are active and
-    can be tested against a real Foundry instance (Ryuutama, Honey Heist,
-    Discworld RPG likely differ significantly — implement only after playing).
-
-*Phase 4 — Operational hooks (speculative):*
-14. Trigger a Foundry macro when a Quest Board session is marked "started"
-    (auto-load scene, activate playlist, etc.).
-15. Pull active scene or combat state into the session dashboard.
-
 **Implementation notes:**
 - All system-specific logic must stay behind the adapter boundary. No
   system-specific branches in API routes or the campaign model.
 - The `generic` adapter enables passthrough for systems without a named
   adapter; it is not a substitute for a real adapter.
-- Foundry is often hosted locally or behind a VPN. The per-campaign URL
-  field is intentional — every group's network setup will differ.
+- Foundry is often hosted locally or behind a VPN. The per-campaign URL field
+  is intentional — every group's network setup will differ.
 - The Foundry API key is a credential. Store it encrypted at rest, never log
   it, and never include it in API responses — treat it the same as `BOT_API_KEY`.
   **Mirror the existing `BOT_API_KEY` storage pattern in `app_settings`** rather
   than introducing a new encryption scheme just for this.
 - The foundryvtt-rest-api module has historically been sensitive to Foundry
-  core version upgrades. Document the tested module + core version pair and
-  flag compatibility as a maintenance concern when either is updated.
-- Phase 3 and 4 items depend on operating experience with the Phase 1/2
-  surface. Do not commit to their scope until Phase 2 is stable.
+  core version upgrades. Document the tested module + core version pair and flag
+  compatibility as a maintenance concern when either is updated.
+- Phases 3 and 4 depend on operating experience with the Phase 1/2 surface. Do
+  not commit to their scope until Phase 2 is stable.
 
-**Critical sequencing for Phase 1:** Do step 1 (install module) and step 3
+**Critical sequencing for Phase 1:** Do issue #4 (install module) and #6
 (connection health check) **first and against the real production Foundry
-instance**, before writing adapter code. The REST module is documented as
+instance**, before writing adapter code (#7). The REST module is documented as
 version-sensitive — confirm it works on the actual target instance before
 sinking adapter time.
-
-**Smallest valid Phase 1 ship:** server URL + API key + system selector +
-health check + `pf2e` adapter's `actor_to_member` only + manual refresh button +
-last-synced timestamp. **Skip** auto-sync schedules and the `generic` adapter —
-the roadmap puts `generic` in Phase 2 for good reason: without one real adapter
-shipped, the interface shape is still speculative.
 
 **Dependencies:**
 - Existing `character_sheet_url` / `character_sheet_notes` fields on CampaignMember
 - ThreeHats/foundryvtt-rest-api module installed and reachable from the backend
 - NPC generation feature (for Phase 2)
 - Lore entry storage (for Phase 3)
-
----
-
-See `docs/ROADMAP-COMPLETED.md` for the completed roadmap archive and
-`CHANGELOG.md` for release detail.

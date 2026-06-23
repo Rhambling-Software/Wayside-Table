@@ -4,7 +4,7 @@ This file keeps a short record of notable roadmap items that have shipped.
 
 It is intentionally selective.
 
-- Use `docs/ENHANCEMENTS.md` for open work.
+- Open work is tracked in [Forgejo milestones and issues](https://git.rhoving.com/rbrooks/Quest-Board/milestones); `docs/ENHANCEMENTS.md` is the index + design reference.
 - Use `CHANGELOG.md` for detailed release history.
 
 ---

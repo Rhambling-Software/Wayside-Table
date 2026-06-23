@@ -164,7 +164,7 @@ quest-board/
 ├── docs/
 │   ├── API.md                # API endpoint reference
 │   ├── DEVELOPMENT.md        # This file
-│   ├── ENHANCEMENTS.md       # Canonical roadmap / open backlog
+│   ├── ENHANCEMENTS.md       # Roadmap index (open work → Forgejo) + design reference
 │   └── ROADMAP-COMPLETED.md  # Condensed archive of shipped roadmap items
 │
 ├── webapp/
