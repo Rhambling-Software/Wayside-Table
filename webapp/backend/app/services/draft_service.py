@@ -31,8 +31,7 @@ log = logging.getLogger(__name__)
 class DraftAlreadyExistsError(Exception):
     """Raised when a draft is requested for an entry that already has one.
 
-    Per design (see docs/ENHANCEMENTS.md → Wiki LLM Drafts — Foundation),
-    only one draft may exist per entry at a time.
+    Per design, only one draft may exist per entry at a time.
     """
 
 
