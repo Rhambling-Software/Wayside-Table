@@ -8,10 +8,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
-from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_attendance import SessionAttendance
 from app.models.timeslot import TimeSlot
-from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+from app.models.transcript_feedback import TranscriptRating
 from app.models.user import User
 from app.schemas.session import (
     SessionCreate,

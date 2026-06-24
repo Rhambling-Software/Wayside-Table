@@ -16,7 +16,6 @@ import os
 import subprocess
 import sys
 from datetime import datetime, timezone
-from pathlib import Path
 
 
 async def _db_preflight() -> None:
@@ -123,7 +122,7 @@ async def _backup_now(destination_subpath: str = "") -> None:
 
 
 async def _set_admin_by_email(email: str) -> None:
-    from sqlalchemy import select, update
+    from sqlalchemy import select
     from app.database import AsyncSessionLocal
     from app.models.user import User
 

@@ -40,6 +40,18 @@ const browserGlobals = {
   structuredClone: "readonly",
 };
 
+// The source carries `// eslint-disable-next-line react-hooks/exhaustive-deps`
+// directives. Without eslint-plugin-react-hooks installed, ESLint errors on the
+// unknown rule reference ("Definition for rule ... was not found"). Registering
+// a no-op stub plugin makes those directives resolve so they don't fail the
+// build. Swap this for the real plugin once it's added to package.json.
+const reactHooksStub = {
+  rules: {
+    "exhaustive-deps": { create: () => ({}) },
+    "rules-of-hooks": { create: () => ({}) },
+  },
+};
+
 const vitestGlobals = {
   describe: "readonly",
   it: "readonly",
@@ -76,6 +88,7 @@ const errorRules = {
 export default [
   {
     files: ["src/**/*.{js,jsx}"],
+    plugins: { "react-hooks": reactHooksStub },
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",

@@ -24,7 +24,6 @@ External services (Celery, Redis, outbound httpx) are mocked per test using
 """
 
 import os
-import asyncio
 from urllib.parse import urlparse
 
 # ── Environment vars must be set before any app module is imported ─────────────
@@ -65,7 +64,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 # Clear the settings LRU cache so our env vars are picked up

@@ -1,7 +1,5 @@
 """User profile business logic."""
 
-import uuid
-from datetime import datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 

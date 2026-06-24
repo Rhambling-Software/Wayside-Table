@@ -8,7 +8,6 @@ validation automatically.  The module exposes a single cached singleton
 
 from functools import lru_cache
 
-from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 

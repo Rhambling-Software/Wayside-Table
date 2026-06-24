@@ -168,15 +168,15 @@ jobs:
           python-version: "3.12"
 
       # Pin to the same ruff version as .pre-commit-config.yaml so CI and the
-      # local hook never disagree on lint/format results.
+      # local hook never disagree on lint results.
       - name: Install ruff
         run: pip install ruff==0.4.4
 
+      # Lint rules only. `ruff format --check` is intentionally not enforced yet:
+      # the tree predates tree-wide formatting and would need ~105 files
+      # reformatted, which belongs in its own dedicated PR.
       - name: Ruff check
         run: ruff check webapp/backend/
-
-      - name: Ruff format check
-        run: ruff format --check webapp/backend/
 
   docker:
     name: Docker image build

@@ -92,7 +92,6 @@ async def get_campaign_notes(
         return []
 
     session_ids = [s.id for s in sessions]
-    session_map = {s.id: s for s in sessions}
 
     # Find the GM of this campaign
     gm_result = await db.execute(

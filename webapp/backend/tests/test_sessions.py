@@ -6,7 +6,6 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign
-from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
@@ -321,7 +319,6 @@ async def test_confirm_vote_session(
     await db.flush()
 
     # Fetch the first slot id
-    from sqlalchemy import select
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )

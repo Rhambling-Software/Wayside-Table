@@ -1,0 +1,10 @@
+# Ruff configuration for the Quest Board backend.
+#
+# Kept here (not at the repo root) so both CI (`ruff check webapp/backend/`)
+# and the pre-commit hook discover the same settings.
+
+[lint.per-file-ignores]
+# Test bootstrap must set environment variables before importing any app module
+# (settings are read at import time), so module-level imports legitimately follow
+# executable statements here.
+"tests/conftest.py" = ["E402"]

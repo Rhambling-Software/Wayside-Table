@@ -10,7 +10,7 @@ import uuid
 import zipfile
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -2034,7 +2034,6 @@ async def upload_lore_image(
     EXIF and neutralise polyglot files, then saves to the media volume.
     Returns the public URL stored on the entry.
     """
-    from app.models.lore_entry import LoreEntry
     from app.services.image_service import ImageError, save_uploaded_image
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
@@ -2540,12 +2539,6 @@ async def append_storyline_chapter(
     """Append the next unincorporated session as a new chapter (GM only)."""
     from sqlalchemy import select as sel
     from app.models.session import Session, SessionStatus
-    from app.models.campaign_storyline import CampaignStoryline
-
-    storyline = await db.scalar(
-        sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
-    )
-
     # Find the latest completed or confirmed session with a summary.
     latest = await db.scalar(
         sel(Session)
@@ -2603,7 +2596,7 @@ async def export_campaign(
     import json
     from sqlalchemy import select as sel
     from app.models.campaign import Campaign, CampaignMember
-    from app.models.session import Session, SessionStatus
+    from app.models.session import Session
     from app.models.session_note import SessionNote
     from app.models.session_attendance import SessionAttendance
     from app.models.milestone import Milestone

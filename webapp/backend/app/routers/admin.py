@@ -6,7 +6,7 @@ Covers:
 """
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -19,7 +19,7 @@ from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.services.audio_path_service import validate_audio_path
-from app.services.backup_path_service import get_backup_root, get_backup_root_display, normalize_backup_destination
+from app.services.backup_path_service import get_backup_root_display, normalize_backup_destination
 
 router = APIRouter()
 
