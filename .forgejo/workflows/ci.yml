@@ -7,6 +7,13 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+# Cancel superseded runs on the same ref. Renovate rebases its branches often,
+# so without this a force-push leaves the previous (now-stale) run burning a
+# runner slot.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   frontend:
     name: Frontend tests, audit, and build
@@ -26,6 +33,10 @@ jobs:
       - name: Install dependencies
         working-directory: webapp/frontend
         run: npm ci
+
+      - name: Run ESLint
+        working-directory: webapp/frontend
+        run: npm run lint
 
       - name: Run Vitest
         working-directory: webapp/frontend
@@ -142,3 +153,47 @@ jobs:
         working-directory: bot
         run: pip-audit -r requirements.txt
         continue-on-error: true
+
+  lint-backend:
+    name: Backend lint (ruff)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v4
+
+      - name: Set up Python
+        uses: https://data.forgejo.org/actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Pin to the same ruff version as .pre-commit-config.yaml so CI and the
+      # local hook never disagree on lint/format results.
+      - name: Install ruff
+        run: pip install ruff==0.4.4
+
+      - name: Ruff check
+        run: ruff check webapp/backend/
+
+      - name: Ruff format check
+        run: ruff format --check webapp/backend/
+
+  docker:
+    name: Docker image build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v4
+
+      # Builds the production stages so a base-image or prod-dependency bump that
+      # breaks the image is caught before merge. This is the gate that makes
+      # auto-merging Docker base-image updates (renovate.json) safe.
+      - name: Build backend-prod image
+        run: docker build --target backend-prod -t questboard-backend:ci .
+
+      - name: Build frontend-prod image
+        run: docker build --target frontend-prod -t questboard-frontend:ci .
+
+      - name: Build bot-prod image
+        run: docker build --target bot-prod -t questboard-bot:ci .
