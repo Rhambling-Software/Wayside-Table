@@ -294,8 +294,8 @@ def send_recap_email(self, session_id: str) -> None:
         if not data or not data["recipients"]:
             return
 
-        from app.notifications.email import email_backend as _email
-        import smtplib, ssl
+        import smtplib
+        import ssl
         from email.mime.multipart import MIMEMultipart
         from email.mime.text import MIMEText
 
@@ -610,10 +610,9 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
 
     try:
         from app.database import task_session
-        from app.models.lore_entry import LoreEntry, LoreType
+        from app.models.lore_entry import LoreType
         from app.models.lore_extract_cache import LoreExtractCache
         from app.services import audio_service, lore_service, settings_service
-        from sqlalchemy import select as _select
 
         async def _run():
             import uuid as _uuid
@@ -702,7 +701,6 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
         from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.models.session import LoreGenerationStatus, Session
-        from app.services import lore_service
 
         async def _run():
             import uuid as _uuid
@@ -1955,7 +1953,7 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
     import uuid as _uuid
 
     from app.database import AsyncSessionLocal
-    from app.services import lore_service, settings_service
+    from app.services import settings_service
 
     logger = logging.getLogger(__name__)
 
@@ -2161,7 +2159,7 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
 
     async with AsyncSessionLocal() as db:
         from app.models.session import Session
-        from app.models.lore_entry import LoreEntry, LoreSessionAppearance
+        from app.models.lore_entry import LoreEntry
         from sqlalchemy import select
 
         session = await db.get(Session, sid)
@@ -2409,7 +2407,6 @@ def generate_journal_entry(self, session_id: str) -> None:
 
 async def _generate_journal_entry_async(session_id: str) -> None:
     import uuid as _uuid
-    from datetime import datetime, timezone
 
     from sqlalchemy import select
 
@@ -2462,7 +2459,6 @@ async def _generate_journal_entry_async(session_id: str) -> None:
                 session_id,
             )
             return
-        campaign_name = campaign.name
 
         # Fetch member pronouns to guide the LLM.
         members = list(

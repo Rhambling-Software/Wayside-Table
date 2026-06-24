@@ -11,7 +11,6 @@ Security model:
 
 import ipaddress
 import logging
-import os
 import socket
 import uuid
 from pathlib import Path

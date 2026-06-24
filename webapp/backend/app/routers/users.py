@@ -1,7 +1,6 @@
 """User-facing API routes."""
 
 import uuid
-from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Literal
 
@@ -124,7 +123,7 @@ async def get_platform_links(
 ) -> list[PlatformLinkResponse]:
     """Return all platform links for the current user."""
     links = await platform_link_service.get_links(db, current_user.id)
-    return [PlatformLinkResponse.model_validate(l) for l in links]
+    return [PlatformLinkResponse.model_validate(link) for link in links]
 
 
 @router.post(

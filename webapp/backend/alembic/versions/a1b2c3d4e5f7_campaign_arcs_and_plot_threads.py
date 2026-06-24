@@ -6,7 +6,6 @@ Create Date: 2026-05-05
 
 """
 from alembic import op
-import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql
 
 revision = "a1b2c3d4e5f7"

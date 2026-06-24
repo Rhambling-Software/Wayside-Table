@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.schemas.campaign import (
-    AssignUnlinkedMemberRequest,
     CampaignCreate,
     CampaignSummary,
     CampaignUpdate,

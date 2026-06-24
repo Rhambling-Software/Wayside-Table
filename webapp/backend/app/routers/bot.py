@@ -19,10 +19,9 @@ from app.limiter import limiter
 from app.models.campaign import Campaign, CampaignMember
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import Session, SessionStatus
-from app.models.session_attendance import SessionAttendance
 from app.models.timeslot import TimeSlot
 from app.models.user import User
-from app.services import attendance_service, session_service
+from app.services import attendance_service
 
 router = APIRouter()
 
@@ -563,7 +562,7 @@ async def bot_session_summary(
     """Return a session's stored summary, GM notes, and feedback tally (for /recap command)."""
     from sqlalchemy.orm import selectinload
 
-    from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+    from app.models.transcript_feedback import TranscriptRating
 
     result = await db.execute(
         select(Session)

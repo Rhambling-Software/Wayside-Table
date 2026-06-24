@@ -1,6 +1,5 @@
 """Tests for /me profile endpoints and platform link management."""
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -120,7 +119,7 @@ async def test_list_platform_links(
     resp = await gm_client.get("/api/me/platform-links")
     assert resp.status_code == 200
     links = resp.json()
-    assert any(l["platform_user_id"] == "gm-disc-id" for l in links)
+    assert any(link["platform_user_id"] == "gm-disc-id" for link in links)
 
 
 async def test_remove_platform_link(

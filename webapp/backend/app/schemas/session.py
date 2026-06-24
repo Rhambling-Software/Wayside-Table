@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.session import AudioProcessingStatus, SchedulingMode, SessionStatus
+from app.models.session import SchedulingMode, SessionStatus
 from app.models.session_note import NoteVisibility
 
 

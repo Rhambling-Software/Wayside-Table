@@ -9,18 +9,16 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.platform_link import PlatformLink, PlatformType
+from app.models.platform_link import PlatformLink
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
-from tests.conftest import TEST_BOT_KEY
 
 
 # ── Auth enforcement ───────────────────────────────────────────────────────────

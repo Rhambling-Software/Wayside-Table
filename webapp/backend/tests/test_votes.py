@@ -3,16 +3,15 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
-from app.models.vote import Availability, Vote
+from app.models.vote import Vote
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────

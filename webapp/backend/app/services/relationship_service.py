@@ -3,11 +3,10 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, delete
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
-from app.models.lore_entry import LoreEntry, LoreRelationship
+from app.models.lore_entry import LoreRelationship
 
 _MAX_RELATIONSHIP_PROPOSALS_PER_SESSION = 12
 

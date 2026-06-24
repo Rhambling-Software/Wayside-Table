@@ -4,7 +4,6 @@ import io
 import zipfile
 from datetime import datetime, timezone
 
-import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1952,7 +1951,7 @@ async def test_export_bundles_lore_image_assets(
 ):
     import json
 
-    entry = await lore_image_file(title="Illustrated Mira", pronouns="she/her")
+    await lore_image_file(title="Illustrated Mira", pronouns="she/her")
 
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     assert resp.status_code == 200
@@ -2100,7 +2099,6 @@ async def test_import_original_campaign_unchanged(
 async def test_import_restores_sessions(
     gm_client: AsyncClient, campaign: Campaign, confirmed_session: Session, db: AsyncSession
 ):
-    import json as _json
     zip_bytes = await _export_zip(gm_client, campaign)
     resp = await gm_client.post(
         "/api/campaigns/import",
