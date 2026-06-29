@@ -38,4 +38,4 @@ Pillow==12.2.0
 python-magic==0.4.27
 
 # ── Observability ──────────────────────────────────────────────────────────────
-prometheus-client==0.21.1
+prometheus-client==0.25.0
