@@ -25,7 +25,7 @@ celery[redis]==5.6.3
 pydantic-settings==2.14.2
 
 # ── Rate limiting ──────────────────────────────────────────────────────────────
-slowapi==0.1.9
+slowapi==0.1.10
 
 # ── Structured logging ─────────────────────────────────────────────────────────
 python-json-logger==3.3.0
