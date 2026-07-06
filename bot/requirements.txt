@@ -78,5 +78,5 @@ typing-inspection==0.4.2
     # via
     #   pydantic
     #   pydantic-settings
-yarl==1.22.0
+yarl==1.24.2
     # via aiohttp
