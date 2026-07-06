@@ -82,7 +82,7 @@ COPY webapp/frontend/ .
 RUN npm run build
 
 
-FROM nginx:1.27-alpine AS frontend-prod
+FROM nginx:1.31-alpine AS frontend-prod
 
 RUN rm /etc/nginx/conf.d/default.conf
 
