@@ -13,7 +13,7 @@
 
 # ── Backend / Worker / Beat (Python 3.12) ─────────────────────────────────────
 
-FROM python:3.12-slim AS backend-base
+FROM python:3.14-slim AS backend-base
 
 RUN groupadd -r appuser && useradd -r -g appuser appuser
 RUN apt-get update \
@@ -96,7 +96,7 @@ CMD ["nginx", "-g", "daemon off;"]
 
 # ── Bot (Python 3.12 + FFmpeg) ────────────────────────────────────────────────
 
-FROM python:3.12-slim AS bot-base
+FROM python:3.14-slim AS bot-base
 
 RUN groupadd -r botuser && useradd -r -g botuser botuser
 
