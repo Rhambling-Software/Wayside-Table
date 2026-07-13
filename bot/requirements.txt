@@ -22,7 +22,7 @@ certifi==2025.11.12
     # via
     #   httpcore
     #   httpx
-cffi==2.0.0
+cffi==2.1.0
     # via pynacl
 davey==0.1.6
     # via -r requirements.in
