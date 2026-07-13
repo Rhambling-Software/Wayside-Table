@@ -45,7 +45,7 @@ jobs:
         run: mkdir -p dist/release
 
       - name: Create release
-        uses: https://data.forgejo.org/actions/forgejo-release@v2.13.1
+        uses: https://data.forgejo.org/actions/forgejo-release@v2.13.4
         with:
           direction: upload
           release-dir: dist/release
