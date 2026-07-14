@@ -7,6 +7,7 @@ import logging
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services.bot_pubsub import publish_bot_event
+from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
 
 # All active notification backends — add new ones here as they are implemented.
@@ -878,6 +879,18 @@ def send_vote_notification(
     else:
         voter = voter_name or "Someone"
         message = f"🗳️ **{voter}** voted on **{title}** in **{campaign_name}**."
+
+    # Re-validate at send time: rows written before write-time validation
+    # existed would otherwise make this an SSRF primitive.
+    if not is_discord_webhook_url(webhook_url):
+        logger.warning(
+            "Skipping vote notification: non-Discord webhook host "
+            "(campaign=%s campaign_id=%s host=%s)",
+            campaign_name,
+            campaign_id or "<unknown>",
+            url_host(webhook_url),
+        )
+        return
 
     try:
         resp = httpx.post(webhook_url, json={"content": message}, timeout=10)
