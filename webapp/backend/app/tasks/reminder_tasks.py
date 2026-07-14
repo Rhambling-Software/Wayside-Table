@@ -1,6 +1,7 @@
 """Celery reminder tasks for Quest Board sessions."""
 
 from datetime import datetime, timedelta, timezone
+import hashlib
 import logging
 
 from app.notifications.discord import discord_backend
@@ -14,6 +15,18 @@ logger = logging.getLogger(__name__)
 
 _REMINDER_DEDUP_TTL_SECONDS = 14 * 24 * 3600
 _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
+
+
+def lore_match_chunk_index(entry_type: str) -> int:
+    """Return the synthetic lore_extract_cache chunk_index for an entry type.
+
+    Negative so match rows stay distinguishable from real chunk rows (>= 0).
+    The digest must be stable across interpreter processes — the builtin hash()
+    is PYTHONHASHSEED-salted, so a worker restart mid-pipeline would orphan
+    every checkpointed match row.
+    """
+    digest = hashlib.sha1(entry_type.encode()).hexdigest()
+    return -(int(digest, 16) % 10_000 + 1)
 
 
 def _claim_reminder_delivery(
@@ -600,8 +613,8 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
 def lore_match_category(self, session_id: str, entry_type: str, candidates: list[dict]) -> None:
     """Phase 4 — match candidates for one entry_type against existing approved lore.
 
-    Writes matched proposals to lore_extract_cache (chunk_index=-1 per type)
-    so consolidate can collect them in one query.
+    Writes matched proposals to lore_extract_cache under a stable negative
+    chunk_index per type so consolidate can collect them in one query.
     """
     import asyncio
     import logging as _logging
@@ -654,11 +667,7 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
                     session_id, entry_type, len(candidates), len(proposals),
                 )
 
-                # Store results using chunk_index = -(type_ordinal) to distinguish
-                # from chunk extract rows (chunk_index >= 0).
-                # Use a stable negative index based on type name hash so
-                # consolidate can find them without collisions.
-                type_index = -(abs(hash(entry_type)) % 10_000 + 1)
+                type_index = lore_match_chunk_index(entry_type)
                 # Delete any previous match result for this type (idempotent retry).
                 from sqlalchemy import delete as _delete
                 await db.execute(
@@ -721,7 +730,7 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
                     r.chunk_index for r in match_rows
                 }
                 expected_indices = {
-                    -(abs(hash(t)) % 10_000 + 1) for t in expected_types
+                    lore_match_chunk_index(t) for t in expected_types
                 }
                 missing = expected_indices - completed_types
                 if missing:
