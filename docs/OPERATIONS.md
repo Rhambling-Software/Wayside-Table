@@ -121,6 +121,137 @@ docker compose exec backend alembic upgrade head
 
 ---
 
+## Existing Installs — DML-only App User
+
+`webapp/postgres/init.sh` now provisions three separate roles on fresh
+installs instead of one:
+
+- `$POSTGRES_USER` (e.g. `questboard_admin`) — the dedicated administrative
+  account. The postgres Docker entrypoint always creates this as the
+  cluster's bootstrap superuser, and Postgres unconditionally refuses to ever
+  strip SUPERUSER from it again. It's intentional break-glass admin access,
+  never used by the application.
+- `questboard_migrate` — LOGIN, DDL-capable, owns the schema/tables. Alembic
+  and `pg_dump` backups both connect as this role (`DATABASE_MIGRATE_URL`).
+- `questboard` — LOGIN, `NOSUPERUSER NOCREATEDB NOCREATEROLE`, DML-only. The
+  application connects as this role (`DATABASE_URL`) and can only
+  SELECT/INSERT/UPDATE/DELETE on tables/sequences that exist now or that
+  `questboard_migrate` creates in the future.
+
+Docker only runs `/docker-entrypoint-initdb.d/*` scripts once, against an
+**empty** data directory — deployments with an existing volume were
+originally set up with a single `questboard` role that **is** the bootstrap
+superuser, and won't pick up this split automatically. Converge them with a
+one-time, operator-run migration.
+
+**Why this can't be a simple `ALTER ROLE questboard NOSUPERUSER`:** Postgres
+permanently marks the initdb bootstrap role as needing SUPERUSER and refuses
+to remove it (`ERROR: permission denied to alter role / DETAIL: The
+bootstrap user must have the SUPERUSER attribute`), regardless of which role
+issues the `ALTER ROLE`. The migration below works around this the same way
+`init.sh` does for fresh installs: rename the existing `questboard` role
+aside (into the new administrative identity, keeping SUPERUSER and LOGIN so
+you retain break-glass access) and create a brand-new, DML-only `questboard`
+role with a new app password.
+
+### 1. Schedule a maintenance window
+
+Any already-established backend/worker/beat DB connections keep using the
+old role's privileges for the lifetime of that connection (Postgres binds a
+session to a role by OID, not by name). Stop the app containers before
+migrating, and restart them afterward so the pool reconnects fresh:
+
+```bash
+docker compose stop backend worker beat
+```
+
+### 2. Pick passwords and update `.env`
+
+Add `POSTGRES_APP_PASSWORD` (a new password for the DML-only `questboard`
+role) to `.env`, and decide on a password for the renamed administrative
+role. Update `DATABASE_URL` to use `POSTGRES_APP_PASSWORD`; `POSTGRES_USER`
+can stay `questboard` in `.env` if you don't also want to rename it at the
+env-var level, but the **SQL role itself** must be renamed as below so the
+in-database role structure matches fresh installs (`questboard_admin` /
+`questboard_migrate` / `questboard`).
+
+### 3. Apply the migration
+
+Run this against the running `db` container, connected as the current
+(pre-migration) `questboard` superuser. Postgres refuses to let a role
+rename itself, so the script temporarily grants `questboard_migrate`
+SUPERUSER to perform the rename, then demotes it back down at the end —
+that temporary elevation is fine in a deliberate, operator-run migration (it
+is only a problem as a silent, automatic default that leaves no
+login-capable superuser behind, which this migration does not do).
+
+```bash
+docker compose exec -e PGPASSWORD="$POSTGRES_PASSWORD" db \
+  psql -v ON_ERROR_STOP=1 -U questboard -d "$POSTGRES_DB" <<-EOSQL
+    DO \$\$
+    BEGIN
+        IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'questboard_admin') THEN
+            ALTER ROLE questboard_migrate WITH SUPERUSER;
+        END IF;
+    END
+    \$\$;
+
+    \connect - questboard_migrate
+
+    DO \$\$
+    BEGIN
+        IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'questboard_admin') THEN
+            ALTER ROLE questboard RENAME TO questboard_admin;
+            ALTER ROLE questboard_admin WITH LOGIN PASSWORD '<new-admin-password>';
+
+            CREATE ROLE questboard WITH LOGIN PASSWORD '<POSTGRES_APP_PASSWORD-value>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+        END IF;
+    END
+    \$\$;
+
+    GRANT CONNECT ON DATABASE questboard TO questboard;
+    GRANT USAGE ON SCHEMA public TO questboard;
+    REVOKE CREATE ON SCHEMA public FROM questboard;
+    GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO questboard;
+    GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO questboard;
+    ALTER DEFAULT PRIVILEGES FOR ROLE questboard_migrate IN SCHEMA public
+        GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO questboard;
+    ALTER DEFAULT PRIVILEGES FOR ROLE questboard_migrate IN SCHEMA public
+        GRANT USAGE, SELECT ON SEQUENCES TO questboard;
+
+    ALTER ROLE questboard_migrate WITH NOSUPERUSER;
+EOSQL
+```
+
+Replace `<new-admin-password>` and `<POSTGRES_APP_PASSWORD-value>` with real
+values (matching whatever you put in `.env`) before running. This is
+idempotent — re-running it is a no-op once `questboard_admin` exists.
+
+### 4. Restart the app
+
+```bash
+docker compose up -d backend worker beat
+```
+
+### 5. Verify
+
+```bash
+docker compose exec db psql -U questboard -d "$POSTGRES_DB" \
+  -c "CREATE TABLE should_fail (id int);"
+```
+
+This must fail with `permission denied for schema public`. Also confirm the
+renamed administrative role still works:
+
+```bash
+docker compose exec -e PGPASSWORD='<new-admin-password>' db \
+  psql -U questboard_admin -d "$POSTGRES_DB" -c "SELECT rolsuper FROM pg_roles WHERE rolname = 'questboard_admin';"
+```
+
+This must return `t`.
+
+---
+
 ## Common Make Targets
 
 ```bash

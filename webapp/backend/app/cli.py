@@ -85,7 +85,9 @@ async def _backup_now(destination_subpath: str = "") -> None:
     dest_dir = resolve_backup_destination(destination_subpath)
     dest_dir.mkdir(parents=True, exist_ok=True)
 
-    db_url = make_url(settings.database_url.replace("+asyncpg", ""))
+    # pg_dump needs to see every table, so it must run as the migrate role
+    # (which owns the schema), not the DML-only app role used by database_url.
+    db_url = make_url(settings.database_migrate_url.replace("+asyncpg", ""))
     if not db_url.username or not db_url.password or not db_url.database:
         print("ERROR: Database URL is missing pg_dump connection details.", file=sys.stderr)
         sys.exit(1)
