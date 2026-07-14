@@ -8,7 +8,29 @@ validation automatically.  The module exposes a single cached singleton
 
 from functools import lru_cache
 
+from pydantic import ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Values shipped in .env.example.  A deployment that copies the template and
+# misses one of these must fail to boot rather than run on guessable secrets.
+_SECRET_KEY_PLACEHOLDER = "replace-with-openssl-rand-hex-32"
+_PLACEHOLDER_DB_PASSWORDS = {"changeme", "changeme_migrate"}
+_PLACEHOLDER_BOT_API_KEYS = {"replace-with-openssl-rand-hex-32", "changeme"}
+
+_SECRET_KEY_MIN_LENGTH = 32
+_BOT_API_KEY_MIN_LENGTH = 16
+
+_GENERATE_HINT = "Generate one with: openssl rand -hex 32"
+
+
+def _database_password(url: str) -> str | None:
+    """Return the password component of a SQLAlchemy database URL, if any."""
+    from sqlalchemy.engine import make_url
+
+    try:
+        return make_url(url).password
+    except Exception:
+        return None
 
 
 class Settings(BaseSettings):
@@ -78,6 +100,55 @@ class Settings(BaseSettings):
     # ── Session ────────────────────────────────────────────────────────────────
     session_ttl_seconds: int = 8 * 3600  # 8 hours
     metrics_token: str = ""
+
+    # ── Secret strength ────────────────────────────────────────────────────────
+
+    @field_validator("secret_key")
+    @classmethod
+    def validate_secret_key(cls, v: str) -> str:
+        # SECRET_KEY signs sessions AND derives the AES-GCM key that encrypts
+        # every credential in the settings table (app/crypto.py).
+        if v.strip() == _SECRET_KEY_PLACEHOLDER:
+            raise ValueError(
+                f"SECRET_KEY is still the .env.example placeholder. {_GENERATE_HINT}"
+            )
+        if len(v) < _SECRET_KEY_MIN_LENGTH:
+            raise ValueError(
+                f"SECRET_KEY must be at least {_SECRET_KEY_MIN_LENGTH} characters. "
+                f"{_GENERATE_HINT}"
+            )
+        return v
+
+    @field_validator("database_url", "database_migrate_url")
+    @classmethod
+    def validate_database_url(cls, v: str, info: ValidationInfo) -> str:
+        password = _database_password(v)
+        if password in _PLACEHOLDER_DB_PASSWORDS:
+            env_var = (info.field_name or "database_url").upper()
+            raise ValueError(
+                f"{env_var} still uses the .env.example placeholder password "
+                f"'{password}'. Set a strong POSTGRES_PASSWORD / "
+                f"POSTGRES_MIGRATE_PASSWORD and update {env_var} to match."
+            )
+        return v
+
+    @field_validator("bot_api_key")
+    @classmethod
+    def validate_bot_api_key(cls, v: str) -> str:
+        # Empty means "bot not configured": require_bot_auth rejects every
+        # request when no key is stored, so this stays fail-closed.
+        if not v:
+            return v
+        if v.strip() in _PLACEHOLDER_BOT_API_KEYS:
+            raise ValueError(
+                f"BOT_API_KEY is a known placeholder value. {_GENERATE_HINT}"
+            )
+        if len(v) < _BOT_API_KEY_MIN_LENGTH:
+            raise ValueError(
+                f"BOT_API_KEY must be at least {_BOT_API_KEY_MIN_LENGTH} characters "
+                f"when set. {_GENERATE_HINT}"
+            )
+        return v
 
 
 @lru_cache

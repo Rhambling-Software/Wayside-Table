@@ -4,20 +4,12 @@ from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.campaign import MemberRole
-
-_DISCORD_WEBHOOK_PREFIX = "https://discord.com/api/webhooks/"
+from app.services.url_policy_service import validate_discord_webhook_url
 
 
 def _validate_webhook(v: str | None) -> str | None:
     """Reject any webhook URL that is not a Discord webhook — prevents SSRF."""
-    if not v:
-        return None
-    if not v.startswith(_DISCORD_WEBHOOK_PREFIX):
-        raise ValueError(
-            "discord_webhook_url must be a Discord webhook URL "
-            "(https://discord.com/api/webhooks/...)"
-        )
-    return v
+    return validate_discord_webhook_url(v)
 
 
 # ── Input schemas ─────────────────────────────────────────────────────────────

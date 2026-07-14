@@ -5,6 +5,7 @@ All endpoints in this router are intended for use by the Discord bot
 X-Bot-Key header instead of the user-session cookie.
 """
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -22,6 +23,8 @@ from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.services import attendance_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -958,10 +961,12 @@ async def bot_ask_question(
             llm_cfg.model,
             lore_entries=lore_entries or None,
         )
-    except Exception as exc:
+    except Exception:
+        # The exception text can carry internal endpoint URLs and config.
+        logger.exception("Bot /ask LLM request failed (guild_id=%s)", guild_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"LLM error: {exc}",
+            detail="LLM request failed",
         )
 
     return AskResponse(

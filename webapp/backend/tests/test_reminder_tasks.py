@@ -4,11 +4,13 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink
 from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.session_reminder_sent import SessionReminderSent
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.models.vote import Availability, Vote
@@ -16,44 +18,83 @@ from app.tasks.celery_app import celery_app
 from app.tasks.reminder_tasks import (
     _send_vote_nonresponders_reminder_async,
     send_session_proposed,
-    send_session_reminder,
 )
 
 
-def test_celery_redis_visibility_timeout_covers_long_eta_reminders():
+def test_celery_redis_visibility_timeout_covers_long_eta_tasks():
     assert celery_app.conf.broker_transport_options["visibility_timeout"] == 8 * 24 * 3600
     assert celery_app.conf.result_backend_transport_options["visibility_timeout"] == 8 * 24 * 3600
 
 
-@patch("app.tasks.reminder_tasks._claim_reminder_delivery", return_value=False)
-@patch("app.tasks.reminder_tasks.discord_backend.send_reminder")
-@patch("app.tasks.reminder_tasks.email_backend.send_reminder")
-def test_send_session_reminder_skips_duplicate_delivery(
-    mock_email_send,
-    mock_discord_send,
-    mock_claim,
-):
-    send_session_reminder.run(
-        session_id="session-123",
-        campaign_name="Campaign",
-        session_title="Session",
-        confirmed_time_iso="2026-04-07T01:00:00+00:00",
-        hours_until=24,
-        webhook_url="https://discord.com/api/webhooks/test/reminder",
-        guild_id="",
-        notification_channel_id="",
-        campaign_id="campaign-123",
-        bot_url="",
-        bot_key="",
-    )
+def test_legacy_eta_reminder_task_is_retired():
+    """Reminders are delivered solely by poll_session_reminders."""
+    import app.tasks.reminder_tasks as reminder_tasks
 
-    mock_claim.assert_called_once_with(
-        "session-123",
-        "2026-04-07T01:00:00+00:00",
-        24,
+    assert not hasattr(reminder_tasks, "send_session_reminder")
+    assert not hasattr(reminder_tasks, "_claim_reminder_delivery")
+
+
+async def test_rescheduled_session_delivers_each_reminder_offset_once(
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """The poller is the only delivery path: no duplicate reminder on reschedule."""
+    from app.schemas.session import SessionUpdate
+    from app.services import session_service
+    from app.tasks.reminder_tasks import _poll_session_reminders_async
+
+    campaign.discord_webhook_url = "https://discord.com/api/webhooks/1/tok"
+    campaign.reminder_offsets_minutes = [60]
+    now = datetime.now(timezone.utc)
+    session = Session(
+        campaign_id=campaign.id,
+        title="Reschedule Me",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=now + timedelta(minutes=60, seconds=-10),
+        created_by=gm_user.id,
     )
-    mock_discord_send.assert_not_called()
-    mock_email_send.assert_not_called()
+    db.add(session)
+    await db.flush()
+
+    @asynccontextmanager
+    async def _same_task_session():
+        yield db
+
+    backend = MagicMock()
+
+    async def _poll():
+        with patch("app.database.task_session", _same_task_session), patch(
+            "app.tasks.reminder_tasks._BACKENDS", [backend]
+        ):
+            await _poll_session_reminders_async()
+
+    await _poll()
+    assert backend.send_reminder.call_count == 1
+    sent = (
+        await db.execute(
+            select(SessionReminderSent).where(SessionReminderSent.session_id == session.id)
+        )
+    ).scalars().all()
+    assert [row.offset_minutes for row in sent] == [60]
+
+    with patch("app.tasks.reminder_tasks.send_session_confirmed") as mock_confirmed:
+        mock_confirmed.delay = lambda *a, **kw: None
+        await session_service.update_session(
+            db,
+            session,
+            SessionUpdate(reschedule_time=now + timedelta(minutes=60, seconds=10)),
+        )
+
+    assert session.celery_task_ids is None
+
+    await _poll()
+    assert backend.send_reminder.call_count == 2
+
+    # A second poll inside the same window must not re-deliver.
+    await _poll()
+    assert backend.send_reminder.call_count == 2
 
 
 @patch("app.tasks.reminder_tasks.publish_bot_event")

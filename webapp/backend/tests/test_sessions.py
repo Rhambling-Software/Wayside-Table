@@ -345,24 +345,6 @@ async def test_cancel_confirmed_session(
     assert resp.status_code == 204
 
 
-@patch("app.tasks.reminder_tasks.send_session_cancelled")
-async def test_cancel_confirmed_session_revokes_pending_reminders(
-    mock_task,
-    gm_client: AsyncClient,
-    confirmed_session: Session,
-):
-    """A confirmed session may carry ETA-scheduled reminder tasks from a prior
-    reschedule; cancelling must revoke them so they don't fire after the fact."""
-    mock_task.delay = lambda *a, **kw: None
-    confirmed_session.celery_task_ids = ["reminder-task-1", "reminder-task-2"]
-
-    with patch("app.tasks.celery_app.celery_app.control.revoke") as mock_revoke:
-        resp = await gm_client.delete(f"/api/sessions/{confirmed_session.id}")
-        assert resp.status_code == 204
-        revoked_ids = {call.args[0] for call in mock_revoke.call_args_list}
-        assert revoked_ids == {"reminder-task-1", "reminder-task-2"}
-
-
 # ── Reopen for voting ─────────────────────────────────────────────────────────
 
 @patch("app.tasks.reminder_tasks.send_vote_nonresponders_reminder")
@@ -416,16 +398,15 @@ async def test_reopen_for_voting_rejects_proposed_session(
     assert resp.status_code == 400
 
 
-@patch("app.tasks.reminder_tasks.send_session_reminder")
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
 async def test_reschedule_session_preserves_bot_routing(
     mock_confirmed,
-    mock_reminder,
     gm_client: AsyncClient,
     campaign: Campaign,
     gm_user: User,
     db: AsyncSession,
 ):
+    """Rescheduling re-announces the new time and leaves reminders to the poller."""
     campaign.guild_id = "guild-123"
     campaign.notification_channel_id = "channel-456"
     db.add(AppSetting(key="bot_url", value={"url": "http://bot:8080"}))
@@ -438,29 +419,24 @@ async def test_reschedule_session_preserves_bot_routing(
         status=SessionStatus.confirmed,
         confirmed_time=datetime.now(timezone.utc) + timedelta(days=3),
         created_by=gm_user.id,
-        celery_task_ids=["old-task-id"],
     )
     db.add(session)
     await db.flush()
 
-    mock_confirmed.delay = lambda *a, **kw: None
-    mock_reminder.apply_async.side_effect = lambda *a, **kw: SimpleNamespace(id="reminder-task-2")
-
-    with patch("app.tasks.celery_app.celery_app.control.revoke") as mock_revoke:
-        new_time = (datetime.now(timezone.utc) + timedelta(days=4)).isoformat()
-        resp = await gm_client.patch(
-            f"/api/sessions/{session.id}",
-            json={"reschedule_time": new_time},
-        )
+    new_time = (datetime.now(timezone.utc) + timedelta(days=4)).isoformat()
+    resp = await gm_client.patch(
+        f"/api/sessions/{session.id}",
+        json={"reschedule_time": new_time},
+    )
 
     assert resp.status_code == 200
-    mock_revoke.assert_called_once_with("old-task-id", terminate=True)
-    assert mock_reminder.apply_async.call_count >= 1
-    for call in mock_reminder.apply_async.call_args_list:
-        assert call.kwargs["kwargs"]["bot_url"] == "http://bot:8080"
-        assert call.kwargs["kwargs"]["bot_key"] == "secret-key"
-        assert call.kwargs["kwargs"]["guild_id"] == "guild-123"
-        assert call.kwargs["kwargs"]["notification_channel_id"] == "channel-456"
+    mock_confirmed.delay.assert_called_once()
+    kwargs = mock_confirmed.delay.call_args.kwargs
+    assert kwargs["bot_url"] == "http://bot:8080"
+    assert kwargs["bot_key"] == "secret-key"
+    assert kwargs["guild_id"] == "guild-123"
+    assert kwargs["notification_channel_id"] == "channel-456"
+    assert session.celery_task_ids is None
 
 
 async def test_confirm_session_player_forbidden(

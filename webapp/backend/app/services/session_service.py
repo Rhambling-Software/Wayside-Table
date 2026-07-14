@@ -64,93 +64,6 @@ async def _send_confirmation_notice(
     )
 
 
-def _schedule_reminders(
-    session: Session,
-    campaign: Campaign,
-    confirmed_time: datetime,
-    webhook_url: str | None,
-    bot_url: str = "",
-    bot_key: str = "",
-) -> list[str]:
-    """Schedule Celery tasks and return the list of task IDs.
-
-    Sends an immediate confirmation notice and schedules three timed reminders
-    (7 days, 24 hours, 1 hour before the session) — skipping any whose ETA is
-    already in the past.
-    """
-    # Import here to avoid circular imports at module load time
-    from app.tasks.reminder_tasks import send_session_confirmed, send_session_reminder
-
-    use_bot = bool(campaign.guild_id)
-    if not use_bot and not webhook_url:
-        return []
-
-    task_ids: list[str] = []
-    session_id = str(session.id)
-    campaign_name = campaign.name
-    session_title = session.title or "Untitled Session"
-    confirmed_iso = confirmed_time.astimezone(timezone.utc).isoformat()
-
-    # Immediate confirmation notification
-    send_session_confirmed.delay(
-        session_id,
-        campaign_name,
-        session_title,
-        confirmed_iso,
-        webhook_url or "",
-        guild_id=campaign.guild_id or "",
-        notification_channel_id=campaign.notification_channel_id or "",
-        campaign_id=str(campaign.id),
-        bot_url=bot_url,
-        bot_key=bot_key,
-    )
-
-    # Timed reminders — use campaign-level offsets if set, otherwise default (7d/24h/1h)
-    default_offsets_hours = [7 * 24, 24, 1]
-    if campaign.reminder_offsets_minutes:
-        reminder_hours_list = [m / 60 for m in campaign.reminder_offsets_minutes]
-    else:
-        reminder_hours_list = default_offsets_hours
-
-    now = datetime.now(timezone.utc)
-    for hours in reminder_hours_list:
-        eta = confirmed_time.astimezone(timezone.utc) - timedelta(hours=hours)
-        if eta <= now:
-            continue  # already past — skip
-        task = send_session_reminder.apply_async(
-            args=[
-                session_id,
-                campaign_name,
-                session_title,
-                confirmed_iso,
-                hours,
-                webhook_url or "",
-            ],
-            kwargs={
-                "guild_id": campaign.guild_id or "",
-                "notification_channel_id": campaign.notification_channel_id or "",
-                "campaign_id": str(campaign.id),
-                "bot_url": bot_url,
-                "bot_key": bot_key,
-            },
-            eta=eta,
-        )
-        task_ids.append(task.id)
-
-    return task_ids
-
-
-def _revoke_reminders(session: Session) -> None:
-    """Cancel any pending Celery reminder tasks for the session."""
-    if not session.celery_task_ids:
-        return
-    from app.tasks.celery_app import celery_app as _celery
-
-    for task_id in session.celery_task_ids:
-        _celery.control.revoke(task_id, terminate=True)
-    session.celery_task_ids = None
-
-
 def _schedule_vote_close(session: Session, campaign: Campaign) -> str | None:
     """Schedule the auto-close task for a vote-mode session.
 
@@ -395,14 +308,11 @@ async def update_session(
             await db.delete(slot)
         db.add(TimeSlot(session_id=session.id, proposed_time=new_time))
         # Clear sent-reminder records so the poller re-fires at the new time.
-        from app.models.session_reminder_sent import SessionReminderSent
         sent = await db.execute(
             select(SessionReminderSent).where(SessionReminderSent.session_id == session.id)
         )
         for row in sent.scalars().all():
             await db.delete(row)
-        # Revoke old reminder tasks before committing.
-        _revoke_reminders(session)
         rescheduled = True
 
     for field, value in updates.items():
@@ -414,23 +324,11 @@ async def update_session(
         update_campaign_storyline.delay(str(session.id))
 
     if rescheduled:
-        from app.models.campaign import Campaign
         campaign = await db.get(Campaign, session.campaign_id)
-        if campaign:
-            webhook_url = await _effective_webhook(db, campaign)
-            bot_url = await settings_service.get_bot_url(db) or ""
-            bot_key = await settings_service.get_bot_api_key(db) or ""
-            task_ids = _schedule_reminders(
-                session,
-                campaign,
-                session.confirmed_time,
-                webhook_url,
-                bot_url=bot_url,
-                bot_key=bot_key,
-            )
-            if task_ids:
-                session.celery_task_ids = task_ids
-                await db.commit()
+        if campaign and session.confirmed_time is not None:
+            # Reminders for the new time are delivered by the
+            # poll_session_reminders beat task, as on confirmation.
+            await _send_confirmation_notice(db, session, campaign, session.confirmed_time)
 
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
@@ -488,7 +386,6 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
     """Mark the session as cancelled."""
     if session.status == SessionStatus.cancelled:
         raise ValueError("Session is already cancelled")
-    _revoke_reminders(session)
     _revoke_vote_close(session)
     session.status = SessionStatus.cancelled
     campaign = await db.get(Campaign, session.campaign_id)
@@ -590,8 +487,7 @@ async def confirm_session(
             raise ValueError("No time slots found for this session")
         confirmed_time = slots[0].proposed_time
 
-    # Revoke any existing reminder/auto-close tasks before confirming
-    _revoke_reminders(session)
+    # Revoke any pending auto-close task before confirming
     _revoke_vote_close(session)
 
     session.status = SessionStatus.confirmed
@@ -624,7 +520,6 @@ async def reopen_session_for_voting(
             f"Cannot reopen a session with status '{session.status.value}' for voting"
         )
 
-    _revoke_reminders(session)
     _revoke_vote_close(session)
 
     # Clear sent-reminder records so the poller treats this as a fresh session.
