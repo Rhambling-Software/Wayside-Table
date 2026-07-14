@@ -44,6 +44,8 @@ from datetime import datetime, timezone
 import discord
 from discord.ext import commands
 
+from questboard_bot.utils.embed_budget import fit_embed
+
 log = logging.getLogger(__name__)
 
 # ── Constants ─────────────────────────────────────────────────────────────────
@@ -482,7 +484,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         embed = discord.Embed(
             title=f"📜 Session Summary Ready — {title}",
-            description=summary[:4000] if summary else "No summary was generated.",
+            description=summary or "No summary was generated.",
             color=_COLOR_SUMMARISED,
         )
         embed.add_field(
@@ -492,6 +494,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             inline=False,
         )
         embed.set_footer(text=f"{campaign_name} • Full transcript available to GMs on Quest Board")
+        fit_embed(embed)
 
         message = await channel.send(embed=embed)
 
@@ -542,10 +545,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         embed = discord.Embed(
             title=f"✅ Session Summary Approved — {title}",
-            description=summary[:4000] if summary else "No summary was generated.",
+            description=summary or "No summary was generated.",
             color=_COLOR_SUMMARISED,
         )
         embed.set_footer(text=f"{campaign_name} • Approved by the GM")
+        fit_embed(embed)
 
         await channel.send(embed=embed)
         log.info("Posted approved summary (session_id=%s)", session_id)
