@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 import discord
 import pytest
 
-from questboard_bot.cogs.recording import RecordingCog, _RecordingSession
+from questboard_bot.cogs.recording import HANDOFF_MARKER, RecordingCog, _RecordingSession
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -77,6 +77,17 @@ async def test_record_start_invalid_session_id(cog, interaction):
     assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
 
 
+async def test_record_start_invalid_session_id_does_not_strand_guard(cog, interaction):
+    await cog.record_start(interaction, "not-a-uuid")
+    assert interaction.guild.id not in cog._starting
+
+    # A subsequent start attempt must not be rejected by the (now-empty) guard.
+    interaction.response.send_message.reset_mock()
+    await cog.record_start(interaction, "still-not-a-uuid")
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "already in progress" not in msg
+
+
 async def test_record_start_user_not_in_voice(cog, interaction):
     # user is a Member but not in a voice channel.
     member = MagicMock(spec=discord.Member)
@@ -86,6 +97,20 @@ async def test_record_start_user_not_in_voice(cog, interaction):
     interaction.response.send_message.assert_called_once()
     msg = interaction.response.send_message.call_args.args[0]
     assert "voice channel" in msg
+
+
+async def test_record_start_user_not_in_voice_does_not_strand_guard(cog, interaction):
+    member = MagicMock(spec=discord.Member)
+    member.voice = None
+    interaction.user = member
+    await cog.record_start(interaction, SESSION_ID_STR)
+    assert interaction.guild.id not in cog._starting
+
+    # A subsequent start attempt must not be rejected by the (now-empty) guard.
+    interaction.response.send_message.reset_mock()
+    await cog.record_start(interaction, SESSION_ID_STR)
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "already in progress" not in msg
 
 
 async def test_record_start_user_not_member(cog, interaction):
@@ -236,6 +261,11 @@ async def test_process_success(cog, bot, channel, tmp_path):
     assert embed is not None
     assert "uploaded" in embed.title.lower()
 
+    # Handoff marker written so the bot's own audio_temp sweep never touches
+    # this now backend-owned directory.
+    session_dir = tmp_path / str(SESSION_UUID)
+    assert (session_dir / HANDOFF_MARKER).exists()
+
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     fake_audio = MagicMock()
@@ -268,6 +298,11 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
 
     channel.send.assert_called_once()
     assert "could not be submitted" in channel.send.call_args.args[0].lower()
+
+    # No marker on a failed upload — the dir is a genuine orphan, still
+    # subject to the bot's own age-gated sweep.
+    session_dir = tmp_path / str(SESSION_UUID)
+    assert not (session_dir / HANDOFF_MARKER).exists()
 
 
 async def test_process_cleans_up_raw_wav_files(cog, bot, channel, tmp_path):

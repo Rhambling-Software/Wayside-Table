@@ -11,6 +11,7 @@ import asyncio
 import logging
 import secrets
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import discord
 from discord.ext import commands
 
 from questboard_bot.api_client import QuestBoardClient
+from questboard_bot.cogs.recording import HANDOFF_MARKER
 from questboard_bot.config import Settings
 from questboard_bot.services.recording_status import build_recording_status
 from questboard_bot.services.redis_bus import listen_for_bot_notifications
@@ -56,11 +58,13 @@ class QuestBoardBot(commands.Bot):
         for cog in _COGS:
             await self.load_extension(cog)
         await self.tree.sync()
+        # Runs exactly once per process (unlike on_ready, which fires on every
+        # gateway reconnect/resume) — see _cleanup_audio_temp for why that matters.
+        _cleanup_audio_temp(self.settings.audio_temp_dir)
         log.info("Cogs loaded and slash commands synced.")
 
     async def on_ready(self) -> None:
         log.info("Logged in as %s (id=%s)", self.user, self.user.id)
-        _cleanup_audio_temp(self.settings.audio_temp_dir)
         await self._apply_remote_settings()
         if self._redis_listener_task is None or self._redis_listener_task.done():
             self._redis_listener_task = asyncio.create_task(
@@ -100,7 +104,10 @@ class QuestBoardBot(commands.Bot):
 async def _build_web_app(bot: QuestBoardBot) -> web.Application:
     """Build the aiohttp app that receives incoming calls from Quest Board."""
 
-    app = web.Application()
+    # Pin the request body cap explicitly (this matches aiohttp's own default)
+    # so a future aiohttp default change or refactor can't silently drop it —
+    # /notify payloads are small JSON events, never audio uploads.
+    app = web.Application(client_max_size=1024**2)
     app["bot"] = bot
 
     async def health(_: web.Request) -> web.Response:
@@ -226,17 +233,39 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 # ── Audio cleanup ──────────────────────────────────────────────────────────────
 
 
-def _cleanup_audio_temp(audio_temp_dir: str) -> None:
+_DEFAULT_MIN_ORPHAN_AGE_MINUTES = 60
+
+
+def _cleanup_audio_temp(
+    audio_temp_dir: str, min_age_minutes: float = _DEFAULT_MIN_ORPHAN_AGE_MINUTES
+) -> None:
     """Delete orphaned audio files left by a previous crashed run.
 
     The new recording architecture writes per-speaker WAVs into per-session
     subdirectories ({audio_temp}/{session_id}/*.wav) alongside a speakers.json.
-    If the bot crashed mid-recording these directories are left behind and
-    should be removed on startup — the backend never received the upload so
-    there is nothing to preserve.
+    If the bot crashed mid-recording, or crashed/restarted before it could
+    notify the backend, these directories are left behind and should be
+    removed on startup — the backend never received the upload so there is
+    nothing to preserve.
+
+    Ownership rule: once RecordingCog._process gets a successful ack from
+    POST /audio, it writes a HANDOFF_MARKER file into the session dir — from
+    that point the backend owns the directory (process_audio does NOT delete
+    it on success; per its own docstring it stays on the volume until a GM
+    approves/trashes the session, with cleanup_trashed_audio handling
+    retention afterwards). A marked directory is skipped here regardless of
+    age — it may legitimately sit for days awaiting Whisper/Celery or GM
+    review, and there is no age at which deleting it would be safe.
+
+    Unmarked directories are subject to an age gate (*min_age_minutes*,
+    default 60): a directory younger than that at process start may belong
+    to a recording still being written, or one that was just handed off and
+    hasn't been marked yet — deleting it out from under either would destroy
+    real audio. Only an unmarked directory older than the threshold is a
+    genuine orphan (the bot crashed before ever reaching the backend).
 
     Raw intermediate WAVs ({audio_temp}/{session_id}_*_raw.wav) from an
-    incomplete conversion are also removed.
+    incomplete conversion are also removed, subject to the same age gate.
 
     MP3 files are intentionally left in place — their lifecycle is managed
     by the backend (cleanup_trashed_audio Celery Beat task).
@@ -247,15 +276,21 @@ def _cleanup_audio_temp(audio_temp_dir: str) -> None:
 
     removed_files = 0
     removed_dirs = 0
+    cutoff = time.time() - (min_age_minutes * 60)
 
     # Orphaned raw intermediate WAVs in the root temp dir.
     for f in p.glob("*_raw.wav"):
-        f.unlink(missing_ok=True)
-        removed_files += 1
+        if f.stat().st_mtime < cutoff:
+            f.unlink(missing_ok=True)
+            removed_files += 1
 
     # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
     for d in p.iterdir():
-        if d.is_dir():
+        if not d.is_dir():
+            continue
+        if (d / HANDOFF_MARKER).exists():
+            continue  # Backend-owned — never swept, regardless of age.
+        if d.stat().st_mtime < cutoff:
             shutil.rmtree(d, ignore_errors=True)
             removed_dirs += 1
 
