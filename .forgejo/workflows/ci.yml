@@ -73,7 +73,9 @@ jobs:
           --health-retries 5
 
     env:
-      SECRET_KEY: ci-secret-not-used-in-tests
+      # Must satisfy the Settings validators (>= 32 chars, not a known
+      # placeholder) — app.config is imported by both pytest and Alembic.
+      SECRET_KEY: ci-dummy-secret-key-0000000000000000000000000000000000
       # Forgejo runs jobs in a container, so the postgres service is reached by
       # its service name (`postgres`), not localhost (the ports: mapping binds
       # the runner host, which the job container cannot see).
