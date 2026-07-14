@@ -15,7 +15,6 @@ from app.tasks.celery_app import celery_app
 _BACKENDS = [discord_backend, email_backend]
 logger = logging.getLogger(__name__)
 
-_REMINDER_DEDUP_TTL_SECONDS = 14 * 24 * 3600
 _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
 
 
@@ -29,42 +28,6 @@ def lore_match_chunk_index(entry_type: str) -> int:
     """
     digest = hashlib.sha1(entry_type.encode()).hexdigest()
     return -(int(digest, 16) % 10_000 + 1)
-
-
-def _claim_reminder_delivery(
-    session_id: str,
-    confirmed_time_iso: str,
-    hours_until: int,
-) -> bool:
-    """Return True only for the first delivery attempt of a reminder payload.
-
-    Long-delay ETA tasks on Redis can be re-delivered if the broker visibility
-    timeout expires before the task becomes due. This guard makes reminder
-    delivery idempotent even if the broker hands the same reminder to the
-    worker more than once.
-    """
-    import redis.asyncio as aioredis
-
-    from app.config import settings
-
-    key = f"qb:reminder-sent:{session_id}:{confirmed_time_iso}:{hours_until}"
-
-    async def _claim() -> bool:
-        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
-            return bool(await r.set(key, "1", ex=_REMINDER_DEDUP_TTL_SECONDS, nx=True))
-
-    try:
-        import asyncio
-
-        return asyncio.run(_claim())
-    except Exception as exc:
-        logger.warning(
-            "Reminder dedupe unavailable; proceeding without lock (session_id=%s hours_until=%s): %s",
-            session_id,
-            hours_until,
-            exc,
-        )
-        return True
 
 
 def _post_bot_notification(bot_url: str, bot_key: str, payload: dict) -> bool:
@@ -82,83 +45,6 @@ def _post_bot_notification(bot_url: str, bot_key: str, payload: dict) -> bool:
     )
     response.raise_for_status()
     return True
-
-
-@celery_app.task(
-    bind=True,
-    max_retries=3,
-    default_retry_delay=60,
-    name="app.tasks.reminder_tasks.send_session_reminder",
-)
-def send_session_reminder(
-    self,
-    session_id: str,
-    campaign_name: str,
-    session_title: str,
-    confirmed_time_iso: str,
-    hours_until: int,
-    webhook_url: str,
-    *,
-    guild_id: str = "",
-    notification_channel_id: str = "",
-    campaign_id: str = "",
-    bot_url: str = "",
-    bot_key: str = "",
-) -> None:
-    """Send a reminder notification before a confirmed session.
-
-    Scheduled with ETAs of 7 days / 24 hours / 1 hour before the session.
-    All data is passed as arguments so no DB access is needed in the task.
-    If the campaign has a guild_id, the notification is published to the bot
-    over Redis instead of routed to the webhook.
-    """
-    try:
-        if not _claim_reminder_delivery(session_id, confirmed_time_iso, hours_until):
-            logger.info(
-                "Skipped duplicate session_reminder delivery (session_id=%s hours_until=%s)",
-                session_id,
-                hours_until,
-            )
-            return
-
-        confirmed_time = datetime.fromisoformat(confirmed_time_iso).replace(
-            tzinfo=timezone.utc
-        )
-        title = session_title or "Untitled Session"
-
-        if guild_id:
-            try:
-                publish_bot_event(
-                    {
-                        "event_type": "session_reminder",
-                        "session_id": session_id,
-                        "campaign_id": campaign_id,
-                        "guild_id": guild_id,
-                        "channel_id": notification_channel_id,
-                        "extra": {
-                            "confirmed_time": confirmed_time_iso,
-                            "hours_until": hours_until,
-                            "title": title,
-                            "campaign_name": campaign_name,
-                        },
-                    },
-                )
-                return  # bot event published; skip webhook to avoid double-posting
-            except Exception as exc:
-                logger.warning(
-                    "Bot notify (session_reminder) failed, falling back to webhook: %s", exc
-                )
-
-        for backend in _BACKENDS:
-            backend.send_reminder(
-                campaign_name=campaign_name,
-                session_title=title,
-                confirmed_time=confirmed_time,
-                hours_until=hours_until,
-                webhook_url=webhook_url,
-            )
-    except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -1032,10 +918,11 @@ def send_session_completed(
 def poll_session_reminders() -> None:
     """Check for due reminders and deliver any that haven't been sent yet.
 
-    Runs every minute via Celery Beat. Uses the session_reminders_sent table
-    as the idempotency record so reminders survive broker/worker restarts.
+    Runs every minute via Celery Beat and is the only reminder delivery path.
+    Uses the session_reminders_sent table as the idempotency record so reminders
+    survive broker/worker restarts and are delivered exactly once per offset.
 
-    For each confirmed session, checks every configured reminder offset. If
+    For each scheduled session, checks every configured reminder offset. If
     now is within [eta, eta + 2 min) and no row exists in session_reminders_sent
     for that (session_id, offset_minutes) pair, delivers the reminder and inserts
     the row atomically.
@@ -1064,11 +951,15 @@ async def _poll_session_reminders_async() -> None:
     window_end = now + timedelta(seconds=30)
 
     async with task_session() as db:
-        # Fetch all confirmed sessions that have a confirmed_time in the future
-        # (or recently passed — within the lookback window).
+        # Fetch all scheduled sessions that have a confirmed_time in the future
+        # (or recently passed — within the lookback window).  in_progress is
+        # included because a session rescheduled after it started keeps that
+        # status while its confirmed_time moves back into the future.
         result = await db.execute(
             select(Session).where(
-                Session.status == SessionStatus.confirmed,
+                Session.status.in_(
+                    (SessionStatus.confirmed, SessionStatus.in_progress)
+                ),
                 Session.confirmed_time > window_start,
             )
         )
