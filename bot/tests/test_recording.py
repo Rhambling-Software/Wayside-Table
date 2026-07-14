@@ -77,6 +77,17 @@ async def test_record_start_invalid_session_id(cog, interaction):
     assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
 
 
+async def test_record_start_invalid_session_id_does_not_strand_guard(cog, interaction):
+    await cog.record_start(interaction, "not-a-uuid")
+    assert interaction.guild.id not in cog._starting
+
+    # A subsequent start attempt must not be rejected by the (now-empty) guard.
+    interaction.response.send_message.reset_mock()
+    await cog.record_start(interaction, "still-not-a-uuid")
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "already in progress" not in msg
+
+
 async def test_record_start_user_not_in_voice(cog, interaction):
     # user is a Member but not in a voice channel.
     member = MagicMock(spec=discord.Member)
@@ -86,6 +97,20 @@ async def test_record_start_user_not_in_voice(cog, interaction):
     interaction.response.send_message.assert_called_once()
     msg = interaction.response.send_message.call_args.args[0]
     assert "voice channel" in msg
+
+
+async def test_record_start_user_not_in_voice_does_not_strand_guard(cog, interaction):
+    member = MagicMock(spec=discord.Member)
+    member.voice = None
+    interaction.user = member
+    await cog.record_start(interaction, SESSION_ID_STR)
+    assert interaction.guild.id not in cog._starting
+
+    # A subsequent start attempt must not be rejected by the (now-empty) guard.
+    interaction.response.send_message.reset_mock()
+    await cog.record_start(interaction, SESSION_ID_STR)
+    msg = interaction.response.send_message.call_args.args[0]
+    assert "already in progress" not in msg
 
 
 async def test_record_start_user_not_member(cog, interaction):

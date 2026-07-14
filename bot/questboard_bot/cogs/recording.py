@@ -217,10 +217,6 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
             return
 
-        # Reserve the guild slot before any awaits so a concurrent /record start
-        # from the same guild fails the guard above rather than racing through.
-        self._starting.add(guild.id)
-
         # Validate the session_id format early.
         try:
             session_uuid = uuid.UUID(session_id)
@@ -243,6 +239,9 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         voice_channel = member.voice.channel
 
+        # Reserve the guild slot before any awaits so a concurrent /record start
+        # from the same guild fails the guard above rather than racing through.
+        self._starting.add(guild.id)
         try:
             # Fetch session metadata for the announcement (best-effort).
             session_title = "Unknown Session"
