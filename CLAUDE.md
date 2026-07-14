@@ -7,11 +7,11 @@ Both components are always deployed together on the same Docker host.
 
 ```
 questboard/
-├── webapp/                  FastAPI web application + React frontend (Python 3.12)
+├── webapp/                  FastAPI web application + React frontend (Python 3.14)
 │   ├── backend/             FastAPI app, Celery tasks, Alembic migrations
 │   ├── frontend/            React SPA (Vite, Tailwind)
 │   └── postgres/            PostgreSQL init scripts
-├── bot/                     Discord bot (Python 3.12, discord.py)
+├── bot/                     Discord bot (Python 3.14, discord.py)
 │   └── questboard_bot/      Python package (cogs/, services/, utils/)
 ├── docs/                    Architecture, API, and improvement docs
 ├── Dockerfile               Unified multi-stage (backend-dev/prod, frontend-dev/prod, bot-dev/prod)
@@ -21,6 +21,11 @@ questboard/
 ├── .env.example             Canonical env template (webapp + bot combined)
 └── CLAUDE.md                ← you are here
 ```
+
+Both components currently build from `python:3.14-slim` (see root `Dockerfile`).
+Whether to pin both to a single decided Python version (currently 3.12 vs 3.14)
+is an open, undecided question tracked in **#87** (v3.4.0 milestone) — don't
+change the base image or CI Python version outside that issue.
 
 Changes that touch the API contract between `webapp/` and `bot/` should update
 both sides in the same commit. The canonical contract is `webapp/backend/app/routers/bot.py`
@@ -60,27 +65,34 @@ All HTTP error responses across both components use:
 No stack traces in responses. 4xx for client errors, 5xx for server errors.
 
 ## Recording architecture
-**Status: not yet implemented.** The current implementation has the bot upload a
-finished transcript and summary directly via POST `/api/bot/sessions/{session_id}/transcript`.
-The architecture below is the target design. Required work:
 
-- Backend: new `POST /api/bot/sessions/{session_id}/audio` endpoint + Celery task that reads from the volume, calls remote Whisper, summarises, saves, and notifies the bot
-- Bot: write MP3 to `audio_temp` volume and call the new `/audio` endpoint instead of uploading a finished transcript
+The bot records **per-speaker** audio rather than mixing to a single track:
 
-The bot captures Discord voice audio and mixes it to a mono MP3.
-It writes the MP3 to the shared `audio_temp` Docker volume and notifies the backend via `POST /api/bot/sessions/{session_id}/audio`.
+1. The bot joins voice and captures each Discord user's audio into a separate
+   48 kHz stereo PCM buffer for the session.
+2. On stop, each user's buffer is written to a WAV file and resampled to a
+   16 kHz mono WAV at `{audio_temp_dir}/{session_id}/{discord_user_id}.wav`.
+3. A `speakers.json` mapping `discord_user_id → display_name` is written
+   alongside the WAVs in the same per-session directory, for backend speaker
+   attribution.
+4. The bot notifies the backend via `POST /api/bot/sessions/{session_id}/audio`
+   with the session directory path (`bot/questboard_bot/cogs/recording.py`,
+   `webapp/backend/app/routers/bot.py`).
+5. The backend queues the Celery `process_audio` task, which:
+   - Reads the WAV tracks and `speakers.json` from the shared `audio_temp` volume
+   - Transcribes each speaker's WAV independently via the configured remote
+     Whisper endpoint
+   - Merges all per-speaker segments into a single attributed transcript,
+     sorted by timestamp
+   - Summarises the merged transcript with the configured LLM (Ollama or API)
+   - Saves transcript + summary to the session record
+   - Fires a `session_summarised` notification back to the bot
 
-The backend queues a Celery task that:
-
-1. Reads the MP3 from audio_temp
-2. POSTs it to the configured remote Whisper endpoint for transcription
-3. Summarises with the configured LLM (Ollama or API)
-4. Saves transcript + summary to the session record
-5. Deletes the MP3 from the volume
-6. Fires a session_summarised notification back to the bot
+The per-session audio directory is **not** deleted automatically — it is kept
+until a GM approves it, so it can be re-processed if transcription fails.
 
 All Whisper and LLM configuration belongs to the backend (`Admin → Bot Settings`).
-The bot only owns FFmpeg mixing and the volume write.
+The bot only owns capture, per-speaker WAV encoding, and the volume write.
 
 ## Consent model
 All members of each group have given standing consent to be recorded. There is no

@@ -1796,7 +1796,10 @@ async def _run_backup_async(*, force: bool = False) -> None:
             dest_path = dest_dir / filename
 
             from app.config import settings
-            db_url = make_url(settings.database_url.replace("+asyncpg", ""))
+            # pg_dump needs to see every table, so it must run as the migrate
+            # role (which owns the schema), not the DML-only app role used by
+            # database_url.
+            db_url = make_url(settings.database_migrate_url.replace("+asyncpg", ""))
             if not db_url.username or not db_url.password or not db_url.database:
                 raise RuntimeError("Database URL is missing pg_dump connection details")
 
