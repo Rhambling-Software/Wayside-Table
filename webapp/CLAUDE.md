@@ -11,13 +11,13 @@ reaction-based voting and session recording.
 
 | Layer | Technology |
 |---|---|
-| Backend API | Python 3.12, FastAPI 0.115, SQLAlchemy 2 (async), Pydantic v2 |
+| Backend API | Python 3.14 (base image; see #87 for the pending 3.12-vs-3.14 decision), FastAPI 0.115, SQLAlchemy 2 (async), Pydantic v2 |
 | Database | PostgreSQL 16, Alembic migrations |
 | Async driver | asyncpg |
 | Task queue | Celery 5 + Redis 7 (broker on db 1, results on db 2) |
 | Auth | Generic OIDC via authlib (Authentik, Keycloak, Google, etc.) |
 | Sessions | Redis (db 0), server-side, opaque cookie |
-| Frontend | React 18, Vite 6, Tailwind 3, react-router-dom 6 |
+| Frontend | React 19, Vite 8, Tailwind 4, react-router-dom 7 |
 | Container | Docker Compose — dev (bind mounts) and prod (pre-built images) |
 
 TLS is terminated externally. Do **not** add TLS/cert logic to this project.
@@ -56,7 +56,7 @@ webapp/frontend/
   # No per-component Dockerfile — see root Dockerfile (frontend-dev / frontend-prod targets)
 
 webapp/postgres/
-  init.sql          # Creates questboard_migrate DDL user
+  init.sh           # Creates questboard_migrate (DDL) and tightens the app user to DML-only
 ```
 
 ---
@@ -92,6 +92,13 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 
 - **Two DB users**: `questboard` (app, DML only) and `questboard_migrate`
   (Alembic, DDL). Never use the migrate user from application code.
+  Enforced by `webapp/postgres/init.sh` for fresh installs — the app user
+  is created without SUPERUSER/CREATEDB/CREATEROLE and can only
+  SELECT/INSERT/UPDATE/DELETE on tables and sequences that exist now or that
+  `questboard_migrate` creates in the future. Installs whose data directory
+  predates this change (init scripts only run once, on an empty data dir)
+  must apply the one-time migration in `docs/OPERATIONS.md` ("Existing
+  installs — DML-only app user") to get the same guarantee.
 - **All PKs are UUIDs** (`UUID(as_uuid=True)`) — prevents enumeration attacks.
 - **Never edit an existing migration.** Always generate a new one:
   ```bash
