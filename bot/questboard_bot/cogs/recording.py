@@ -54,6 +54,19 @@ log = logging.getLogger(__name__)
 # and out of the speakers.json read.
 HANDOFF_MARKER = ".handed-off"
 
+# Denial messages for /record start|stop. They are deliberately distinct: a
+# member must be able to tell "Quest Board says you're not the GM" apart from
+# "Quest Board couldn't be asked", because the second one is a fail-closed deny
+# that a retry may resolve.
+DENIED_NOT_AUTHORIZED = (
+    "Only the campaign GM or a member with **Manage Server** can start or stop "
+    "a recording."
+)
+DENIED_UNVERIFIABLE = (
+    "Could not verify your permission to do that right now — Quest Board is "
+    "unreachable, or no campaign is linked to this server. Try again shortly."
+)
+
 
 # ── Per-user audio sink ────────────────────────────────────────────────────────
 
@@ -196,6 +209,36 @@ class RecordingCog(commands.Cog, name="Recording"):
         self._starting: set[int] = set()
         self._publish_tasks: dict[int, asyncio.Task] = {}
 
+    # ── Authorization ─────────────────────────────────────────────────────────
+
+    async def _denial_reason(self, interaction: discord.Interaction) -> str | None:
+        """Return None if the invoker may control recording, else a denial message.
+
+        Manage Server is checked first: it is local and free.  Otherwise the
+        invoker must be the verified-linked Quest Board GM of a campaign in this
+        guild, which costs one API call.  Any failure to resolve that — network
+        error, no campaign linked — denies.
+        """
+        perms = getattr(interaction.user, "guild_permissions", None)
+        if perms is not None and perms.manage_guild:
+            return None
+
+        try:
+            gms = await self.bot.api.get_guild_gms(str(interaction.guild.id))
+        except Exception as exc:
+            log.warning(
+                "Could not resolve GMs for guild %s: %s", interaction.guild.id, exc
+            )
+            return DENIED_UNVERIFIABLE
+
+        if gms is None:
+            return DENIED_UNVERIFIABLE
+
+        user_id = str(interaction.user.id)
+        if any(gm.discord_user_id == user_id for gm in gms):
+            return None
+        return DENIED_NOT_AUTHORIZED
+
     # ── /record group ─────────────────────────────────────────────────────────
 
     record = app_commands.Group(
@@ -214,6 +257,11 @@ class RecordingCog(commands.Cog, name="Recording"):
             await interaction.response.send_message(
                 "This command must be used in a server.", ephemeral=True
             )
+            return
+
+        denial = await self._denial_reason(interaction)
+        if denial is not None:
+            await interaction.response.send_message(denial, ephemeral=True)
             return
 
         if guild.id in self._active or guild.id in self._starting:
@@ -438,6 +486,11 @@ class RecordingCog(commands.Cog, name="Recording"):
             await interaction.response.send_message(
                 "This command must be used in a server.", ephemeral=True
             )
+            return
+
+        denial = await self._denial_reason(interaction)
+        if denial is not None:
+            await interaction.response.send_message(denial, ephemeral=True)
             return
 
         if guild.id not in self._active:

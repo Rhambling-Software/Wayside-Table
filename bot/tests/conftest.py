@@ -81,6 +81,7 @@ def mock_api():
     api.get_link_status = AsyncMock(return_value=LinkStatusResponse(linked=False))
     api.get_bot_settings = AsyncMock(return_value=BotSettingsResponse())
     api.get_next_session = AsyncMock(return_value=None)
+    api.get_guild_gms = AsyncMock(return_value=[])
     api.get_session_summary = AsyncMock()
     api.get_session_history = AsyncMock(return_value=[])
     api.put_vote = AsyncMock(return_value={})
