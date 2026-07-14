@@ -11,6 +11,7 @@ import asyncio
 import logging
 import secrets
 import shutil
+import time
 import uuid
 from pathlib import Path
 
@@ -56,11 +57,13 @@ class QuestBoardBot(commands.Bot):
         for cog in _COGS:
             await self.load_extension(cog)
         await self.tree.sync()
+        # Runs exactly once per process (unlike on_ready, which fires on every
+        # gateway reconnect/resume) — see _cleanup_audio_temp for why that matters.
+        _cleanup_audio_temp(self.settings.audio_temp_dir)
         log.info("Cogs loaded and slash commands synced.")
 
     async def on_ready(self) -> None:
         log.info("Logged in as %s (id=%s)", self.user, self.user.id)
-        _cleanup_audio_temp(self.settings.audio_temp_dir)
         await self._apply_remote_settings()
         if self._redis_listener_task is None or self._redis_listener_task.done():
             self._redis_listener_task = asyncio.create_task(
@@ -226,7 +229,12 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 # ── Audio cleanup ──────────────────────────────────────────────────────────────
 
 
-def _cleanup_audio_temp(audio_temp_dir: str) -> None:
+_DEFAULT_MIN_ORPHAN_AGE_MINUTES = 60
+
+
+def _cleanup_audio_temp(
+    audio_temp_dir: str, min_age_minutes: float = _DEFAULT_MIN_ORPHAN_AGE_MINUTES
+) -> None:
     """Delete orphaned audio files left by a previous crashed run.
 
     The new recording architecture writes per-speaker WAVs into per-session
@@ -234,6 +242,20 @@ def _cleanup_audio_temp(audio_temp_dir: str) -> None:
     If the bot crashed mid-recording these directories are left behind and
     should be removed on startup — the backend never received the upload so
     there is nothing to preserve.
+
+    Only subdirectories whose mtime is older than *min_age_minutes* are
+    removed. A directory younger than that at process start may belong to a
+    recording still being written, or one that was just handed off to the
+    backend via POST /audio and is waiting for the process_audio Celery task
+    to read it — deleting it out from under either would destroy real audio.
+
+    Long-term ownership plan: the backend's process_audio task does NOT
+    delete the session directory on success — per its own docstring, the
+    directory is kept on the audio_temp volume until a GM approves or trashes
+    the session (retention then handled by the cleanup_trashed_audio Celery
+    Beat task). So this age-gated sweep is only a fallback for genuinely
+    orphaned directories from a crashed/never-notified recording, not a
+    substitute for backend-side lifecycle management of processed audio.
 
     Raw intermediate WAVs ({audio_temp}/{session_id}_*_raw.wav) from an
     incomplete conversion are also removed.
@@ -247,15 +269,17 @@ def _cleanup_audio_temp(audio_temp_dir: str) -> None:
 
     removed_files = 0
     removed_dirs = 0
+    cutoff = time.time() - (min_age_minutes * 60)
 
     # Orphaned raw intermediate WAVs in the root temp dir.
     for f in p.glob("*_raw.wav"):
-        f.unlink(missing_ok=True)
-        removed_files += 1
+        if f.stat().st_mtime < cutoff:
+            f.unlink(missing_ok=True)
+            removed_files += 1
 
     # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
     for d in p.iterdir():
-        if d.is_dir():
+        if d.is_dir() and d.stat().st_mtime < cutoff:
             shutil.rmtree(d, ignore_errors=True)
             removed_dirs += 1
 
