@@ -56,7 +56,7 @@ webapp/frontend/
   # No per-component Dockerfile — see root Dockerfile (frontend-dev / frontend-prod targets)
 
 webapp/postgres/
-  init.sh           # Creates questboard_migrate (DDL) and tightens the app user to DML-only
+  init.sh           # Creates questboard_migrate (DDL) and questboard (DML-only) app roles
 ```
 
 ---
@@ -90,15 +90,18 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 
 ## Database conventions
 
-- **Two DB users**: `questboard` (app, DML only) and `questboard_migrate`
-  (Alembic, DDL). Never use the migrate user from application code.
-  Enforced by `webapp/postgres/init.sh` for fresh installs — the app user
-  is created without SUPERUSER/CREATEDB/CREATEROLE and can only
+- **Three DB roles**: `questboard_admin` (the `POSTGRES_USER` bootstrap
+  superuser — break-glass admin only, never used by the app or Alembic),
+  `questboard_migrate` (Alembic + `pg_dump` backups, DDL, owns the schema),
+  and `questboard` (app, DML only via `DATABASE_URL`). Never use the admin
+  or migrate credentials from application code. Enforced by
+  `webapp/postgres/init.sh` for fresh installs — `questboard` is created
+  without SUPERUSER/CREATEDB/CREATEROLE and can only
   SELECT/INSERT/UPDATE/DELETE on tables and sequences that exist now or that
   `questboard_migrate` creates in the future. Installs whose data directory
   predates this change (init scripts only run once, on an empty data dir)
   must apply the one-time migration in `docs/OPERATIONS.md` ("Existing
-  installs — DML-only app user") to get the same guarantee.
+  Installs — DML-only App User") to get the same guarantee.
 - **All PKs are UUIDs** (`UUID(as_uuid=True)`) — prevents enumeration attacks.
 - **Never edit an existing migration.** Always generate a new one:
   ```bash
