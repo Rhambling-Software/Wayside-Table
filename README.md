@@ -17,7 +17,7 @@ Quest Board is a self-hosted TTRPG campaign hub for groups who want scheduling, 
 - Session scheduling with vote, direct, and tentative modes, plus per-session voting grids and GM confirmation flows
 - Campaign-level reminder scheduling with Discord delivery, configurable offsets, and webhook or bot-backed notifications
 - Discord reaction voting, attendance RSVP, account linking, and bot commands like `/next`, `/recap`, `/note`, `/ask`, and `/record`
-- Voice session recording with transcript upload, attributed speaker capture, review/approval workflow, and AI-generated summaries
+- Voice session recording with attributed per-speaker capture, backend transcription, review/approval workflow, and AI-generated summaries
 - Session pages with private player notes, GM-shared notes, calendar export links, attendance tracking, and responsive dashboards
 - Campaign journals that combine session history, recap content, and public notes into a readable campaign record
 - Campaign milestones for tracking major events, linked sessions, dates, and long-term progress beats

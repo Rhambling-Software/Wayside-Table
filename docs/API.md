@@ -552,7 +552,7 @@ Updates editable session fields. Requires GM role.
 
 ### `DELETE /api/sessions/{session_id}`
 
-Cancels a session (sets status to `cancelled`). Requires GM role. Pending reminder tasks are revoked. On bot-connected campaigns, the bot is notified.
+Cancels a session (sets status to `cancelled`). Requires GM role. A cancelled session is no longer selected by the reminder poller, so no further reminders fire. On bot-connected campaigns, the bot is notified.
 
 **Response `204 No Content`**
 
@@ -1282,6 +1282,8 @@ Marks attendance for a Discord user. The Discord user is resolved via their link
 
 Notifies the backend that audio files for this session are ready on the shared `audio_temp` volume. Queues a Celery task that transcribes each speaker's WAV with Whisper, merges an attributed transcript, summarises with the configured LLM, and saves the result to the session.
 
+The session's campaign must belong to `guild_id`; a mismatch returns `404` (indistinguishable from a non-existent session, so foreign session IDs cannot be probed) and queues no task.
+
 **Request body:**
 ```json
 {
@@ -1292,7 +1294,26 @@ Notifies the backend that audio files for this session are ready on the shared `
 }
 ```
 
-**Response `202`:** `{ "detail": "queued" }`
+**Response `202`:** `{ "detail": "processing queued" }`
+
+**Error responses:**
+- `404` — Session not found, or its campaign does not belong to `guild_id`
+
+---
+
+### `GET /api/bot/guilds/{guild_id}/gms`
+
+Returns the GMs of the guild's campaign(s) who have a verified Discord link. The bot uses this to authorize `/record start|stop`. A guild with no linked campaign returns `404` (not an empty list), so the bot can distinguish "cannot establish who the GM is" from "you are not the GM".
+
+**Response `200`:**
+```json
+[
+  { "user_id": "uuid", "display_name": "string", "discord_user_id": "string" }
+]
+```
+
+**Error responses:**
+- `404` — No campaign is linked to this guild
 
 ---
 

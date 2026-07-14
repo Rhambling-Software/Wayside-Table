@@ -229,7 +229,7 @@ All tasks live in `backend/app/tasks/reminder_tasks.py`. Key tasks:
 | Task name | When fired |
 |---|---|
 | `send_session_confirmed` | Session confirmed; routes to bot or webhook |
-| `send_session_reminder` | Scheduled at reminder offsets before session time |
+| `poll_session_reminders` | Celery Beat, every minute; delivers due reminders, deduped by `session_reminders_sent` rows (sole reminder path) |
 | `send_session_proposed` | Vote-mode session created on a bot-connected campaign |
 | `send_session_cancelled` | Session cancelled on a bot-connected campaign |
 | `send_session_completed` | Session auto-transitions confirmed → completed |
@@ -270,8 +270,10 @@ Every task that sends a notification follows this pattern:
   it manually on UPDATE.
 - **`session.status` server_default** uses `text("'proposed'")` (quoted, for
   PostgreSQL ENUM).
-- **`celery_task_ids`** on Session is a JSONB list of Celery task ID strings.
-  Set on confirmation so reminders can be revoked on reschedule/cancel.
+- **`celery_task_ids`** on Session is a legacy JSONB column, no longer written.
+  Reminders are delivered by the `poll_session_reminders` Beat task and
+  deduplicated by `session_reminders_sent` rows; the old ETA-scheduled
+  `send_session_reminder` path (and its task-ID revocation) was retired in v3.3.0.
 - **Settings singleton** — import `from app.config import settings`. Never
   instantiate `Settings()` directly.
 - **Admin-configurable secrets** (SMTP password, bot API key, LLM API key) are
