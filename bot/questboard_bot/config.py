@@ -24,7 +24,10 @@ class Settings(BaseSettings):
 
     # ── HTTP server ───────────────────────────────────────────────────────
     # Incoming calls from Quest Board (POST /notify etc.)
-    http_host: str = "0.0.0.0"
+    # Loopback by default (secure-by-default for bare-metal installs); Docker
+    # Compose overrides this to 0.0.0.0 via HTTP_HOST so the backend container
+    # can reach it over the compose network.
+    http_host: str = "127.0.0.1"
     http_port: int = 8080
 
     # ── Linking ───────────────────────────────────────────────────────────

@@ -112,6 +112,10 @@ services:
       dockerfile: Dockerfile
       target: bot-prod
     env_file: .env
+    environment:
+      # Bot defaults to loopback-only; override so the backend container can
+      # reach it over the compose network (no ports are published to the host).
+      HTTP_HOST: "0.0.0.0"
     volumes:
       - audio_temp:/tmp/questboard-audio
     depends_on:

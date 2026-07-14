@@ -103,7 +103,10 @@ class QuestBoardBot(commands.Bot):
 async def _build_web_app(bot: QuestBoardBot) -> web.Application:
     """Build the aiohttp app that receives incoming calls from Quest Board."""
 
-    app = web.Application()
+    # Pin the request body cap explicitly (this matches aiohttp's own default)
+    # so a future aiohttp default change or refactor can't silently drop it —
+    # /notify payloads are small JSON events, never audio uploads.
+    app = web.Application(client_max_size=1024**2)
     app["bot"] = bot
 
     async def health(_: web.Request) -> web.Response:
