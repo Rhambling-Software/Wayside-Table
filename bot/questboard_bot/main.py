@@ -20,6 +20,7 @@ import discord
 from discord.ext import commands
 
 from questboard_bot.api_client import QuestBoardClient
+from questboard_bot.cogs.recording import HANDOFF_MARKER
 from questboard_bot.config import Settings
 from questboard_bot.services.recording_status import build_recording_status
 from questboard_bot.services.redis_bus import listen_for_bot_notifications
@@ -242,26 +243,29 @@ def _cleanup_audio_temp(
 
     The new recording architecture writes per-speaker WAVs into per-session
     subdirectories ({audio_temp}/{session_id}/*.wav) alongside a speakers.json.
-    If the bot crashed mid-recording these directories are left behind and
-    should be removed on startup — the backend never received the upload so
-    there is nothing to preserve.
+    If the bot crashed mid-recording, or crashed/restarted before it could
+    notify the backend, these directories are left behind and should be
+    removed on startup — the backend never received the upload so there is
+    nothing to preserve.
 
-    Only subdirectories whose mtime is older than *min_age_minutes* are
-    removed. A directory younger than that at process start may belong to a
-    recording still being written, or one that was just handed off to the
-    backend via POST /audio and is waiting for the process_audio Celery task
-    to read it — deleting it out from under either would destroy real audio.
+    Ownership rule: once RecordingCog._process gets a successful ack from
+    POST /audio, it writes a HANDOFF_MARKER file into the session dir — from
+    that point the backend owns the directory (process_audio does NOT delete
+    it on success; per its own docstring it stays on the volume until a GM
+    approves/trashes the session, with cleanup_trashed_audio handling
+    retention afterwards). A marked directory is skipped here regardless of
+    age — it may legitimately sit for days awaiting Whisper/Celery or GM
+    review, and there is no age at which deleting it would be safe.
 
-    Long-term ownership plan: the backend's process_audio task does NOT
-    delete the session directory on success — per its own docstring, the
-    directory is kept on the audio_temp volume until a GM approves or trashes
-    the session (retention then handled by the cleanup_trashed_audio Celery
-    Beat task). So this age-gated sweep is only a fallback for genuinely
-    orphaned directories from a crashed/never-notified recording, not a
-    substitute for backend-side lifecycle management of processed audio.
+    Unmarked directories are subject to an age gate (*min_age_minutes*,
+    default 60): a directory younger than that at process start may belong
+    to a recording still being written, or one that was just handed off and
+    hasn't been marked yet — deleting it out from under either would destroy
+    real audio. Only an unmarked directory older than the threshold is a
+    genuine orphan (the bot crashed before ever reaching the backend).
 
     Raw intermediate WAVs ({audio_temp}/{session_id}_*_raw.wav) from an
-    incomplete conversion are also removed.
+    incomplete conversion are also removed, subject to the same age gate.
 
     MP3 files are intentionally left in place — their lifecycle is managed
     by the backend (cleanup_trashed_audio Celery Beat task).
@@ -282,7 +286,11 @@ def _cleanup_audio_temp(
 
     # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
     for d in p.iterdir():
-        if d.is_dir() and d.stat().st_mtime < cutoff:
+        if not d.is_dir():
+            continue
+        if (d / HANDOFF_MARKER).exists():
+            continue  # Backend-owned — never swept, regardless of age.
+        if d.stat().st_mtime < cutoff:
             shutil.rmtree(d, ignore_errors=True)
             removed_dirs += 1
 

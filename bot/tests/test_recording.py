@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch, call
 import discord
 import pytest
 
-from questboard_bot.cogs.recording import RecordingCog, _RecordingSession
+from questboard_bot.cogs.recording import HANDOFF_MARKER, RecordingCog, _RecordingSession
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -261,6 +261,11 @@ async def test_process_success(cog, bot, channel, tmp_path):
     assert embed is not None
     assert "uploaded" in embed.title.lower()
 
+    # Handoff marker written so the bot's own audio_temp sweep never touches
+    # this now backend-owned directory.
+    session_dir = tmp_path / str(SESSION_UUID)
+    assert (session_dir / HANDOFF_MARKER).exists()
+
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     fake_audio = MagicMock()
@@ -293,6 +298,11 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
 
     channel.send.assert_called_once()
     assert "could not be submitted" in channel.send.call_args.args[0].lower()
+
+    # No marker on a failed upload — the dir is a genuine orphan, still
+    # subject to the bot's own age-gated sweep.
+    session_dir = tmp_path / str(SESSION_UUID)
+    assert not (session_dir / HANDOFF_MARKER).exists()
 
 
 async def test_process_cleans_up_raw_wav_files(cog, bot, channel, tmp_path):

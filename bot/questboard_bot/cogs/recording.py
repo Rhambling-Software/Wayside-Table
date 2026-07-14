@@ -47,6 +47,13 @@ from questboard_bot.utils.audio import convert_to_whisper_wav
 
 log = logging.getLogger(__name__)
 
+# Written into a session dir once the backend has acked the audio upload and
+# queued process_audio. Tells the bot's own audio_temp sweep (main.py) that
+# this directory is now backend-owned and must never be swept, regardless of
+# age. A leading dot keeps it out of process_audio's `session_dir.glob("*.wav")`
+# and out of the speakers.json read.
+HANDOFF_MARKER = ".handed-off"
+
 
 # ── Per-user audio sink ────────────────────────────────────────────────────────
 
@@ -599,6 +606,11 @@ class RecordingCog(commands.Cog, name="Recording"):
                     duration_seconds=duration_s,
                 )
                 log.info("Audio tracks submitted for session %s.", rec.session_id)
+                # Mark the dir as backend-owned so the bot's startup sweep never
+                # touches it, however long it sits waiting on Whisper/Celery or
+                # GM review. Leading-dot name — ignored by process_audio's
+                # session_dir.glob("*.wav") and speakers.json reads.
+                (session_dir / HANDOFF_MARKER).write_text(str(rec.session_id))
             except Exception as exc:
                 log.error(
                     "Failed to notify backend for session %s: %s", rec.session_id, exc

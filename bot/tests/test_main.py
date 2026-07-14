@@ -3,6 +3,7 @@
 import os
 import time
 
+from questboard_bot.cogs.recording import HANDOFF_MARKER
 from questboard_bot.main import _cleanup_audio_temp
 
 
@@ -36,6 +37,21 @@ def test_cleanup_preserves_fresh_session_dir(tmp_path):
     _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
 
     assert session_dir.exists()
+
+
+def test_cleanup_preserves_marked_dir_even_when_very_old(tmp_path):
+    """Once the backend has acked the upload (marker present), the dir is
+    backend-owned and must never be swept — no matter how old it is."""
+    session_dir = tmp_path / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    session_dir.mkdir()
+    (session_dir / "123.wav").write_bytes(b"fake wav")
+    (session_dir / HANDOFF_MARKER).write_text("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+    _age_dir(session_dir, minutes_ago=60 * 24 * 14)  # 14 days old
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert session_dir.exists()
+    assert (session_dir / "123.wav").exists()
 
 
 def test_cleanup_removes_old_raw_wav(tmp_path):
