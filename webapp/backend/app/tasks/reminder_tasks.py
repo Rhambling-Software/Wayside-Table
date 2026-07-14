@@ -2,6 +2,7 @@
 
 from datetime import datetime, timedelta, timezone
 import hashlib
+import html
 import logging
 
 from app.notifications.discord import discord_backend
@@ -314,15 +315,23 @@ def send_recap_email(self, session_id: str) -> None:
         from email.mime.text import MIMEText
 
         cfg = data["smtp_cfg"]
-        subject = f"[Quest Board] Session Recap — {data['session_title']}"
+        # Header-injection guard: a CR/LF in the title would split the headers.
+        subject_title = data["session_title"].replace("\r", " ").replace("\n", " ")
+        subject = f"[Quest Board] Session Recap — {subject_title}"
+
+        # GM-controlled (title, campaign) and LLM-generated (summary) values are
+        # escaped before the newline→<br> conversion so the <br> tags survive.
+        safe_title = html.escape(data["session_title"])
+        safe_campaign = html.escape(data["campaign_name"])
+        safe_summary = html.escape(data["summary"]).replace(chr(10), "<br>")
 
         for to_email, display_name in data["recipients"]:
             html_body = (
-                f"<h2>Session Recap: {data['session_title']}</h2>"
-                f"<p><strong>Campaign:</strong> {data['campaign_name']}</p>"
+                f"<h2>Session Recap: {safe_title}</h2>"
+                f"<p><strong>Campaign:</strong> {safe_campaign}</p>"
                 f"<hr>"
                 f"<h3>Summary</h3>"
-                f"<p>{data['summary'].replace(chr(10), '<br>')}</p>"
+                f"<p>{safe_summary}</p>"
                 f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
                 f"To unsubscribe, uncheck <em>Recap emails</em> in your Profile settings.</p>"
             )
