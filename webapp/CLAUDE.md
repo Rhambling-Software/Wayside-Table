@@ -11,7 +11,7 @@ reaction-based voting and session recording.
 
 | Layer | Technology |
 |---|---|
-| Backend API | Python 3.14 (base image; see #87 for the pending 3.12-vs-3.14 decision), FastAPI 0.115, SQLAlchemy 2 (async), Pydantic v2 |
+| Backend API | Python 3.12 (base image pinned to match CI — #87), FastAPI 0.115, SQLAlchemy 2 (async), Pydantic v2 |
 | Database | PostgreSQL 16, Alembic migrations |
 | Async driver | asyncpg |
 | Task queue | Celery 5 + Redis 7 (broker on db 1, results on db 2) |

@@ -7,11 +7,11 @@ Both components are always deployed together on the same Docker host.
 
 ```
 questboard/
-├── webapp/                  FastAPI web application + React frontend (Python 3.14)
+├── webapp/                  FastAPI web application + React frontend (Python 3.12)
 │   ├── backend/             FastAPI app, Celery tasks, Alembic migrations
 │   ├── frontend/            React SPA (Vite, Tailwind)
 │   └── postgres/            PostgreSQL init scripts
-├── bot/                     Discord bot (Python 3.14, discord.py)
+├── bot/                     Discord bot (Python 3.12, discord.py)
 │   └── questboard_bot/      Python package (cogs/, services/, utils/)
 ├── docs/                    Architecture, API, and improvement docs
 ├── Dockerfile               Unified multi-stage (backend-dev/prod, frontend-dev/prod, bot-dev/prod)
@@ -22,10 +22,10 @@ questboard/
 └── CLAUDE.md                ← you are here
 ```
 
-Both components currently build from `python:3.14-slim` (see root `Dockerfile`).
-Whether to pin both to a single decided Python version (currently 3.12 vs 3.14)
-is an open, undecided question tracked in **#87** (v3.4.0 milestone) — don't
-change the base image or CI Python version outside that issue.
+Both components build from `python:3.12-slim` (see root `Dockerfile`), the same
+interpreter CI tests against. Keep the base image and the CI `python-version` on
+the same version (resolved in **#87**); Renovate is pinned to hold the image on
+the 3.12 line. Move both together, deliberately.
 
 Changes that touch the API contract between `webapp/` and `bot/` should update
 both sides in the same commit. The canonical contract is `webapp/backend/app/routers/bot.py`
