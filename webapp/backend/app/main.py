@@ -23,6 +23,7 @@ from slowapi.errors import RateLimitExceeded
 
 from app.config import settings
 from app.limiter import limiter
+from app.version import APP_VERSION
 from app.logging_config import configure_logging
 from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
@@ -69,7 +70,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Quest Board",
     description="Self-hosted TTRPG session scheduling tool.",
-    version="0.10.0",
+    version=APP_VERSION,
     lifespan=lifespan,
 )
 

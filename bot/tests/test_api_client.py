@@ -7,6 +7,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from questboard_bot.api_client import (
+    BotMeta,
     BotSettingsResponse,
     LinkStatusResponse,
     NextSessionResponse,
@@ -300,6 +301,36 @@ async def test_get_bot_settings(client, http):
     assert isinstance(result, BotSettingsResponse)
     assert result.whisper_endpoint_url == "http://whisper:9000"
     assert result.llm_model == "llama3"
+
+
+# ── get_meta ──────────────────────────────────────────────────────────────────
+
+
+async def test_get_meta(client, http):
+    http.get.return_value = _mock_resp(
+        200, {"app_version": "3.4.0", "bot_contract_version": 1}
+    )
+    result = await client.get_meta()
+    http.get.assert_called_once_with("/api/bot/meta")
+    assert isinstance(result, BotMeta)
+    assert result.app_version == "3.4.0"
+    assert result.bot_contract_version == 1
+
+
+async def test_get_meta_raises_on_error(client, http):
+    import httpx
+
+    resp = _mock_resp(404)
+    resp.raise_for_status = MagicMock(
+        side_effect=httpx.HTTPStatusError(
+            "404",
+            request=httpx.Request("GET", "http://x/api/bot/meta"),
+            response=httpx.Response(404),
+        )
+    )
+    http.get.return_value = resp
+    with pytest.raises(httpx.HTTPStatusError):
+        await client.get_meta()
 
 
 # ── close / context manager ───────────────────────────────────────────────────

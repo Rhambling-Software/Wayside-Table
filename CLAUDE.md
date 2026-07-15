@@ -31,6 +31,16 @@ Changes that touch the API contract between `webapp/` and `bot/` should update
 both sides in the same commit. The canonical contract is `webapp/backend/app/routers/bot.py`
 and `bot/questboard_bot/api_client.py` — keep these in sync.
 
+**Bot API contract version.** Both components carry a `BOT_CONTRACT_VERSION`
+integer — backend in `webapp/backend/app/version.py`, bot in
+`bot/questboard_bot/api_client.py`. It must be bumped on **both sides together,
+in the same commit**, whenever the bot API (`/api/bot/*`) changes in a
+backwards-incompatible way (removed/renamed endpoint, changed request/response
+shape, or changed semantics an older bot would mishandle). Purely additive
+changes do not need a bump. The bot fetches `GET /api/bot/meta` once at startup
+and refuses to start if the contract versions differ, so a self-hoster who
+upgrades only one image gets a clear error instead of undefined behaviour.
+
 ## Shared infrastructure
 
 | Service | Purpose |

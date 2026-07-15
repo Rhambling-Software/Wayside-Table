@@ -16,8 +16,28 @@ from typing import Literal
 import httpx
 from pydantic import BaseModel
 
+# ── Version contract ──────────────────────────────────────────────────────────
+# BOT_CONTRACT_VERSION is the wire-contract version this bot build expects the
+# backend to speak.  It MUST match the backend's BOT_CONTRACT_VERSION
+# (webapp/backend/app/version.py) and be bumped on BOTH sides, in the same
+# commit, whenever the bot API changes in a backwards-incompatible way.  The bot
+# refuses to start on a mismatch (see main.py's startup handshake).
+BOT_CONTRACT_VERSION = 1
+
+# The backend app_version this bot build was released alongside.  A differing
+# backend app_version is only informational when the contract still matches; it
+# never blocks startup.
+BOT_EXPECTED_APP_VERSION = "3.4.0"
+
 
 # ── Response models ───────────────────────────────────────────────────────────
+
+
+class BotMeta(BaseModel):
+    """Returned by GET /api/bot/meta (added in Quest Board v3.4.0)."""
+
+    app_version: str
+    bot_contract_version: int
 
 
 class UpcomingSession(BaseModel):
@@ -169,6 +189,19 @@ class QuestBoardClient:
 
     async def __aexit__(self, *_: object) -> None:
         await self.close()
+
+    # ── Version handshake (Quest Board v3.4.0) ────────────────────────────────
+
+    async def get_meta(self) -> BotMeta:
+        """Return the backend's app version and bot API contract version.
+
+        Raises ``httpx.HTTPStatusError`` for error responses — in particular a
+        404 signals a backend that predates the handshake endpoint, which the
+        startup handshake treats as a soft, backwards-compatible warning.
+        """
+        resp = await self._http.get("/api/bot/meta")
+        resp.raise_for_status()
+        return BotMeta.model_validate(resp.json())
 
     # ── Existing Quest Board endpoints (available from Quest Board v0.1.1) ─────
 

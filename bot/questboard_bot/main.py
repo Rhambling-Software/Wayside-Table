@@ -17,9 +17,14 @@ from pathlib import Path
 
 import aiohttp.web as web
 import discord
+import httpx
 from discord.ext import commands
 
-from questboard_bot.api_client import QuestBoardClient
+from questboard_bot.api_client import (
+    BOT_CONTRACT_VERSION,
+    BOT_EXPECTED_APP_VERSION,
+    QuestBoardClient,
+)
 from questboard_bot.cogs.recording import HANDOFF_MARKER
 from questboard_bot.config import Settings
 from questboard_bot.services.recording_status import build_recording_status
@@ -41,6 +46,71 @@ _PLACEHOLDER_DISCORD_TOKENS = {
 }
 
 
+async def run_version_handshake(api: QuestBoardClient) -> None:
+    """Verify the bot and backend speak a compatible API contract at startup.
+
+    Decision table:
+
+    * contract versions match, app versions match → log info, proceed.
+    * contract versions match, backend app_version differs → log a prominent
+      warning, proceed (a differing app_version alone is never fatal).
+    * contract versions differ → log an error naming both versions and tell the
+      operator to upgrade the other component, then ``raise SystemExit(1)``.
+    * backend returns 404 (predates the handshake endpoint) → warn, proceed.
+    * network / other error reaching the backend → warn, proceed (a briefly
+      unreachable backend must not make the bot un-startable).
+
+    Only a genuine contract-version mismatch aborts startup.
+    """
+    try:
+        meta = await api.get_meta()
+    except httpx.HTTPStatusError as exc:
+        if exc.response is not None and exc.response.status_code == 404:
+            log.warning(
+                "Backend predates the version handshake (no /api/bot/meta "
+                "endpoint) — skipping the compatibility check and proceeding."
+            )
+            return
+        log.warning(
+            "Version handshake request failed (HTTP %s) — proceeding without a "
+            "compatibility check.",
+            exc.response.status_code if exc.response is not None else "unknown",
+        )
+        return
+    except Exception as exc:
+        log.warning(
+            "Could not reach the backend for the version handshake at startup "
+            "(%s) — proceeding without a compatibility check.",
+            exc,
+        )
+        return
+
+    if meta.bot_contract_version != BOT_CONTRACT_VERSION:
+        log.error(
+            "Bot/backend API contract version mismatch: this bot expects "
+            "contract v%d but the backend speaks contract v%d. Upgrade the "
+            "other component so both match. Refusing to start.",
+            BOT_CONTRACT_VERSION,
+            meta.bot_contract_version,
+        )
+        raise SystemExit(1)
+
+    if meta.app_version != BOT_EXPECTED_APP_VERSION:
+        log.warning(
+            "Backend app version %s differs from the bot's expected %s, but the "
+            "bot API contract (v%d) matches — proceeding.",
+            meta.app_version,
+            BOT_EXPECTED_APP_VERSION,
+            BOT_CONTRACT_VERSION,
+        )
+    else:
+        log.info(
+            "Version handshake OK: backend %s, bot API contract v%d.",
+            meta.app_version,
+            BOT_CONTRACT_VERSION,
+        )
+
+
 class QuestBoardBot(commands.Bot):
     """Discord bot client with Quest Board API client attached."""
 
@@ -55,6 +125,9 @@ class QuestBoardBot(commands.Bot):
         super().__init__(command_prefix="!", intents=intents)
 
     async def setup_hook(self) -> None:
+        # Verify bot/backend contract compatibility before doing anything else.
+        # A contract-version mismatch raises SystemExit(1) and aborts startup.
+        await run_version_handshake(self.api)
         for cog in _COGS:
             await self.load_extension(cog)
         await self.tree.sync()
