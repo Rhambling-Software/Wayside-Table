@@ -11,7 +11,10 @@
 # Build context must be the repository root for all targets.
 # docker-compose sets `context: .` and selects the target per service.
 
-# ── Backend / Worker / Beat (Python 3.12) ─────────────────────────────────────
+# ── Backend / Worker / Beat (Python 3.14) ─────────────────────────────────────
+# Base image version (3.14 vs. root CLAUDE.md's historical 3.12 claim) is an
+# open, undecided question tracked in #87 (v3.4.0 milestone). Do not change
+# this base image outside that issue.
 
 FROM python:3.14-slim AS backend-base
 
@@ -94,7 +97,9 @@ EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
 
 
-# ── Bot (Python 3.12 + FFmpeg) ────────────────────────────────────────────────
+# ── Bot (Python 3.14 + FFmpeg) ────────────────────────────────────────────────
+# Base image version is an open, undecided question tracked in #87
+# (v3.4.0 milestone). Do not change this base image outside that issue.
 
 FROM python:3.14-slim AS bot-base
 

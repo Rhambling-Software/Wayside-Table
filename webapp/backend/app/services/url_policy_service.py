@@ -3,6 +3,64 @@
 from ipaddress import ip_address
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 
+# Exact hosts only — a suffix match would accept discord.com.evil.example.
+DISCORD_WEBHOOK_HOSTS = frozenset({
+    "discord.com",
+    "discordapp.com",
+    "ptb.discord.com",
+    "canary.discord.com",
+})
+_DISCORD_WEBHOOK_PATH_PREFIX = "/api/webhooks/"
+
+DISCORD_WEBHOOK_ERROR = (
+    "discord_webhook_url must be a Discord webhook URL "
+    "(https://discord.com/api/webhooks/...)"
+)
+
+
+def validate_discord_webhook_url(raw_url: str | None) -> str | None:
+    """Return the trimmed Discord webhook URL, or raise ValueError.
+
+    Stored webhook URLs are POSTed server-side from the Celery worker, so any
+    non-Discord host is an SSRF primitive against the deployment's network.
+    Empty/None means "no webhook configured" and is accepted.
+    """
+    if raw_url is None:
+        return None
+
+    trimmed = raw_url.strip()
+    if not trimmed:
+        return None
+
+    parsed = urlsplit(trimmed)
+    if parsed.scheme != "https":
+        raise ValueError(DISCORD_WEBHOOK_ERROR)
+    if parsed.username or parsed.password:
+        raise ValueError(DISCORD_WEBHOOK_ERROR)
+    if (parsed.hostname or "").lower() not in DISCORD_WEBHOOK_HOSTS:
+        raise ValueError(DISCORD_WEBHOOK_ERROR)
+    if parsed.port not in (None, 443):
+        raise ValueError(DISCORD_WEBHOOK_ERROR)
+    if not parsed.path.startswith(_DISCORD_WEBHOOK_PATH_PREFIX):
+        raise ValueError(DISCORD_WEBHOOK_ERROR)
+    return trimmed
+
+
+def is_discord_webhook_url(raw_url: str | None) -> bool:
+    """Return True only for a well-formed, non-empty Discord webhook URL."""
+    try:
+        return validate_discord_webhook_url(raw_url) is not None
+    except ValueError:
+        return False
+
+
+def url_host(raw_url: str | None) -> str:
+    """Return the host of a URL for logging.  Never returns the path (token)."""
+    try:
+        return urlsplit((raw_url or "").strip()).hostname or "<none>"
+    except ValueError:
+        return "<unparsable>"
+
 
 def normalize_service_url(
     raw_url: str | None,

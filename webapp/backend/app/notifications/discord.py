@@ -4,11 +4,15 @@ Uses a synchronous httpx.post so it can be called from Celery tasks
 without requiring an async event loop.
 """
 
+import logging
 from datetime import datetime, timezone
 
 import httpx
 
 from app.notifications.protocol import NotificationBackend
+from app.services.url_policy_service import is_discord_webhook_url, url_host
+
+logger = logging.getLogger(__name__)
 
 
 def _fmt(dt: datetime) -> str:
@@ -56,7 +60,7 @@ class DiscordNotificationBackend:
                 }
             ]
         }
-        self._post(webhook_url, payload)
+        self._post(webhook_url, payload, campaign_name=campaign_name)
 
     def send_reminder(
         self,
@@ -85,19 +89,26 @@ class DiscordNotificationBackend:
                 }
             ]
         }
-        self._post(webhook_url, payload)
+        self._post(webhook_url, payload, campaign_name=campaign_name)
 
     @staticmethod
-    def _post(webhook_url: str, payload: dict) -> None:
+    def _post(webhook_url: str, payload: dict, *, campaign_name: str = "") -> None:
+        # Re-validate at send time: rows written before write-time validation
+        # existed would otherwise make this an SSRF primitive.
+        if not is_discord_webhook_url(webhook_url):
+            logger.warning(
+                "Refusing to post notification to non-Discord webhook host "
+                "(campaign=%s host=%s)",
+                campaign_name or "<unknown>",
+                url_host(webhook_url),
+            )
+            return
         try:
             resp = httpx.post(webhook_url, json=payload, timeout=10)
             resp.raise_for_status()
         except httpx.HTTPError as exc:
             # Log but don't crash the worker — notifications are best-effort.
-            import logging
-            logging.getLogger(__name__).warning(
-                "Discord webhook failed: %s", exc
-            )
+            logger.warning("Discord webhook failed: %s", exc)
 
 
 # Module-level singleton used by Celery tasks and the service layer.

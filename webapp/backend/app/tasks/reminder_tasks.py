@@ -1,55 +1,33 @@
 """Celery reminder tasks for Quest Board sessions."""
 
 from datetime import datetime, timedelta, timezone
+import hashlib
+import html
 import logging
 
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services.bot_pubsub import publish_bot_event
+from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
 
 # All active notification backends — add new ones here as they are implemented.
 _BACKENDS = [discord_backend, email_backend]
 logger = logging.getLogger(__name__)
 
-_REMINDER_DEDUP_TTL_SECONDS = 14 * 24 * 3600
 _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
 
 
-def _claim_reminder_delivery(
-    session_id: str,
-    confirmed_time_iso: str,
-    hours_until: int,
-) -> bool:
-    """Return True only for the first delivery attempt of a reminder payload.
+def lore_match_chunk_index(entry_type: str) -> int:
+    """Return the synthetic lore_extract_cache chunk_index for an entry type.
 
-    Long-delay ETA tasks on Redis can be re-delivered if the broker visibility
-    timeout expires before the task becomes due. This guard makes reminder
-    delivery idempotent even if the broker hands the same reminder to the
-    worker more than once.
+    Negative so match rows stay distinguishable from real chunk rows (>= 0).
+    The digest must be stable across interpreter processes — the builtin hash()
+    is PYTHONHASHSEED-salted, so a worker restart mid-pipeline would orphan
+    every checkpointed match row.
     """
-    import redis.asyncio as aioredis
-
-    from app.config import settings
-
-    key = f"qb:reminder-sent:{session_id}:{confirmed_time_iso}:{hours_until}"
-
-    async def _claim() -> bool:
-        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
-            return bool(await r.set(key, "1", ex=_REMINDER_DEDUP_TTL_SECONDS, nx=True))
-
-    try:
-        import asyncio
-
-        return asyncio.run(_claim())
-    except Exception as exc:
-        logger.warning(
-            "Reminder dedupe unavailable; proceeding without lock (session_id=%s hours_until=%s): %s",
-            session_id,
-            hours_until,
-            exc,
-        )
-        return True
+    digest = hashlib.sha1(entry_type.encode()).hexdigest()
+    return -(int(digest, 16) % 10_000 + 1)
 
 
 def _post_bot_notification(bot_url: str, bot_key: str, payload: dict) -> bool:
@@ -67,83 +45,6 @@ def _post_bot_notification(bot_url: str, bot_key: str, payload: dict) -> bool:
     )
     response.raise_for_status()
     return True
-
-
-@celery_app.task(
-    bind=True,
-    max_retries=3,
-    default_retry_delay=60,
-    name="app.tasks.reminder_tasks.send_session_reminder",
-)
-def send_session_reminder(
-    self,
-    session_id: str,
-    campaign_name: str,
-    session_title: str,
-    confirmed_time_iso: str,
-    hours_until: int,
-    webhook_url: str,
-    *,
-    guild_id: str = "",
-    notification_channel_id: str = "",
-    campaign_id: str = "",
-    bot_url: str = "",
-    bot_key: str = "",
-) -> None:
-    """Send a reminder notification before a confirmed session.
-
-    Scheduled with ETAs of 7 days / 24 hours / 1 hour before the session.
-    All data is passed as arguments so no DB access is needed in the task.
-    If the campaign has a guild_id, the notification is published to the bot
-    over Redis instead of routed to the webhook.
-    """
-    try:
-        if not _claim_reminder_delivery(session_id, confirmed_time_iso, hours_until):
-            logger.info(
-                "Skipped duplicate session_reminder delivery (session_id=%s hours_until=%s)",
-                session_id,
-                hours_until,
-            )
-            return
-
-        confirmed_time = datetime.fromisoformat(confirmed_time_iso).replace(
-            tzinfo=timezone.utc
-        )
-        title = session_title or "Untitled Session"
-
-        if guild_id:
-            try:
-                publish_bot_event(
-                    {
-                        "event_type": "session_reminder",
-                        "session_id": session_id,
-                        "campaign_id": campaign_id,
-                        "guild_id": guild_id,
-                        "channel_id": notification_channel_id,
-                        "extra": {
-                            "confirmed_time": confirmed_time_iso,
-                            "hours_until": hours_until,
-                            "title": title,
-                            "campaign_name": campaign_name,
-                        },
-                    },
-                )
-                return  # bot event published; skip webhook to avoid double-posting
-            except Exception as exc:
-                logger.warning(
-                    "Bot notify (session_reminder) failed, falling back to webhook: %s", exc
-                )
-
-        for backend in _BACKENDS:
-            backend.send_reminder(
-                campaign_name=campaign_name,
-                session_title=title,
-                confirmed_time=confirmed_time,
-                hours_until=hours_until,
-                webhook_url=webhook_url,
-            )
-    except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
 
 
 @celery_app.task(
@@ -300,15 +201,23 @@ def send_recap_email(self, session_id: str) -> None:
         from email.mime.text import MIMEText
 
         cfg = data["smtp_cfg"]
-        subject = f"[Quest Board] Session Recap — {data['session_title']}"
+        # Header-injection guard: a CR/LF in the title would split the headers.
+        subject_title = data["session_title"].replace("\r", " ").replace("\n", " ")
+        subject = f"[Quest Board] Session Recap — {subject_title}"
+
+        # GM-controlled (title, campaign) and LLM-generated (summary) values are
+        # escaped before the newline→<br> conversion so the <br> tags survive.
+        safe_title = html.escape(data["session_title"])
+        safe_campaign = html.escape(data["campaign_name"])
+        safe_summary = html.escape(data["summary"]).replace(chr(10), "<br>")
 
         for to_email, display_name in data["recipients"]:
             html_body = (
-                f"<h2>Session Recap: {data['session_title']}</h2>"
-                f"<p><strong>Campaign:</strong> {data['campaign_name']}</p>"
+                f"<h2>Session Recap: {safe_title}</h2>"
+                f"<p><strong>Campaign:</strong> {safe_campaign}</p>"
                 f"<hr>"
                 f"<h3>Summary</h3>"
-                f"<p>{data['summary'].replace(chr(10), '<br>')}</p>"
+                f"<p>{safe_summary}</p>"
                 f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
                 f"To unsubscribe, uncheck <em>Recap emails</em> in your Profile settings.</p>"
             )
@@ -600,8 +509,8 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
 def lore_match_category(self, session_id: str, entry_type: str, candidates: list[dict]) -> None:
     """Phase 4 — match candidates for one entry_type against existing approved lore.
 
-    Writes matched proposals to lore_extract_cache (chunk_index=-1 per type)
-    so consolidate can collect them in one query.
+    Writes matched proposals to lore_extract_cache under a stable negative
+    chunk_index per type so consolidate can collect them in one query.
     """
     import asyncio
     import logging as _logging
@@ -654,11 +563,7 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
                     session_id, entry_type, len(candidates), len(proposals),
                 )
 
-                # Store results using chunk_index = -(type_ordinal) to distinguish
-                # from chunk extract rows (chunk_index >= 0).
-                # Use a stable negative index based on type name hash so
-                # consolidate can find them without collisions.
-                type_index = -(abs(hash(entry_type)) % 10_000 + 1)
+                type_index = lore_match_chunk_index(entry_type)
                 # Delete any previous match result for this type (idempotent retry).
                 from sqlalchemy import delete as _delete
                 await db.execute(
@@ -721,7 +626,7 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
                     r.chunk_index for r in match_rows
                 }
                 expected_indices = {
-                    -(abs(hash(t)) % 10_000 + 1) for t in expected_types
+                    lore_match_chunk_index(t) for t in expected_types
                 }
                 missing = expected_indices - completed_types
                 if missing:
@@ -870,6 +775,18 @@ def send_vote_notification(
         voter = voter_name or "Someone"
         message = f"🗳️ **{voter}** voted on **{title}** in **{campaign_name}**."
 
+    # Re-validate at send time: rows written before write-time validation
+    # existed would otherwise make this an SSRF primitive.
+    if not is_discord_webhook_url(webhook_url):
+        logger.warning(
+            "Skipping vote notification: non-Discord webhook host "
+            "(campaign=%s campaign_id=%s host=%s)",
+            campaign_name,
+            campaign_id or "<unknown>",
+            url_host(webhook_url),
+        )
+        return
+
     try:
         resp = httpx.post(webhook_url, json={"content": message}, timeout=10)
         resp.raise_for_status()
@@ -1001,10 +918,11 @@ def send_session_completed(
 def poll_session_reminders() -> None:
     """Check for due reminders and deliver any that haven't been sent yet.
 
-    Runs every minute via Celery Beat. Uses the session_reminders_sent table
-    as the idempotency record so reminders survive broker/worker restarts.
+    Runs every minute via Celery Beat and is the only reminder delivery path.
+    Uses the session_reminders_sent table as the idempotency record so reminders
+    survive broker/worker restarts and are delivered exactly once per offset.
 
-    For each confirmed session, checks every configured reminder offset. If
+    For each scheduled session, checks every configured reminder offset. If
     now is within [eta, eta + 2 min) and no row exists in session_reminders_sent
     for that (session_id, offset_minutes) pair, delivers the reminder and inserts
     the row atomically.
@@ -1033,11 +951,15 @@ async def _poll_session_reminders_async() -> None:
     window_end = now + timedelta(seconds=30)
 
     async with task_session() as db:
-        # Fetch all confirmed sessions that have a confirmed_time in the future
-        # (or recently passed — within the lookback window).
+        # Fetch all scheduled sessions that have a confirmed_time in the future
+        # (or recently passed — within the lookback window).  in_progress is
+        # included because a session rescheduled after it started keeps that
+        # status while its confirmed_time moves back into the future.
         result = await db.execute(
             select(Session).where(
-                Session.status == SessionStatus.confirmed,
+                Session.status.in_(
+                    (SessionStatus.confirmed, SessionStatus.in_progress)
+                ),
                 Session.confirmed_time > window_start,
             )
         )
@@ -1874,7 +1796,10 @@ async def _run_backup_async(*, force: bool = False) -> None:
             dest_path = dest_dir / filename
 
             from app.config import settings
-            db_url = make_url(settings.database_url.replace("+asyncpg", ""))
+            # pg_dump needs to see every table, so it must run as the migrate
+            # role (which owns the schema), not the DML-only app role used by
+            # database_url.
+            db_url = make_url(settings.database_migrate_url.replace("+asyncpg", ""))
             if not db_url.username or not db_url.password or not db_url.database:
                 raise RuntimeError("Database URL is missing pg_dump connection details")
 

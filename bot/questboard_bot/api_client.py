@@ -347,6 +347,19 @@ class QuestBoardClient:
         resp.raise_for_status()
         return NextSessionResponse.model_validate(resp.json())
 
+    async def get_guild_gms(self, guild_id: str) -> list[LinkedUser] | None:
+        """Return the GMs of this guild's campaign(s) who have a verified Discord link.
+
+        Returns None when no campaign is linked to the guild (404) — the caller
+        must treat that as "GM identity could not be established", not as an
+        empty GM list.
+        """
+        resp = await self._http.get(f"/api/bot/guilds/{guild_id}/gms")
+        if resp.status_code == 404:
+            return None
+        resp.raise_for_status()
+        return [LinkedUser.model_validate(u) for u in resp.json()]
+
     async def get_session_summary(self, session_id: uuid.UUID) -> SessionSummaryResponse:
         """Return a session's metadata and stored summary/notes for the recap embed."""
         resp = await self._http.get(f"/api/bot/sessions/{session_id}/summary")

@@ -7,7 +7,7 @@ dependency with an unauthenticated client.
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.platform_link import PlatformLink
+from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
@@ -405,6 +405,8 @@ async def test_bot_upload_audio(
     gm_user: User,
 ):
     mock_task.delay = lambda *a, **kw: None
+    campaign.guild_id = "g1"
+    await db.flush()
     # Create a completed session so audio upload makes sense
     s = Session(
         campaign_id=campaign.id,
@@ -438,6 +440,8 @@ async def test_bot_upload_audio_path_traversal_rejected(
     gm_user: User,
 ):
     mock_task.delay = lambda *a, **kw: None
+    campaign.guild_id = "g1"
+    await db.flush()
     s = Session(
         campaign_id=campaign.id,
         title="S",
@@ -457,6 +461,73 @@ async def test_bot_upload_audio_path_traversal_rejected(
         },
     )
     assert resp.status_code == 400
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
+async def test_bot_upload_audio_wrong_guild_rejected(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """Audio for a session whose campaign belongs to another guild is a 404,
+    and no processing task is queued (cross-guild attach prevention, #100)."""
+    mock_task.delay = MagicMock()
+    campaign.guild_id = "guild-owner"
+    await db.flush()
+    s = Session(
+        campaign_id=campaign.id,
+        title="Recording Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio",
+        json={
+            "session_dir": f"{settings.audio_temp_dir}/{s.id}",
+            "guild_id": "guild-attacker",
+            "channel_id": "c1",
+            "duration_seconds": 3600,
+        },
+    )
+    assert resp.status_code == 404
+    mock_task.delay.assert_not_called()
+
+
+async def test_bot_guild_gms_returns_verified_linked_gms(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user: User,
+):
+    """The GM lookup returns only GMs with a verified Discord link."""
+    campaign.guild_id = "guild-gms"
+    db.add(
+        PlatformLink(
+            user_id=gm_user.id,
+            platform=PlatformType.discord,
+            platform_user_id="discord-gm-1",
+            verified_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-gms/gms")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [u["discord_user_id"] for u in body] == ["discord-gm-1"]
+
+
+async def test_bot_guild_gms_404_when_no_campaign(bot_client: AsyncClient):
+    """A guild with no linked campaign is a 404, so the bot can distinguish
+    'cannot establish GM' from 'you are not the GM'."""
+    resp = await bot_client.get("/api/bot/guilds/unlinked-guild/gms")
+    assert resp.status_code == 404
 
 
 # ── Transcript feedback ────────────────────────────────────────────────────────

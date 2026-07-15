@@ -44,6 +44,11 @@ async def test_health_returns_ok(client):
     assert data == {"status": "ok"}
 
 
+async def test_app_has_explicit_client_max_size(mock_bot):
+    app = await _build_web_app(mock_bot)
+    assert app._client_max_size == 1024**2
+
+
 def test_discord_bot_enabled_accepts_real_token():
     assert _discord_bot_enabled("real-token-value") is True
 

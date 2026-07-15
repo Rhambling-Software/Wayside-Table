@@ -23,6 +23,8 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from questboard_bot.utils.embed_budget import fit_embed
+
 log = logging.getLogger(__name__)
 
 # Embed colours (shared with notifications.py conventions).
@@ -147,13 +149,12 @@ class SessionsCog(commands.Cog, name="Sessions"):
             embed.add_field(name="Session date", value=f"<t:{ts}:F>", inline=False)
 
         if has_summary:
-            # Discord description limit is 4096 chars.
-            embed.description = session.summary[:4000]
+            embed.description = session.summary
 
         if has_notes:
             embed.add_field(
                 name="GM Notes",
-                value=session.session_notes[:1000],
+                value=session.session_notes,
                 inline=False,
             )
 
@@ -168,7 +169,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 )
 
         embed.set_footer(text=session.campaign_name)
-        await interaction.followup.send(embed=embed)
+        await interaction.followup.send(embed=fit_embed(embed))
 
     # ── /history ──────────────────────────────────────────────────────────────
 

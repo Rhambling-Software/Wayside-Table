@@ -10,62 +10,96 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Wiki LLM drafts (review-before-persist for all LLM edits)
+## [3.3.0] — 2026-07-14
 
-- **[webapp] GM-triggered LLM rephrase of wiki articles** — new "Rephrase with
-  LLM" button on the wiki article read view (GM-only, mirrors the Delete button
-  gating). The LLM produces a draft of the article body which the GM reviews on
-  a new `/campaigns/:id/wiki/:entryId/draft` page. The GM can edit the draft
-  inline (autosaved), send it back to the LLM with comments for another pass,
-  approve it (which snapshots the previous version into `LoreEntryVersion` and
-  replaces the article body), or discard it.
+_Hardening: bugs & security._
 
-- **[webapp] Bot proposal approval routes through draft review** — approving a
-  bot lore proposal that targets an existing entry (via `WikiProposals` or the
-  campaign-detail proposal queue) now creates a draft and redirects to the
-  review page instead of overwriting the article in one click. New-entry
-  proposals still approve directly. The legacy `approve_lore_proposal` merge
-  branch is retained as a fallback for direct API callers.
+Correctness and security fixes from the July 2026 full-project review. All 13
+milestone issues; backend and bot test suites green.
 
-- **[webapp] Wiki link + markdown preservation in LLM passes** — the rephrase
-  and merge system prompts now explicitly instruct the model to preserve every
-  `[[Title]]` / `[[Title|Display]]` wiki link verbatim and to keep all markdown
-  formatting (headers, lists, emphasis, blockquotes, hr, tables, images, code
-  blocks, `[text](url)`). Regression-guarded by a snapshot test on the prompt
-  text.
+**Security**
 
-- New `lore_entry_drafts` table (one draft per entry, enforced by unique index
-  on `lore_entry_id`); new Celery task `generate_lore_entry_draft` runs the LLM
-  asynchronously so the request returns immediately and the frontend polls.
+- **[webapp] Discord webhook SSRF allowlist** — `discord_webhook_url` (campaign
+  and admin-fallback) is validated with real URL parsing against a Discord host
+  allowlist (`discord.com`, `discordapp.com`, `ptb.discord.com`,
+  `canary.discord.com`; scheme `https`; path `/api/webhooks/`) at write time,
+  and re-checked immediately before every server-side POST so legacy rows are
+  neutralised — a non-Discord URL is logged and skipped, never fetched. Closes a
+  server-side request forgery vector against the deployment's internal network.
+- **[webapp+bot] Recording authorization** — `/record start|stop` now require the
+  invoker to hold Discord Manage Server or be the campaign's verified-linked GM
+  (fails closed on lookup error); the audio-upload endpoint verifies the
+  session's campaign belongs to the supplied `guild_id` (404 on mismatch, no
+  task queued), preventing cross-guild audio attachment. New
+  `GET /api/bot/guilds/{guild_id}/gms` supports the bot-side check.
+- **[webapp] Reject placeholder/weak secrets at startup** — `SECRET_KEY` (rejects
+  the `.env.example` placeholder, requires ≥ 32 chars), `DATABASE_URL` /
+  `DATABASE_MIGRATE_URL` (reject `changeme`/`changeme_migrate` passwords, parsed
+  not substring-matched), and `bot_api_key` (rejects placeholders / < 16 chars
+  when set) fail fast with an actionable message.
+- **[webapp] DML-only app DB role** — the app now connects as a non-superuser
+  `questboard` role (DML only); `POSTGRES_USER` becomes a dedicated superuser
+  `questboard_admin` used only for break-glass; `pg_dump` backups run as the
+  schema-owning `questboard_migrate` role. **Breaking for existing installs** —
+  see the "Existing Installs" runbook in `docs/OPERATIONS.md`. Requires
+  `POSTGRES_USER=questboard_admin` and a new `POSTGRES_APP_PASSWORD` in `.env`.
+- **[webapp] Recap-email HTML escaping** — GM- and LLM-supplied values
+  (`session_title`, `campaign_name`, `summary`) are HTML-escaped in recap
+  emails, and CR/LF are stripped from the subject (header-injection guard).
+- **[webapp] Stop echoing raw LLM errors** — the `/ask` endpoint returns a
+  generic `detail` and logs the real exception server-side.
+- **[bot] HTTP server binds loopback by default** — `HTTP_HOST` defaults to
+  `127.0.0.1` (compose overrides to `0.0.0.0` for the internal network); the
+  aiohttp request-body cap is now pinned explicitly.
 
-### Campaign memory and AI features
+**Bug fixes**
 
-- **[webapp] Session summary and transcript search** â€” campaign pages now have
+- **[bot] `/record start` guard leak** — a bad session UUID (or the user not
+  being in voice) no longer strands the guild in the "starting" set, which had
+  permanently locked out recording until a bot restart.
+- **[bot] Audio cleanup no longer deletes queued recordings** — the `audio_temp`
+  sweep runs once per process (not on every gateway reconnect) and skips any
+  session directory the bot has marked as handed off to the backend, so
+  recordings awaiting or undergoing processing survive reconnects and restarts.
+- **[webapp] Duplicate reminder delivery removed** — the legacy ETA-scheduled
+  reminder path is retired; the `poll_session_reminders` Beat task (deduped by
+  `session_reminders_sent` rows) is the sole delivery mechanism, so a rescheduled
+  session is reminded exactly once per offset. `celery_task_ids` is no longer
+  written.
+- **[webapp] Deterministic lore-match chunk index** — replaced `PYTHONHASHSEED`-
+  salted builtin `hash()` with a SHA-1 digest, so lore consolidation survives a
+  worker restart mid-pipeline instead of failing with a consolidation timeout.
+- **[bot] Discord embed size budget** — a shared `fit_embed` helper keeps the
+  whole embed (title + description + fields + footer) under Discord's 6000-char
+  total, so `/recap` and summary embeds no longer fail outright on long content.
+- **[webapp] Public analytics share page** — the frontend now proxies `/public/`
+  to the backend (nginx + Vite dev), so analytics share links load instead of
+  returning the SPA HTML.
+
+**Docs**
+
+- Corrected the recording architecture (per-speaker WAV + `/audio` pipeline, no
+  longer "not yet implemented"), the DB-role model, frontend stack versions, and
+  Python base-image version across `CLAUDE.md`, `webapp/CLAUDE.md`,
+  `bot/CLAUDE.md`, `ARCHITECTURE.md`, `docs/API.md`, and `docs/DEVELOPMENT.md`.
+
+## [3.2.0] — 2026-06-17
+
+_Scheduling polish._
+
+- Tighten the reminder poll window to avoid early delivery
+- Allow cancelling not-yet-started sessions and reopening them for a fresh vote
+- Wiki link / lore dedupe fixes
+
+## [3.1.0] — 2026-05-19
+
+_Notifications & memory._
+
+- **[webapp] Session summary and transcript search** — campaign pages now have
   a session search panel backed by Postgres full-text search; summaries are
   searchable by all campaign members, GMs can opt into transcript search, and
   result snippets link back to the matching session without exposing
   transcripts to players.
-
-- **[webapp+bot] Re-post approved summary to Discord** — when the GM approves a
-  session transcript, the bot's draft summary embed (with 👍/⚠️/❌ feedback
-  reactions) is deleted and a clean approved embed is reposted with a footer
-  reading "Approved by the GM"; `summary_discord_message_id` stored on the
-  session so the bot can find and delete the draft; `NotFound`/`Forbidden`
-  handled gracefully if the message was already removed
-
-- **[webapp] Campaign journal auto-update** — after transcript approval,
-  `generate_journal_entry` Celery task calls the configured LLM to produce a
-  single short paragraph summarising the session and saves it as a public
-  `SessionNote` attributed to the GM; idempotent — skips if a public note
-  already exists; `backfill_journal_entries` runs on worker startup to catch
-  sessions summarised before this feature shipped
-
-- **[webapp] Per-campaign journal entry toggle** — `journal_entry_enabled`
-  boolean on `Campaign` (default `false`) gates journal auto-generation; GM
-  enables it in campaign settings; startup backfill respects the flag and only
-  queues sessions from enabled campaigns (migration `w3x4y5z6a7b8`)
-
-### Enhancements
 
 - **[webapp] Visibility-aware character sidebar and timeline items** — wiki
   sidebar fields and timeline events now support public, GM-only, and
@@ -94,7 +128,49 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with `X-Bot-Key` before falling back to Redis pub/sub, avoiding lost proposal
   embeds when the bot's Redis subscriber is briefly disconnected.
 
-- **[webapp] Wiki editor link suggestions** â€” the lore create/edit forms can
+## [3.0.0] — 2026-05-07
+
+_Collaborative GM & player tooling. Players can own and edit their own content, and GMs get a dedicated planning workspace._
+
+- **[webapp] GM Campaign Planning Workspace** — GM-only `/campaigns/:id/planning`
+  with a Redis-cached name generator, arc board (CRUD + reorder), session beat
+  planner, and plot-thread tracker
+- **[webapp] Player-editable wiki (ownership model)** — primary/secondary owner
+  roles with player-private notes, permission-aware API responses, player and
+  owner editing flows, and a GM owner-management UI
+- **[webapp] Alias and name-history** — non-destructive rename with effective
+  date/session ranges
+- **[webapp] Wiki-native editing** — article edit/create move into the article
+  view (`/wiki/:entryId/edit`, `/wiki/new`) with a Markdown formatting toolbar
+- **[webapp] Responsive 3-column layouts** across major pages
+
+- **[webapp] GM-triggered LLM rephrase of wiki articles** — new "Rephrase with
+  LLM" button on the wiki article read view (GM-only, mirrors the Delete button
+  gating). The LLM produces a draft of the article body which the GM reviews on
+  a new `/campaigns/:id/wiki/:entryId/draft` page. The GM can edit the draft
+  inline (autosaved), send it back to the LLM with comments for another pass,
+  approve it (which snapshots the previous version into `LoreEntryVersion` and
+  replaces the article body), or discard it.
+
+- **[webapp] Bot proposal approval routes through draft review** — approving a
+  bot lore proposal that targets an existing entry (via `WikiProposals` or the
+  campaign-detail proposal queue) now creates a draft and redirects to the
+  review page instead of overwriting the article in one click. New-entry
+  proposals still approve directly. The legacy `approve_lore_proposal` merge
+  branch is retained as a fallback for direct API callers.
+
+- **[webapp] Wiki link + markdown preservation in LLM passes** — the rephrase
+  and merge system prompts now explicitly instruct the model to preserve every
+  `[[Title]]` / `[[Title|Display]]` wiki link verbatim and to keep all markdown
+  formatting (headers, lists, emphasis, blockquotes, hr, tables, images, code
+  blocks, `[text](url)`). Regression-guarded by a snapshot test on the prompt
+  text.
+
+- New `lore_entry_drafts` table (one draft per entry, enforced by unique index
+  on `lore_entry_id`); new Celery task `generate_lore_entry_draft` runs the LLM
+  asynchronously so the request returns immediately and the frontend polls.
+
+- **[webapp] Wiki editor link suggestions** — the lore create/edit forms can
   manually refresh internal-link suggestions for article body text using
   approved same-campaign entries and aliases; ambiguous alias/title collisions,
   bot proposals, existing wiki links, markdown links, and shorter overlapping
@@ -102,6 +178,84 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and `Apply all`; accepted matches rewrite the body to `[[Entry Title]]`
   before the normal save flow, and suggestion state is cleared whenever the
   body changes so stale offsets cannot be applied
+
+## [2.1.0] — 2026-05-04
+
+_Import/restore & live recording dashboard._
+
+- **[webapp] Campaign import/restore** from a backup zip (lossless `data.json` + Markdown)
+- **[webapp] Bundle lore/wiki media files** into export zips (schema 3); timezone-aware export timestamps
+- **[webapp+bot] Redis pub/sub bot messaging** — backend events publish to Redis and the bot dispatches
+- **[webapp] Recording status over Server-Sent Events**, replacing the 2s polling loop; shows captured plus present-but-silent voice-channel members
+- **[ops] Guarded production migration workflow** (`make backup-now` / `make migrate-safe` with DB preflight + snapshot); hardened drifted-dev-DB migrations; install libmagic in backend images
+
+## [2.0.0] — 2026-04-24
+
+_Wiki & Lore knowledge base — the largest feature system to date._
+
+- **[webapp] Lore extraction pipeline** — async LLM lore-generation with inline
+  proposal editing; lore types expanded from 6 to 13 categories; multi-pass
+  chunked extraction (parallel per-chunk extract, LLM dedup, per-category
+  matching, consolidation, with checkpointing)
+- **[webapp] Wiki redesign** — dedicated `/campaigns/:id/wiki` with
+  Wikipedia-style navigation; NPC tracker merged into lore as `entry_type=npc`
+  (standalone `npcs` tables dropped); per-entry AI summary; session-appearance
+  join table; directed labelled entry relationships with GM CRUD and bot
+  auto-proposals; article view with `[[Entry Title]]` links and an infobox
+- **[webapp] Full campaign storyline** built by concatenating session summaries
+  into chapters (no LLM — reliable at any session count); lore entry image
+  upload / URL import
+
+- **[webapp+bot] Re-post approved summary to Discord** — when the GM approves a
+  session transcript, the bot's draft summary embed (with 👍/⚠️/❌ feedback
+  reactions) is deleted and a clean approved embed is reposted with a footer
+  reading "Approved by the GM"; `summary_discord_message_id` stored on the
+  session so the bot can find and delete the draft; `NotFound`/`Forbidden`
+  handled gracefully if the message was already removed
+
+- **[webapp] Campaign journal auto-update** — after transcript approval,
+  `generate_journal_entry` Celery task calls the configured LLM to produce a
+  single short paragraph summarising the session and saves it as a public
+  `SessionNote` attributed to the GM; idempotent — skips if a public note
+  already exists; `backfill_journal_entries` runs on worker startup to catch
+  sessions summarised before this feature shipped
+
+- **[webapp] Per-campaign journal entry toggle** — `journal_entry_enabled`
+  boolean on `Campaign` (default `false`) gates journal auto-generation; GM
+  enables it in campaign settings; startup backfill respects the flag and only
+  queues sessions from enabled campaigns (migration `w3x4y5z6a7b8`)
+
+## [1.1.0] — 2026-04-22
+
+_Campaign management expansion._
+
+- **[webapp] Campaign archive mode** with GM archive / admin restore and archived-state labeling
+- **[webapp] GMs can add members directly** without an invite code
+- **[webapp] New `in_progress` session status** with a recording-console attendance roster; session completion controls
+- **[webapp] Recurring milestones and an NPC tracker**; GMs can set character names and pronouns for other members
+- **[webapp+bot] GM can edit summary and transcript before approving**; per-speaker timestamp alignment in attributed transcripts
+- **[webapp] Replace countdown-based reminders with a polling beat task**; early bot-proposed lore additions/updates
+- **[webapp] Frontend page regression coverage** with GM-vs-player permission tests
+
+## [1.0.0] — 2026-04-07
+
+_First production-grade release: security hardening, observability, and a production-by-default deployment._
+
+- **[webapp] Production hardening** — rate limits, structured logging, OIDC validation, encrypted secrets at rest; allow trusted homelab AI service URLs
+- **[webapp] Audit trail** with an admin audit-log endpoint; Prometheus metrics; production compose is now the default stack
+- **[webapp] Reminder scheduling and delivery de-duplication**; llama.cpp requests require a model name (removed `max_tokens` cap); session-detail and in-progress GM-control fixes
+
+## [0.12.0] — 2026-03-25
+
+_Recording pipeline reliability._
+
+- **[bot] Enable members intent** so voice-recv can resolve audio speakers
+- **[bot] Per-packet Opus decode** in the sink to survive corrupted/DTX/silence frames, with decoder reset on error; pre-strip WebRTC extension headers before decode; preserve audio buffers after `stop_listening()`
+- **[bot] Adopt discord-ext-voice-recv PR #56 (DAVE fix)**, pinned to an exact commit; WhisperX custom server endpoints
+- **[bot] llama.cpp support** for summarisation and Q&A (raise on empty summary, log `finish_reason`)
+- **[webapp] NullPool engine in Celery tasks** to avoid asyncpg event-loop conflicts; install git in the bot image for `pip` git+ dependencies
+
+## [0.11.0] — 2026-03-21
 
 - **[webapp] Milestone graphical indicators** — each milestone on the campaign
   timeline can now display an emoji icon (⭐ Achievement, 💀 Death, 📍 Location,
@@ -151,187 +305,224 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   directory is re-scanned automatically; cleanup task updated to `shutil.rmtree` for
   directory paths (backward compatible with legacy MP3 paths)
 
-### Recording pipeline refactor
-
-- **Audio upload via shared volume** — bot no longer calls Whisper or LLMs directly;
-  it writes per-speaker WAVs to the shared `audio_temp` volume and POSTs the session
-  directory path to `POST /api/bot/sessions/{id}/audio`; all transcription and
-  summarisation now happen on the backend via a Celery task
-- **`process_audio` Celery task** — reads the MP3 from `audio_temp`, transcribes with
-  remote Whisper, summarises with configured LLM (Anthropic/OpenAI/Ollama auto-detected
-  from endpoint URL), saves transcript + summary to the session, and fires a
-  `session_summarised` notification back to the bot; on failure, stores the error and
-  notifies the admin panel for manual retry (`max_retries=0`)
-- **`cleanup_trashed_audio` Celery Beat task** — runs daily; reads the admin-configurable
-  grace period from `app_settings`; permanently deletes MP3 files for sessions past the
-  retention window and sets their status to `approved`
-- **MP3 file lifecycle managed by the backend** — files are never deleted automatically
-  after processing; GMs approve the transcript from SessionDetail, which moves the file
-  to a trash state with a configurable grace period (default 7 days); admins can restore
-  files from the Recordings console before permanent deletion
-- **`AudioProcessingStatus` enum** — `processing / ready / failed / trashed / approved`
-  added to the `Session` model along with `audio_file_path`, `audio_processing_error`,
-  `audio_trashed_at`, and `audio_trashed_by_id` columns
-- **`TranscriptFeedback` model** — party members react 👍/⚠️/❌ to the summary embed;
-  votes are stored per `(session_id, user_id)` and visible to the GM before approval
-- **Transcript visibility gating** — summary is visible to all campaign members as soon
-  as it is ready; full transcript is GM-only (stripped at the `GET /api/sessions/{id}`
-  endpoint for non-GMs)
-- **[webapp] Bot endpoints** — `POST /api/bot/sessions/{id}/audio`,
-  `PUT/DELETE /api/bot/sessions/{id}/transcript-feedback`,
-  `POST /api/bot/guilds/{guild_id}/sessions/ask`
-- **[webapp] GM session endpoints** — `POST /api/sessions/{id}/audio/approve`,
-  `POST /api/sessions/{id}/audio/retry`
-- **[webapp] Admin endpoints** — `GET /api/admin/recordings`,
-  `POST /api/admin/sessions/{id}/audio/restore`,
-  `POST /api/admin/sessions/{id}/audio/retry`,
-  `GET/PUT /api/admin/settings/audio-retention`
-- **[webapp] `audio_trash_retention_days` app setting** — admin-configurable grace
-  period for the trash stage; default 7 days; editable in Admin → Recordings
-- **[bot] Recording cog slimmed** — `_process()` now just mixes WAV→MP3 and calls
-  `post_audio_file()`; posts an "uploaded" embed instead of a local summary
-- **[bot] `session_summarised` notification handler** — new `_handle_session_summarised`
-  in `notifications.py`; posts a summary embed with 👍/⚠️/❌ feedback reactions seeded;
-  stores message mapping with type `transcript_feedback`
-- **[bot] Transcript feedback reactions** — `voting.py` handles `transcript_feedback`
-  map type, calling `put_transcript_feedback` / `delete_transcript_feedback`
-- **[bot] `/ask` now uses backend LLM** — `SessionsCog.ask` calls
-  `api.ask_question(guild_id, question)` instead of running a local Q&A chain
-- **[bot] `services/transcription.py`, `services/summarisation.py`, `services/qa.py`
-  deleted** — all AI work moved to `webapp/backend/app/services/audio_service.py`
-- **[bot] Config simplified** — removed `whisper_mode`, `whisper_api_url`,
-  `openai_api_key` (whisper), `summariser_mode`, `ollama_url`, `ollama_model`,
-  `anthropic_api_key`; Whisper/LLM config lives entirely in the backend admin panel
-- **[webapp] `SessionResponse` schema extended** — new fields `audio_processing_status`,
-  `audio_processing_error`, `transcript_feedback_counts` surfaced to the frontend
-- **[webapp] `SessionDetail` recording panel** — shows audio status badge, party feedback
-  tally (👍/⚠️/❌), Approve/Retry buttons (GM only), summary (all members), and full
-  transcript (GM only)
-- **[webapp] Admin → Recordings tab** — lists all sessions with audio on disk (status,
-  error, trashed-by, deletion deadline) with Restore/Retry actions; audio retention
-  setting editable inline
-- **Docker** — `beat` service now mounts `audio_temp` volume in both
-  `docker-compose.yml` and `docker-compose.prod.yml` so `cleanup_trashed_audio` can
-  delete files
-- **Alembic migration `a4b5c6d7e8f9`** — creates `audioprocessingstatus` and
-  `transcriptrating` enums; adds 5 columns to `sessions`; creates `transcript_feedback`
-  table
-
-### Bot test suite
-
 - **`bot/tests/`** — comprehensive pytest suite for the Discord bot; ~85 tests
   covering all cogs, the HTTP server, the API client, and the audio mixer
+
 - **`bot/pytest.ini`** — `asyncio_mode = auto`, `testpaths = tests`
+
 - **`bot/tests/conftest.py`** — shared mock fixtures for bot, settings, API
   client, Discord channel/message/interaction, and common response objects;
   all tests are pure unit tests with no Discord gateway or real HTTP connections
+
 - **`test_api_client.py`** — QuestBoardClient HTTP calls, response parsing, and
   404→None handling for `get_platform_link`, `get_next_session`,
   `delete_platform_link`; context manager and `close()` lifecycle
+
 - **`test_notifications.py`** — `on_bot_notify` dispatch, all event handlers
   (`session_proposed`, `session_confirmed`, `session_reminder`,
   `session_cancelled`, `session_completed`, `session_summarised`, `vote_update`,
   `test`), message-mapping storage/retrieval (in-memory), `_reminder_label`
+
 - **`test_voting.py`** — bot-own-reaction filtering, untracked message pass-through,
   unlinked-user DM prompt, voting/attendance/transcript_feedback routing,
   legacy mapping backwards-compatibility, reaction add/remove listener delegation
+
 - **`test_sessions_cog.py`** — `/next`, `/recap`, `/note`, `/ask` happy paths,
   invalid UUID handling, unlinked user guard, API error fallbacks
+
 - **`test_linking.py`** — `/link` token registration, DM send, DM-forbidden
   fallback, polling task creation/cancellation, `/unlink` success and not-linked
+
 - **`test_recording.py`** — `/record start` guards (no guild, already active,
   invalid UUID, not in voice), start success, `/record stop`, `_process` pipeline
   (no audio, success, API error, WAV cleanup), `_auto_stop`
+
 - **`test_audio.py`** — `mix_to_mp3` single/multi-file FFmpeg command
   construction, empty input, FFmpeg not found, non-zero exit
+
 - **`test_http_server.py`** — `GET /health`, `POST /notify` auth enforcement
   (no key, empty key, wrong key, empty stored key), valid key dispatches event,
   invalid JSON returns 400
 
-### Backend test suite
-
 - **`webapp/backend/tests/`** — first comprehensive pytest suite for the backend;
   ~110 tests covering all routers, auth/authz enforcement, session lifecycle,
   voting, bot endpoints, admin panel, and user/platform-link management
+
 - **`pytest.ini`** — `asyncio_mode = auto`, `testpaths = tests`
+
 - **`conftest.py`** — session-scoped PostgreSQL engine (`Base.metadata.create_all`),
   per-test transactional rollback (`session.commit → flush`), client fixtures for
   GM / player / admin / bot / anon personas; Celery tasks and outbound httpx calls
   are mocked per test with `unittest.mock.patch`
+
 - Tests run against a real PostgreSQL database (configured via `TEST_DATABASE_URL`)
   to avoid the mock/prod divergence that bit us on previous projects
-
-### Discord test notification
 
 - **[webapp] `POST /api/admin/settings/bot/test-notify`** — new admin endpoint
   that forwards an `event_type: "test"` event to the bot's `/notify` endpoint for a
   given guild ID and channel ID; returns `{"ok": true}` or `{"ok": false, "error": "…"}`
+
 - **[bot] `_handle_test` in `notifications.py`** — posts a "Quest Board is connected"
   confirmation embed to the target channel
+
 - **[webapp] Admin → Bot Settings** — "Send test notification" subsection with Server ID
   and Channel ID inputs; button disabled until both fields and the bot URL are filled
+
 - **[webapp] CampaignDetail edit form** — "Send test message" button appears inline
   below the notification channel ID field whenever both guild ID and channel ID are
   non-empty; uses the campaign's current form values so the channel can be verified
   before saving
 
-### Bot notification handlers
+## [0.10.0] — 2026-03-20
+
+- **Audio upload via shared volume** — bot no longer calls Whisper or LLMs directly;
+  it writes per-speaker WAVs to the shared `audio_temp` volume and POSTs the session
+  directory path to `POST /api/bot/sessions/{id}/audio`; all transcription and
+  summarisation now happen on the backend via a Celery task
+
+- **`process_audio` Celery task** — reads the MP3 from `audio_temp`, transcribes with
+  remote Whisper, summarises with configured LLM (Anthropic/OpenAI/Ollama auto-detected
+  from endpoint URL), saves transcript + summary to the session, and fires a
+  `session_summarised` notification back to the bot; on failure, stores the error and
+  notifies the admin panel for manual retry (`max_retries=0`)
+
+- **`cleanup_trashed_audio` Celery Beat task** — runs daily; reads the admin-configurable
+  grace period from `app_settings`; permanently deletes MP3 files for sessions past the
+  retention window and sets their status to `approved`
+
+- **MP3 file lifecycle managed by the backend** — files are never deleted automatically
+  after processing; GMs approve the transcript from SessionDetail, which moves the file
+  to a trash state with a configurable grace period (default 7 days); admins can restore
+  files from the Recordings console before permanent deletion
+
+- **`AudioProcessingStatus` enum** — `processing / ready / failed / trashed / approved`
+  added to the `Session` model along with `audio_file_path`, `audio_processing_error`,
+  `audio_trashed_at`, and `audio_trashed_by_id` columns
+
+- **`TranscriptFeedback` model** — party members react 👍/⚠️/❌ to the summary embed;
+  votes are stored per `(session_id, user_id)` and visible to the GM before approval
+
+- **Transcript visibility gating** — summary is visible to all campaign members as soon
+  as it is ready; full transcript is GM-only (stripped at the `GET /api/sessions/{id}`
+  endpoint for non-GMs)
+
+- **[webapp] Bot endpoints** — `POST /api/bot/sessions/{id}/audio`,
+  `PUT/DELETE /api/bot/sessions/{id}/transcript-feedback`,
+  `POST /api/bot/guilds/{guild_id}/sessions/ask`
+
+- **[webapp] GM session endpoints** — `POST /api/sessions/{id}/audio/approve`,
+  `POST /api/sessions/{id}/audio/retry`
+
+- **[webapp] Admin endpoints** — `GET /api/admin/recordings`,
+  `POST /api/admin/sessions/{id}/audio/restore`,
+  `POST /api/admin/sessions/{id}/audio/retry`,
+  `GET/PUT /api/admin/settings/audio-retention`
+
+- **[webapp] `audio_trash_retention_days` app setting** — admin-configurable grace
+  period for the trash stage; default 7 days; editable in Admin → Recordings
+
+- **[bot] Recording cog slimmed** — `_process()` now just mixes WAV→MP3 and calls
+  `post_audio_file()`; posts an "uploaded" embed instead of a local summary
+
+- **[bot] `session_summarised` notification handler** — new `_handle_session_summarised`
+  in `notifications.py`; posts a summary embed with 👍/⚠️/❌ feedback reactions seeded;
+  stores message mapping with type `transcript_feedback`
+
+- **[bot] Transcript feedback reactions** — `voting.py` handles `transcript_feedback`
+  map type, calling `put_transcript_feedback` / `delete_transcript_feedback`
+
+- **[bot] `/ask` now uses backend LLM** — `SessionsCog.ask` calls
+  `api.ask_question(guild_id, question)` instead of running a local Q&A chain
+
+- **[bot] `services/transcription.py`, `services/summarisation.py`, `services/qa.py`
+  deleted** — all AI work moved to `webapp/backend/app/services/audio_service.py`
+
+- **[bot] Config simplified** — removed `whisper_mode`, `whisper_api_url`,
+  `openai_api_key` (whisper), `summariser_mode`, `ollama_url`, `ollama_model`,
+  `anthropic_api_key`; Whisper/LLM config lives entirely in the backend admin panel
+
+- **[webapp] `SessionResponse` schema extended** — new fields `audio_processing_status`,
+  `audio_processing_error`, `transcript_feedback_counts` surfaced to the frontend
+
+- **[webapp] `SessionDetail` recording panel** — shows audio status badge, party feedback
+  tally (👍/⚠️/❌), Approve/Retry buttons (GM only), summary (all members), and full
+  transcript (GM only)
+
+- **[webapp] Admin → Recordings tab** — lists all sessions with audio on disk (status,
+  error, trashed-by, deletion deadline) with Restore/Retry actions; audio retention
+  setting editable inline
+
+- **Docker** — `beat` service now mounts `audio_temp` volume in both
+  `docker-compose.yml` and `docker-compose.prod.yml` so `cleanup_trashed_audio` can
+  delete files
+
+- **Alembic migration `a4b5c6d7e8f9`** — creates `audioprocessingstatus` and
+  `transcriptrating` enums; adds 5 columns to `sessions`; creates `transcript_feedback`
+  table
 
 - **[bot] Session title in confirmed and reminder embeds** — `_handle_confirmed`
   and `_handle_reminder` now read `title` and `campaign_name` from the notify
   payload's `extra` field; embed titles include the session name and footers
   show the campaign name without a redundant API round-trip
+
 - **[bot] `session_completed` event handler** — new `_handle_session_completed`
   in `notifications.py`; posts a grey "Session Complete" embed; if no summary
   exists yet, the embed prompts the GM to run `/record`
+
 - **[bot] `/unlink` now calls the API directly** — uses
   `DELETE /api/bot/platform-links/discord/{id}` instead of redirecting to the
   web profile; confirms success or "not linked" via ephemeral reply
+
 - **[bot] `SessionTimeslotsResponse` gains `title` and `description`** —
   `api_client.py` now captures these fields from the timeslots endpoint so
   future cog code can use them without silent data loss
+
 - **[bot] `QuestBoardClient.delete_platform_link`** — new async method wrapping
   `DELETE /api/bot/platform-links/discord/{id}`; returns `False` on 404
-
-### Docs
 
 - **`docs/questboard-improvements.md`** — all previously tracked items are
   now implemented; file retains the entry template for future additions
 
-### Monorepo consolidation
-
 - **Unified Dockerfile** — single root `Dockerfile` with named targets (`backend-dev`,
   `backend-prod`, `frontend-dev`, `frontend-builder`, `frontend-prod`, `bot-dev`,
   `bot-prod`); per-component Dockerfiles removed
+
 - **Docker Compose** — root `docker-compose.yml` now covers the full stack (webapp +
   bot); fixed legacy pre-consolidation build context paths (`./backend` → `./webapp/backend`
   etc.); `docker-compose.prod.yml` updated to match; `docker-compose.override.yml`
   adds bot port binding for development; `docker-compose_monorepo.yml` removed
+
 - **`bot/bot/` renamed to `bot/questboard_bot/`** — eliminates the confusing nested
   package; all internal imports updated; entry point is now
   `python -m questboard_bot.main`
+
 - **Single `.env.example`** — root file now covers both webapp and bot env vars;
   `bot/.env.example` removed
+
 - **Single `.gitignore`** — root file is now canonical; missing patterns from the
   bot's gitignore merged in (audio files, private keys, transcripts, secrets);
   `bot/.gitignore` removed
+
 - **Single `.pre-commit-config.yaml`** — merged general file hygiene hooks from the
   bot's config; `pip-audit` now runs for both `webapp/backend/requirements.txt` and
   `bot/requirements.txt`; `bot/.pre-commit-config.yaml` removed
+
 - **Unified README** — root `README.md` rewritten to cover both the webapp and the
   Discord bot (setup, configuration, Discord Developer Portal walkthrough, recording
   pipeline, troubleshooting); `bot/README.md` removed
+
 - **Unified CHANGELOG** — bot changelog folded into root `CHANGELOG.md` with
   `[webapp]`/`[bot]` component tags; `bot/CHANGELOG.md` removed
+
 - **Docs consolidated** — `bot/docs/questboard-improvements.md` removed (superseded
   by `docs/questboard-improvements.md`); `bot/BotBuildPlan.md` moved to
   `docs/BotBuildPlan.md`; `quest-board-plan.md` moved to `docs/quest-board-plan.md`
+
 - **`bot/.claude/settings.local.json` untracked** — removed from version control;
   covered by the root `.gitignore`
+
 - **CLAUDE.md files updated** — root, `bot/`, and `webapp/` CLAUDE.md files updated
   to reflect new paths, package name, and unified Dockerfile
-
----
 
 ## [bot-0.9.0] — 2026-03-14
 

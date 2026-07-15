@@ -53,9 +53,9 @@ The bot exposes a small aiohttp HTTP server (default port 8080) for inbound call
 | `db` | `postgres:16-alpine` | Primary data store |
 | `redis` | `redis:7-alpine` | Session store, Celery broker & result backend, bot state |
 | `backend` | `backend-prod` | FastAPI REST API |
-| `worker` | `backend-prod` | Celery task executor (reminders, notifications, future: transcription) |
-| `beat` | `backend-prod` | Celery ETA scheduler (auto-complete sessions every 5 min) |
-| `frontend` | `frontend-prod` | Nginx: serves React SPA, proxies `/api` and `/auth` to backend |
+| `worker` | `backend-prod` | Celery task executor (reminders, notifications, audio transcription/summarisation) |
+| `beat` | `backend-prod` | Celery Beat scheduler (polls due reminders every minute; auto-completes sessions every 5 min) |
+| `frontend` | `frontend-prod` | Nginx: serves React SPA, proxies `/api`, `/auth`, and `/public` to backend |
 | `bot` | `bot-prod` | Discord bot: aiohttp HTTP server + Discord gateway client |
 
 All services are built from the root `Dockerfile`. Development targets (`backend-dev`, `frontend-dev`, `bot-dev`) use hot-reload and source bind-mounts. Production targets copy source and run with multiple workers.
@@ -264,7 +264,7 @@ sessions
   ├── status (ENUM: proposed | confirmed | completed | cancelled)
   ├── confirmed_time (TIMESTAMPTZ nullable)
   ├── recording_url, transcript, summary (TEXT nullable)  ← populated by bot
-  ├── celery_task_ids (JSONB nullable)   ← IDs of pending reminder tasks; revoked on reschedule
+  ├── celery_task_ids (JSONB nullable)   ← legacy column; no longer written (reminders are poll-based)
   ├── created_by (UUID FK → users)
   └── created_at (TIMESTAMPTZ)
 
@@ -377,7 +377,7 @@ Every Celery notification task follows this pattern:
 | Task | Trigger |
 |------|---------|
 | `send_session_confirmed` | Session status changes to `confirmed` |
-| `send_session_reminder` | Scheduled at each `reminder_offsets_minutes` offset |
+| `poll_session_reminders` | Celery Beat, every minute — delivers any reminder whose offset is due, deduplicated by `session_reminders_sent` rows |
 | `send_session_proposed` | Vote-mode session created on bot-connected campaign |
 | `send_session_cancelled` | Session cancelled on bot-connected campaign |
 | `send_session_completed` | Session auto-transitions `confirmed → completed` |
@@ -388,7 +388,7 @@ Every Celery notification task follows this pattern:
 
 ### Rescheduling / cancellation
 
-When a session is confirmed a second time or cancelled, `celery_app.control.revoke(task_id, terminate=True)` is called for each ID stored in `session.celery_task_ids` before new tasks are scheduled.
+Reminders are delivered by the `poll_session_reminders` Beat task, which is the single system of record — deduplicated by `session_reminders_sent` rows (unique per session/offset). On reschedule, those rows are cleared so the poller re-fires for the new time; a fresh confirmation notice is sent the same way `confirm_session` does. Cancellation simply stops the session from being selected by the poller. There is no ETA-scheduled reminder task and no per-session task revocation (the legacy `send_session_reminder`/`celery_task_ids` path was retired in v3.3.0).
 
 ### Bot event types
 
@@ -402,62 +402,43 @@ When routing through the bot, the `event_type` field in the `POST /notify` paylo
 | `session_cancelled` | Post cancellation embed |
 | `session_completed` | Post completion embed; prompt GM to record if no transcript |
 | `vote_update` | Post live vote-count embed |
-| `session_summarised` | _(planned)_ Post summary embed after backend completes transcription |
+| `session_summarised` | Post summary embed (with 👍/⚠️/❌ feedback reactions) after the backend completes transcription |
 
 ---
 
 ## Recording Pipeline
 
-### Current state
-
-The bot owns the full pipeline end-to-end:
+All AI/ML work lives in the backend; the bot is a pure Discord I/O and audio-capture layer.
 
 ```
 GM runs /record start <session_id>
-  └── Bot joins voice channel, starts WaveSink per user
+  └── Authorization check (Manage Server, or verified-linked campaign GM) — denied otherwise
+  └── Bot joins voice channel, captures per-user 48 kHz stereo PCM (VoiceRecvClient)
 
 GM runs /record stop  (or auto-stop after MAX_RECORDING_HOURS)
+  └── Same authorization check
   └── Bot leaves voice
-  └── utils/audio.py: mix per-user WAV files → mono MP3 (FFmpeg subprocess)
-  └── services/transcription.py: POST MP3 to Whisper (local container or OpenAI API)
-  └── services/summarisation.py: send transcript to LLM (Ollama or Anthropic/OpenAI)
-  └── POST /api/bot/sessions/{id}/transcript → saves transcript + summary to DB
-  └── Bot posts summary embed to Discord channel
-```
-
-Whisper and LLM configuration lives in the bot's `config.py` (env vars) and can be overridden by admin settings fetched from `GET /api/bot/settings` on startup.
-
-### Planned refactor (target state)
-
-The goal is to move all AI/ML work to the backend, making the bot a pure Discord I/O layer. This requires new backend work and a bot change:
-
-```
-GM runs /record start <session_id>
-  └── Bot joins voice channel, starts WaveSink
-
-GM runs /record stop
-  └── Bot mixes WAV → MP3 (stays in bot — Discord-side work)
-  └── Bot writes MP3 to shared audio_temp Docker volume
-  └── POST /api/bot/sessions/{id}/audio  { "file_path": "/tmp/questboard-audio/xxx.mp3" }
-          │
+  └── Per user: flush PCM → WAV, then FFmpeg-resample to 16 kHz mono
+      at {audio_temp}/{session_id}/{discord_user_id}.wav
+  └── Write speakers.json (discord_user_id → display_name) into the same dir
+  └── POST /api/bot/sessions/{id}/audio  { "session_dir": "/tmp/questboard-audio/<session_id>", "guild_id": ... }
+          │  (backend verifies the session's campaign belongs to guild_id, else 404)
           ▼
-    Backend queues Celery task:
-      1. Read MP3 from audio_temp volume
-      2. POST to configured Whisper endpoint (remote GPU server)
-      3. Summarise transcript with configured LLM
-      4. Save transcript + summary to sessions table
-      5. Delete MP3 from volume
+    Backend queues the process_audio Celery task:
+      1. Read the WAV tracks + speakers.json from the audio_temp volume
+      2. Transcribe each speaker's WAV via the configured remote Whisper endpoint
+      3. Merge per-speaker segments into one attributed transcript, sorted by timestamp
+      4. Summarise the merged transcript with the configured LLM
+      5. Save transcript + summary to the sessions table
       6. POST {bot_url}/notify  { event_type: "session_summarised", ... }
           │
           ▼
-    Bot posts summary embed to Discord channel
+    Bot posts summary embed (with 👍/⚠️/❌ feedback reactions) to Discord
 ```
 
-**Work required:**
-- Backend: `POST /api/bot/sessions/{id}/audio` endpoint + Celery task (steps 1–6 above)
-- Bot: write to `audio_temp` volume, call `/audio` endpoint instead of uploading a finished transcript; remove `services/transcription.py`, `services/summarisation.py`, `services/qa.py`; remove Whisper/LLM settings from `config.py`
+The per-session audio directory is **not** deleted when processing completes — it is kept until a GM approves the session, so it can be re-processed if transcription fails; `cleanup_trashed_audio` (Celery Beat) removes it after a retention window once the GM trashes it. The bot's own startup sweep of `audio_temp` skips any directory it has marked as handed off, so it never deletes recordings the backend owns.
 
-After this refactor, Whisper and LLM configuration belongs entirely to the backend (Admin → Bot Settings). The `/ask` slash command will call a backend endpoint rather than running inference on the bot.
+Whisper and LLM configuration belongs entirely to the backend (Admin → Bot Settings). The `/ask` slash command calls a backend endpoint rather than running inference on the bot.
 
 ---
 
@@ -473,7 +454,7 @@ After this refactor, Whisper and LLM configuration belongs entirely to the backe
 | Bot authentication | `X-Bot-Key` header + `secrets.compare_digest` (both directions) |
 | Bot key storage | Stored in `app_settings` via `settings_service`; rotatable without redeploy |
 | Invite code comparison | `hmac.compare_digest` — constant-time, prevents timing attacks |
-| SSRF | `discord_webhook_url` validated against `https://discord.com/api/webhooks/` |
+| SSRF | `discord_webhook_url` validated (real URL parsing) against a Discord host allowlist — scheme `https`, host in {discord.com, discordapp.com, ptb.discord.com, canary.discord.com}, path `/api/webhooks/` — at write time (campaign + admin settings) and re-checked immediately before each server-side POST |
 | Rate limiting | slowapi: 10 req/min on `/auth/*`, keyed by remote IP |
 | Security headers (API) | `SecurityHeadersMiddleware`: X-Frame-Options, X-Content-Type-Options, Referrer-Policy, CSP |
 | Security headers (SPA) | Nginx `add_header` directives in `nginx.conf` |
@@ -489,23 +470,23 @@ After this refactor, Whisper and LLM configuration belongs entirely to the backe
 
 ### Why co-deploy the bot with the webapp?
 
-The bot and webapp are tightly coupled: they share a `BOT_API_KEY`, communicate on the same Docker network, and in the planned recording refactor will share a Docker volume. Separate deployment would require exposing the bot's HTTP server publicly and managing two sets of secrets. Co-deployment keeps the network boundary internal, the secret rotation simple, and the operational surface small.
+The bot and webapp are tightly coupled: they share a `BOT_API_KEY`, communicate on the same Docker network, and share the `audio_temp` Docker volume for the recording pipeline. Separate deployment would require exposing the bot's HTTP server publicly and managing two sets of secrets. Co-deployment keeps the network boundary internal, the secret rotation simple, and the operational surface small.
 
 ### Why does the bot have its own HTTP server?
 
 Discord's gateway is outbound-only. The backend needs to push events (session confirmed, reminder) to Discord in real time as Celery tasks fire. A lightweight aiohttp server on the bot is the simplest way to receive these pushes. The alternative — polling from the bot — would add latency and unnecessary API traffic.
 
-### Why is transcription/summarisation moving to the backend?
+### Why does transcription/summarisation live in the backend?
 
-The bot is a Discord I/O layer. Running Whisper inference and LLM summarisation on the bot process ties heavy CPU/memory work to the Discord event loop and forces AI configuration (model endpoints, API keys) to live on the bot. The backend Celery worker model is a better fit: workers scale independently, the admin panel already manages AI settings, and the bot simplifies to a thin audio-capture and Discord-posting layer.
+The bot is a Discord I/O layer. Running Whisper inference and LLM summarisation on the bot process would tie heavy CPU/memory work to the Discord event loop and force AI configuration (model endpoints, API keys) to live on the bot. The backend Celery worker model is a better fit: workers scale independently, the admin panel already manages AI settings, and the bot stays a thin audio-capture and Discord-posting layer.
 
 ### Why async SQLAlchemy?
 
 FastAPI is built on Starlette/asyncio. Using `asyncpg` + async SQLAlchemy means database I/O does not block the event loop, allowing a single worker process to handle concurrent requests efficiently.
 
-### Why Celery for reminders?
+### Why poll for reminders instead of scheduling them?
 
-Reminders fire at precise times up to 7 days in the future. Celery's `apply_async(eta=...)` combined with Celery Beat handles this reliably without polling. Task IDs are stored on the `Session` record so pending reminders can be revoked atomically when a session is rescheduled or cancelled.
+Reminders fire at offsets up to 7 days before a session. An earlier design used Celery ETA tasks (`apply_async(eta=...)`) with task IDs stored on the session for revocation, but that path kept its own Redis dedup store separate from the database, so a rescheduled session could be reminded twice, and in-flight ETA tasks survived deploys unpredictably. Reminders are now delivered by a single `poll_session_reminders` Beat task that runs every minute and is deduplicated by `session_reminders_sent` rows in Postgres — exactly-once per offset, surviving broker/worker restarts, with reschedule and cancellation handled by clearing or no longer selecting those rows.
 
 ### Why pass all data as Celery task arguments?
 

@@ -11,13 +11,13 @@ reaction-based voting and session recording.
 
 | Layer | Technology |
 |---|---|
-| Backend API | Python 3.12, FastAPI 0.115, SQLAlchemy 2 (async), Pydantic v2 |
+| Backend API | Python 3.14 (base image; see #87 for the pending 3.12-vs-3.14 decision), FastAPI 0.115, SQLAlchemy 2 (async), Pydantic v2 |
 | Database | PostgreSQL 16, Alembic migrations |
 | Async driver | asyncpg |
 | Task queue | Celery 5 + Redis 7 (broker on db 1, results on db 2) |
 | Auth | Generic OIDC via authlib (Authentik, Keycloak, Google, etc.) |
 | Sessions | Redis (db 0), server-side, opaque cookie |
-| Frontend | React 18, Vite 6, Tailwind 3, react-router-dom 6 |
+| Frontend | React 19, Vite 8, Tailwind 4, react-router-dom 7 |
 | Container | Docker Compose — dev (bind mounts) and prod (pre-built images) |
 
 TLS is terminated externally. Do **not** add TLS/cert logic to this project.
@@ -56,7 +56,7 @@ webapp/frontend/
   # No per-component Dockerfile — see root Dockerfile (frontend-dev / frontend-prod targets)
 
 webapp/postgres/
-  init.sql          # Creates questboard_migrate DDL user
+  init.sh           # Creates questboard_migrate (DDL) and questboard (DML-only) app roles
 ```
 
 ---
@@ -90,8 +90,18 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alem
 
 ## Database conventions
 
-- **Two DB users**: `questboard` (app, DML only) and `questboard_migrate`
-  (Alembic, DDL). Never use the migrate user from application code.
+- **Three DB roles**: `questboard_admin` (the `POSTGRES_USER` bootstrap
+  superuser — break-glass admin only, never used by the app or Alembic),
+  `questboard_migrate` (Alembic + `pg_dump` backups, DDL, owns the schema),
+  and `questboard` (app, DML only via `DATABASE_URL`). Never use the admin
+  or migrate credentials from application code. Enforced by
+  `webapp/postgres/init.sh` for fresh installs — `questboard` is created
+  without SUPERUSER/CREATEDB/CREATEROLE and can only
+  SELECT/INSERT/UPDATE/DELETE on tables and sequences that exist now or that
+  `questboard_migrate` creates in the future. Installs whose data directory
+  predates this change (init scripts only run once, on an empty data dir)
+  must apply the one-time migration in `docs/OPERATIONS.md` ("Existing
+  Installs — DML-only App User") to get the same guarantee.
 - **All PKs are UUIDs** (`UUID(as_uuid=True)`) — prevents enumeration attacks.
 - **Never edit an existing migration.** Always generate a new one:
   ```bash
@@ -219,7 +229,7 @@ All tasks live in `backend/app/tasks/reminder_tasks.py`. Key tasks:
 | Task name | When fired |
 |---|---|
 | `send_session_confirmed` | Session confirmed; routes to bot or webhook |
-| `send_session_reminder` | Scheduled at reminder offsets before session time |
+| `poll_session_reminders` | Celery Beat, every minute; delivers due reminders, deduped by `session_reminders_sent` rows (sole reminder path) |
 | `send_session_proposed` | Vote-mode session created on a bot-connected campaign |
 | `send_session_cancelled` | Session cancelled on a bot-connected campaign |
 | `send_session_completed` | Session auto-transitions confirmed → completed |
@@ -260,8 +270,10 @@ Every task that sends a notification follows this pattern:
   it manually on UPDATE.
 - **`session.status` server_default** uses `text("'proposed'")` (quoted, for
   PostgreSQL ENUM).
-- **`celery_task_ids`** on Session is a JSONB list of Celery task ID strings.
-  Set on confirmation so reminders can be revoked on reschedule/cancel.
+- **`celery_task_ids`** on Session is a legacy JSONB column, no longer written.
+  Reminders are delivered by the `poll_session_reminders` Beat task and
+  deduplicated by `session_reminders_sent` rows; the old ETA-scheduled
+  `send_session_reminder` path (and its task-ID revocation) was retired in v3.3.0.
 - **Settings singleton** — import `from app.config import settings`. Never
   instantiate `Settings()` directly.
 - **Admin-configurable secrets** (SMTP password, bot API key, LLM API key) are

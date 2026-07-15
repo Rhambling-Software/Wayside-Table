@@ -9,8 +9,8 @@ driven by SchedulingMode and SessionStatus:
   any       → cancelled  (at any proposed/confirmed stage)
   any       → completed  (manually set after the session occurs)
 
-Celery task IDs for pending reminder notifications are stored in JSONB
-so they can be revoked if the session is rescheduled or cancelled.
+Reminder notifications are delivered by the poll_session_reminders beat task
+and deduplicated by session_reminders_sent rows.
 """
 
 import enum
@@ -99,8 +99,8 @@ class Session(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
-    # Celery task IDs for scheduled reminders; stored so they can be revoked on
-    # reschedule or cancellation.  Schema: ["task_id_7d", "task_id_24h", "task_id_1h"]
+    # Legacy: IDs of ETA-scheduled reminder tasks.  Reminders are now delivered
+    # by the poll_session_reminders beat task, so nothing writes this column.
     celery_task_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     # Celery task ID for the vote auto-close task (vote-mode sessions only)
     vote_close_task_id: Mapped[str | None] = mapped_column(Text, nullable=True)

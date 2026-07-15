@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
@@ -14,7 +14,10 @@ from app.limiter import limiter
 from app.models.platform_link import PlatformType
 from app.models.user import User
 from app.schemas.user import UserResponse, UserUpdate
-from app.services.url_policy_service import normalize_service_url
+from app.services.url_policy_service import (
+    normalize_service_url,
+    validate_discord_webhook_url as _validate_discord_webhook,
+)
 from app.services import admin_service, audit_service, platform_link_service, settings_service, user_service
 
 
@@ -50,6 +53,15 @@ class SmtpConfigRequest(BaseModel):
 class NotificationSettingsRequest(BaseModel):
     smtp: SmtpConfigRequest | None = None
     discord_webhook_url: str | None = None
+
+    @field_validator("discord_webhook_url")
+    @classmethod
+    def validate_webhook_url(cls, v: str | None) -> str | None:
+        # An empty string is how the admin UI clears the fallback webhook; it
+        # must stay distinct from None (= field omitted, leave unchanged).
+        if v is None or not v.strip():
+            return v
+        return _validate_discord_webhook(v)
 
 
 class SmtpConfigResponse(BaseModel):

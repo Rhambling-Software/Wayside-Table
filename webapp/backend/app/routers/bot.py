@@ -5,6 +5,7 @@ All endpoints in this router are intended for use by the Discord bot
 X-Bot-Key header instead of the user-session cookie.
 """
 
+import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
@@ -16,12 +17,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import require_bot_auth
 from app.database import get_db
 from app.limiter import limiter
-from app.models.campaign import Campaign, CampaignMember
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.services import attendance_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -68,6 +71,30 @@ async def _get_verified_discord_link(
             PlatformLink.verified_at.is_not(None),
         )
     )
+
+
+async def _get_guild_owned_session(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    guild_id: str,
+) -> Session:
+    """Load a session and require its campaign to be bound to *guild_id*.
+
+    A session owned by another guild raises the same 404 as a session that does
+    not exist — the caller must not be able to probe for foreign session IDs.
+    """
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign is None or campaign.guild_id != guild_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    return session
 
 
 
@@ -449,6 +476,52 @@ async def bot_guild_next_session(
     )
 
 
+@router.get("/bot/guilds/{guild_id}/gms", response_model=list[LinkedUserItem])
+async def bot_guild_gms(
+    guild_id: str,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> list[LinkedUserItem]:
+    """Return the GMs of this guild's campaign(s) who have a verified Discord link.
+
+    The bot uses this to authorise /record start|stop.  A guild with no campaign
+    bound to it is a 404 rather than an empty list, so the bot can tell "cannot
+    establish who the GM is" apart from "you are not the GM" and deny with the
+    right message either way.
+    """
+    campaign_ids = (
+        await db.execute(select(Campaign.id).where(Campaign.guild_id == guild_id))
+    ).scalars().all()
+    if not campaign_ids:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No campaign is linked to this guild",
+        )
+
+    rows = await db.execute(
+        select(User, PlatformLink)
+        .join(CampaignMember, CampaignMember.user_id == User.id)
+        .join(
+            PlatformLink,
+            (PlatformLink.user_id == User.id)
+            & (PlatformLink.platform == PlatformType.discord)
+            & (PlatformLink.verified_at.is_not(None)),
+        )
+        .where(
+            CampaignMember.campaign_id.in_(campaign_ids),
+            CampaignMember.role == MemberRole.gm,
+        )
+    )
+    return [
+        LinkedUserItem(
+            user_id=user.id,
+            display_name=user.effective_display_name,
+            discord_user_id=link.platform_user_id,
+        )
+        for user, link in rows
+    ]
+
+
 class SessionHistoryItem(BaseModel):
     session_id: uuid.UUID
     title: str | None
@@ -672,9 +745,7 @@ async def bot_upload_audio(
     """
     from app.services.audio_path_service import validate_audio_path
 
-    session = await db.get(Session, session_id)
-    if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+    session = await _get_guild_owned_session(db, session_id, data.guild_id)
 
     # Path traversal guard at intake — the Celery task re-validates.
     try:
@@ -958,10 +1029,12 @@ async def bot_ask_question(
             llm_cfg.model,
             lore_entries=lore_entries or None,
         )
-    except Exception as exc:
+    except Exception:
+        # The exception text can carry internal endpoint URLs and config.
+        logger.exception("Bot /ask LLM request failed (guild_id=%s)", guild_id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"LLM error: {exc}",
+            detail="LLM request failed",
         )
 
     return AskResponse(

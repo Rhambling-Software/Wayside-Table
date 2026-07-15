@@ -199,7 +199,7 @@ quest-board/
 │   │       └── pages/        # Full-page route components
 │   │
 │   └── postgres/
-│       └── init.sh           # Creates questboard_migrate DDL user
+│       └── init.sh           # Creates questboard_migrate (DDL) + questboard (DML-only) roles
 │
 └── bot/                      # Discord bot (discord.py 2.x)
     ├── pytest.ini
