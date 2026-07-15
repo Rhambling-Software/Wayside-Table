@@ -7,7 +7,7 @@ import logging
 
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
-from app.services.bot_pubsub import publish_bot_event
+from app.services.bot_pubsub import publish_bot_event, stamp_event_id
 from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
 
@@ -1297,13 +1297,17 @@ def send_session_proposed(
             "campaign_name": campaign_name,
         },
     }
+    # Stamp the id up front so the HTTP fast path and the stream fallback carry
+    # the SAME event_id — the bot dedupes if both happen to arrive (e.g. the
+    # POST posts the embed but its response is slow, triggering the fallback).
+    stamp_event_id(payload)
     try:
         try:
             if _post_bot_notification(bot_url, bot_key, payload):
                 return
         except Exception as exc:
             logger.warning(
-                "Bot HTTP notify (session_proposed) failed, falling back to Redis pub/sub: %s",
+                "Bot HTTP notify (session_proposed) failed, falling back to Redis stream: %s",
                 exc,
             )
 
@@ -1435,6 +1439,9 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
                 "session_url": session_url,
             },
         }
+        # Share one event_id across the HTTP fast path and the stream fallback
+        # so the bot dedupes any double-delivery.
+        stamp_event_id(payload)
 
         bot_url = await get_bot_url(db)
         bot_key = await get_bot_api_key(db) or ""
@@ -1447,7 +1454,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
                     return True
             except Exception as exc:
                 logger.warning(
-                    "Bot HTTP notify (session_vote_reminder) failed, falling back to Redis pub/sub: %s",
+                    "Bot HTTP notify (session_vote_reminder) failed, falling back to Redis stream: %s",
                     exc,
                 )
 
