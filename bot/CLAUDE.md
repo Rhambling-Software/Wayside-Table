@@ -19,7 +19,8 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
 
 ## Stack
 
-- Python 3.14 (base image; see #87 for the pending 3.12-vs-3.14 alignment decision)
+- Python 3.12 (base image pinned to match CI; 3.13+ removed the stdlib `audioop`
+  module discord.py voice needs — see #87)
 - **discord.py 2.7.1** — the standard Discord Python library. Import as `import discord`.
 - **discord-ext-voice-recv 0.5.2a179** — voice receiving extension for discord.py.
   Provides `VoiceRecvClient` and `AudioSink`. Used for per-speaker PCM capture in

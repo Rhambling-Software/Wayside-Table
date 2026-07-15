@@ -52,6 +52,13 @@
       "enabled": false
     },
     {
+      "description": "Hold the Python base image on the 3.12 line: it must match the interpreter CI tests (#87), and 3.13+ dropped the stdlib audioop module discord.py voice needs. Disable minor/major bumps so the generic docker automerge rule can't drift it off 3.12; bump deliberately when CI moves too.",
+      "matchManagers": ["dockerfile"],
+      "matchPackageNames": ["python"],
+      "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
+    },
+    {
       "description": "Major updates: never automerge. Require explicit approval from the dependency dashboard.",
       "matchUpdateTypes": ["major"],
       "automerge": false,

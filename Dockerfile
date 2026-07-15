@@ -11,12 +11,14 @@
 # Build context must be the repository root for all targets.
 # docker-compose sets `context: .` and selects the target per service.
 
-# ── Backend / Worker / Beat (Python 3.14) ─────────────────────────────────────
-# Base image version (3.14 vs. root CLAUDE.md's historical 3.12 claim) is an
-# open, undecided question tracked in #87 (v3.4.0 milestone). Do not change
-# this base image outside that issue.
+# ── Backend / Worker / Beat (Python 3.12) ─────────────────────────────────────
+# Pinned to 3.12-slim to match the interpreter CI actually tests (all
+# .forgejo/workflows run 3.12). Keep image and CI on the same version so a
+# version-specific behaviour change can't ship untested (#87). Renovate is
+# configured to hold the python image on the 3.12 line — bump it deliberately,
+# not via automerge.
 
-FROM python:3.14-slim AS backend-base
+FROM python:3.12-slim AS backend-base
 
 RUN groupadd -r appuser && useradd -r -g appuser appuser
 RUN apt-get update \
@@ -97,11 +99,12 @@ EXPOSE 80
 CMD ["nginx", "-g", "daemon off;"]
 
 
-# ── Bot (Python 3.14 + FFmpeg) ────────────────────────────────────────────────
-# Base image version is an open, undecided question tracked in #87
-# (v3.4.0 milestone). Do not change this base image outside that issue.
+# ── Bot (Python 3.12 + FFmpeg) ────────────────────────────────────────────────
+# Pinned to 3.12-slim to match CI (#87). 3.13+ also removed the stdlib
+# `audioop` module that discord.py voice relies on, so staying on 3.12 keeps
+# the recording path on tested ground. Renovate holds this on the 3.12 line.
 
-FROM python:3.14-slim AS bot-base
+FROM python:3.12-slim AS bot-base
 
 RUN groupadd -r botuser && useradd -r -g botuser botuser
 
