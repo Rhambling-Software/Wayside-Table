@@ -252,6 +252,56 @@ This must return `t`.
 
 ---
 
+## Container Resource Limits
+
+`docker-compose.yml` sets a `mem_limit` on the memory-hungriest services,
+sized conservatively for a ~4 GB host:
+
+| Service | `mem_limit` |
+|---|---|
+| worker | `1g` |
+| backend | `512m` |
+| bot | `512m` |
+| beat | `256m` |
+
+`db`, `redis`, and `frontend` are intentionally left unlimited (Postgres and
+Redis need headroom driven by data size, not a fixed guess; nginx is
+lightweight).
+
+These are Compose v2 top-level `mem_limit`/`cpus` keys, which apply to a
+plain `docker compose up` (non-swarm). They do **not** use
+`deploy.resources.limits`, which Compose only enforces under `docker stack
+deploy` / swarm mode and silently ignores otherwise.
+
+If a service is OOM-killed (check `docker compose logs <service>` and
+`docker inspect <container> --format '{{.State.OOMKilled}}'`), raise its
+`mem_limit` in `docker-compose.yml` and redeploy with `docker compose up -d`.
+There's no need to edit anything else — Compose recreates only the changed
+service. To add a CPU limit, set `cpus: "1.5"` (or similar) alongside
+`mem_limit` on the same service.
+
+---
+
+## Redis Persistence (AOF)
+
+`docker-compose.yml` runs redis with `--appendonly yes`. Redis holds user
+sessions and OIDC/link state (DB 0) and the Celery broker (DB 1), with tasks
+that can be scheduled up to 7 days out (see campaign
+`reminder_offsets_minutes`) — losing that data on a crash would silently
+drop pending reminders and log everyone out.
+
+**Trade-off:** the default RDB-only snapshotting can lose everything written
+since the last snapshot. AOF logs every write and replays it on restart, at
+the cost of extra disk I/O. This stack uses the AOF default,
+`appendfsync everysec` (fsync at most once per second), which is the normal
+middle ground: bounds data loss to roughly the last second of writes without
+fsyncing on every command. If Redis' write volume ever becomes a measured
+I/O bottleneck, `appendfsync no` (let the OS decide) or `always` (fsync
+every write, safest/slowest) are the other options — change via the
+`command:` on the `redis` service.
+
+---
+
 ## Common Make Targets
 
 ```bash
@@ -299,6 +349,33 @@ Useful targets:
 - check backend logs
 - confirm internal service URLs are correct
 - confirm reverse proxy configuration is not interfering with auth or API routes
+
+---
+
+## Verifying Healthchecks and AOF Persistence (Manual Checklist)
+
+These can't be verified by `docker compose config` alone — run them after
+deploying:
+
+- [ ] `docker compose ps` shows `worker`, `beat`, `backend`, `bot`, and
+      `frontend` all reaching `healthy` (not stuck `starting`) within a
+      couple of minutes of `docker compose up -d`.
+- [ ] Worker healthcheck detects a dead worker: `docker compose exec worker
+      kill -STOP 1` (or pause the container with `docker compose pause
+      worker`), wait past `start_period` + a couple of `interval`s, confirm
+      `docker compose ps` shows `worker` as `unhealthy`; then `docker
+      compose unpause worker` (or `kill -CONT`) and confirm it recovers.
+- [ ] Beat healthcheck detects a dead beat process the same way (pause/kill
+      -STOP, expect `unhealthy` once `/tmp/beat-heartbeat` goes stale past 3
+      minutes, then recovers after unpausing).
+- [ ] Redis AOF survives a restart: log in to create a session, then `docker
+      compose restart redis`, confirm the session is still valid (no forced
+      re-login) and any queued Celery tasks are still listed by `docker
+      compose exec worker celery -A app.tasks.celery_app inspect
+      scheduled`.
+- [ ] Confirm `docker exec <redis-container> redis-cli CONFIG GET
+      appendonly` reports `yes`, and that `/data/appendonlydir` (or
+      `appendonly.aof` on older redis) exists in the `redis_data` volume.
 
 ---
 

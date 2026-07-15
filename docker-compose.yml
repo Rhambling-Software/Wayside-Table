@@ -27,6 +27,14 @@ services:
 
   redis:
     image: redis:7-alpine
+    # AOF persistence: redis holds user sessions (DB 0) and the Celery broker
+    # (DB 1), with tasks that can be queued up to 7 days out. RDB-only
+    # (default) can lose everything since the last snapshot on a crash.
+    # `appendfsync everysec` (redis' default once AOF is on) fsyncs at most
+    # once per second, so the durability/IO trade-off is "lose up to ~1s of
+    # writes" in exchange for a small, steady write-IO cost -- see
+    # docs/OPERATIONS.md for details.
+    command: ["redis-server", "--appendonly", "yes"]
     volumes:
       - redis_data:/data
     healthcheck:
@@ -58,6 +66,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 20s
+    mem_limit: 512m
     restart: unless-stopped
 
   worker:
@@ -75,6 +84,18 @@ services:
       redis:
         condition: service_healthy
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
+    healthcheck:
+      # `-d celery@$$HOSTNAME` targets only this container's own worker
+      # (the doubled `$$` escapes compose variable interpolation so a
+      # literal `$HOSTNAME` reaches the shell/celery, not "" at compose
+      # parse time). Workers can be slow to boot (broker connect, task
+      # imports), hence the generous start_period.
+      test: ["CMD-SHELL", "celery -A app.tasks.celery_app inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 1g
     restart: unless-stopped
 
   beat:
@@ -90,7 +111,20 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-    command: celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    # celerybeat-schedule's mtime only changes when the *schedule* changes
+    # (not on every tick), so it is not a reliable liveness signal. Instead
+    # run a background loop that touches a dedicated heartbeat file every
+    # 60s alongside beat, and have the healthcheck check its freshness.
+    command: >
+      sh -c "while true; do touch /tmp/beat-heartbeat; sleep 60; done &
+      exec celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule"
+    healthcheck:
+      test: ["CMD-SHELL", "find /tmp/beat-heartbeat -mmin -3 | grep -q ."]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    mem_limit: 256m
     restart: unless-stopped
 
   frontend:
@@ -104,6 +138,12 @@ services:
     ports:
       - "${FRONTEND_HTTP_PORT:-80}:80"
     command: ["nginx", "-g", "daemon off;"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   bot:
@@ -120,7 +160,7 @@ services:
       - audio_temp:/tmp/questboard-audio
     depends_on:
       backend:
-        condition: service_started
+        condition: service_healthy
       redis:
         condition: service_healthy
     expose:
@@ -131,6 +171,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 15s
+    mem_limit: 512m
     restart: unless-stopped
 
 volumes:
