@@ -33,10 +33,17 @@ def validate_audio_path(
 
     if require_exists and not resolved_path.exists():
         raise ValueError("Audio path does not exist")
-    if require_directory is True and resolved_path.exists() and not resolved_path.is_dir():
+    if (
+        require_directory is True
+        and resolved_path.exists()
+        and not resolved_path.is_dir()
+    ):
         raise ValueError("Audio path must be a directory")
-    if require_directory is False and resolved_path.exists() and not resolved_path.is_file():
+    if (
+        require_directory is False
+        and resolved_path.exists()
+        and not resolved_path.is_file()
+    ):
         raise ValueError("Audio path must be a file")
 
     return resolved_path
-

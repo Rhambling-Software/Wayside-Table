@@ -24,9 +24,9 @@ from app.database import Base
 class Availability(str, enum.Enum):
     """A player's availability for a proposed time slot."""
 
-    yes = "yes"     # Can definitely make it (+2 points)
-    maybe = "maybe" # Might be able to make it (+1 point)
-    no = "no"       # Cannot make it (0 points)
+    yes = "yes"  # Can definitely make it (+2 points)
+    maybe = "maybe"  # Might be able to make it (+1 point)
+    no = "no"  # Cannot make it (0 points)
 
 
 class Vote(Base):

@@ -36,10 +36,16 @@ async def _db_preflight() -> None:
             ).fetchall()
         ]
         revision_rows = (
-            await db.execute(text("select version_num from alembic_version order by version_num"))
+            await db.execute(
+                text("select version_num from alembic_version order by version_num")
+            )
         ).fetchall()
         revisions = [row[0] for row in revision_rows]
-        user_count = await db.scalar(text("select count(*) from users")) if "users" in public_table_names else None
+        user_count = (
+            await db.scalar(text("select count(*) from users"))
+            if "users" in public_table_names
+            else None
+        )
         campaign_count = (
             await db.scalar(text("select count(*) from campaigns"))
             if "campaigns" in public_table_names
@@ -89,7 +95,10 @@ async def _backup_now(destination_subpath: str = "") -> None:
     # (which owns the schema), not the DML-only app role used by database_url.
     db_url = make_url(settings.database_migrate_url.replace("+asyncpg", ""))
     if not db_url.username or not db_url.password or not db_url.database:
-        print("ERROR: Database URL is missing pg_dump connection details.", file=sys.stderr)
+        print(
+            "ERROR: Database URL is missing pg_dump connection details.",
+            file=sys.stderr,
+        )
         sys.exit(1)
 
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
@@ -129,18 +138,14 @@ async def _set_admin_by_email(email: str) -> None:
     from app.models.user import User
 
     async with AsyncSessionLocal() as db:
-        result = await db.execute(
-            select(User).where(User.email == email)
-        )
+        result = await db.execute(select(User).where(User.email == email))
         user = result.scalar_one_or_none()
         if user is None:
             print(f"ERROR: No user found with email '{email}'", file=sys.stderr)
             sys.exit(1)
         user.is_admin = True
         await db.commit()
-        print(
-            f"✅ {user.effective_display_name} ({email}) is now an admin."
-        )
+        print(f"✅ {user.effective_display_name} ({email}) is now an admin.")
 
 
 async def _set_admin_by_oidc(oidc_sub: str, oidc_issuer: str) -> None:
@@ -164,9 +169,7 @@ async def _set_admin_by_oidc(oidc_sub: str, oidc_issuer: str) -> None:
             sys.exit(1)
         user.is_admin = True
         await db.commit()
-        print(
-            f"✅ {user.effective_display_name} is now an admin."
-        )
+        print(f"✅ {user.effective_display_name} is now an admin.")
 
 
 def main() -> None:

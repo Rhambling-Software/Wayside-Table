@@ -22,7 +22,13 @@ def upgrade() -> None:
         "sessions",
         sa.Column(
             "lore_generation_status",
-            sa.Enum("pending", "ready", "failed", name="loregenerationstatus", create_type=False),
+            sa.Enum(
+                "pending",
+                "ready",
+                "failed",
+                name="loregenerationstatus",
+                create_type=False,
+            ),
             nullable=True,
         ),
     )

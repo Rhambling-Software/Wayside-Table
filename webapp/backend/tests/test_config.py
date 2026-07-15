@@ -25,6 +25,7 @@ def _settings(**overrides) -> Settings:
 
 # ── SECRET_KEY ────────────────────────────────────────────────────────────────
 
+
 def test_secret_key_accepts_a_strong_value():
     assert _settings().secret_key == VALID_SECRET
 
@@ -43,6 +44,7 @@ def test_secret_key_rejects_short_values():
 
 
 # ── DATABASE_URL / DATABASE_MIGRATE_URL ───────────────────────────────────────
+
 
 def test_database_url_accepts_a_real_password():
     assert _settings().database_url == VALID_DB_URL
@@ -74,6 +76,7 @@ def test_database_url_password_check_parses_the_url():
 
 
 # ── BOT_API_KEY ───────────────────────────────────────────────────────────────
+
 
 def test_bot_api_key_allows_empty_meaning_bot_not_configured():
     assert _settings(bot_api_key="").bot_api_key == ""

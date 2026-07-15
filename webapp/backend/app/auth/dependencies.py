@@ -22,6 +22,7 @@ _COOKIE_NAME = "qb_session"
 
 # ── Authentication ────────────────────────────────────────────────────────────
 
+
 async def get_current_user(
     cookie_token: str | None = Cookie(default=None, alias=_COOKIE_NAME),
     db: AsyncSession = Depends(get_db),
@@ -56,6 +57,7 @@ async def get_current_user(
 
 
 # ── Authorisation ─────────────────────────────────────────────────────────────
+
 
 async def require_campaign_member(
     campaign_id: uuid.UUID,
@@ -101,6 +103,7 @@ async def require_gm(
 # ── Session-scoped authorisation ───────────────────────────────────────────────
 # These resolve the campaign from the session, so callers only need session_id.
 
+
 async def require_admin(
     current_user: User = Depends(get_current_user),
 ) -> User:
@@ -116,6 +119,7 @@ async def require_admin(
 # ── Session-scoped authorisation ───────────────────────────────────────────────
 # These resolve the campaign from the session, so callers only need session_id.
 
+
 async def get_session_for_member(
     session_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
@@ -124,7 +128,9 @@ async def get_session_for_member(
     """Return the Session if the current user is a member of its campaign."""
     session = await session_service.get_session(db, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
     member = await db.scalar(
         select(CampaignMember).where(
             CampaignMember.campaign_id == session.campaign_id,
@@ -145,6 +151,7 @@ async def require_bot_auth(
 ) -> None:
     """Verify the X-Bot-Key header against the stored bot API key."""
     from app.services.settings_service import get_bot_api_key
+
     stored = await get_bot_api_key(db)
     if not stored or not secrets.compare_digest(x_bot_key, stored):
         logger.warning("bot_auth_failed", extra={"reason": "invalid_key"})
@@ -162,7 +169,9 @@ async def get_session_for_gm(
     """Return the Session if the current user is the GM of its campaign."""
     session = await session_service.get_session(db, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
     member = await db.scalar(
         select(CampaignMember).where(
             CampaignMember.campaign_id == session.campaign_id,

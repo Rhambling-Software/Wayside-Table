@@ -8,6 +8,7 @@ Changes:
   loredraftstatus enum — new
   lore_entry_drafts — new table; one in-progress LLM draft per lore entry
 """
+
 from alembic import op
 
 

@@ -27,7 +27,17 @@ from app.logging_config import configure_logging
 from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
 from app.middleware.security import SecurityHeadersMiddleware
-from app.routers import admin, auth, bot, campaigns, public, sessions, timeslots, users, votes
+from app.routers import (
+    admin,
+    auth,
+    bot,
+    campaigns,
+    public,
+    sessions,
+    timeslots,
+    users,
+    votes,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +51,7 @@ async def lifespan(app: FastAPI):
     # Verify DB connectivity at startup so a misconfigured DATABASE_URL fails fast.
     from sqlalchemy import text
     from app.database import engine
+
     try:
         async with engine.connect() as conn:
             await conn.execute(text("SELECT 1"))

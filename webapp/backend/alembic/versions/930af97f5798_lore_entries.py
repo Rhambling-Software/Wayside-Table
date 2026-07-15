@@ -25,7 +25,9 @@ def upgrade() -> None:
         sa.Column("campaign_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column(
             "entry_type",
-            sa.Enum("location", "faction", "npc", "item", "event", "other", name="loretype"),
+            sa.Enum(
+                "location", "faction", "npc", "item", "event", "other", name="loretype"
+            ),
             nullable=False,
         ),
         sa.Column("title", sa.Text(), nullable=False),
@@ -45,12 +47,16 @@ def upgrade() -> None:
             nullable=False,
         ),
         sa.ForeignKeyConstraint(["campaign_id"], ["campaigns.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["linked_session_id"], ["sessions.id"], ondelete="SET NULL"),
+        sa.ForeignKeyConstraint(
+            ["linked_session_id"], ["sessions.id"], ondelete="SET NULL"
+        ),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_lore_entries_campaign_id", "lore_entries", ["campaign_id"])
-    op.create_index("ix_lore_entries_linked_session_id", "lore_entries", ["linked_session_id"])
+    op.create_index(
+        "ix_lore_entries_linked_session_id", "lore_entries", ["linked_session_id"]
+    )
 
 
 def downgrade() -> None:

@@ -7,8 +7,11 @@ pytest-asyncio==1.4.0
 httpx==0.28.1
 
 # ── Linting / formatting ───────────────────────────────────────────────────────
-ruff==0.15.21
-black==26.5.1
+# Pinned to match .pre-commit-config.yaml and the CI ruff version. `ruff format`
+# output is version-sensitive, so CI, the pre-commit hook, and local dev must all
+# run the same ruff — Renovate is configured to hold this pin (#20). ruff format
+# replaces black as the single formatter; black was removed to avoid conflicts.
+ruff==0.4.4
 
 # ── Security auditing ─────────────────────────────────────────────────────────
 # Run manually or as a pre-commit hook: pip-audit

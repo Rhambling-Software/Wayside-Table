@@ -5,6 +5,7 @@ Revises: z6a7b8c9d0e1
 Create Date: 2026-04-25
 
 """
+
 from alembic import op
 import sqlalchemy as sa
 from sqlalchemy import inspect
@@ -49,7 +50,9 @@ def upgrade() -> None:
         )
     index_names = {index["name"] for index in inspector.get_indexes("unlinked_members")}
     if "ix_unlinked_members_campaign_id" not in index_names:
-        op.create_index("ix_unlinked_members_campaign_id", "unlinked_members", ["campaign_id"])
+        op.create_index(
+            "ix_unlinked_members_campaign_id", "unlinked_members", ["campaign_id"]
+        )
 
 
 def downgrade() -> None:

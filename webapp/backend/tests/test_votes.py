@@ -16,13 +16,13 @@ from app.models.vote import Vote
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
+
 async def _first_slot(db: AsyncSession, session_id) -> TimeSlot:
-    return await db.scalar(
-        select(TimeSlot).where(TimeSlot.session_id == session_id)
-    )
+    return await db.scalar(select(TimeSlot).where(TimeSlot.session_id == session_id))
 
 
 # ── Submit / update vote ───────────────────────────────────────────────────────
+
 
 @patch("app.tasks.reminder_tasks.send_vote_notification")
 async def test_submit_vote(
@@ -68,9 +68,7 @@ async def test_update_existing_vote(
     assert resp.json()["availability"] == "no"
 
     # Verify there's still only one vote record
-    count_result = await db.execute(
-        select(Vote).where(Vote.time_slot_id == slot.id)
-    )
+    count_result = await db.execute(select(Vote).where(Vote.time_slot_id == slot.id))
     assert len(count_result.scalars().all()) == 1
 
 
@@ -126,6 +124,7 @@ async def test_vote_on_wrong_slot_rejected(
     db: AsyncSession,
 ):
     import uuid
+
     resp = await gm_client.put(
         f"/api/sessions/{vote_session.id}/timeslots/{uuid.uuid4()}/vote",
         json={"availability": "yes"},
@@ -149,6 +148,7 @@ async def test_vote_non_member_forbidden(
 
 
 # ── Remove vote ────────────────────────────────────────────────────────────────
+
 
 @patch("app.tasks.reminder_tasks.send_vote_notification")
 async def test_remove_vote(
@@ -184,6 +184,7 @@ async def test_remove_vote(
 
 # ── List votes ─────────────────────────────────────────────────────────────────
 
+
 @patch("app.tasks.reminder_tasks.send_vote_notification")
 async def test_list_votes(
     mock_task,
@@ -209,17 +210,14 @@ async def test_list_votes(
 
 # ── Timeslot management ────────────────────────────────────────────────────────
 
-async def test_list_timeslots(
-    gm_client: AsyncClient, vote_session: Session
-):
+
+async def test_list_timeslots(gm_client: AsyncClient, vote_session: Session):
     resp = await gm_client.get(f"/api/sessions/{vote_session.id}/timeslots")
     assert resp.status_code == 200
     assert len(resp.json()) == 2
 
 
-async def test_add_timeslot(
-    gm_client: AsyncClient, vote_session: Session
-):
+async def test_add_timeslot(gm_client: AsyncClient, vote_session: Session):
     future = (datetime.now(timezone.utc) + timedelta(days=9)).isoformat()
     resp = await gm_client.post(
         f"/api/sessions/{vote_session.id}/timeslots",

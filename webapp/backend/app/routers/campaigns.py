@@ -9,7 +9,16 @@ import re
 import uuid
 import zipfile
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from fastapi.responses import StreamingResponse
 from sqlalchemy import func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -40,10 +49,21 @@ from datetime import datetime, timezone
 
 from pydantic import BaseModel, Field, field_validator
 from app.schemas.session import CampaignNoteEntry, SessionListItem
-from app.services import analytics_service, audit_service, campaign_service, lore_service, milestone_service, npc_service, relationship_service, session_note_service, session_service
+from app.services import (
+    analytics_service,
+    audit_service,
+    campaign_service,
+    lore_service,
+    milestone_service,
+    npc_service,
+    relationship_service,
+    session_note_service,
+    session_service,
+)
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
+
 
 class MemberAnalyticsResponse(BaseModel):
     user_id: uuid.UUID
@@ -76,6 +96,7 @@ class CampaignSessionSearchResult(BaseModel):
 
 
 # ── Lore schemas (inline) ──────────────────────────────────────────────────────
+
 
 class LoreEntryCreate(BaseModel):
     entry_type: str = Field(max_length=50)
@@ -158,6 +179,7 @@ class LoreRelationshipWithTitles(BaseModel):
 
 class LoreArticleResponse(BaseModel):
     """Rich single-entry response for the article view — includes relationships with titles and session stubs."""
+
     entry: LoreEntryResponse
     relationships: list[LoreRelationshipWithTitles]
     sessions: list[SessionStub]
@@ -259,6 +281,7 @@ class UnlinkedMemberResponse(BaseModel):
 
 # ── Relationship schemas (inline) ─────────────────────────────────────────────
 
+
 class LoreRelationshipCreate(BaseModel):
     from_entry_id: uuid.UUID
     to_entry_id: uuid.UUID
@@ -296,6 +319,7 @@ class LoreRelationshipResponse(BaseModel):
 
 
 # ── Milestone schemas (inline) ─────────────────────────────────────────────────
+
 
 class MilestoneCreate(BaseModel):
     title: str = Field(max_length=200)
@@ -365,14 +389,23 @@ def _lore_owner_role(entry, user_id: uuid.UUID | None) -> str | None:
         return None
     for owner in getattr(entry, "owners", []):
         if owner.user_id == user_id:
-            return owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role)
+            return (
+                owner.owner_role.value
+                if hasattr(owner.owner_role, "value")
+                else str(owner.owner_role)
+            )
     return None
 
 
 def _can_edit_lore_entry(entry, is_gm: bool, owner_role: str | None) -> bool:
     return is_gm or (
         owner_role is not None
-        and (entry.entry_type.value if hasattr(entry.entry_type, "value") else entry.entry_type) == "player_character"
+        and (
+            entry.entry_type.value
+            if hasattr(entry.entry_type, "value")
+            else entry.entry_type
+        )
+        == "player_character"
     )
 
 
@@ -450,24 +483,32 @@ def _merge_hidden_structured_items(
     return incoming_items + hidden_existing
 
 
-def _lore_response(entry, current_user_id: uuid.UUID | None = None, is_gm: bool = True) -> "LoreEntryResponse":
+def _lore_response(
+    entry, current_user_id: uuid.UUID | None = None, is_gm: bool = True
+) -> "LoreEntryResponse":
     """Build a LoreEntryResponse with viewer-specific visibility and permissions."""
-    appearance_ids = [
-        a.session_id for a in getattr(entry, "session_appearances", [])
-    ]
+    appearance_ids = [a.session_id for a in getattr(entry, "session_appearances", [])]
     owner_role = _lore_owner_role(entry, current_user_id)
     can_view_private_notes = _can_view_private_notes(is_gm, owner_role)
     return LoreEntryResponse(
         id=entry.id,
         campaign_id=entry.campaign_id,
-        entry_type=entry.entry_type.value if hasattr(entry.entry_type, "value") else entry.entry_type,
+        entry_type=entry.entry_type.value
+        if hasattr(entry.entry_type, "value")
+        else entry.entry_type,
         title=entry.title,
         pronouns=entry.pronouns,
         body=entry.body,
         gm_notes=entry.gm_notes if is_gm else None,
-        player_private_notes=entry.player_private_notes if can_view_private_notes else None,
-        sidebar_fields=_filter_structured_items(getattr(entry, "sidebar_fields", []) or [], is_gm, owner_role),
-        timeline_events=_filter_structured_items(getattr(entry, "timeline_events", []) or [], is_gm, owner_role),
+        player_private_notes=entry.player_private_notes
+        if can_view_private_notes
+        else None,
+        sidebar_fields=_filter_structured_items(
+            getattr(entry, "sidebar_fields", []) or [], is_gm, owner_role
+        ),
+        timeline_events=_filter_structured_items(
+            getattr(entry, "timeline_events", []) or [], is_gm, owner_role
+        ),
         summary=entry.summary,
         image_url=entry.image_url,
         session_appearance_ids=appearance_ids,
@@ -504,7 +545,9 @@ async def _normalise_sidebar_fields(
 
     if not fields:
         return []
-    entry_ids = {field.related_entry_id for field in fields if field.related_entry_id is not None}
+    entry_ids = {
+        field.related_entry_id for field in fields if field.related_entry_id is not None
+    }
     session_ids = {
         session_id
         for field in fields
@@ -520,7 +563,9 @@ async def _normalise_sidebar_fields(
                         LoreEntry.id.in_(entry_ids),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         if found_entry_ids != entry_ids:
             raise HTTPException(
@@ -536,7 +581,9 @@ async def _normalise_sidebar_fields(
                         SessionModel.id.in_(session_ids),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         if found_session_ids != session_ids:
             raise HTTPException(
@@ -549,9 +596,15 @@ async def _normalise_sidebar_fields(
             "label": field.label.strip(),
             "value": field.value.strip(),
             "visibility": field.visibility,
-            "related_entry_id": str(field.related_entry_id) if field.related_entry_id else None,
-            "start_session_id": str(field.start_session_id) if field.start_session_id else None,
-            "end_session_id": str(field.end_session_id) if field.end_session_id else None,
+            "related_entry_id": str(field.related_entry_id)
+            if field.related_entry_id
+            else None,
+            "start_session_id": str(field.start_session_id)
+            if field.start_session_id
+            else None,
+            "end_session_id": str(field.end_session_id)
+            if field.end_session_id
+            else None,
         }
         for field in fields
     ]
@@ -568,7 +621,9 @@ async def _normalise_timeline_events(
 
     if not events:
         return []
-    entry_ids = {event.related_entry_id for event in events if event.related_entry_id is not None}
+    entry_ids = {
+        event.related_entry_id for event in events if event.related_entry_id is not None
+    }
     session_ids = {
         session_id
         for event in events
@@ -579,7 +634,9 @@ async def _normalise_timeline_events(
         )
         if session_id is not None
     }
-    milestone_ids = {event.milestone_id for event in events if event.milestone_id is not None}
+    milestone_ids = {
+        event.milestone_id for event in events if event.milestone_id is not None
+    }
     if entry_ids:
         found_entry_ids = set(
             (
@@ -589,7 +646,9 @@ async def _normalise_timeline_events(
                         LoreEntry.id.in_(entry_ids),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         if found_entry_ids != entry_ids:
             raise HTTPException(
@@ -605,7 +664,9 @@ async def _normalise_timeline_events(
                         SessionModel.id.in_(session_ids),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         if found_session_ids != session_ids:
             raise HTTPException(
@@ -621,7 +682,9 @@ async def _normalise_timeline_events(
                         Milestone.id.in_(milestone_ids),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         if found_milestone_ids != milestone_ids:
             raise HTTPException(
@@ -632,19 +695,28 @@ async def _normalise_timeline_events(
         {
             "id": event.id or str(uuid.uuid4()),
             "title": event.title.strip(),
-            "details": event.details.strip() if isinstance(event.details, str) and event.details.strip() else None,
+            "details": event.details.strip()
+            if isinstance(event.details, str) and event.details.strip()
+            else None,
             "visibility": event.visibility,
-            "related_entry_id": str(event.related_entry_id) if event.related_entry_id else None,
+            "related_entry_id": str(event.related_entry_id)
+            if event.related_entry_id
+            else None,
             "session_id": str(event.session_id) if event.session_id else None,
             "milestone_id": str(event.milestone_id) if event.milestone_id else None,
-            "start_session_id": str(event.start_session_id) if event.start_session_id else None,
-            "end_session_id": str(event.end_session_id) if event.end_session_id else None,
+            "start_session_id": str(event.start_session_id)
+            if event.start_session_id
+            else None,
+            "end_session_id": str(event.end_session_id)
+            if event.end_session_id
+            else None,
         }
         for event in events
     ]
 
 
 # ── Collection endpoints ───────────────────────────────────────────────────────
+
 
 @router.get("", response_model=list[CampaignSummary])
 async def list_campaigns(
@@ -669,13 +741,16 @@ async def create_campaign(
 
 # ── Import (literal path — must precede /{campaign_id}) ───────────────────────
 
+
 class ImportResponse(BaseModel):
     id: uuid.UUID
     name: str
     unlinked_member_count: int
 
 
-@router.post("/import", response_model=ImportResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/import", response_model=ImportResponse, status_code=status.HTTP_201_CREATED
+)
 @limiter.limit("5/minute")
 async def import_campaign_endpoint(
     request: Request,
@@ -708,24 +783,31 @@ async def import_campaign_endpoint(
     try:
         campaign = await import_campaign(zip_bytes, current_user, db)
     except ImportErr as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
 
     await db.commit()
     await db.refresh(campaign)
 
     from sqlalchemy import select as sel, func as sqlfunc
     from app.models.unlinked_member import UnlinkedMember as UnlinkedMemberModel
+
     stub_count = (
         await db.scalar(
-            sel(sqlfunc.count()).select_from(UnlinkedMemberModel)
+            sel(sqlfunc.count())
+            .select_from(UnlinkedMemberModel)
             .where(UnlinkedMemberModel.campaign_id == campaign.id)
         )
     ) or 0
 
-    return ImportResponse(id=campaign.id, name=campaign.name, unlinked_member_count=stub_count)
+    return ImportResponse(
+        id=campaign.id, name=campaign.name, unlinked_member_count=stub_count
+    )
 
 
 # ── Join (literal path — must precede /{campaign_id}) ─────────────────────────
+
 
 @router.post("/join", response_model=CampaignResponse)
 @limiter.limit("20/minute")
@@ -744,6 +826,7 @@ async def join_campaign(
 
 # ── Single-campaign endpoints ──────────────────────────────────────────────────
 
+
 @router.get("/{campaign_id}", response_model=CampaignResponse)
 async def get_campaign(
     campaign_id: uuid.UUID,
@@ -752,7 +835,9 @@ async def get_campaign(
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
     return campaign
 
 
@@ -765,7 +850,9 @@ async def update_campaign(
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
     return await campaign_service.update_campaign(db, campaign, data)
 
 
@@ -777,7 +864,9 @@ async def delete_campaign(
 ) -> None:
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
     await campaign_service.delete_campaign(db, campaign)
 
 
@@ -789,7 +878,9 @@ async def archive_campaign(
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
     try:
         archived = await campaign_service.archive_campaign(db, campaign)
     except ValueError as exc:
@@ -813,7 +904,9 @@ async def restore_campaign(
 ) -> CampaignResponse:
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
     try:
         restored = await campaign_service.restore_campaign(db, campaign)
     except ValueError as exc:
@@ -831,6 +924,7 @@ async def restore_campaign(
 
 # ── Invite code ────────────────────────────────────────────────────────────────
 
+
 @router.post("/{campaign_id}/invite/regenerate", response_model=CampaignResponse)
 async def regenerate_invite_code(
     campaign_id: uuid.UUID,
@@ -840,11 +934,14 @@ async def regenerate_invite_code(
     """Generate a new invite code, invalidating the previous one."""
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
     return await campaign_service.regenerate_invite_code(db, campaign)
 
 
 # ── Members ────────────────────────────────────────────────────────────────────
+
 
 @router.delete("/{campaign_id}/members/me", status_code=status.HTTP_204_NO_CONTENT)
 async def leave_campaign(
@@ -869,7 +966,11 @@ async def search_non_members(
     """Search for users not yet in this campaign (GM only). Used by the add-member UI."""
     users = await campaign_service.search_non_members(db, campaign_id, q)
     return [
-        {"user_id": str(u.id), "display_name": u.effective_display_name, "avatar_url": u.avatar_url}
+        {
+            "user_id": str(u.id),
+            "display_name": u.effective_display_name,
+            "avatar_url": u.avatar_url,
+        }
         for u in users
     ]
 
@@ -972,7 +1073,8 @@ async def search_session_memory(
 
     return sorted(
         results_by_session.values(),
-        key=lambda result: result.occurred_at or datetime.min.replace(tzinfo=timezone.utc),
+        key=lambda result: result.occurred_at
+        or datetime.min.replace(tzinfo=timezone.utc),
         reverse=True,
     )[:20]
 
@@ -993,7 +1095,9 @@ async def add_member(
     for m in members:
         if m.user_id == body.user_id:
             return m
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found after add")
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="Member not found after add"
+    )
 
 
 @router.get("/{campaign_id}/members", response_model=list[MemberResponse])
@@ -1005,7 +1109,9 @@ async def list_members(
     return await campaign_service.list_members(db, campaign_id)
 
 
-@router.get("/{campaign_id}/unlinked-members", response_model=list[UnlinkedMemberResponse])
+@router.get(
+    "/{campaign_id}/unlinked-members", response_model=list[UnlinkedMemberResponse]
+)
 async def list_unlinked_members(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
@@ -1024,12 +1130,21 @@ async def list_unlinked_members(
             owner_assignments=[
                 UnlinkedLoreOwnerResponse(
                     lore_entry_id=assignment.lore_entry_id,
-                    lore_entry_title=assignment.lore_entry.title if assignment.lore_entry else "Unknown entry",
-                    owner_role=assignment.owner_role.value if hasattr(assignment.owner_role, "value") else str(assignment.owner_role),
+                    lore_entry_title=assignment.lore_entry.title
+                    if assignment.lore_entry
+                    else "Unknown entry",
+                    owner_role=assignment.owner_role.value
+                    if hasattr(assignment.owner_role, "value")
+                    else str(assignment.owner_role),
                 )
                 for assignment in sorted(
                     stub.lore_entry_owners,
-                    key=lambda owner: (owner.lore_entry.title if owner.lore_entry else "", owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role)),
+                    key=lambda owner: (
+                        owner.lore_entry.title if owner.lore_entry else "",
+                        owner.owner_role.value
+                        if hasattr(owner.owner_role, "value")
+                        else str(owner.owner_role),
+                    ),
                 )
             ],
         )
@@ -1037,7 +1152,11 @@ async def list_unlinked_members(
     ]
 
 
-@router.post("/{campaign_id}/unlinked-members/{unlinked_member_id}/assign", response_model=MemberResponse, status_code=201)
+@router.post(
+    "/{campaign_id}/unlinked-members/{unlinked_member_id}/assign",
+    response_model=MemberResponse,
+    status_code=201,
+)
 async def assign_unlinked_member(
     campaign_id: uuid.UUID,
     unlinked_member_id: uuid.UUID,
@@ -1055,13 +1174,20 @@ async def assign_unlinked_member(
         )
     except ValueError as exc:
         detail = str(exc)
-        status_code = status.HTTP_404_NOT_FOUND if "not found" in detail.lower() else status.HTTP_400_BAD_REQUEST
+        status_code = (
+            status.HTTP_404_NOT_FOUND
+            if "not found" in detail.lower()
+            else status.HTTP_400_BAD_REQUEST
+        )
         raise HTTPException(status_code=status_code, detail=detail)
     members = await campaign_service.list_members(db, campaign_id)
     for item in members:
         if item.user_id == member.user_id:
             return item
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found after assignment")
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail="Member not found after assignment",
+    )
 
 
 @router.patch("/{campaign_id}/members/{user_id}", response_model=MemberResponse)
@@ -1081,6 +1207,7 @@ async def update_member(
         # Check if the current user is the GM of this campaign.
         from sqlalchemy import select as _sel
         from app.models.campaign import CampaignMember as _CM, MemberRole as _MR
+
         gm_check = await db.execute(
             _sel(_CM).where(
                 _CM.campaign_id == campaign_id,
@@ -1098,7 +1225,11 @@ async def update_member(
         data = MemberUpdate(
             **{
                 key: incoming[key]
-                for key in ("character_name", "character_pronouns", "character_lore_entry_id")
+                for key in (
+                    "character_name",
+                    "character_pronouns",
+                    "character_lore_entry_id",
+                )
                 if key in incoming
             }
         )
@@ -1108,7 +1239,12 @@ async def update_member(
         data = MemberUpdate(
             **{
                 key: incoming[key]
-                for key in ("character_name", "character_pronouns", "character_sheet_url", "character_sheet_notes")
+                for key in (
+                    "character_name",
+                    "character_pronouns",
+                    "character_sheet_url",
+                    "character_sheet_notes",
+                )
                 if key in incoming
             }
         )
@@ -1117,15 +1253,21 @@ async def update_member(
             db, campaign_id, user_id, data, actor_id=current_user.id
         )
     except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
     if member is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
+        )
     # Re-fetch with user info to build MemberResponse
     members = await campaign_service.list_members(db, campaign_id)
     for m in members:
         if m.user_id == user_id:
             return m
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Member not found")
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND, detail="Member not found"
+    )
 
 
 @router.delete(
@@ -1140,9 +1282,7 @@ async def remove_member(
 ) -> None:
     """Remove a member from a campaign.  GMs cannot remove themselves."""
     try:
-        await campaign_service.remove_member(
-            db, campaign_id, user_id, current_user.id
-        )
+        await campaign_service.remove_member(db, campaign_id, user_id, current_user.id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     await audit_service.log_event(
@@ -1186,6 +1326,7 @@ async def get_campaign_notes(
 
 # ── Analytics ──────────────────────────────────────────────────────────────────
 
+
 @router.get("/{campaign_id}/analytics", response_model=CampaignAnalyticsResponse)
 async def get_analytics(
     campaign_id: uuid.UUID,
@@ -1221,6 +1362,7 @@ async def get_analytics(
 
 # ── Analytics share token ──────────────────────────────────────────────────────
 
+
 @router.post("/{campaign_id}/analytics/share-token", status_code=status.HTTP_200_OK)
 async def generate_share_token(
     campaign_id: uuid.UUID,
@@ -1237,7 +1379,9 @@ async def generate_share_token(
 
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
 
     campaign.analytics_share_token = secrets.token_urlsafe(24)
     await db.commit()
@@ -1245,7 +1389,9 @@ async def generate_share_token(
     return {"share_token": campaign.analytics_share_token, "share_url": share_url}
 
 
-@router.delete("/{campaign_id}/analytics/share-token", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{campaign_id}/analytics/share-token", status_code=status.HTTP_204_NO_CONTENT
+)
 async def revoke_share_token(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
@@ -1254,13 +1400,16 @@ async def revoke_share_token(
     """Revoke the public analytics share token — the link immediately stops working."""
     campaign = await db.get(Campaign, campaign_id)
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
 
     campaign.analytics_share_token = None
     await db.commit()
 
 
 # ── Milestones ─────────────────────────────────────────────────────────────────
+
 
 @router.get("/{campaign_id}/milestones", response_model=list[MilestoneResponse])
 async def list_milestones(
@@ -1270,31 +1419,48 @@ async def list_milestones(
 ) -> list[MilestoneResponse]:
     """Return all milestones for a campaign (any member)."""
     milestones = await milestone_service.list_milestones(db, campaign_id)
-    results: list[MilestoneResponse] = [MilestoneResponse.model_validate(m) for m in milestones]
+    results: list[MilestoneResponse] = [
+        MilestoneResponse.model_validate(m) for m in milestones
+    ]
 
     # Append generated reappearance entries for NPCs that appear in more than one session.
     from app.models.npc import NPC, NPCAppearance
     from sqlalchemy import select as sel
-    npcs = (await db.execute(sel(NPC).where(NPC.campaign_id == campaign_id))).scalars().all()
+
+    npcs = (
+        (await db.execute(sel(NPC).where(NPC.campaign_id == campaign_id)))
+        .scalars()
+        .all()
+    )
     for npc in npcs:
         appearances = (
-            await db.execute(
-                sel(NPCAppearance).where(NPCAppearance.npc_id == npc.id).order_by(NPCAppearance.created_at)
+            (
+                await db.execute(
+                    sel(NPCAppearance)
+                    .where(NPCAppearance.npc_id == npc.id)
+                    .order_by(NPCAppearance.created_at)
+                )
             )
-        ).scalars().all()
-        for app_ in appearances[1:]:  # skip first appearance; subsequent are reappearances
-            results.append(MilestoneResponse(
-                id=str(app_.session_id),
-                campaign_id=campaign_id,
-                title=f"{npc.name} reappeared",
-                description=None,
-                session_id=app_.session_id,
-                created_by=None,
-                created_at=datetime.now(timezone.utc),
-                milestone_date=None,
-                generated=True,
-                source_npc_id=npc.id,
-            ))
+            .scalars()
+            .all()
+        )
+        for app_ in appearances[
+            1:
+        ]:  # skip first appearance; subsequent are reappearances
+            results.append(
+                MilestoneResponse(
+                    id=str(app_.session_id),
+                    campaign_id=campaign_id,
+                    title=f"{npc.name} reappeared",
+                    description=None,
+                    session_id=app_.session_id,
+                    created_by=None,
+                    created_at=datetime.now(timezone.utc),
+                    milestone_date=None,
+                    generated=True,
+                    source_npc_id=npc.id,
+                )
+            )
 
     return results
 
@@ -1324,7 +1490,9 @@ async def create_milestone(
     return MilestoneResponse.model_validate(milestone)
 
 
-@router.patch("/{campaign_id}/milestones/{milestone_id}", response_model=MilestoneResponse)
+@router.patch(
+    "/{campaign_id}/milestones/{milestone_id}", response_model=MilestoneResponse
+)
 async def update_milestone(
     campaign_id: uuid.UUID,
     milestone_id: uuid.UUID,
@@ -1335,6 +1503,7 @@ async def update_milestone(
     """Update a milestone (GM only)."""
     from app.models.milestone import Milestone
     from sqlalchemy import select as sel
+
     milestone = await db.scalar(
         sel(Milestone).where(
             Milestone.id == milestone_id,
@@ -1342,7 +1511,9 @@ async def update_milestone(
         )
     )
     if milestone is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found"
+        )
     updates = data.model_dump(exclude_unset=True)
     if not updates:
         return MilestoneResponse.model_validate(milestone)
@@ -1363,6 +1534,7 @@ async def delete_milestone(
     """Delete a milestone (GM only)."""
     from app.models.milestone import Milestone
     from sqlalchemy import select as sel
+
     milestone = await db.scalar(
         sel(Milestone).where(
             Milestone.id == milestone_id,
@@ -1370,7 +1542,9 @@ async def delete_milestone(
         )
     )
     if milestone is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Milestone not found"
+        )
     await milestone_service.delete_milestone(db, milestone)
 
 
@@ -1404,7 +1578,11 @@ async def list_npcs(
     return [_npc_response(n) for n in npcs]
 
 
-@router.post("/{campaign_id}/npcs", response_model=NPCResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{campaign_id}/npcs",
+    response_model=NPCResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_npc(
     campaign_id: uuid.UUID,
     data: NPCCreate,
@@ -1414,7 +1592,10 @@ async def create_npc(
     """Create a new NPC (GM only)."""
     name = data.name.strip()
     if not name:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Name must not be blank.")
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Name must not be blank.",
+        )
     npc = await npc_service.create_npc(
         db,
         campaign_id=campaign_id,
@@ -1438,9 +1619,14 @@ async def update_npc(
     """Update an NPC (GM only)."""
     from app.models.npc import NPC
     from sqlalchemy import select as sel
-    npc = await db.scalar(sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id))
+
+    npc = await db.scalar(
+        sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id)
+    )
     if npc is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found"
+        )
     updates = data.model_dump(exclude_unset=True)
     npc = await npc_service.update_npc(db, npc, campaign_id, updates)
     return _npc_response(npc)
@@ -1456,13 +1642,19 @@ async def delete_npc(
     """Delete an NPC (GM only)."""
     from app.models.npc import NPC
     from sqlalchemy import select as sel
-    npc = await db.scalar(sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id))
+
+    npc = await db.scalar(
+        sel(NPC).where(NPC.id == npc_id, NPC.campaign_id == campaign_id)
+    )
     if npc is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="NPC not found"
+        )
     await npc_service.delete_npc(db, npc)
 
 
 # ── Lore entries ───────────────────────────────────────────────────────────────
+
 
 @router.get("/{campaign_id}/lore", response_model=list[LoreEntryResponse])
 async def list_lore_entries(
@@ -1479,6 +1671,7 @@ async def list_lore_entries(
     """
     from app.models.campaign import CampaignMember
     from sqlalchemy import select as sel
+
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -1494,7 +1687,9 @@ async def list_lore_entries(
         viewer_user_id=current_user.id,
         include_gm_private_search=is_gm,
     )
-    return [_lore_response(e, current_user_id=current_user.id, is_gm=is_gm) for e in entries]
+    return [
+        _lore_response(e, current_user_id=current_user.id, is_gm=is_gm) for e in entries
+    ]
 
 
 @router.post(
@@ -1510,6 +1705,7 @@ async def create_lore_entry(
 ) -> LoreEntryResponse:
     """Create a new lore entry (GM only)."""
     from app.models.lore_entry import LoreType
+
     try:
         entry_type = LoreType(data.entry_type)
     except ValueError:
@@ -1517,8 +1713,12 @@ async def create_lore_entry(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=f"Invalid entry_type. Must be one of: {[t.value for t in LoreType]}",
         )
-    sidebar_fields = await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields)
-    timeline_events = await _normalise_timeline_events(db, campaign_id, data.timeline_events)
+    sidebar_fields = await _normalise_sidebar_fields(
+        db, campaign_id, data.sidebar_fields
+    )
+    timeline_events = await _normalise_timeline_events(
+        db, campaign_id, data.timeline_events
+    )
     entry = await lore_service.create_lore_entry(
         db,
         campaign_id=campaign_id,
@@ -1534,14 +1734,19 @@ async def create_lore_entry(
         linked_session_id=data.linked_session_id,
     )
     if data.session_appearance_ids:
-        await lore_service.set_session_appearances(db, entry.id, data.session_appearance_ids)
+        await lore_service.set_session_appearances(
+            db, entry.id, data.session_appearance_ids
+        )
         entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
     return _lore_response(entry, current_user_id=current_user.id, is_gm=True)
 
 
 # ── Lore relationships (literal paths — must precede /{entry_id}) ──────────────
 
-@router.get("/{campaign_id}/lore/relationships", response_model=list[LoreRelationshipResponse])
+
+@router.get(
+    "/{campaign_id}/lore/relationships", response_model=list[LoreRelationshipResponse]
+)
 async def list_lore_relationships(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID | None = Query(default=None),
@@ -1549,10 +1754,15 @@ async def list_lore_relationships(
     db: AsyncSession = Depends(get_db),
 ) -> list[LoreRelationshipResponse]:
     """Return approved relationships for a campaign, optionally filtered to a single entry."""
-    return await relationship_service.list_relationships(db, campaign_id, entry_id=entry_id)
+    return await relationship_service.list_relationships(
+        db, campaign_id, entry_id=entry_id
+    )
 
 
-@router.get("/{campaign_id}/lore/relationships/proposals", response_model=list[LoreRelationshipResponse])
+@router.get(
+    "/{campaign_id}/lore/relationships/proposals",
+    response_model=list[LoreRelationshipResponse],
+)
 async def list_relationship_proposals(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
@@ -1575,12 +1785,19 @@ async def create_lore_relationship(
 ) -> LoreRelationshipResponse:
     """Create a directed relationship between two lore entries."""
     from app.models.campaign import CampaignMember
+
     from_entry = await lore_service.get_lore_entry(db, data.from_entry_id, campaign_id)
     to_entry = await lore_service.get_lore_entry(db, data.to_entry_id, campaign_id)
     if from_entry is None or to_entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="One or both lore entries not found in this campaign")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="One or both lore entries not found in this campaign",
+        )
     if data.from_entry_id == data.to_entry_id:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A lore entry cannot have a relationship with itself")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="A lore entry cannot have a relationship with itself",
+        )
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -1588,8 +1805,13 @@ async def create_lore_relationship(
         )
     )
     is_gm = member is not None and member.role == "gm"
-    if not _can_edit_relationships(from_entry, is_gm, _lore_owner_role(from_entry, current_user.id)):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit relationships for this entry")
+    if not _can_edit_relationships(
+        from_entry, is_gm, _lore_owner_role(from_entry, current_user.id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot edit relationships for this entry",
+        )
     return await relationship_service.create_relationship(
         db,
         campaign_id=campaign_id,
@@ -1601,7 +1823,10 @@ async def create_lore_relationship(
     )
 
 
-@router.patch("/{campaign_id}/lore/relationships/{relationship_id}", response_model=LoreRelationshipResponse)
+@router.patch(
+    "/{campaign_id}/lore/relationships/{relationship_id}",
+    response_model=LoreRelationshipResponse,
+)
 async def update_lore_relationship(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
@@ -1611,9 +1836,12 @@ async def update_lore_relationship(
 ) -> LoreRelationshipResponse:
     """Update a relationship's labels."""
     from app.models.campaign import CampaignMember
+
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
+        )
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -1622,28 +1850,49 @@ async def update_lore_relationship(
     )
     is_gm = member is not None and member.role == "gm"
     if not is_gm:
-        from_entry = await lore_service.get_lore_entry(db, rel.from_entry_id, campaign_id)
-        if from_entry is None or not _can_edit_relationships(from_entry, False, _lore_owner_role(from_entry, current_user.id)):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit relationships for this entry")
+        from_entry = await lore_service.get_lore_entry(
+            db, rel.from_entry_id, campaign_id
+        )
+        if from_entry is None or not _can_edit_relationships(
+            from_entry, False, _lore_owner_role(from_entry, current_user.id)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot edit relationships for this entry",
+            )
     updates = data.model_dump(exclude_unset=True)
     if not updates:
         return rel
     if "to_entry_id" in updates:
         if updates["to_entry_id"] == rel.from_entry_id:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="A lore entry cannot have a relationship with itself")
-        to_entry = await lore_service.get_lore_entry(db, updates["to_entry_id"], campaign_id)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A lore entry cannot have a relationship with itself",
+            )
+        to_entry = await lore_service.get_lore_entry(
+            db, updates["to_entry_id"], campaign_id
+        )
         if to_entry is None:
-            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Target lore entry not found in this campaign")
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Target lore entry not found in this campaign",
+            )
     if "relation_label" in updates:
         updates["relation_label"] = updates["relation_label"].strip()
         if not updates["relation_label"]:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="relation_label must not be blank")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="relation_label must not be blank",
+            )
     if "inverse_label" in updates and updates["inverse_label"]:
         updates["inverse_label"] = updates["inverse_label"].strip() or None
     return await relationship_service.update_relationship(db, rel, updates)
 
 
-@router.delete("/{campaign_id}/lore/relationships/{relationship_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{campaign_id}/lore/relationships/{relationship_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
 async def delete_lore_relationship(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
@@ -1652,9 +1901,12 @@ async def delete_lore_relationship(
 ) -> None:
     """Delete a relationship."""
     from app.models.campaign import CampaignMember
+
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
+        )
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -1663,13 +1915,23 @@ async def delete_lore_relationship(
     )
     is_gm = member is not None and member.role == "gm"
     if not is_gm:
-        from_entry = await lore_service.get_lore_entry(db, rel.from_entry_id, campaign_id)
-        if from_entry is None or not _can_edit_relationships(from_entry, False, _lore_owner_role(from_entry, current_user.id)):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit relationships for this entry")
+        from_entry = await lore_service.get_lore_entry(
+            db, rel.from_entry_id, campaign_id
+        )
+        if from_entry is None or not _can_edit_relationships(
+            from_entry, False, _lore_owner_role(from_entry, current_user.id)
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot edit relationships for this entry",
+            )
     await relationship_service.delete_relationship(db, rel)
 
 
-@router.post("/{campaign_id}/lore/relationships/{relationship_id}/approve", response_model=LoreRelationshipResponse)
+@router.post(
+    "/{campaign_id}/lore/relationships/{relationship_id}/approve",
+    response_model=LoreRelationshipResponse,
+)
 async def approve_relationship_proposal(
     campaign_id: uuid.UUID,
     relationship_id: uuid.UUID,
@@ -1679,13 +1941,19 @@ async def approve_relationship_proposal(
     """Approve a bot-proposed relationship (GM only)."""
     rel = await relationship_service.get_relationship(db, relationship_id, campaign_id)
     if rel is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Relationship not found"
+        )
     if not rel.proposed_by_bot:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="This relationship is not a proposal")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This relationship is not a proposal",
+        )
     return await relationship_service.approve_relationship_proposal(db, rel)
 
 
 # ── Lore entry proposals and parameterised routes ──────────────────────────────
+
 
 @router.get("/{campaign_id}/lore/proposals", response_model=list[LoreEntryResponse])
 async def list_lore_proposals(
@@ -1722,7 +1990,9 @@ async def get_lore_entry(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
 
     # Fetch all approved relationships touching this entry, with both sides eagerly loaded
     rels_result = await db.execute(
@@ -1734,7 +2004,8 @@ async def get_lore_entry(
         .where(
             LoreRelationship.campaign_id == campaign_id,
             LoreRelationship.proposed_by_bot == False,  # noqa: E712
-            (LoreRelationship.from_entry_id == entry_id) | (LoreRelationship.to_entry_id == entry_id),
+            (LoreRelationship.from_entry_id == entry_id)
+            | (LoreRelationship.to_entry_id == entry_id),
         )
     )
     rels = rels_result.scalars().all()
@@ -1743,11 +2014,21 @@ async def get_lore_entry(
         LoreRelationshipWithTitles(
             id=r.id,
             from_entry_id=r.from_entry_id,
-            from_entry_title=r.from_entry.title if r.from_entry else str(r.from_entry_id),
-            from_entry_type=r.from_entry.entry_type.value if r.from_entry and hasattr(r.from_entry.entry_type, "value") else str(r.from_entry.entry_type) if r.from_entry else "concept",
+            from_entry_title=r.from_entry.title
+            if r.from_entry
+            else str(r.from_entry_id),
+            from_entry_type=r.from_entry.entry_type.value
+            if r.from_entry and hasattr(r.from_entry.entry_type, "value")
+            else str(r.from_entry.entry_type)
+            if r.from_entry
+            else "concept",
             to_entry_id=r.to_entry_id,
             to_entry_title=r.to_entry.title if r.to_entry else str(r.to_entry_id),
-            to_entry_type=r.to_entry.entry_type.value if r.to_entry and hasattr(r.to_entry.entry_type, "value") else str(r.to_entry.entry_type) if r.to_entry else "concept",
+            to_entry_type=r.to_entry.entry_type.value
+            if r.to_entry and hasattr(r.to_entry.entry_type, "value")
+            else str(r.to_entry.entry_type)
+            if r.to_entry
+            else "concept",
             relation_label=r.relation_label,
             inverse_label=r.inverse_label,
         )
@@ -1762,7 +2043,11 @@ async def get_lore_entry(
             sel(SessionModel).where(SessionModel.id.in_(appearance_ids))
         )
         session_stubs = [
-            SessionStub(id=s.id, title=s.title, canonical_name=getattr(s, "canonical_name", None))
+            SessionStub(
+                id=s.id,
+                title=s.title,
+                canonical_name=getattr(s, "canonical_name", None),
+            )
             for s in sessions_result.scalars().all()
         ]
 
@@ -1782,9 +2067,12 @@ async def list_lore_versions(
 ) -> list:
     """Return edit history for a lore entry, newest first."""
     from app.models.campaign import CampaignMember
+
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -1794,7 +2082,10 @@ async def list_lore_versions(
     is_gm = member is not None and member.role == "gm"
     owner_role = _lore_owner_role(entry, current_user.id)
     if not is_gm and owner_role != "primary":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot view edit history for this lore entry")
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot view edit history for this lore entry",
+        )
     versions = await lore_service.list_lore_versions(db, entry_id)
     return [
         {
@@ -1804,9 +2095,15 @@ async def list_lore_versions(
             "pronouns": v.pronouns,
             "body": v.body,
             "gm_notes": v.gm_notes if is_gm else None,
-            "player_private_notes": v.player_private_notes if (is_gm or owner_role == "primary") else None,
-            "sidebar_fields": _filter_structured_items(v.sidebar_fields or [], is_gm, owner_role),
-            "timeline_events": _filter_structured_items(v.timeline_events or [], is_gm, owner_role),
+            "player_private_notes": v.player_private_notes
+            if (is_gm or owner_role == "primary")
+            else None,
+            "sidebar_fields": _filter_structured_items(
+                v.sidebar_fields or [], is_gm, owner_role
+            ),
+            "timeline_events": _filter_structured_items(
+                v.timeline_events or [], is_gm, owner_role
+            ),
             "edited_by": str(v.edited_by) if v.edited_by else None,
             "created_at": v.created_at.isoformat(),
         }
@@ -1831,9 +2128,14 @@ async def list_lore_entry_owners(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     if entry.entry_type != LoreType.player_character:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only player-character entries support owners")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only player-character entries support owners",
+        )
 
     owners = await lore_service.list_lore_owners(db, entry.id)
     if not owners:
@@ -1855,7 +2157,9 @@ async def list_lore_entry_owners(
         LoreOwnerAssignmentResponse(
             user_id=owner.user_id,
             display_name=name_by_user_id.get(owner.user_id, str(owner.user_id)),
-            owner_role=owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role),
+            owner_role=owner.owner_role.value
+            if hasattr(owner.owner_role, "value")
+            else str(owner.owner_role),
         )
         for owner in owners
     ]
@@ -1879,20 +2183,31 @@ async def replace_lore_entry_owners(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     if entry.entry_type != LoreType.player_character:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Only player-character entries support owners")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only player-character entries support owners",
+        )
 
     seen: set[uuid.UUID] = set()
     normalized: list[tuple[uuid.UUID, LoreEntryOwnerRole]] = []
     for item in assignments:
         if item.user_id in seen:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Duplicate owner user_id")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Duplicate owner user_id",
+            )
         seen.add(item.user_id)
         try:
             owner_role = LoreEntryOwnerRole(item.owner_role)
         except ValueError:
-            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Invalid owner_role")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Invalid owner_role",
+            )
         normalized.append((item.user_id, owner_role))
 
     if normalized:
@@ -1906,7 +2221,9 @@ async def replace_lore_entry_owners(
         )
         member_rows = result.all()
         found_ids = {member.user_id for member, _user_obj in member_rows}
-        missing_ids = [str(user_id) for user_id, _ in normalized if user_id not in found_ids]
+        missing_ids = [
+            str(user_id) for user_id, _ in normalized if user_id not in found_ids
+        ]
         if missing_ids:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -1924,7 +2241,9 @@ async def replace_lore_entry_owners(
         LoreOwnerAssignmentResponse(
             user_id=owner.user_id,
             display_name=display_name_by_user_id.get(owner.user_id, str(owner.user_id)),
-            owner_role=owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role),
+            owner_role=owner.owner_role.value
+            if hasattr(owner.owner_role, "value")
+            else str(owner.owner_role),
         )
         for owner in owners
     ]
@@ -1941,9 +2260,12 @@ async def update_lore_entry(
     """Update a lore entry."""
     from app.models.lore_entry import LoreType
     from app.models.campaign import CampaignMember
+
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     member = await db.scalar(
         sel(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -1955,8 +2277,12 @@ async def update_lore_entry(
     updates = data.model_dump(exclude_unset=True)
     session_appearance_ids = updates.pop("session_appearance_ids", None)
     if "sidebar_fields" in updates:
-        sidebar_fields = await _normalise_sidebar_fields(db, campaign_id, data.sidebar_fields)
-        _validate_structured_item_visibility(sidebar_fields, is_gm=is_gm, owner_role=owner_role)
+        sidebar_fields = await _normalise_sidebar_fields(
+            db, campaign_id, data.sidebar_fields
+        )
+        _validate_structured_item_visibility(
+            sidebar_fields, is_gm=is_gm, owner_role=owner_role
+        )
         updates["sidebar_fields"] = _merge_hidden_structured_items(
             entry.sidebar_fields,
             sidebar_fields,
@@ -1964,8 +2290,12 @@ async def update_lore_entry(
             owner_role=owner_role,
         )
     if "timeline_events" in updates:
-        timeline_events = await _normalise_timeline_events(db, campaign_id, data.timeline_events)
-        _validate_structured_item_visibility(timeline_events, is_gm=is_gm, owner_role=owner_role)
+        timeline_events = await _normalise_timeline_events(
+            db, campaign_id, data.timeline_events
+        )
+        _validate_structured_item_visibility(
+            timeline_events, is_gm=is_gm, owner_role=owner_role
+        )
         updates["timeline_events"] = _merge_hidden_structured_items(
             entry.timeline_events,
             timeline_events,
@@ -1982,8 +2312,17 @@ async def update_lore_entry(
             )
     if not is_gm:
         if not _can_edit_lore_entry(entry, is_gm, owner_role):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You cannot edit this lore entry")
-        allowed_fields = {"title", "pronouns", "body", "sidebar_fields", "timeline_events"}
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot edit this lore entry",
+            )
+        allowed_fields = {
+            "title",
+            "pronouns",
+            "body",
+            "sidebar_fields",
+            "timeline_events",
+        }
         if owner_role == "primary":
             allowed_fields.add("player_private_notes")
         disallowed = set(updates) - allowed_fields
@@ -1993,7 +2332,9 @@ async def update_lore_entry(
                 detail="You cannot edit those fields on this lore entry",
             )
     if updates:
-        entry = await lore_service.update_lore_entry(db, entry, updates, editor_id=current_user.id)
+        entry = await lore_service.update_lore_entry(
+            db, entry, updates, editor_id=current_user.id
+        )
     if session_appearance_ids is not None:
         await lore_service.set_session_appearances(db, entry.id, session_appearance_ids)
         entry = await lore_service.get_lore_entry(db, entry.id, campaign_id) or entry
@@ -2013,7 +2354,9 @@ async def delete_lore_entry(
     """Delete a lore entry (GM only)."""
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     await lore_service.delete_lore_entry(db, entry)
 
 
@@ -2038,13 +2381,17 @@ async def upload_lore_image(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
+        )
 
     data = await file.read()
     try:
         image_url = save_uploaded_image(data, campaign_id, entry_id)
     except ImageError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
 
     entry.image_url = image_url
     await db.commit()
@@ -2078,12 +2425,16 @@ async def import_lore_image_from_url(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
+        )
 
     try:
         image_url = await import_image_from_url(body.url, campaign_id, entry_id)
     except ImageError as exc:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
 
     entry.image_url = image_url
     await db.commit()
@@ -2105,7 +2456,9 @@ async def delete_lore_image(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found."
+        )
 
     delete_image(campaign_id, entry_id)
     entry.image_url = None
@@ -2124,6 +2477,7 @@ async def approve_lore_entry(
     from app.services import settings_service
     from sqlalchemy import select as sel
     from sqlalchemy.orm import selectinload
+
     entry = await db.scalar(
         sel(LoreEntry)
         .options(selectinload(LoreEntry.session_appearances))
@@ -2134,11 +2488,18 @@ async def approve_lore_entry(
         )
     )
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found"
+        )
     llm_cfg = await settings_service.get_llm_config(db)
     approved = await lore_service.approve_lore_proposal(db, entry, llm_cfg=llm_cfg)
-    if not hasattr(approved, "session_appearances") or approved.session_appearances is None:
-        approved = await lore_service.get_lore_entry(db, approved.id, campaign_id) or approved
+    if (
+        not hasattr(approved, "session_appearances")
+        or approved.session_appearances is None
+    ):
+        approved = (
+            await lore_service.get_lore_entry(db, approved.id, campaign_id) or approved
+        )
     return _lore_response(approved, is_gm=True)
 
 
@@ -2153,12 +2514,14 @@ class LoreDraftCreate(BaseModel):
     the draft seeds the LLM with the target's body + the proposal's body and
     runs the merge prompt instead of the rephrase prompt.
     """
+
     directives: str | None = Field(default=None, max_length=2000)
     source_proposal_id: uuid.UUID | None = None
 
 
 class LoreDraftPatch(BaseModel):
     """Body for ``PATCH /lore/{entry_id}/drafts/{draft_id}`` — GM inline edits."""
+
     current_title: str | None = Field(default=None, max_length=200)
     current_pronouns: str | None = Field(default=None, max_length=100)
     current_body: str | None = Field(default=None, max_length=100000)
@@ -2166,6 +2529,7 @@ class LoreDraftPatch(BaseModel):
 
 class LoreDraftIterate(BaseModel):
     """Body for ``POST /lore/.../drafts/{draft_id}/iterate``."""
+
     comments: str = Field(min_length=1, max_length=2000)
 
 
@@ -2228,7 +2592,9 @@ async def create_lore_draft(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     if entry.proposed_by_bot:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -2237,7 +2603,9 @@ async def create_lore_draft(
 
     try:
         if payload.source_proposal_id is not None:
-            proposal = await lore_service.get_lore_entry(db, payload.source_proposal_id, campaign_id)
+            proposal = await lore_service.get_lore_entry(
+                db, payload.source_proposal_id, campaign_id
+            )
             if proposal is None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
@@ -2281,11 +2649,15 @@ async def get_lore_draft(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
 
     draft = await draft_service.get_draft_for_entry(db, entry_id)
     if draft is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No draft for this entry")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No draft for this entry"
+        )
     return _draft_response(draft)
 
 
@@ -2306,11 +2678,15 @@ async def patch_lore_draft(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+        )
 
     updates = payload.model_dump(exclude_unset=True)
     try:
@@ -2337,14 +2713,20 @@ async def iterate_lore_draft(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+        )
 
     try:
-        updated = await draft_service.iterate_draft(db, draft, comments=payload.comments)
+        updated = await draft_service.iterate_draft(
+            db, draft, comments=payload.comments
+        )
     except draft_service.DraftNotReadyError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     except ValueError as exc:
@@ -2372,14 +2754,20 @@ async def approve_lore_draft(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+        )
 
     try:
-        updated_entry = await draft_service.approve_draft(db, draft, editor_id=current_user.id)
+        updated_entry = await draft_service.approve_draft(
+            db, draft, editor_id=current_user.id
+        )
     except draft_service.DraftNotReadyError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
     return _lore_response(updated_entry, current_user_id=current_user.id, is_gm=True)
@@ -2401,11 +2789,15 @@ async def discard_lore_draft(
 
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
 
     draft = await draft_service.get_draft(db, draft_id, entry_id)
     if draft is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+        )
 
     await draft_service.discard_draft(db, draft)
 
@@ -2423,8 +2815,11 @@ async def regenerate_lore_summary(
     """Trigger an LLM summary regeneration for a lore entry (GM only)."""
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
     from app.tasks.reminder_tasks import generate_lore_entry_summary
+
     generate_lore_entry_summary.delay(str(entry_id))
     return {"status": "queued"}
 
@@ -2461,7 +2856,9 @@ async def get_storyline(
         sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
     )
     if storyline is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No storyline yet.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="No storyline yet."
+        )
     return StorylineResponse.model_validate(storyline)
 
 
@@ -2491,7 +2888,9 @@ async def patch_storyline(
     return StorylineResponse.model_validate(storyline)
 
 
-@router.post("/{campaign_id}/storyline/regenerate", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{campaign_id}/storyline/regenerate", status_code=status.HTTP_202_ACCEPTED
+)
 async def regenerate_storyline(
     campaign_id: uuid.UUID,
     _: User = Depends(require_gm),
@@ -2523,6 +2922,7 @@ async def regenerate_storyline(
         )
 
     from app.tasks.reminder_tasks import update_campaign_storyline
+
     update_campaign_storyline.apply_async(
         args=[str(latest.id)],
         kwargs={"full_regenerate": True},
@@ -2539,6 +2939,7 @@ async def append_storyline_chapter(
     """Append the next unincorporated session as a new chapter (GM only)."""
     from sqlalchemy import select as sel
     from app.models.session import Session, SessionStatus
+
     # Find the latest completed or confirmed session with a summary.
     latest = await db.scalar(
         sel(Session)
@@ -2557,6 +2958,7 @@ async def append_storyline_chapter(
         )
 
     from app.tasks.reminder_tasks import update_campaign_storyline
+
     update_campaign_storyline.delay(str(latest.id))
     return {"detail": "Storyline chapter append queued."}
 
@@ -2564,6 +2966,7 @@ async def append_storyline_chapter(
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
 EXPORT_SCHEMA_VERSION = "7"
+
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
     """Sanitise a string for use as a filename component."""
@@ -2600,7 +3003,13 @@ async def export_campaign(
     from app.models.session_note import SessionNote
     from app.models.session_attendance import SessionAttendance
     from app.models.milestone import Milestone
-    from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwner, LoreRelationship, LoreSessionAppearance
+    from app.models.lore_entry import (
+        LoreEntry,
+        LoreEntryAlias,
+        LoreEntryOwner,
+        LoreRelationship,
+        LoreSessionAppearance,
+    )
     from app.models.npc import NPC, NPCAppearance
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.user import User as UserModel
@@ -2608,7 +3017,9 @@ async def export_campaign(
 
     campaign = await db.scalar(sel(Campaign).where(Campaign.id == campaign_id))
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
 
     # ── Fetch all data ────────────────────────────────────────────────────────
 
@@ -2619,7 +3030,9 @@ async def export_campaign(
                 .where(Session.campaign_id == campaign_id)
                 .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
             )
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
     )
     all_session_ids = [s.id for s in sessions]
     # Stable string keys for cross-referencing within the export (index-based).
@@ -2628,9 +3041,27 @@ async def export_campaign(
     notes_by_session: dict[uuid.UUID, list[SessionNote]] = {}
     attendance_by_session: dict[uuid.UUID, list] = {}
     if all_session_ids:
-        for note in (await db.execute(sel(SessionNote).where(SessionNote.session_id.in_(all_session_ids)))).scalars().all():
+        for note in (
+            (
+                await db.execute(
+                    sel(SessionNote).where(SessionNote.session_id.in_(all_session_ids))
+                )
+            )
+            .scalars()
+            .all()
+        ):
             notes_by_session.setdefault(note.session_id, []).append(note)
-        for att in (await db.execute(sel(SessionAttendance).where(SessionAttendance.session_id.in_(all_session_ids)))).scalars().all():
+        for att in (
+            (
+                await db.execute(
+                    sel(SessionAttendance).where(
+                        SessionAttendance.session_id.in_(all_session_ids)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        ):
             attendance_by_session.setdefault(att.session_id, []).append(att)
 
     milestones = list(
@@ -2640,9 +3071,13 @@ async def export_campaign(
                 .where(Milestone.campaign_id == campaign_id)
                 .order_by(Milestone.milestone_date.nulls_last(), Milestone.created_at)
             )
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
     )
-    milestone_key: dict[uuid.UUID, str] = {m.id: str(i) for i, m in enumerate(milestones)}
+    milestone_key: dict[uuid.UUID, str] = {
+        m.id: str(i) for i, m in enumerate(milestones)
+    }
 
     lore_entries = list(
         (
@@ -2654,7 +3089,9 @@ async def export_campaign(
                 )
                 .order_by(LoreEntry.entry_type, LoreEntry.title)
             )
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
     )
     lore_key: dict[uuid.UUID, str] = {e.id: str(i) for i, e in enumerate(lore_entries)}
 
@@ -2673,47 +3110,95 @@ async def export_campaign(
                         LoreRelationship.proposed_by_bot == False,  # noqa: E712
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
-        for app_ in (await db.execute(sel(LoreSessionAppearance).where(LoreSessionAppearance.lore_entry_id.in_(lore_ids)))).scalars().all():
+        for app_ in (
+            (
+                await db.execute(
+                    sel(LoreSessionAppearance).where(
+                        LoreSessionAppearance.lore_entry_id.in_(lore_ids)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        ):
             sk = session_key.get(app_.session_id)
             if sk is not None:
                 lore_appearances.setdefault(app_.lore_entry_id, []).append(sk)
-        for owner in (await db.execute(sel(LoreEntryOwner).where(LoreEntryOwner.lore_entry_id.in_(lore_ids)))).scalars().all():
+        for owner in (
+            (
+                await db.execute(
+                    sel(LoreEntryOwner).where(
+                        LoreEntryOwner.lore_entry_id.in_(lore_ids)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        ):
             lore_owners.setdefault(owner.lore_entry_id, []).append(
                 {
                     "user_id": owner.user_id,
-                    "owner_role": owner.owner_role.value if hasattr(owner.owner_role, "value") else str(owner.owner_role),
+                    "owner_role": owner.owner_role.value
+                    if hasattr(owner.owner_role, "value")
+                    else str(owner.owner_role),
                 }
             )
-        for alias in (await db.execute(sel(LoreEntryAlias).where(LoreEntryAlias.lore_entry_id.in_(lore_ids)))).scalars().all():
+        for alias in (
+            (
+                await db.execute(
+                    sel(LoreEntryAlias).where(
+                        LoreEntryAlias.lore_entry_id.in_(lore_ids)
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        ):
             lore_aliases.setdefault(alias.lore_entry_id, []).append(
                 {
                     "alias": alias.alias,
-                    "start_session_key": session_key.get(alias.start_session_id) if alias.start_session_id else None,
-                    "end_session_key": session_key.get(alias.end_session_id) if alias.end_session_id else None,
+                    "start_session_key": session_key.get(alias.start_session_id)
+                    if alias.start_session_id
+                    else None,
+                    "end_session_key": session_key.get(alias.end_session_id)
+                    if alias.end_session_id
+                    else None,
                 }
             )
 
     npcs = list(
         (
             await db.execute(
-                sel(NPC)
-                .where(NPC.campaign_id == campaign_id)
-                .order_by(NPC.name)
+                sel(NPC).where(NPC.campaign_id == campaign_id).order_by(NPC.name)
             )
-        ).scalars().all()
+        )
+        .scalars()
+        .all()
     )
     npc_key: dict[uuid.UUID, str] = {n.id: str(i) for i, n in enumerate(npcs)}
     npc_ids = [n.id for n in npcs]
     npc_appearances: dict[uuid.UUID, list[str]] = {}  # npc_id → [session_key]
     if npc_ids:
-        for app_ in (await db.execute(sel(NPCAppearance).where(NPCAppearance.npc_id.in_(npc_ids)))).scalars().all():
+        for app_ in (
+            (
+                await db.execute(
+                    sel(NPCAppearance).where(NPCAppearance.npc_id.in_(npc_ids))
+                )
+            )
+            .scalars()
+            .all()
+        ):
             sk = session_key.get(app_.session_id)
             if sk is not None:
                 npc_appearances.setdefault(app_.npc_id, []).append(sk)
 
-    storyline = await db.scalar(sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id))
+    storyline = await db.scalar(
+        sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+    )
 
     members_rows = list(
         (
@@ -2754,7 +3239,9 @@ async def export_campaign(
                 "role": member.role.value,
                 "character_name": member.character_name,
                 "character_pronouns": member.character_pronouns,
-                "character_lore_entry_key": lore_key.get(member.character_lore_entry_id) if member.character_lore_entry_id else None,
+                "character_lore_entry_key": lore_key.get(member.character_lore_entry_id)
+                if member.character_lore_entry_id
+                else None,
                 "character_sheet_url": member.character_sheet_url,
                 "character_sheet_notes": member.character_sheet_notes,
                 "joined_at": _iso(member.joined_at),
@@ -2824,7 +3311,8 @@ async def export_campaign(
                 "image_url": e.image_url,
                 "image_asset_path": (
                     f"media/lore/{lore_key[e.id]}{image_path.suffix.lower()}"
-                    if (image_path := get_entry_image_path(campaign.id, e.id)) is not None
+                    if (image_path := get_entry_image_path(campaign.id, e.id))
+                    is not None
                     else None
                 ),
                 "created_at": _iso(e.created_at),
@@ -2837,9 +3325,21 @@ async def export_campaign(
                         "label": field.get("label"),
                         "value": field.get("value"),
                         "visibility": field.get("visibility") or "public",
-                        "related_entry_key": lore_key.get(uuid.UUID(field["related_entry_id"])) if field.get("related_entry_id") else None,
-                        "start_session_key": session_key.get(uuid.UUID(field["start_session_id"])) if field.get("start_session_id") else None,
-                        "end_session_key": session_key.get(uuid.UUID(field["end_session_id"])) if field.get("end_session_id") else None,
+                        "related_entry_key": lore_key.get(
+                            uuid.UUID(field["related_entry_id"])
+                        )
+                        if field.get("related_entry_id")
+                        else None,
+                        "start_session_key": session_key.get(
+                            uuid.UUID(field["start_session_id"])
+                        )
+                        if field.get("start_session_id")
+                        else None,
+                        "end_session_key": session_key.get(
+                            uuid.UUID(field["end_session_id"])
+                        )
+                        if field.get("end_session_id")
+                        else None,
                     }
                     for field in (e.sidebar_fields or [])
                     if field.get("label") and field.get("value")
@@ -2850,11 +3350,29 @@ async def export_campaign(
                         "title": event.get("title"),
                         "details": event.get("details"),
                         "visibility": event.get("visibility") or "public",
-                        "related_entry_key": lore_key.get(uuid.UUID(event["related_entry_id"])) if event.get("related_entry_id") else None,
-                        "session_key": session_key.get(uuid.UUID(event["session_id"])) if event.get("session_id") else None,
-                        "milestone_key": milestone_key.get(uuid.UUID(event["milestone_id"])) if event.get("milestone_id") else None,
-                        "start_session_key": session_key.get(uuid.UUID(event["start_session_id"])) if event.get("start_session_id") else None,
-                        "end_session_key": session_key.get(uuid.UUID(event["end_session_id"])) if event.get("end_session_id") else None,
+                        "related_entry_key": lore_key.get(
+                            uuid.UUID(event["related_entry_id"])
+                        )
+                        if event.get("related_entry_id")
+                        else None,
+                        "session_key": session_key.get(uuid.UUID(event["session_id"]))
+                        if event.get("session_id")
+                        else None,
+                        "milestone_key": milestone_key.get(
+                            uuid.UUID(event["milestone_id"])
+                        )
+                        if event.get("milestone_id")
+                        else None,
+                        "start_session_key": session_key.get(
+                            uuid.UUID(event["start_session_id"])
+                        )
+                        if event.get("start_session_id")
+                        else None,
+                        "end_session_key": session_key.get(
+                            uuid.UUID(event["end_session_id"])
+                        )
+                        if event.get("end_session_id")
+                        else None,
                     }
                     for event in (e.timeline_events or [])
                     if event.get("title")
@@ -2878,7 +3396,8 @@ async def export_campaign(
                 "inverse_label": r.inverse_label,
             }
             for r in relationships
-            if lore_key.get(r.from_entry_id) is not None and lore_key.get(r.to_entry_id) is not None
+            if lore_key.get(r.from_entry_id) is not None
+            and lore_key.get(r.to_entry_id) is not None
         ],
         "npcs": [
             {
@@ -2895,7 +3414,9 @@ async def export_campaign(
         "storyline": {
             "body": storyline.body,
             "generated_at": _iso(storyline.generated_at),
-        } if storyline and storyline.body else None,
+        }
+        if storyline and storyline.body
+        else None,
     }
 
     # ── Build zip in memory ───────────────────────────────────────────────────
@@ -2905,7 +3426,6 @@ async def export_campaign(
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-
         # data.json — machine-readable, used by import
         zf.writestr("data.json", json.dumps(data, ensure_ascii=False, indent=2))
 
@@ -2940,11 +3460,15 @@ async def export_campaign(
             for sid, notes in notes_by_session.items()
         }
         for s in non_cancelled:
-            date_prefix = s.confirmed_time.strftime("%Y-%m-%d") if s.confirmed_time else "undated"
+            date_prefix = (
+                s.confirmed_time.strftime("%Y-%m-%d") if s.confirmed_time else "undated"
+            )
             fname = f"sessions/{date_prefix}_{_safe_filename(s.title or 'untitled')}.md"
             lines = [f"# {s.title or 'Untitled Session'}"]
             if s.confirmed_time:
-                lines.append(f"\n**Date:** {s.confirmed_time.strftime('%Y-%m-%d %H:%M UTC')}")
+                lines.append(
+                    f"\n**Date:** {s.confirmed_time.strftime('%Y-%m-%d %H:%M UTC')}"
+                )
             lines.append(f"**Status:** {s.status.value}")
             if s.description:
                 lines += ["", s.description]
@@ -2970,7 +3494,9 @@ async def export_campaign(
                 lines.append(f"**Pronouns:** {entry.pronouns}")
             aliases = lore_aliases.get(entry.id, [])
             if aliases:
-                lines.append(f"**Also known as:** {', '.join(alias['alias'] for alias in aliases)}")
+                lines.append(
+                    f"**Also known as:** {', '.join(alias['alias'] for alias in aliases)}"
+                )
             lines += ["", entry.body or ""]
             if entry.gm_notes:
                 lines += ["", "## GM Notes", "", entry.gm_notes]
@@ -3018,7 +3544,9 @@ async def export_campaign(
                     for sk in appeared_in:
                         idx = int(sk)
                         if 0 <= idx < len(sessions):
-                            session_titles.append(sessions[idx].title or "Untitled Session")
+                            session_titles.append(
+                                sessions[idx].title or "Untitled Session"
+                            )
                     if session_titles:
                         lines.append(f"**Appeared in:** {', '.join(session_titles)}")
                 lines.append("")
@@ -3029,7 +3557,11 @@ async def export_campaign(
             lines = ["# Milestones", ""]
             for m in milestones:
                 icon = f"{m.icon} " if m.icon else ""
-                date_str = f" — {m.milestone_date.strftime('%Y-%m-%d')}" if m.milestone_date else ""
+                date_str = (
+                    f" — {m.milestone_date.strftime('%Y-%m-%d')}"
+                    if m.milestone_date
+                    else ""
+                )
                 lines.append(f"## {icon}{m.title}{date_str}")
                 if m.description:
                     lines += ["", m.description]
@@ -3041,9 +3573,17 @@ async def export_campaign(
             lines = ["# Campaign Members", ""]
             for member, user_obj in members_rows:
                 role_label = "GM" if member.role.value == "gm" else "Player"
-                char_info = f" — *{member.character_name}*" if member.character_name else ""
-                pronouns = f" ({member.character_pronouns})" if member.character_pronouns else ""
-                lines.append(f"- **{user_obj.effective_display_name}** ({role_label}){char_info}{pronouns}")
+                char_info = (
+                    f" — *{member.character_name}*" if member.character_name else ""
+                )
+                pronouns = (
+                    f" ({member.character_pronouns})"
+                    if member.character_pronouns
+                    else ""
+                )
+                lines.append(
+                    f"- **{user_obj.effective_display_name}** ({role_label}){char_info}{pronouns}"
+                )
                 if member.character_sheet_url:
                     lines.append(f"  - Sheet: {member.character_sheet_url}")
                 if member.character_sheet_notes:
@@ -3063,15 +3603,27 @@ async def export_campaign(
 # ── GM Planning Workspace ──────────────────────────────────────────────────────
 
 _PLANNING_CATEGORIES = [
-    "player_character", "npc", "settlement", "country", "geography",
-    "organization", "deity", "business", "historical_event", "artifact",
-    "creature", "concept", "document",
+    "player_character",
+    "npc",
+    "settlement",
+    "country",
+    "geography",
+    "organization",
+    "deity",
+    "business",
+    "historical_event",
+    "artifact",
+    "creature",
+    "concept",
+    "document",
 ]
 _NAME_CACHE_KEY = "name_cache:{campaign_id}:{category}"
 _NAME_CACHE_TTL_SECONDS = 2 * 3600
 
 
-@router.post("/{campaign_id}/planning/prefetch-names", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/{campaign_id}/planning/prefetch-names", status_code=status.HTTP_202_ACCEPTED
+)
 async def trigger_name_prefetch(
     campaign_id: uuid.UUID,
     _user: User = Depends(require_gm),
@@ -3079,6 +3631,7 @@ async def trigger_name_prefetch(
 ) -> dict:
     """Queue a background task to pre-generate name options for all categories (GM only)."""
     from app.services import settings_service
+
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         raise HTTPException(
@@ -3086,6 +3639,7 @@ async def trigger_name_prefetch(
             detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
         )
     from app.tasks.planning_tasks import prefetch_name_options
+
     prefetch_name_options.delay(str(campaign_id))
     return {"detail": "Name pre-generation queued."}
 
@@ -3106,7 +3660,10 @@ async def get_cached_name_options(
     from app.services import audio_service, settings_service
 
     if category not in _PLANNING_CATEGORIES:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unknown category: {category}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unknown category: {category}",
+        )
 
     cache_key = _NAME_CACHE_KEY.format(campaign_id=campaign_id, category=category)
 
@@ -3136,7 +3693,9 @@ async def get_cached_name_options(
             model=llm_cfg.model,
         )
     except RuntimeError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        )
 
     async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
         await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
@@ -3146,16 +3705,19 @@ async def get_cached_name_options(
 
 # ── Arc board ──────────────────────────────────────────────────────────────────
 
+
 class ArcCreate(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     status: str = Field(default="planned")
     notes: str | None = Field(default=None)
+
 
 class ArcUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200)
     status: str | None = Field(default=None)
     notes: str | None = Field(default=None)
     sort_order: int | None = Field(default=None)
+
 
 class ArcResponse(BaseModel):
     id: uuid.UUID
@@ -3176,6 +3738,7 @@ async def list_arcs(
     db: AsyncSession = Depends(get_db),
 ) -> list[ArcResponse]:
     from app.models.campaign_arc import CampaignArc
+
     rows = await db.scalars(
         sel(CampaignArc)
         .where(CampaignArc.campaign_id == campaign_id)
@@ -3184,7 +3747,11 @@ async def list_arcs(
     return [ArcResponse.model_validate(r) for r in rows]
 
 
-@router.post("/{campaign_id}/planning/arcs", response_model=ArcResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{campaign_id}/planning/arcs",
+    response_model=ArcResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_arc(
     campaign_id: uuid.UUID,
     data: ArcCreate,
@@ -3192,13 +3759,19 @@ async def create_arc(
     db: AsyncSession = Depends(get_db),
 ) -> ArcResponse:
     from app.models.campaign_arc import CampaignArc, ArcStatus
+
     try:
         arc_status = ArcStatus(data.status)
     except ValueError:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid status: {data.status}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Invalid status: {data.status}",
+        )
     # Place new arc at end
     max_order = await db.scalar(
-        sel(func.max(CampaignArc.sort_order)).where(CampaignArc.campaign_id == campaign_id)
+        sel(func.max(CampaignArc.sort_order)).where(
+            CampaignArc.campaign_id == campaign_id
+        )
     )
     arc = CampaignArc(
         campaign_id=campaign_id,
@@ -3222,18 +3795,26 @@ async def update_arc(
     db: AsyncSession = Depends(get_db),
 ) -> ArcResponse:
     from app.models.campaign_arc import CampaignArc, ArcStatus
+
     arc = await db.scalar(
-        sel(CampaignArc).where(CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id)
+        sel(CampaignArc).where(
+            CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id
+        )
     )
     if arc is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found."
+        )
     if data.title is not None:
         arc.title = data.title
     if data.status is not None:
         try:
             arc.status = ArcStatus(data.status)
         except ValueError:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid status: {data.status}")
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Invalid status: {data.status}",
+            )
     if data.notes is not None:
         arc.notes = data.notes
     if data.sort_order is not None:
@@ -3244,7 +3825,9 @@ async def update_arc(
     return ArcResponse.model_validate(arc)
 
 
-@router.delete("/{campaign_id}/planning/arcs/{arc_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{campaign_id}/planning/arcs/{arc_id}", status_code=status.HTTP_204_NO_CONTENT
+)
 async def delete_arc(
     campaign_id: uuid.UUID,
     arc_id: uuid.UUID,
@@ -3252,16 +3835,22 @@ async def delete_arc(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     from app.models.campaign_arc import CampaignArc
+
     arc = await db.scalar(
-        sel(CampaignArc).where(CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id)
+        sel(CampaignArc).where(
+            CampaignArc.id == arc_id, CampaignArc.campaign_id == campaign_id
+        )
     )
     if arc is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Arc not found."
+        )
     await db.delete(arc)
     await db.commit()
 
 
 # ── Session beat notes ─────────────────────────────────────────────────────────
+
 
 class BeatNotesUpdate(BaseModel):
     beat_notes: str | None = None
@@ -3276,6 +3865,7 @@ async def update_beat_notes(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     from app.models.session import Session as SessionModel
+
     session = await db.scalar(
         sel(SessionModel).where(
             SessionModel.id == session_id,
@@ -3283,7 +3873,9 @@ async def update_beat_notes(
         )
     )
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found."
+        )
     session.beat_notes = data.beat_notes
     await db.commit()
     return {"beat_notes": session.beat_notes}
@@ -3291,11 +3883,13 @@ async def update_beat_notes(
 
 # ── Plot threads ───────────────────────────────────────────────────────────────
 
+
 class ThreadCreate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     notes: str | None = Field(default=None)
     introduced_session_id: uuid.UUID | None = Field(default=None)
     linked_lore_entry_id: uuid.UUID | None = Field(default=None)
+
 
 class ThreadUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=300)
@@ -3304,6 +3898,7 @@ class ThreadUpdate(BaseModel):
     resolved_session_id: uuid.UUID | None = Field(default=None)
     introduced_session_id: uuid.UUID | None = Field(default=None)
     linked_lore_entry_id: uuid.UUID | None = Field(default=None)
+
 
 class ThreadResponse(BaseModel):
     id: uuid.UUID
@@ -3326,6 +3921,7 @@ async def list_threads(
     db: AsyncSession = Depends(get_db),
 ) -> list[ThreadResponse]:
     from app.models.plot_thread import PlotThread
+
     rows = await db.scalars(
         sel(PlotThread)
         .where(PlotThread.campaign_id == campaign_id)
@@ -3334,7 +3930,11 @@ async def list_threads(
     return [ThreadResponse.model_validate(r) for r in rows]
 
 
-@router.post("/{campaign_id}/planning/threads", response_model=ThreadResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/{campaign_id}/planning/threads",
+    response_model=ThreadResponse,
+    status_code=status.HTTP_201_CREATED,
+)
 async def create_thread(
     campaign_id: uuid.UUID,
     data: ThreadCreate,
@@ -3342,6 +3942,7 @@ async def create_thread(
     db: AsyncSession = Depends(get_db),
 ) -> ThreadResponse:
     from app.models.plot_thread import PlotThread
+
     thread = PlotThread(
         campaign_id=campaign_id,
         title=data.title,
@@ -3355,7 +3956,9 @@ async def create_thread(
     return ThreadResponse.model_validate(thread)
 
 
-@router.patch("/{campaign_id}/planning/threads/{thread_id}", response_model=ThreadResponse)
+@router.patch(
+    "/{campaign_id}/planning/threads/{thread_id}", response_model=ThreadResponse
+)
 async def update_thread(
     campaign_id: uuid.UUID,
     thread_id: uuid.UUID,
@@ -3364,11 +3967,16 @@ async def update_thread(
     db: AsyncSession = Depends(get_db),
 ) -> ThreadResponse:
     from app.models.plot_thread import PlotThread
+
     thread = await db.scalar(
-        sel(PlotThread).where(PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id)
+        sel(PlotThread).where(
+            PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id
+        )
     )
     if thread is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found."
+        )
     if data.title is not None:
         thread.title = data.title
     if data.notes is not None:
@@ -3387,7 +3995,10 @@ async def update_thread(
     return ThreadResponse.model_validate(thread)
 
 
-@router.delete("/{campaign_id}/planning/threads/{thread_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{campaign_id}/planning/threads/{thread_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
 async def delete_thread(
     campaign_id: uuid.UUID,
     thread_id: uuid.UUID,
@@ -3395,10 +4006,15 @@ async def delete_thread(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     from app.models.plot_thread import PlotThread
+
     thread = await db.scalar(
-        sel(PlotThread).where(PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id)
+        sel(PlotThread).where(
+            PlotThread.id == thread_id, PlotThread.campaign_id == campaign_id
+        )
     )
     if thread is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found.")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Thread not found."
+        )
     await db.delete(thread)
     await db.commit()

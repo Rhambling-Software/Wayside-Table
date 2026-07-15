@@ -19,12 +19,16 @@ from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.services.audio_path_service import validate_audio_path
-from app.services.backup_path_service import get_backup_root_display, normalize_backup_destination
+from app.services.backup_path_service import (
+    get_backup_root_display,
+    normalize_backup_destination,
+)
 
 router = APIRouter()
 
 
 # ── Response schemas ──────────────────────────────────────────────────────────
+
 
 class RecordingListItem(BaseModel):
     session_id: uuid.UUID
@@ -43,6 +47,7 @@ class RecordingListItem(BaseModel):
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
 
+
 @router.get("/admin/recordings", response_model=list[RecordingListItem])
 async def list_recordings(
     _: User = Depends(require_admin),
@@ -60,14 +65,18 @@ async def list_recordings(
         select(Session, Campaign)
         .join(Campaign, Campaign.id == Session.campaign_id)
         .where(
-            Session.audio_processing_status.in_([
-                AudioProcessingStatus.processing,
-                AudioProcessingStatus.ready,
-                AudioProcessingStatus.failed,
-                AudioProcessingStatus.trashed,
-            ])
+            Session.audio_processing_status.in_(
+                [
+                    AudioProcessingStatus.processing,
+                    AudioProcessingStatus.ready,
+                    AudioProcessingStatus.failed,
+                    AudioProcessingStatus.trashed,
+                ]
+            )
         )
-        .order_by(Session.audio_trashed_at.desc().nullslast(), Session.created_at.desc())
+        .order_by(
+            Session.audio_trashed_at.desc().nullslast(), Session.created_at.desc()
+        )
     )
 
     result = []
@@ -123,7 +132,9 @@ async def restore_audio(
     """
     session = await db.get(Session, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
 
     if session.audio_processing_status != AudioProcessingStatus.trashed:
         raise HTTPException(
@@ -156,7 +167,9 @@ async def admin_retry_audio(
     """
     session = await db.get(Session, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
 
     if session.audio_processing_status != AudioProcessingStatus.failed:
         raise HTTPException(
@@ -193,6 +206,7 @@ async def admin_retry_audio(
     channel_id = campaign.notification_channel_id or "" if campaign else ""
 
     from app.tasks.reminder_tasks import process_audio
+
     process_audio.delay(
         str(session_id),
         str(audio_path),
@@ -205,6 +219,7 @@ async def admin_retry_audio(
 
 # ── Grace period configuration ─────────────────────────────────────────────────
 
+
 class RetentionDaysRequest(BaseModel):
     days: int
 
@@ -216,6 +231,7 @@ async def get_audio_retention(
 ) -> dict:
     """Return the current audio trash retention period in days."""
     from app.services.settings_service import get_audio_trash_retention_days
+
     days = await get_audio_trash_retention_days(db)
     return {"days": days}
 
@@ -227,7 +243,10 @@ async def set_audio_retention(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Update the audio trash retention period (minimum 1 day)."""
-    from app.services.settings_service import KEY_AUDIO_TRASH_RETENTION_DAYS, set_setting
+    from app.services.settings_service import (
+        KEY_AUDIO_TRASH_RETENTION_DAYS,
+        set_setting,
+    )
 
     days = max(1, data.days)
     await set_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": days})
@@ -235,6 +254,7 @@ async def set_audio_retention(
 
 
 # ── Database backup ────────────────────────────────────────────────────────────
+
 
 class BackupConfigRequest(BaseModel):
     enabled: bool
@@ -285,11 +305,15 @@ async def set_backup_config_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
-    await set_setting(db, KEY_BACKUP_CONFIG, {
-        "enabled": data.enabled,
-        "destination_path": normalized_destination,
-        "retention_count": max(1, data.retention_count),
-    })
+    await set_setting(
+        db,
+        KEY_BACKUP_CONFIG,
+        {
+            "enabled": data.enabled,
+            "destination_path": normalized_destination,
+            "retention_count": max(1, data.retention_count),
+        },
+    )
     return {
         "enabled": data.enabled,
         "destination_path": normalized_destination,
@@ -338,6 +362,7 @@ async def trigger_backup(
 
 # ── Lore pipeline mode ─────────────────────────────────────────────────────────
 
+
 class LorePipelineModeRequest(BaseModel):
     mode: str  # "multi_pass" or "single_pass"
 
@@ -349,6 +374,7 @@ async def get_lore_pipeline_mode_endpoint(
 ) -> dict:
     """Return the current lore generation pipeline mode."""
     from app.services.settings_service import get_lore_pipeline_mode
+
     mode = await get_lore_pipeline_mode(db)
     return {"mode": mode}
 
@@ -366,6 +392,7 @@ async def set_lore_pipeline_mode_endpoint(
         LORE_PIPELINE_SINGLE_PASS,
         set_setting,
     )
+
     if data.mode not in (LORE_PIPELINE_MULTI_PASS, LORE_PIPELINE_SINGLE_PASS):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

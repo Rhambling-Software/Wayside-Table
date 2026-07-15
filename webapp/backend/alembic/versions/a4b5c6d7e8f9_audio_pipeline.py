@@ -23,6 +23,7 @@ down_revision = "930af97f5798"
 branch_labels = None
 depends_on = None
 
+
 def upgrade() -> None:
     # PostgreSQL has no CREATE TYPE IF NOT EXISTS.  Use a DO block that catches
     # duplicate_object so the migration is idempotent even when the type was
@@ -52,9 +53,7 @@ def upgrade() -> None:
     )
     op.add_column(
         "sessions",
-        sa.Column(
-            "audio_trashed_at", sa.DateTime(timezone=True), nullable=True
-        ),
+        sa.Column("audio_trashed_at", sa.DateTime(timezone=True), nullable=True),
     )
     op.add_column(
         "sessions",
@@ -85,8 +84,12 @@ def upgrade() -> None:
             CONSTRAINT uq_transcript_feedback_session_user UNIQUE (session_id, user_id)
         )
     """)
-    op.execute("CREATE INDEX IF NOT EXISTS ix_transcript_feedback_session_id ON transcript_feedback (session_id)")
-    op.execute("CREATE INDEX IF NOT EXISTS ix_transcript_feedback_user_id   ON transcript_feedback (user_id)")
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_transcript_feedback_session_id ON transcript_feedback (session_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_transcript_feedback_user_id   ON transcript_feedback (user_id)"
+    )
 
 
 def downgrade() -> None:

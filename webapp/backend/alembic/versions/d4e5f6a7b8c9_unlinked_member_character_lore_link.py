@@ -20,7 +20,9 @@ depends_on = None
 def upgrade() -> None:
     op.add_column(
         "unlinked_members",
-        sa.Column("character_lore_entry_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column(
+            "character_lore_entry_id", postgresql.UUID(as_uuid=True), nullable=True
+        ),
     )
     op.create_foreign_key(
         "fk_unlinked_members_character_lore_entry_id_lore_entries",

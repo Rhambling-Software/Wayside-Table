@@ -56,6 +56,7 @@ router = APIRouter()
 
 # ── Campaign-scoped: list + create ────────────────────────────────────────────
 
+
 @router.get("/campaigns/{campaign_id}/sessions", response_model=list[SessionListItem])
 async def list_sessions(
     campaign_id: uuid.UUID,
@@ -92,6 +93,7 @@ async def create_session(
 
 # ── Session-scoped: detail, update, cancel, confirm ───────────────────────────
 
+
 @router.get("/sessions/{session_id}", response_model=SessionResponse)
 async def get_session(
     session_id: uuid.UUID,
@@ -101,15 +103,19 @@ async def get_session(
 ) -> SessionResponse:
     session = await session_service.get_session_with_slots(db, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
-    # Check if the current user is a GM of the campaign (transcript visibility gating)
-    is_gm = bool(await db.scalar(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == session.campaign_id,
-            CampaignMember.user_id == current_user.id,
-            CampaignMember.role == MemberRole.gm,
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
-    ))
+    # Check if the current user is a GM of the campaign (transcript visibility gating)
+    is_gm = bool(
+        await db.scalar(
+            select(CampaignMember).where(
+                CampaignMember.campaign_id == session.campaign_id,
+                CampaignMember.user_id == current_user.id,
+                CampaignMember.role == MemberRole.gm,
+            )
+        )
+    )
     return await session_service.build_session_response(session, is_gm=is_gm)
 
 
@@ -155,7 +161,6 @@ async def confirm_session(
         return await session_service.confirm_session(db, session, body.time_slot_id)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-
 
 
 @router.post("/sessions/{session_id}/reopen-for-voting", response_model=SessionResponse)
@@ -259,7 +264,9 @@ async def generate_name_options(
             count=data.count,
         )
     except RuntimeError as exc:
-        raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc))
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+        )
 
     return NameGenerationResponse(options=options)
 
@@ -315,11 +322,14 @@ async def select_canonical_name(
     await db.commit()
     refreshed = await session_service.get_session_with_slots(db, session.id)
     if refreshed is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
     return await session_service.build_session_response(refreshed, is_gm=True)
 
 
 # ── Per-user session notes ─────────────────────────────────────────────────────
+
 
 @router.get("/sessions/{session_id}/my-notes", response_model=list[SessionNoteResponse])
 async def get_my_notes(
@@ -368,6 +378,7 @@ async def upsert_my_note(
 
 
 # ── Attendance ─────────────────────────────────────────────────────────────────
+
 
 @router.get(
     "/sessions/{session_id}/attendance",
@@ -423,6 +434,7 @@ async def set_attendance(
     # Fetch display name for response
     from app.models.user import User as UserModel
     from sqlalchemy import select as sel
+
     u = await db.scalar(sel(UserModel).where(UserModel.id == user_id))
     return AttendanceEntry(
         user_id=user_id,
@@ -432,6 +444,7 @@ async def set_attendance(
 
 
 # ── Audio pipeline — GM actions ───────────────────────────────────────────────
+
 
 @router.post("/sessions/{session_id}/audio/approve", status_code=status.HTTP_200_OK)
 async def approve_audio(
@@ -493,12 +506,15 @@ async def approve_audio(
             )
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).warning(
                 "Failed to notify bot of session_summary_approved (session=%s): %s",
-                session_id, exc,
+                session_id,
+                exc,
             )
 
     from app.tasks.reminder_tasks import generate_journal_entry
+
     generate_journal_entry.delay(str(session_id))
 
     return {"detail": "Audio approved and moved to trash."}
@@ -530,6 +546,7 @@ async def retry_audio(
             detail="No audio file path recorded — cannot retry.",
         )
     from app.services.audio_path_service import validate_audio_path
+
     try:
         audio_path = validate_audio_path(
             session.audio_file_path,
@@ -554,6 +571,7 @@ async def retry_audio(
     channel_id = campaign.notification_channel_id or "" if campaign else ""
 
     from app.tasks.reminder_tasks import process_audio
+
     process_audio.delay(
         str(session_id),
         str(audio_path),
@@ -566,8 +584,10 @@ async def retry_audio(
 
 # ── Calendar / ICS download ────────────────────────────────────────────────────
 
+
 def _build_ics(session: Session, campaign_name: str) -> str:
     """Generate an iCalendar (.ics) file for a confirmed session."""
+
     def _fmt(dt: datetime) -> str:
         return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 
@@ -684,8 +704,9 @@ async def session_record_stream(
 
     campaign = await db.get(Campaign, session.campaign_id)
     if not campaign or not campaign.guild_id:
+
         async def empty_stream():
-            yield "event: recording\ndata: {\"active\": false}\n\n"
+            yield 'event: recording\ndata: {"active": false}\n\n'
 
         return StreamingResponse(
             empty_stream(),

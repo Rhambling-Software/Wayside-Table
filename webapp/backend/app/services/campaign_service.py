@@ -40,11 +40,13 @@ async def create_campaign(
     db.add(campaign)
     await db.flush()  # populate campaign.id before creating the member row
 
-    db.add(CampaignMember(
-        campaign_id=campaign.id,
-        user_id=creator.id,
-        role=MemberRole.gm,
-    ))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id,
+            user_id=creator.id,
+            role=MemberRole.gm,
+        )
+    )
     await db.commit()
     await db.refresh(campaign)
     return campaign
@@ -156,11 +158,13 @@ async def join_campaign(
     if existing.scalar_one_or_none() is not None:
         raise ValueError("You are already a member of this campaign")
 
-    db.add(CampaignMember(
-        campaign_id=campaign.id,
-        user_id=user.id,
-        role=MemberRole.player,
-    ))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id,
+            user_id=user.id,
+            role=MemberRole.player,
+        )
+    )
     await db.commit()
     await db.refresh(campaign)
     return campaign
@@ -192,11 +196,13 @@ async def add_member(
     if existing.scalar_one_or_none() is not None:
         raise ValueError("User is already a member of this campaign")
 
-    db.add(CampaignMember(
-        campaign_id=campaign_id,
-        user_id=user_id,
-        role=MemberRole.player,
-    ))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign_id,
+            user_id=user_id,
+            role=MemberRole.player,
+        )
+    )
     await db.commit()
 
 
@@ -208,6 +214,7 @@ async def search_non_members(
 ) -> list[User]:
     """Return users whose display name matches *query* and who are NOT already in the campaign."""
     from sqlalchemy import not_, or_
+
     pattern = f"%{query}%"
     result = await db.execute(
         select(User)
@@ -271,7 +278,9 @@ async def list_unlinked_members(
     result = await db.execute(
         select(UnlinkedMember)
         .options(
-            selectinload(UnlinkedMember.lore_entry_owners).selectinload(UnlinkedLoreEntryOwner.lore_entry)
+            selectinload(UnlinkedMember.lore_entry_owners).selectinload(
+                UnlinkedLoreEntryOwner.lore_entry
+            )
         )
         .where(UnlinkedMember.campaign_id == campaign_id)
         .order_by(UnlinkedMember.created_at, UnlinkedMember.display_name)
@@ -303,7 +312,9 @@ async def assign_unlinked_member(
     stub = await db.scalar(
         select(UnlinkedMember)
         .options(
-            selectinload(UnlinkedMember.lore_entry_owners).selectinload(UnlinkedLoreEntryOwner.lore_entry)
+            selectinload(UnlinkedMember.lore_entry_owners).selectinload(
+                UnlinkedLoreEntryOwner.lore_entry
+            )
         )
         .where(
             UnlinkedMember.id == unlinked_member_id,
@@ -371,7 +382,12 @@ async def _ensure_character_lore_link(
     actor_id: uuid.UUID | None,
 ) -> None:
     """Link or create a player-character lore entry for the member's current character."""
-    from app.models.lore_entry import LoreEntry, LoreEntryOwner, LoreEntryOwnerRole, LoreType
+    from app.models.lore_entry import (
+        LoreEntry,
+        LoreEntryOwner,
+        LoreEntryOwnerRole,
+        LoreType,
+    )
 
     character_name = (member.character_name or "").strip()
     if not character_name:
@@ -385,7 +401,9 @@ async def _ensure_character_lore_link(
         if entry.campaign_id != member.campaign_id:
             raise ValueError("Linked character wiki page must belong to this campaign.")
         if entry.entry_type != LoreType.player_character:
-            raise ValueError("Linked character wiki page must be a player-character entry.")
+            raise ValueError(
+                "Linked character wiki page must be a player-character entry."
+            )
 
     if entry is None:
         existing = await db.scalar(

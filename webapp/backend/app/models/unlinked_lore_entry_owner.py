@@ -34,4 +34,6 @@ class UnlinkedLoreEntryOwner(Base):
     )
 
     lore_entry: Mapped["LoreEntry"] = relationship(back_populates="unlinked_owners")  # noqa: F821
-    unlinked_member: Mapped["UnlinkedMember"] = relationship(back_populates="lore_entry_owners")  # noqa: F821
+    unlinked_member: Mapped["UnlinkedMember"] = relationship(  # noqa: F821
+        back_populates="lore_entry_owners"
+    )

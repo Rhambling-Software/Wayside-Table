@@ -94,14 +94,20 @@ async def _replace_appearances(
                         Session.id.in_(cleaned_ids),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         if len(valid_sessions) != len(cleaned_ids):
-            raise ValueError("One or more selected sessions do not belong to this campaign")
+            raise ValueError(
+                "One or more selected sessions do not belong to this campaign"
+            )
 
     existing_rows = (
-        await db.execute(select(NPCAppearance).where(NPCAppearance.npc_id == npc.id))
-    ).scalars().all()
+        (await db.execute(select(NPCAppearance).where(NPCAppearance.npc_id == npc.id)))
+        .scalars()
+        .all()
+    )
     existing = {appearance.session_id: appearance for appearance in existing_rows}
     desired = set(cleaned_ids)
     for session_id, appearance in list(existing.items()):

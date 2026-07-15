@@ -34,9 +34,9 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-_TRANSCRIBE_TIMEOUT = 600.0   # 10 minutes — large files take a while
-_LLM_TIMEOUT = 300.0          # 5 minutes
-_PROSE_TIMEOUT = 600.0        # 10 minutes — narrative prose can be much longer than JSON
+_TRANSCRIBE_TIMEOUT = 600.0  # 10 minutes — large files take a while
+_LLM_TIMEOUT = 300.0  # 5 minutes
+_PROSE_TIMEOUT = 600.0  # 10 minutes — narrative prose can be much longer than JSON
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
@@ -57,8 +57,8 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
     "You are a campaign continuity editor for a tabletop RPG wiki. "
     "You review one session's summary/transcript alongside the current approved lore. "
     "Return only JSON shaped like "
-    "{\"proposals\":[{\"entry_type\":\"<type>\","
-    "\"title\":\"...\",\"body\":\"...\",\"proposed_for_entry_id\":\"uuid-or-null\"}]}. "
+    '{"proposals":[{"entry_type":"<type>",'
+    '"title":"...","body":"...","proposed_for_entry_id":"uuid-or-null"}]}. '
     "Valid entry_type values: player_character, npc, settlement, country, geography, "
     "organization, deity, business, historical_event, artifact, creature, concept, document. "
     "Use proposed_for_entry_id when the session materially updates an existing lore entry. "
@@ -80,7 +80,7 @@ _LORE_EXTRACT_SYSTEM_PROMPT = (
     "changed, were newly introduced, or need wiki follow-up: "
     "characters, locations, organisations, deities, events, objects, creatures, concepts, and documents. "
     "Return ONLY JSON shaped like "
-    "{\"extracts\":[{\"title\":\"...\",\"entry_type\":\"<type>\",\"description\":\"...\"}]}. "
+    '{"extracts":[{"title":"...","entry_type":"<type>","description":"..."}]}. '
     "Valid entry_type values: player_character, npc, settlement, country, geography, "
     "organization, deity, business, historical_event, artifact, creature, concept, document. "
     "Keep descriptions factual and based only on what is stated in this chunk — do not invent. "
@@ -96,7 +96,7 @@ _LORE_DEDUP_SYSTEM_PROMPT = (
     "Some extracts refer to the same entity under slightly different names or spellings. "
     "Merge duplicates into a single representative extract, combining their descriptions. "
     "Return ONLY JSON shaped like "
-    "{\"extracts\":[{\"title\":\"...\",\"entry_type\":\"<type>\",\"description\":\"...\"}]}. "
+    '{"extracts":[{"title":"...","entry_type":"<type>","description":"..."}]}. '
     "Use the most complete or canonical spelling for merged titles. "
     f"Return at most {_MAX_LORE_DEDUPED_EXTRACTS} extracts after merging. "
     "Do not add information not present in the inputs."
@@ -111,8 +111,8 @@ _LORE_MATCH_SYSTEM_PROMPT = (
     "(B) it is genuinely new — set proposed_for_entry_id to null; "
     "(C) it is already fully covered by an existing entry and adds nothing new — omit it entirely. "
     "Return ONLY JSON shaped like "
-    "{\"proposals\":[{\"entry_type\":\"<type>\","
-    "\"title\":\"...\",\"body\":\"...\",\"proposed_for_entry_id\":\"uuid-or-null\"}]}. "
+    '{"proposals":[{"entry_type":"<type>",'
+    '"title":"...","body":"...","proposed_for_entry_id":"uuid-or-null"}]}. '
     "Write body text as a concise wiki paragraph. "
     f"Return at most {_MAX_LORE_MATCH_PROPOSALS_PER_TYPE} proposals for this category. "
     "Do not invent facts. Prefer high-signal proposals over speculative ones."
@@ -220,7 +220,7 @@ _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
 _NAME_GENERATOR_SYSTEM_PROMPT = (
     "You generate evocative tabletop RPG names with brief descriptions. "
     "Return only JSON shaped like "
-    "{\"options\":[{\"name\":\"Name One\",\"description\":\"...\"},...]}. "
+    '{"options":[{"name":"Name One","description":"..."},...]}. '
     "Keep names distinct, pronounceable, and appropriate to the requested category and tone. "
     "Descriptions should be concise (1-2 sentences). "
     "Do not include numbering, commentary, or duplicate names. "
@@ -266,7 +266,9 @@ async def transcribe(wav_path: Path, endpoint_url: str, api_key: str = "") -> st
         )
 
     data = resp.json()
-    text = " ".join(s["text"].strip() for s in data.get("segments", []) if s.get("text", "").strip())
+    text = " ".join(
+        s["text"].strip() for s in data.get("segments", []) if s.get("text", "").strip()
+    )
     log.info("Transcription complete: %d chars", len(text))
     return text
 
@@ -321,7 +323,8 @@ async def transcribe_track(
 
     log.info(
         "Track transcription complete: speaker=%r segments=%d",
-        display_name, len(segments),
+        display_name,
+        len(segments),
     )
     return segments
 
@@ -350,9 +353,7 @@ async def transcribe_session(
         headers["Authorization"] = f"Bearer {api_key}"
 
     speaker_names = [display_name for _, display_name in tracks]
-    log.info(
-        "Transcribing session via %s: %d speaker(s)", endpoint_url, len(tracks)
-    )
+    log.info("Transcribing session via %s: %d speaker(s)", endpoint_url, len(tracks))
 
     file_handles = []
     try:
@@ -379,7 +380,11 @@ async def transcribe_session(
         )
 
     data = resp.json()
-    log.info("WhisperX raw response keys=%s body_preview=%s", list(data.keys()) if isinstance(data, dict) else type(data).__name__, str(data)[:500])
+    log.info(
+        "WhisperX raw response keys=%s body_preview=%s",
+        list(data.keys()) if isinstance(data, dict) else type(data).__name__,
+        str(data)[:500],
+    )
     segments = [
         {
             "start": seg["start"],
@@ -393,7 +398,8 @@ async def transcribe_session(
 
     log.info(
         "Session transcription complete: %d segments across %d speaker(s)",
-        len(segments), len(tracks),
+        len(segments),
+        len(tracks),
     )
     return segments
 
@@ -473,7 +479,9 @@ async def summarise(
         summary = await _summarise_llamacpp(prompt, endpoint_url, api_key, model)
 
     if not summary:
-        raise RuntimeError("LLM returned an empty summary — check the model and endpoint configuration.")
+        raise RuntimeError(
+            "LLM returned an empty summary — check the model and endpoint configuration."
+        )
     log.info("Summary complete: %d chars", len(summary))
     return summary
 
@@ -571,7 +579,9 @@ async def extract_lore_from_chunk(
         entry_type = (item.get("entry_type") or "concept").strip()
         description = (item.get("description") or "").strip()
         if title:
-            result.append({"title": title, "entry_type": entry_type, "description": description})
+            result.append(
+                {"title": title, "entry_type": entry_type, "description": description}
+            )
     return result[:_MAX_LORE_EXTRACTS_PER_CHUNK]
 
 
@@ -589,6 +599,7 @@ async def deduplicate_extracts(
     if not extracts:
         return []
     import json
+
     prompt = "Candidate extracts:\n" + json.dumps(extracts, ensure_ascii=False)
     try:
         raw = await generate_structured_text(
@@ -610,7 +621,13 @@ async def deduplicate_extracts(
                 entry_type = (item.get("entry_type") or "concept").strip()
                 description = (item.get("description") or "").strip()
                 if title:
-                    result.append({"title": title, "entry_type": entry_type, "description": description})
+                    result.append(
+                        {
+                            "title": title,
+                            "entry_type": entry_type,
+                            "description": description,
+                        }
+                    )
             return result[:_MAX_LORE_DEDUPED_EXTRACTS]
     except Exception:
         pass
@@ -643,9 +660,12 @@ async def match_extracts_to_lore(
     if not candidates:
         return []
     import json
+
     prompt = (
-        "Candidates:\n" + json.dumps(candidates, ensure_ascii=False)
-        + "\n\nExisting wiki entries:\n" + json.dumps(existing_entries, ensure_ascii=False)
+        "Candidates:\n"
+        + json.dumps(candidates, ensure_ascii=False)
+        + "\n\nExisting wiki entries:\n"
+        + json.dumps(existing_entries, ensure_ascii=False)
     )
     raw = await generate_structured_text(
         prompt,
@@ -667,12 +687,14 @@ async def match_extracts_to_lore(
         body = (item.get("body") or "").strip()
         if not title or not body:
             continue
-        result.append({
-            "entry_type": (item.get("entry_type") or "concept").strip(),
-            "title": title,
-            "body": body,
-            "proposed_for_entry_id": item.get("proposed_for_entry_id"),
-        })
+        result.append(
+            {
+                "entry_type": (item.get("entry_type") or "concept").strip(),
+                "title": title,
+                "body": body,
+                "proposed_for_entry_id": item.get("proposed_for_entry_id"),
+            }
+        )
     return result[:_MAX_LORE_MATCH_PROPOSALS_PER_TYPE]
 
 
@@ -709,7 +731,10 @@ async def merge_lore_entry_body(
         if merged:
             return merged
     except Exception:
-        log.warning("merge_lore_entry_body LLM call failed for %r; falling back to append", entry_title)
+        log.warning(
+            "merge_lore_entry_body LLM call failed for %r; falling back to append",
+            entry_title,
+        )
     # Fallback: plain append.
     return existing_body + "\n\n" + new_content
 
@@ -779,7 +804,8 @@ async def generate_name_options(
     )
     context = campaign_name + (f" ({game_system})" if game_system else "")
     prompt_line = (
-        f"Describe what needs a name: {prompt.strip()}\n" if prompt and prompt.strip()
+        f"Describe what needs a name: {prompt.strip()}\n"
+        if prompt and prompt.strip()
         else "Generate random, evocative fantasy names appropriate for this category.\n"
     )
     raw = await generate_structured_text(
@@ -869,7 +895,8 @@ async def _summarise_llamacpp(
     finish_reason = choices[0].get("finish_reason", "unknown")
     log.info(
         "llama.cpp response: finish_reason=%s content_len=%d",
-        finish_reason, len(content),
+        finish_reason,
+        len(content),
     )
     return content.strip()
 
@@ -891,7 +918,9 @@ async def _summarise_anthropic(
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
-        raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
+        raise RuntimeError(
+            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
+        )
     content = resp.json().get("content", [])
     return "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
@@ -957,7 +986,9 @@ async def answer_question(
 
     log.info(
         "Answering question for %r using %d sessions and %d lore entries",
-        campaign_name, len(session_summaries), len(lore_entries) if lore_entries else 0,
+        campaign_name,
+        len(session_summaries),
+        len(lore_entries) if lore_entries else 0,
     )
 
     if "anthropic.com" in endpoint_url:
@@ -987,9 +1018,7 @@ async def _qa_ollama(prompt: str, base_url: str, model: str) -> str:
     return resp.json().get("response", "").strip()
 
 
-async def _qa_llamacpp(
-    prompt: str, base_url: str, api_key: str, model: str
-) -> str:
+async def _qa_llamacpp(prompt: str, base_url: str, api_key: str, model: str) -> str:
     if not model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
@@ -1030,16 +1059,16 @@ async def _qa_anthropic(
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
-        raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
+        raise RuntimeError(
+            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
+        )
     content = resp.json().get("content", [])
     return "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
 
 
-async def _qa_openai(
-    prompt: str, endpoint_url: str, api_key: str, model: str
-) -> str:
+async def _qa_openai(prompt: str, endpoint_url: str, api_key: str, model: str) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     body = {
         "model": model or "gpt-4o-mini",
@@ -1129,7 +1158,9 @@ async def _test_llm_anthropic(
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
-        raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
+        raise RuntimeError(
+            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
+        )
     content = resp.json().get("content", [])
     return "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
@@ -1328,7 +1359,9 @@ async def _structured_anthropic(
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
-        raise RuntimeError(f"Anthropic API returned {resp.status_code}: {resp.text[:200]}")
+        raise RuntimeError(
+            f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
+        )
     content = resp.json().get("content", [])
     text = "".join(
         block.get("text", "") for block in content if block.get("type") == "text"

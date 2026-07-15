@@ -15,16 +15,27 @@ from app.models.platform_link import PlatformLink as PlatformLink  # noqa: F401
 from app.models.app_setting import AppSetting as AppSetting  # noqa: F401
 from app.models.milestone import Milestone as Milestone  # noqa: F401
 from app.models.transcript_feedback import TranscriptFeedback as TranscriptFeedback  # noqa: F401
-from app.models.lore_entry import LoreEntry as LoreEntry, LoreEntryAlias as LoreEntryAlias, LoreEntryOwner as LoreEntryOwner, LoreSessionAppearance as LoreSessionAppearance, LoreRelationship as LoreRelationship  # noqa: F401
+from app.models.lore_entry import (
+    LoreEntry as LoreEntry,
+    LoreEntryAlias as LoreEntryAlias,
+    LoreEntryOwner as LoreEntryOwner,
+    LoreSessionAppearance as LoreSessionAppearance,
+    LoreRelationship as LoreRelationship,
+)  # noqa: F401
 from app.models.lore_entry_version import LoreEntryVersion as LoreEntryVersion  # noqa: F401
-from app.models.lore_entry_draft import LoreEntryDraft as LoreEntryDraft, LoreDraftStatus as LoreDraftStatus  # noqa: F401
+from app.models.lore_entry_draft import (
+    LoreEntryDraft as LoreEntryDraft,
+    LoreDraftStatus as LoreDraftStatus,
+)  # noqa: F401
 from app.models.backup_log import BackupLog as BackupLog  # noqa: F401
 from app.models.audit_log import AuditLog as AuditLog  # noqa: F401
 from app.models.session_reminder_sent import SessionReminderSent as SessionReminderSent  # noqa: F401
 from app.models.lore_extract_cache import LoreExtractCache as LoreExtractCache  # noqa: F401
 from app.models.campaign_storyline import CampaignStoryline as CampaignStoryline  # noqa: F401
 from app.models.unlinked_member import UnlinkedMember as UnlinkedMember  # noqa: F401
-from app.models.unlinked_lore_entry_owner import UnlinkedLoreEntryOwner as UnlinkedLoreEntryOwner  # noqa: F401
+from app.models.unlinked_lore_entry_owner import (
+    UnlinkedLoreEntryOwner as UnlinkedLoreEntryOwner,
+)  # noqa: F401
 from app.models.npc import NPC as NPC, NPCAppearance as NPCAppearance  # noqa: F401
 from app.models.campaign_arc import CampaignArc as CampaignArc  # noqa: F401
 from app.models.plot_thread import PlotThread as PlotThread  # noqa: F401

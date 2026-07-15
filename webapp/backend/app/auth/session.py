@@ -26,12 +26,15 @@ def _redis() -> aioredis.Redis:
 
 # ── User sessions ─────────────────────────────────────────────────────────────
 
+
 async def create_session(user_id: str) -> str:
     """Create a new session for user_id.  Returns the opaque session token."""
     session_id = secrets.token_urlsafe(32)
     payload = json.dumps({"user_id": user_id})
     async with _redis() as r:
-        await r.setex(f"{_SESSION_PREFIX}{session_id}", settings.session_ttl_seconds, payload)
+        await r.setex(
+            f"{_SESSION_PREFIX}{session_id}", settings.session_ttl_seconds, payload
+        )
     return session_id
 
 
@@ -57,6 +60,7 @@ async def delete_session(session_id: str) -> None:
 
 # ── OIDC PKCE state ───────────────────────────────────────────────────────────
 
+
 async def store_pkce_state(
     state: str,
     code_verifier: str,
@@ -64,11 +68,13 @@ async def store_pkce_state(
     next_url: str = "",
 ) -> None:
     """Store PKCE (state → code_verifier + invite_code + next_url) with a 10-minute TTL."""
-    payload = json.dumps({
-        "code_verifier": code_verifier,
-        "invite_code": invite_code,
-        "next_url": next_url,
-    })
+    payload = json.dumps(
+        {
+            "code_verifier": code_verifier,
+            "invite_code": invite_code,
+            "next_url": next_url,
+        }
+    )
     async with _redis() as r:
         await r.setex(f"{_STATE_PREFIX}{state}", _PKCE_TTL, payload)
 
@@ -91,14 +97,16 @@ async def consume_pkce_state(state: str) -> dict | None:
 
 _DISCORD_LINK_PREFIX = "discord_link:"
 _DISCORD_LINK_DONE_PREFIX = "discord_link_done:"
-_DISCORD_LINK_TTL = 600       # 10 minutes — set by bot, consumed by /auth/link
+_DISCORD_LINK_TTL = 600  # 10 minutes — set by bot, consumed by /auth/link
 _DISCORD_LINK_DONE_TTL = 900  # 15 minutes — set by /auth/link, consumed by bot poll
 
 
 async def store_discord_link_token(token: str, discord_user_id: str) -> None:
     """Store a one-time linking token (called by the bot via POST /api/bot/linking-tokens)."""
     async with _redis() as r:
-        await r.setex(f"{_DISCORD_LINK_PREFIX}{token}", _DISCORD_LINK_TTL, discord_user_id)
+        await r.setex(
+            f"{_DISCORD_LINK_PREFIX}{token}", _DISCORD_LINK_TTL, discord_user_id
+        )
 
 
 async def consume_discord_link_token(token: str) -> str | None:
@@ -110,7 +118,9 @@ async def consume_discord_link_token(token: str) -> str | None:
 async def store_discord_link_done(token: str, user_id: str) -> None:
     """Store the completion record so the bot can poll for success."""
     async with _redis() as r:
-        await r.setex(f"{_DISCORD_LINK_DONE_PREFIX}{token}", _DISCORD_LINK_DONE_TTL, user_id)
+        await r.setex(
+            f"{_DISCORD_LINK_DONE_PREFIX}{token}", _DISCORD_LINK_DONE_TTL, user_id
+        )
 
 
 async def consume_discord_link_done(token: str) -> str | None:

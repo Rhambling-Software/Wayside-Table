@@ -26,7 +26,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.campaign_storyline import CampaignStoryline
-from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwnerRole, LoreRelationship, LoreSessionAppearance, LoreType
+from app.models.lore_entry import (
+    LoreEntry,
+    LoreEntryAlias,
+    LoreEntryOwnerRole,
+    LoreRelationship,
+    LoreSessionAppearance,
+    LoreType,
+)
 from app.models.milestone import Milestone
 from app.models.npc import NPC, NPCAppearance
 from app.models.session import SchedulingMode, Session, SessionStatus
@@ -134,11 +141,13 @@ async def import_campaign(
     )
     db.add(campaign)
 
-    db.add(CampaignMember(
-        campaign_id=campaign.id,
-        user_id=importing_user.id,
-        role=MemberRole.gm,
-    ))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id,
+            user_id=importing_user.id,
+            role=MemberRole.gm,
+        )
+    )
 
     # ── Member stubs ──────────────────────────────────────────────────────────
     stub_by_key: dict[str, UnlinkedMember] = {}
@@ -150,7 +159,9 @@ async def import_campaign(
         try:
             role = MemberRole(role_str)
         except ValueError:
-            raise ImportError(f"Invalid member role '{role_str}' for member '{display_name}'.")
+            raise ImportError(
+                f"Invalid member role '{role_str}' for member '{display_name}'."
+            )
         stub = UnlinkedMember(
             id=uuid.uuid4(),
             campaign_id=campaign.id,
@@ -175,12 +186,16 @@ async def import_campaign(
         try:
             sess_status = SessionStatus(status_str)
         except ValueError:
-            raise ImportError(f"Invalid session status '{status_str}' for session key {key}.")
+            raise ImportError(
+                f"Invalid session status '{status_str}' for session key {key}."
+            )
         mode_str = s.get("scheduling_mode", "direct")
         try:
             sched_mode = SchedulingMode(mode_str)
         except ValueError:
-            raise ImportError(f"Invalid scheduling_mode '{mode_str}' for session key {key}.")
+            raise ImportError(
+                f"Invalid scheduling_mode '{mode_str}' for session key {key}."
+            )
 
         session = Session(
             id=uuid.uuid4(),
@@ -221,13 +236,15 @@ async def import_campaign(
                 content = f"[{author_stub.display_name}] {content}"
             notes_by_vis.setdefault(vis, []).append(content)
         for vis, parts in notes_by_vis.items():
-            db.add(SessionNote(
-                id=uuid.uuid4(),
-                session_id=session.id,
-                user_id=importing_user.id,
-                content="\n\n".join(parts),
-                visibility=vis,
-            ))
+            db.add(
+                SessionNote(
+                    id=uuid.uuid4(),
+                    session_id=session.id,
+                    user_id=importing_user.id,
+                    content="\n\n".join(parts),
+                    visibility=vis,
+                )
+            )
 
         # Attendance — unique constraint (session_id, user_id) means we can only
         # store one record per session until stubs are linked to real users.
@@ -235,13 +252,17 @@ async def import_campaign(
         # *any* member attended, as a placeholder.
         attendance_records = s.get("attendance", [])
         if attendance_records:
-            any_attended = any(bool(a.get("attended", False)) for a in attendance_records)
-            db.add(SessionAttendance(
-                id=uuid.uuid4(),
-                session_id=session.id,
-                user_id=importing_user.id,
-                attended=any_attended,
-            ))
+            any_attended = any(
+                bool(a.get("attended", False)) for a in attendance_records
+            )
+            db.add(
+                SessionAttendance(
+                    id=uuid.uuid4(),
+                    session_id=session.id,
+                    user_id=importing_user.id,
+                    attended=any_attended,
+                )
+            )
 
     # ── Milestones ────────────────────────────────────────────────────────────
     await db.flush()
@@ -250,7 +271,11 @@ async def import_campaign(
         key = str(_require(m, "key", "milestone"))
         title = _require(m, "title", f"milestone[{key}]")
         session_key_ref = _first_present(m, "session_key", "session_id")
-        linked_session = session_by_key.get(str(session_key_ref)) if session_key_ref is not None else None
+        linked_session = (
+            session_by_key.get(str(session_key_ref))
+            if session_key_ref is not None
+            else None
+        )
         milestone = Milestone(
             id=uuid.uuid4(),
             campaign_id=campaign.id,
@@ -274,7 +299,9 @@ async def import_campaign(
         try:
             entry_type = LoreType(type_str)
         except ValueError:
-            raise ImportError(f"Invalid lore entry_type '{type_str}' for entry '{title}'.")
+            raise ImportError(
+                f"Invalid lore entry_type '{type_str}' for entry '{title}'."
+            )
         entry = LoreEntry(
             id=uuid.uuid4(),
             campaign_id=campaign.id,
@@ -314,16 +341,26 @@ async def import_campaign(
         for sk in e.get("session_appearances", []):
             linked_session = session_by_key.get(str(sk))
             if linked_session:
-                db.add(LoreSessionAppearance(
-                    lore_entry_id=entry.id,
-                    session_id=linked_session.id,
-                ))
+                db.add(
+                    LoreSessionAppearance(
+                        lore_entry_id=entry.id,
+                        session_id=linked_session.id,
+                    )
+                )
         for alias in e.get("aliases", []):
             alias_text = alias.get("alias")
             if not alias_text:
                 continue
-            start_session = session_by_key.get(str(alias.get("start_session_key"))) if alias.get("start_session_key") is not None else None
-            end_session = session_by_key.get(str(alias.get("end_session_key"))) if alias.get("end_session_key") is not None else None
+            start_session = (
+                session_by_key.get(str(alias.get("start_session_key")))
+                if alias.get("start_session_key") is not None
+                else None
+            )
+            end_session = (
+                session_by_key.get(str(alias.get("end_session_key")))
+                if alias.get("end_session_key") is not None
+                else None
+            )
             db.add(
                 LoreEntryAlias(
                     lore_entry_id=entry.id,
@@ -338,16 +375,30 @@ async def import_campaign(
             if not label or not value:
                 continue
             related_entry = lore_by_key.get(str(field.get("related_entry_key", "")))
-            start_session = session_by_key.get(str(field.get("start_session_key"))) if field.get("start_session_key") is not None else None
-            end_session = session_by_key.get(str(field.get("end_session_key"))) if field.get("end_session_key") is not None else None
+            start_session = (
+                session_by_key.get(str(field.get("start_session_key")))
+                if field.get("start_session_key") is not None
+                else None
+            )
+            end_session = (
+                session_by_key.get(str(field.get("end_session_key")))
+                if field.get("end_session_key") is not None
+                else None
+            )
             entry.sidebar_fields.append(
                 {
                     "id": field.get("id") or str(uuid.uuid4()),
                     "label": str(label).strip(),
                     "value": str(value).strip(),
-                    "visibility": field.get("visibility") if field.get("visibility") in {"public", "gm", "player_private"} else "public",
-                    "related_entry_id": str(related_entry.id) if related_entry else None,
-                    "start_session_id": str(start_session.id) if start_session else None,
+                    "visibility": field.get("visibility")
+                    if field.get("visibility") in {"public", "gm", "player_private"}
+                    else "public",
+                    "related_entry_id": str(related_entry.id)
+                    if related_entry
+                    else None,
+                    "start_session_id": str(start_session.id)
+                    if start_session
+                    else None,
                     "end_session_id": str(end_session.id) if end_session else None,
                 }
             )
@@ -356,20 +407,46 @@ async def import_campaign(
             if not title_text:
                 continue
             related_entry = lore_by_key.get(str(event.get("related_entry_key", "")))
-            linked_session = session_by_key.get(str(event.get("session_key"))) if event.get("session_key") is not None else None
-            linked_milestone = milestone_by_key.get(str(event.get("milestone_key"))) if event.get("milestone_key") is not None else None
-            start_session = session_by_key.get(str(event.get("start_session_key"))) if event.get("start_session_key") is not None else None
-            end_session = session_by_key.get(str(event.get("end_session_key"))) if event.get("end_session_key") is not None else None
+            linked_session = (
+                session_by_key.get(str(event.get("session_key")))
+                if event.get("session_key") is not None
+                else None
+            )
+            linked_milestone = (
+                milestone_by_key.get(str(event.get("milestone_key")))
+                if event.get("milestone_key") is not None
+                else None
+            )
+            start_session = (
+                session_by_key.get(str(event.get("start_session_key")))
+                if event.get("start_session_key") is not None
+                else None
+            )
+            end_session = (
+                session_by_key.get(str(event.get("end_session_key")))
+                if event.get("end_session_key") is not None
+                else None
+            )
             entry.timeline_events.append(
                 {
                     "id": event.get("id") or str(uuid.uuid4()),
                     "title": str(title_text).strip(),
-                    "details": str(event.get("details")).strip() if event.get("details") else None,
-                    "visibility": event.get("visibility") if event.get("visibility") in {"public", "gm", "player_private"} else "public",
-                    "related_entry_id": str(related_entry.id) if related_entry else None,
+                    "details": str(event.get("details")).strip()
+                    if event.get("details")
+                    else None,
+                    "visibility": event.get("visibility")
+                    if event.get("visibility") in {"public", "gm", "player_private"}
+                    else "public",
+                    "related_entry_id": str(related_entry.id)
+                    if related_entry
+                    else None,
                     "session_id": str(linked_session.id) if linked_session else None,
-                    "milestone_id": str(linked_milestone.id) if linked_milestone else None,
-                    "start_session_id": str(start_session.id) if start_session else None,
+                    "milestone_id": str(linked_milestone.id)
+                    if linked_milestone
+                    else None,
+                    "start_session_id": str(start_session.id)
+                    if start_session
+                    else None,
                     "end_session_id": str(end_session.id) if end_session else None,
                 }
             )
@@ -411,16 +488,18 @@ async def import_campaign(
         label = r.get("relation_label")
         if not from_entry or not to_entry or not label:
             continue
-        db.add(LoreRelationship(
-            id=uuid.uuid4(),
-            campaign_id=campaign.id,
-            from_entry_id=from_entry.id,
-            to_entry_id=to_entry.id,
-            relation_label=str(label),
-            inverse_label=r.get("inverse_label"),
-            proposed_by_bot=False,
-            created_by=importing_user.id,
-        ))
+        db.add(
+            LoreRelationship(
+                id=uuid.uuid4(),
+                campaign_id=campaign.id,
+                from_entry_id=from_entry.id,
+                to_entry_id=to_entry.id,
+                relation_label=str(label),
+                inverse_label=r.get("inverse_label"),
+                proposed_by_bot=False,
+                created_by=importing_user.id,
+            )
+        )
 
     # ── NPCs ──────────────────────────────────────────────────────────────────
     for n in npcs_data:
@@ -443,11 +522,13 @@ async def import_campaign(
 
     # ── Storyline ─────────────────────────────────────────────────────────────
     if storyline_data and storyline_data.get("body"):
-        db.add(CampaignStoryline(
-            id=uuid.uuid4(),
-            campaign_id=campaign.id,
-            body=storyline_data["body"],
-            generated_at=_parse_dt(storyline_data.get("generated_at")),
-        ))
+        db.add(
+            CampaignStoryline(
+                id=uuid.uuid4(),
+                campaign_id=campaign.id,
+                body=storyline_data["body"],
+                generated_at=_parse_dt(storyline_data.get("generated_at")),
+            )
+        )
 
     return campaign

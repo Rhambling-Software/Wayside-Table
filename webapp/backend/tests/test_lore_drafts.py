@@ -21,19 +21,23 @@ from app.models.user import User
 # markdown formatting. These guards fail loudly if either prompt loses the
 # clause that tells the model to do so.
 
+
 def test_rephrase_prompt_preserves_wiki_links_and_markdown():
     from app.services.audio_service import _LORE_REPHRASE_SYSTEM_PROMPT
+
     assert "[[Title]]" in _LORE_REPHRASE_SYSTEM_PROMPT
     assert "markdown" in _LORE_REPHRASE_SYSTEM_PROMPT.lower()
 
 
 def test_merge_prompt_preserves_wiki_links_and_markdown():
     from app.services.audio_service import _LORE_MERGE_SYSTEM_PROMPT
+
     assert "[[Title]]" in _LORE_MERGE_SYSTEM_PROMPT
     assert "markdown" in _LORE_MERGE_SYSTEM_PROMPT.lower()
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
+
 
 async def _make_entry(
     db: AsyncSession,
@@ -55,6 +59,7 @@ async def _make_entry(
 
 
 # ── Service-level tests (Celery task patched out) ──────────────────────────────
+
 
 async def test_start_rephrase_creates_generating_draft(
     db: AsyncSession, campaign: Campaign, gm_user: User
@@ -244,6 +249,7 @@ async def test_discard_keeps_source_proposal(
 
 # ── Endpoint tests ─────────────────────────────────────────────────────────────
 
+
 async def test_create_and_get_draft_endpoints(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
@@ -380,6 +386,7 @@ async def test_get_draft_returns_404_when_none(
 
 # ── Worker task: rephrase path produces the LLM output ─────────────────────────
 
+
 async def test_worker_rephrase_writes_llm_result(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ):
@@ -393,7 +400,9 @@ async def test_worker_rephrase_writes_llm_result(
             db, entry, directives="be concise", requested_by=gm_user.id
         )
 
-    fake_llm_cfg = type("LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""})()
+    fake_llm_cfg = type(
+        "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+    )()
 
     with patch(
         "app.services.settings_service.get_llm_config",
@@ -434,7 +443,9 @@ async def test_worker_merge_uses_proposal_body(
             db, target, proposal, requested_by=gm_user.id
         )
 
-    fake_llm_cfg = type("LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""})()
+    fake_llm_cfg = type(
+        "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+    )()
     merge_mock = AsyncMock(return_value="Existing body. Owner: Mira.")
 
     with patch(
@@ -470,7 +481,9 @@ async def test_worker_records_failure_on_llm_error(
             db, entry, directives=None, requested_by=gm_user.id
         )
 
-    fake_llm_cfg = type("LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""})()
+    fake_llm_cfg = type(
+        "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+    )()
 
     with patch(
         "app.services.settings_service.get_llm_config",

@@ -21,10 +21,24 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("campaign_members", sa.Column("character_sheet_url", sa.Text(), nullable=True))
-    op.add_column("campaign_members", sa.Column("character_sheet_notes", sa.Text(), nullable=True))
-    op.add_column("campaigns", sa.Column("recap_email_enabled", sa.Boolean(), nullable=False, server_default="false"))
-    op.add_column("users", sa.Column("recap_email_opt_in", sa.Boolean(), nullable=False, server_default="false"))
+    op.add_column(
+        "campaign_members", sa.Column("character_sheet_url", sa.Text(), nullable=True)
+    )
+    op.add_column(
+        "campaign_members", sa.Column("character_sheet_notes", sa.Text(), nullable=True)
+    )
+    op.add_column(
+        "campaigns",
+        sa.Column(
+            "recap_email_enabled", sa.Boolean(), nullable=False, server_default="false"
+        ),
+    )
+    op.add_column(
+        "users",
+        sa.Column(
+            "recap_email_opt_in", sa.Boolean(), nullable=False, server_default="false"
+        ),
+    )
 
 
 def downgrade() -> None:

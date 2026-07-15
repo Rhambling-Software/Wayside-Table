@@ -5,6 +5,7 @@ Revises:
 Create Date: 2026-03-12 00:00:00.000000
 
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -74,12 +75,8 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(
-            ["campaign_id"], ["campaigns.id"], ondelete="CASCADE"
-        ),
-        sa.ForeignKeyConstraint(
-            ["user_id"], ["users.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["campaign_id"], ["campaigns.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("campaign_id", "user_id"),
     )
 
@@ -99,7 +96,10 @@ def upgrade() -> None:
         sa.Column(
             "status",
             sa.Enum(
-                "proposed", "confirmed", "completed", "cancelled",
+                "proposed",
+                "confirmed",
+                "completed",
+                "cancelled",
                 name="sessionstatus",
             ),
             nullable=False,
@@ -114,10 +114,10 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.Column("celery_task_ids", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
-        sa.ForeignKeyConstraint(
-            ["campaign_id"], ["campaigns.id"], ondelete="CASCADE"
+        sa.Column(
+            "celery_task_ids", postgresql.JSONB(astext_type=sa.Text()), nullable=True
         ),
+        sa.ForeignKeyConstraint(["campaign_id"], ["campaigns.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["created_by"], ["users.id"]),
         sa.PrimaryKeyConstraint("id"),
     )
@@ -135,9 +135,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(
-            ["session_id"], ["sessions.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["session_id"], ["sessions.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
     )
     op.create_index("ix_time_slots_session_id", "time_slots", ["session_id"])
@@ -163,9 +161,7 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(
             ["time_slot_id"], ["time_slots.id"], ondelete="CASCADE"
         ),
-        sa.ForeignKeyConstraint(
-            ["user_id"], ["users.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("time_slot_id", "user_id", name="uq_votes_slot_user"),
     )

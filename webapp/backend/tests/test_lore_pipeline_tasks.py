@@ -15,7 +15,12 @@ from app.database import AsyncSessionLocal
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry
 from app.models.lore_extract_cache import LoreExtractCache
-from app.models.session import LoreGenerationStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    LoreGenerationStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.models.user import User
 from app.tasks.reminder_tasks import lore_consolidate_proposals, lore_match_chunk_index
 
@@ -96,7 +101,10 @@ async def test_lore_consolidate_finds_match_rows_written_by_helper(engine):
         db.add(session)
         await db.flush()
 
-        for entry_type, title in (("npc", "Grim the Smith"), ("location", "Ashfen Bog")):
+        for entry_type, title in (
+            ("npc", "Grim the Smith"),
+            ("location", "Ashfen Bog"),
+        ):
             db.add(
                 LoreExtractCache(
                     session_id=session.id,
@@ -131,23 +139,35 @@ async def test_lore_consolidate_finds_match_rows_written_by_helper(engine):
             assert refreshed.lore_generation_error is None
 
             leftover = (
-                await db.execute(
-                    select(LoreExtractCache).where(
-                        LoreExtractCache.session_id == session_id
+                (
+                    await db.execute(
+                        select(LoreExtractCache).where(
+                            LoreExtractCache.session_id == session_id
+                        )
                     )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert leftover == []
 
             proposals = (
-                await db.execute(
-                    select(LoreEntry).where(LoreEntry.linked_session_id == session_id)
+                (
+                    await db.execute(
+                        select(LoreEntry).where(
+                            LoreEntry.linked_session_id == session_id
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             assert {p.title for p in proposals} == {"Grim the Smith", "Ashfen Bog"}
     finally:
         async with AsyncSessionLocal() as db:
-            await db.execute(sa_delete(LoreEntry).where(LoreEntry.campaign_id == campaign_id))
+            await db.execute(
+                sa_delete(LoreEntry).where(LoreEntry.campaign_id == campaign_id)
+            )
             await db.execute(sa_delete(Session).where(Session.id == session_id))
             await db.execute(sa_delete(Campaign).where(Campaign.id == campaign_id))
             await db.execute(sa_delete(User).where(User.id == gm_id))

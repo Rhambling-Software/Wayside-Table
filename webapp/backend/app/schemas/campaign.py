@@ -20,7 +20,9 @@ _MAX_REMINDER_OFFSETS = 4
 
 def _validate_vote_notification_mode(v: str | None) -> str | None:
     if v is not None and v not in _VOTE_NOTIFICATION_MODES:
-        raise ValueError("vote_notification_mode must be 'each_vote', 'all_voted', or null")
+        raise ValueError(
+            "vote_notification_mode must be 'each_vote', 'all_voted', or null"
+        )
     return v
 
 
@@ -28,7 +30,9 @@ def _validate_reminder_offsets(v: list[int] | None) -> list[int] | None:
     if v is None:
         return None
     if len(v) > _MAX_REMINDER_OFFSETS:
-        raise ValueError(f"reminder_offsets_minutes can contain at most {_MAX_REMINDER_OFFSETS} values")
+        raise ValueError(
+            f"reminder_offsets_minutes can contain at most {_MAX_REMINDER_OFFSETS} values"
+        )
     if any(offset <= 0 for offset in v):
         raise ValueError("reminder_offsets_minutes values must be positive")
     return v
@@ -124,8 +128,10 @@ class AssignUnlinkedMemberRequest(BaseModel):
 
 # ── Output schemas ────────────────────────────────────────────────────────────
 
+
 class CampaignSummary(BaseModel):
     """Returned in list views; includes the calling user's role."""
+
     id: uuid.UUID
     name: str
     game_system: str | None
@@ -138,6 +144,7 @@ class CampaignSummary(BaseModel):
 
 class CampaignResponse(BaseModel):
     """Returned for detail views; includes all fields."""
+
     id: uuid.UUID
     name: str
     game_system: str | None
@@ -179,6 +186,7 @@ class MemberResponse(BaseModel):
 
 class MemberUpdate(BaseModel):
     """PATCH /{campaign_id}/members/{user_id} — members can update their character info."""
+
     character_name: str | None = Field(default=None, max_length=100)
     character_pronouns: str | None = Field(default=None, max_length=50)
     character_lore_entry_id: uuid.UUID | None = None

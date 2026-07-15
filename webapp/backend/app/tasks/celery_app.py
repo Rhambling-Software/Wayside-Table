@@ -25,7 +25,9 @@ celery_app = Celery(
 celery_app.conf.update(
     task_serializer="json",
     result_serializer="json",
-    accept_content=["json"],  # Reject non-JSON content to prevent deserialization attacks
+    accept_content=[
+        "json"
+    ],  # Reject non-JSON content to prevent deserialization attacks
     timezone="UTC",
     enable_utc=True,
     # Redis ETA tasks are re-delivered when their invisibility window expires.

@@ -24,12 +24,23 @@ def upgrade() -> None:
         sa.Column("unlinked_member_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column(
             "owner_role",
-            sa.Enum("primary", "secondary", name="loreentryownerrole", create_type=False),
+            sa.Enum(
+                "primary", "secondary", name="loreentryownerrole", create_type=False
+            ),
             nullable=False,
         ),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.ForeignKeyConstraint(["lore_entry_id"], ["lore_entries.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["unlinked_member_id"], ["unlinked_members.id"], ondelete="CASCADE"),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["lore_entry_id"], ["lore_entries.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["unlinked_member_id"], ["unlinked_members.id"], ondelete="CASCADE"
+        ),
         sa.PrimaryKeyConstraint("lore_entry_id", "unlinked_member_id"),
     )
 

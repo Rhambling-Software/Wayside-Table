@@ -19,9 +19,9 @@ from app.database import Base
 
 
 class TranscriptRating(str, enum.Enum):
-    accurate = "accurate"   # 👍 — looks good
-    issues = "issues"       # ⚠️ — minor issues
-    wrong = "wrong"         # ❌ — major problems
+    accurate = "accurate"  # 👍 — looks good
+    issues = "issues"  # ⚠️ — minor issues
+    wrong = "wrong"  # ❌ — major problems
 
 
 class TranscriptFeedback(Base):

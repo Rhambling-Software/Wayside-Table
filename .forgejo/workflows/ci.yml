@@ -174,11 +174,14 @@ jobs:
       - name: Install ruff
         run: pip install ruff==0.4.4
 
-      # Lint rules only. `ruff format --check` is intentionally not enforced yet:
-      # the tree predates tree-wide formatting and would need ~105 files
-      # reformatted, which belongs in its own dedicated PR.
       - name: Ruff check
         run: ruff check webapp/backend/
+
+      # Formatting gate. The tree was reformatted with ruff 0.4.4 in #20; keep
+      # this ruff version in lockstep with .pre-commit-config.yaml and
+      # requirements-dev.txt so CI, the hook, and local runs never disagree.
+      - name: Ruff format check
+        run: ruff format --check webapp/backend/
 
   docker:
     name: Docker image build

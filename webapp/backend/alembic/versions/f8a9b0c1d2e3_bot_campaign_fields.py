@@ -20,7 +20,9 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     op.add_column("campaigns", sa.Column("guild_id", sa.Text(), nullable=True))
-    op.add_column("campaigns", sa.Column("notification_channel_id", sa.Text(), nullable=True))
+    op.add_column(
+        "campaigns", sa.Column("notification_channel_id", sa.Text(), nullable=True)
+    )
 
 
 def downgrade() -> None:

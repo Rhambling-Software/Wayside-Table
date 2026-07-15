@@ -13,7 +13,16 @@ import uuid
 from datetime import datetime
 from enum import Enum
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Integer, Text, UniqueConstraint, func, text
+from sqlalchemy import (
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Integer,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -57,7 +66,9 @@ class LoreEntryDraft(Base):
     )
     current_title: Mapped[str] = mapped_column(Text, nullable=False)
     current_pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
-    current_body: Mapped[str] = mapped_column(Text, nullable=False, server_default=text("''"))
+    current_body: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default=text("''")
+    )
     current_linked_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="SET NULL"),

@@ -22,8 +22,13 @@ from app.tasks.reminder_tasks import (
 
 
 def test_celery_redis_visibility_timeout_covers_long_eta_tasks():
-    assert celery_app.conf.broker_transport_options["visibility_timeout"] == 8 * 24 * 3600
-    assert celery_app.conf.result_backend_transport_options["visibility_timeout"] == 8 * 24 * 3600
+    assert (
+        celery_app.conf.broker_transport_options["visibility_timeout"] == 8 * 24 * 3600
+    )
+    assert (
+        celery_app.conf.result_backend_transport_options["visibility_timeout"]
+        == 8 * 24 * 3600
+    )
 
 
 def test_legacy_eta_reminder_task_is_retired():
@@ -73,10 +78,16 @@ async def test_rescheduled_session_delivers_each_reminder_offset_once(
     await _poll()
     assert backend.send_reminder.call_count == 1
     sent = (
-        await db.execute(
-            select(SessionReminderSent).where(SessionReminderSent.session_id == session.id)
+        (
+            await db.execute(
+                select(SessionReminderSent).where(
+                    SessionReminderSent.session_id == session.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert [row.offset_minutes for row in sent] == [60]
 
     with patch("app.tasks.reminder_tasks.send_session_confirmed") as mock_confirmed:

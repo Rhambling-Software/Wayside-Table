@@ -58,9 +58,7 @@ def upgrade() -> None:
     op.create_index(
         "ix_session_attendance_session_id", "session_attendance", ["session_id"]
     )
-    op.create_index(
-        "ix_session_attendance_user_id", "session_attendance", ["user_id"]
-    )
+    op.create_index("ix_session_attendance_user_id", "session_attendance", ["user_id"])
 
     # ── session_notes: add visibility column ───────────────────────────────────
     note_visibility_enum = sa.Enum("private", "public", name="notevisibility")
@@ -96,7 +94,9 @@ def upgrade() -> None:
         sa.Column("verified_at", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("user_id", "platform", name="uq_platform_links_user_platform"),
+        sa.UniqueConstraint(
+            "user_id", "platform", name="uq_platform_links_user_platform"
+        ),
     )
     op.create_index("ix_platform_links_user_id", "platform_links", ["user_id"])
 
@@ -160,10 +160,6 @@ def downgrade() -> None:
     op.drop_column("session_notes", "visibility")
     sa.Enum(name="notevisibility").drop(op.get_bind())
 
-    op.drop_index(
-        "ix_session_attendance_user_id", table_name="session_attendance"
-    )
-    op.drop_index(
-        "ix_session_attendance_session_id", table_name="session_attendance"
-    )
+    op.drop_index("ix_session_attendance_user_id", table_name="session_attendance")
+    op.drop_index("ix_session_attendance_session_id", table_name="session_attendance")
     op.drop_table("session_attendance")

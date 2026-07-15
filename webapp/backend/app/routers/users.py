@@ -18,10 +18,17 @@ from app.services.url_policy_service import (
     normalize_service_url,
     validate_discord_webhook_url as _validate_discord_webhook,
 )
-from app.services import admin_service, audit_service, platform_link_service, settings_service, user_service
+from app.services import (
+    admin_service,
+    audit_service,
+    platform_link_service,
+    settings_service,
+    user_service,
+)
 
 
 # ── Admin response schemas (inline — small enough not to warrant a separate file)
+
 
 class CampaignStatResponse(BaseModel):
     campaign_id: uuid.UUID
@@ -80,6 +87,7 @@ class NotificationSettingsResponse(BaseModel):
 
 # ── Platform link schemas ──────────────────────────────────────────────────────
 
+
 class PlatformLinkResponse(BaseModel):
     platform: str
     platform_user_id: str
@@ -95,6 +103,7 @@ class PlatformLinkCreate(BaseModel):
 
 
 # ── Bot settings schemas ───────────────────────────────────────────────────────
+
 
 class BotSettingsRequest(BaseModel):
     bot_token: str = ""
@@ -127,6 +136,7 @@ async def get_me(current_user: User = Depends(get_current_user)) -> User:
 
 
 # ── Platform links ────────────────────────────────────────────────────────────
+
 
 @router.get("/me/platform-links", response_model=list[PlatformLinkResponse])
 async def get_platform_links(
@@ -202,6 +212,7 @@ async def update_me(
 
 # ── Admin endpoints ────────────────────────────────────────────────────────────
 
+
 @router.get("/admin/users", response_model=list[UserResponse])
 async def admin_list_users(
     _: User = Depends(require_admin),
@@ -220,10 +231,13 @@ async def admin_set_admin(
 ) -> User:
     """Grant or revoke admin status for a user (admin only)."""
     from sqlalchemy import select
+
     result = await db.execute(select(User).where(User.id == user_id))
     target = result.scalar_one_or_none()
     if target is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
     updated = await user_service.set_admin(db, target, is_admin)
     action = "granted" if is_admin else "revoked"
     await audit_service.log_event(
@@ -246,7 +260,9 @@ async def admin_get_user_detail(
     """Return a user's profile, campaign memberships, and attendance stats (admin only)."""
     detail = await admin_service.get_user_detail(db, user_id)
     if detail is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
     return UserDetailResponse(
         user=UserResponse.model_validate(detail.user),
         campaigns=[
@@ -264,6 +280,7 @@ async def admin_get_user_detail(
 
 
 # ── Audit log ──────────────────────────────────────────────────────────────────
+
 
 class AuditLogEntryResponse(BaseModel):
     id: uuid.UUID
@@ -298,7 +315,9 @@ async def admin_get_audit_log(
     return [AuditLogEntryResponse.model_validate(e) for e in entries]
 
 
-@router.get("/admin/settings/notifications", response_model=NotificationSettingsResponse)
+@router.get(
+    "/admin/settings/notifications", response_model=NotificationSettingsResponse
+)
 async def admin_get_notification_settings(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
@@ -318,7 +337,9 @@ async def admin_get_notification_settings(
     return NotificationSettingsResponse(smtp=smtp_resp, discord_webhook_url=webhook)
 
 
-@router.post("/admin/settings/notifications/test-email", status_code=status.HTTP_202_ACCEPTED)
+@router.post(
+    "/admin/settings/notifications/test-email", status_code=status.HTTP_202_ACCEPTED
+)
 async def admin_send_test_email(
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
@@ -336,11 +357,14 @@ async def admin_send_test_email(
             detail="SMTP is not configured",
         )
     from app.tasks.reminder_tasks import send_test_email
+
     send_test_email.delay(current_user.email)
     return {"detail": f"Test email queued for {current_user.email}"}
 
 
-@router.put("/admin/settings/notifications", response_model=NotificationSettingsResponse)
+@router.put(
+    "/admin/settings/notifications", response_model=NotificationSettingsResponse
+)
 async def admin_set_notification_settings(
     data: NotificationSettingsRequest,
     current_user: User = Depends(require_admin),
@@ -392,6 +416,7 @@ async def admin_set_notification_settings(
 
 # ── Admin: bot settings ────────────────────────────────────────────────────────
 
+
 def _build_bot_settings_response(
     bot_raw: dict | None,
     whisper_raw: dict | None,
@@ -420,9 +445,13 @@ async def admin_get_bot_settings(
     bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
-    api_key_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_API_KEY)
+    api_key_raw = await settings_service.get_setting(
+        db, settings_service.KEY_BOT_API_KEY
+    )
     bot_url = await settings_service.get_bot_url(db)
-    return _build_bot_settings_response(bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url)
+    return _build_bot_settings_response(
+        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url
+    )
 
 
 @router.put("/admin/settings/bot", response_model=BotSettingsResponse)
@@ -432,16 +461,28 @@ async def admin_set_bot_settings(
     db: AsyncSession = Depends(get_db),
 ) -> BotSettingsResponse:
     """Update bot settings (admin only). Blank fields preserve existing values."""
-    existing_bot = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
+    existing_bot = await settings_service.get_setting(
+        db, settings_service.KEY_BOT_TOKEN
+    )
     await settings_service.set_setting(
         db,
         settings_service.KEY_BOT_TOKEN,
-        {"token": data.bot_token if data.bot_token else (existing_bot or {}).get("token", "")},
+        {
+            "token": data.bot_token
+            if data.bot_token
+            else (existing_bot or {}).get("token", "")
+        },
     )
 
     if data.bot_url is not None:
-        existing_url = await settings_service.get_setting(db, settings_service.KEY_BOT_URL)
-        raw_url = data.bot_url.strip() if data.bot_url.strip() else (existing_url or {}).get("url", "")
+        existing_url = await settings_service.get_setting(
+            db, settings_service.KEY_BOT_URL
+        )
+        raw_url = (
+            data.bot_url.strip()
+            if data.bot_url.strip()
+            else (existing_url or {}).get("url", "")
+        )
         try:
             new_url = normalize_service_url(
                 raw_url,
@@ -449,11 +490,19 @@ async def admin_set_bot_settings(
                 allow_private_ip_targets=settings_service.settings.allow_private_service_urls,
             )
         except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-        await settings_service.set_setting(db, settings_service.KEY_BOT_URL, {"url": new_url})
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            )
+        await settings_service.set_setting(
+            db, settings_service.KEY_BOT_URL, {"url": new_url}
+        )
 
-    existing_whisper = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
-    whisper_endpoint_url = data.whisper_endpoint_url or (existing_whisper or {}).get("endpoint_url", "")
+    existing_whisper = await settings_service.get_setting(
+        db, settings_service.KEY_WHISPER
+    )
+    whisper_endpoint_url = data.whisper_endpoint_url or (existing_whisper or {}).get(
+        "endpoint_url", ""
+    )
     try:
         whisper_endpoint_url = normalize_service_url(
             whisper_endpoint_url,
@@ -467,12 +516,16 @@ async def admin_set_bot_settings(
         settings_service.KEY_WHISPER,
         {
             "endpoint_url": whisper_endpoint_url,
-            "api_key": data.whisper_api_key if data.whisper_api_key else (existing_whisper or {}).get("api_key", ""),
+            "api_key": data.whisper_api_key
+            if data.whisper_api_key
+            else (existing_whisper or {}).get("api_key", ""),
         },
     )
 
     existing_llm = await settings_service.get_setting(db, settings_service.KEY_LLM)
-    llm_endpoint_url = data.llm_endpoint_url or (existing_llm or {}).get("endpoint_url", "")
+    llm_endpoint_url = data.llm_endpoint_url or (existing_llm or {}).get(
+        "endpoint_url", ""
+    )
     try:
         llm_endpoint_url = normalize_service_url(
             llm_endpoint_url,
@@ -486,7 +539,9 @@ async def admin_set_bot_settings(
         settings_service.KEY_LLM,
         {
             "endpoint_url": llm_endpoint_url,
-            "api_key": data.llm_api_key if data.llm_api_key else (existing_llm or {}).get("api_key", ""),
+            "api_key": data.llm_api_key
+            if data.llm_api_key
+            else (existing_llm or {}).get("api_key", ""),
             "model": data.llm_model or (existing_llm or {}).get("model", ""),
         },
     )
@@ -502,9 +557,13 @@ async def admin_set_bot_settings(
     bot_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_TOKEN)
     whisper_raw = await settings_service.get_setting(db, settings_service.KEY_WHISPER)
     llm_raw = await settings_service.get_setting(db, settings_service.KEY_LLM)
-    api_key_raw = await settings_service.get_setting(db, settings_service.KEY_BOT_API_KEY)
+    api_key_raw = await settings_service.get_setting(
+        db, settings_service.KEY_BOT_API_KEY
+    )
     bot_url = await settings_service.get_bot_url(db)
-    return _build_bot_settings_response(bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url)
+    return _build_bot_settings_response(
+        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url
+    )
 
 
 @router.post("/admin/settings/bot/regenerate-key", response_model=dict)
@@ -518,8 +577,11 @@ async def admin_regenerate_bot_api_key(
     whether a key is configured, not the key itself.
     """
     import secrets
+
     new_key = secrets.token_hex(32)
-    await settings_service.set_setting(db, settings_service.KEY_BOT_API_KEY, {"key": new_key})
+    await settings_service.set_setting(
+        db, settings_service.KEY_BOT_API_KEY, {"key": new_key}
+    )
     await audit_service.log_event(
         db,
         event="admin.bot_key.regenerated",
@@ -561,7 +623,11 @@ async def admin_bot_ping(
         latency_ms = int((time.monotonic() - start) * 1000)
         if resp.status_code == 200:
             return {"reachable": True, "latency_ms": latency_ms}
-        return {"reachable": False, "error": f"HTTP {resp.status_code}", "latency_ms": latency_ms}
+        return {
+            "reachable": False,
+            "error": f"HTTP {resp.status_code}",
+            "latency_ms": latency_ms,
+        }
     except httpx.ConnectError:
         return {"reachable": False, "error": "Connection refused"}
     except httpx.TimeoutException:
@@ -588,6 +654,7 @@ async def admin_bot_test_notify(
     Publishes event_type='test' to the Redis bot notification channel.
     """
     from app.services.bot_pubsub import publish_bot_event_async
+
     payload = {
         "event_type": "test",
         "session_id": "",
@@ -601,6 +668,7 @@ async def admin_bot_test_notify(
         return {"ok": True}
     except Exception as exc:
         return {"ok": False, "error": str(exc)}
+
 
 @router.post("/admin/settings/llm/test", response_model=dict)
 @limiter.limit("10/minute")
@@ -673,10 +741,15 @@ async def admin_test_whisper(
             )
         elapsed_ms = int((time.monotonic() - start) * 1000)
         if resp.status_code != 200:
-            return {"ok": False, "error": f"Whisper returned HTTP {resp.status_code}: {resp.text[:200]}"}
+            return {
+                "ok": False,
+                "error": f"Whisper returned HTTP {resp.status_code}: {resp.text[:200]}",
+            }
         data = resp.json()
         transcript = " ".join(
-            s["text"].strip() for s in data.get("segments", []) if s.get("text", "").strip()
+            s["text"].strip()
+            for s in data.get("segments", [])
+            if s.get("text", "").strip()
         )
         return {"ok": True, "transcript": transcript, "elapsed_ms": elapsed_ms}
     except httpx.ConnectError:

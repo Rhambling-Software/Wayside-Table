@@ -58,7 +58,9 @@ def upgrade() -> None:
                 server_default=sa.text("now()"),
                 nullable=False,
             ),
-            sa.ForeignKeyConstraint(["campaign_id"], ["campaigns.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(
+                ["campaign_id"], ["campaigns.id"], ondelete="CASCADE"
+            ),
             sa.ForeignKeyConstraint(["created_by"], ["users.id"], ondelete="SET NULL"),
             sa.PrimaryKeyConstraint("id"),
         )
@@ -86,7 +88,9 @@ def upgrade() -> None:
                 nullable=False,
             ),
             sa.ForeignKeyConstraint(["npc_id"], ["npcs.id"], ondelete="CASCADE"),
-            sa.ForeignKeyConstraint(["session_id"], ["sessions.id"], ondelete="CASCADE"),
+            sa.ForeignKeyConstraint(
+                ["session_id"], ["sessions.id"], ondelete="CASCADE"
+            ),
             sa.PrimaryKeyConstraint("npc_id", "session_id"),
         )
 

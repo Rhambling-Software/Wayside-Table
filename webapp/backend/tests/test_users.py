@@ -9,6 +9,7 @@ from app.models.user import User
 
 # ── GET /me ────────────────────────────────────────────────────────────────────
 
+
 async def test_get_me(gm_client: AsyncClient, gm_user: User):
     resp = await gm_client.get("/api/me")
     assert resp.status_code == 200
@@ -23,6 +24,7 @@ async def test_get_me_requires_auth(anon_client: AsyncClient):
 
 
 # ── PATCH /me ─────────────────────────────────────────────────────────────────
+
 
 async def test_update_display_name(gm_client: AsyncClient, gm_user: User):
     resp = await gm_client.patch(
@@ -45,6 +47,7 @@ async def test_update_me_requires_auth(anon_client: AsyncClient):
 
 
 # ── Platform links ─────────────────────────────────────────────────────────────
+
 
 async def test_add_platform_link(gm_client: AsyncClient, gm_user: User):
     resp = await gm_client.post(
@@ -91,11 +94,13 @@ async def test_add_platform_link_rejects_duplicate_platform_identity(
     player_user: User,
     db: AsyncSession,
 ):
-    db.add(PlatformLink(
-        user_id=player_user.id,
-        platform=PlatformType.matrix,
-        platform_user_id="@shared:test.example",
-    ))
+    db.add(
+        PlatformLink(
+            user_id=player_user.id,
+            platform=PlatformType.matrix,
+            platform_user_id="@shared:test.example",
+        )
+    )
     await db.flush()
 
     resp = await gm_client.post(
@@ -109,11 +114,13 @@ async def test_add_platform_link_rejects_duplicate_platform_identity(
 async def test_list_platform_links(
     gm_client: AsyncClient, gm_user: User, db: AsyncSession
 ):
-    db.add(PlatformLink(
-        user_id=gm_user.id,
-        platform=PlatformType.discord,
-        platform_user_id="gm-disc-id",
-    ))
+    db.add(
+        PlatformLink(
+            user_id=gm_user.id,
+            platform=PlatformType.discord,
+            platform_user_id="gm-disc-id",
+        )
+    )
     await db.flush()
 
     resp = await gm_client.get("/api/me/platform-links")
@@ -125,11 +132,13 @@ async def test_list_platform_links(
 async def test_remove_platform_link(
     gm_client: AsyncClient, gm_user: User, db: AsyncSession
 ):
-    db.add(PlatformLink(
-        user_id=gm_user.id,
-        platform=PlatformType.discord,
-        platform_user_id="to-remove",
-    ))
+    db.add(
+        PlatformLink(
+            user_id=gm_user.id,
+            platform=PlatformType.discord,
+            platform_user_id="to-remove",
+        )
+    )
     await db.flush()
 
     resp = await gm_client.delete("/api/me/platform-links/discord")
@@ -152,6 +161,7 @@ async def test_platform_links_requires_auth(anon_client: AsyncClient):
 
 
 # ── Health check (sanity) ──────────────────────────────────────────────────────
+
 
 async def test_health_check(anon_client: AsyncClient):
     resp = await anon_client.get("/health")

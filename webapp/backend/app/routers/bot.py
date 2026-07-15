@@ -31,6 +31,7 @@ router = APIRouter()
 
 # ── Response schemas ──────────────────────────────────────────────────────────
 
+
 class UpcomingSessionItem(BaseModel):
     session_id: uuid.UUID
     campaign_id: uuid.UUID
@@ -97,8 +98,8 @@ async def _get_guild_owned_session(
     return session
 
 
-
 # ── Endpoints ─────────────────────────────────────────────────────────────────
+
 
 @router.get("/bot/sessions/upcoming", response_model=list[UpcomingSessionItem])
 async def bot_upcoming_sessions(
@@ -195,6 +196,7 @@ async def bot_submit_vote(
 
     # Validate availability value
     from app.models.vote import Availability
+
     try:
         availability = Availability(data.availability)
     except ValueError:
@@ -205,7 +207,9 @@ async def bot_submit_vote(
 
     slot = await db.get(TimeSlot, slot_id)
     if slot is None or slot.session_id != session_id:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Time slot not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Time slot not found"
+        )
 
     vote = await vote_service.upsert_vote(db, slot, link.user_id, availability)
     return {"detail": "Vote recorded", "vote_id": str(vote.id)}
@@ -229,11 +233,14 @@ async def bot_set_attendance(
             detail="No verified Questboard user linked to that Discord ID",
         )
 
-    await attendance_service.upsert_attendance(db, session_id, link.user_id, data.attended)
+    await attendance_service.upsert_attendance(
+        db, session_id, link.user_id, data.attended
+    )
     return {"detail": "Attendance recorded"}
 
 
 # ── Bot ↔ Questboard integration endpoints ────────────────────────────────────
+
 
 class VoteCounts(BaseModel):
     yes: int = 0
@@ -257,7 +264,9 @@ class SessionTimeslotsResponse(BaseModel):
     slots: list[TimeSlotDetail]
 
 
-@router.get("/bot/sessions/{session_id}/timeslots", response_model=SessionTimeslotsResponse)
+@router.get(
+    "/bot/sessions/{session_id}/timeslots", response_model=SessionTimeslotsResponse
+)
 async def bot_session_timeslots(
     session_id: uuid.UUID,
     _: None = Depends(require_bot_auth),
@@ -268,12 +277,16 @@ async def bot_session_timeslots(
 
     session = await db.get(Session, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
 
     campaign = await db.get(Campaign, session.campaign_id)
 
     slots_result = await db.execute(
-        select(TimeSlot).where(TimeSlot.session_id == session_id).order_by(TimeSlot.created_at)
+        select(TimeSlot)
+        .where(TimeSlot.session_id == session_id)
+        .order_by(TimeSlot.created_at)
     )
     slots = slots_result.scalars().all()
 
@@ -289,7 +302,9 @@ async def bot_session_timeslots(
             no=sum(1 for v in votes if v.availability == Availability.no),
         )
         slot_details.append(
-            TimeSlotDetail(slot_id=slot.id, proposed_time=slot.proposed_time, vote_counts=counts)
+            TimeSlotDetail(
+                slot_id=slot.id, proposed_time=slot.proposed_time, vote_counts=counts
+            )
         )
 
     return SessionTimeslotsResponse(
@@ -298,7 +313,9 @@ async def bot_session_timeslots(
         game_system=campaign.game_system if campaign else None,
         title=session.title,
         description=session.description,
-        reminder_offsets_minutes=campaign.reminder_offsets_minutes if campaign else None,
+        reminder_offsets_minutes=campaign.reminder_offsets_minutes
+        if campaign
+        else None,
         slots=slot_details,
     )
 
@@ -409,6 +426,7 @@ async def bot_store_linking_token(
 
 # ── Platform link removal ──────────────────────────────────────────────────────
 
+
 @router.delete("/bot/platform-links/discord/{discord_user_id}")
 @limiter.limit("60/minute")
 async def bot_unlink_discord(
@@ -430,6 +448,7 @@ async def bot_unlink_discord(
 
 
 # ── Guild-scoped endpoints ─────────────────────────────────────────────────────
+
 
 class NextSessionResponse(BaseModel):
     session_id: uuid.UUID
@@ -490,8 +509,10 @@ async def bot_guild_gms(
     right message either way.
     """
     campaign_ids = (
-        await db.execute(select(Campaign.id).where(Campaign.guild_id == guild_id))
-    ).scalars().all()
+        (await db.execute(select(Campaign.id).where(Campaign.guild_id == guild_id)))
+        .scalars()
+        .all()
+    )
     if not campaign_ids:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -610,6 +631,7 @@ async def bot_guild_session_history(
 
 # ── Session summary + notes ────────────────────────────────────────────────────
 
+
 class FeedbackCounts(BaseModel):
     accurate: int = 0
     issues: int = 0
@@ -644,15 +666,29 @@ async def bot_session_summary(
     )
     session = result.scalar_one_or_none()
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
     campaign = await db.get(Campaign, session.campaign_id)
 
     feedback_counts: FeedbackCounts | None = None
     if session.transcript_feedback:
         feedback_counts = FeedbackCounts(
-            accurate=sum(1 for f in session.transcript_feedback if f.rating == TranscriptRating.accurate),
-            issues=sum(1 for f in session.transcript_feedback if f.rating == TranscriptRating.issues),
-            wrong=sum(1 for f in session.transcript_feedback if f.rating == TranscriptRating.wrong),
+            accurate=sum(
+                1
+                for f in session.transcript_feedback
+                if f.rating == TranscriptRating.accurate
+            ),
+            issues=sum(
+                1
+                for f in session.transcript_feedback
+                if f.rating == TranscriptRating.issues
+            ),
+            wrong=sum(
+                1
+                for f in session.transcript_feedback
+                if f.rating == TranscriptRating.wrong
+            ),
         )
 
     return SessionSummaryResponse(
@@ -693,7 +729,9 @@ async def bot_create_note(
 
     session = await db.get(Session, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
 
     existing = await db.scalar(
         select(SessionNote).where(
@@ -720,8 +758,9 @@ async def bot_create_note(
 
 # ── Audio upload ───────────────────────────────────────────────────────────────
 
+
 class AudioUploadRequest(BaseModel):
-    session_dir: str    # path to per-session directory on the shared audio_temp volume
+    session_dir: str  # path to per-session directory on the shared audio_temp volume
     guild_id: str
     channel_id: str
     duration_seconds: int = 0
@@ -761,12 +800,14 @@ async def bot_upload_audio(
         )
 
     from app.models.session import AudioProcessingStatus
+
     session.audio_file_path = str(session_dir)
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_error = None
     await db.commit()
 
     from app.tasks.reminder_tasks import process_audio
+
     process_audio.delay(
         str(session_id),
         str(session_dir),
@@ -779,6 +820,7 @@ async def bot_upload_audio(
 
 
 # ── Summary message ID ────────────────────────────────────────────────────────
+
 
 class SummaryMessageIdRequest(BaseModel):
     message_id: str
@@ -810,6 +852,7 @@ async def bot_set_summary_message_id(
 
 
 # ── Transcript feedback ────────────────────────────────────────────────────────
+
 
 class TranscriptFeedbackRequest(BaseModel):
     discord_user_id: str
@@ -854,12 +897,15 @@ async def bot_upsert_transcript_feedback(
         )
     )
     if existing is None:
-        db.add(TranscriptFeedback(
-            session_id=session_id, user_id=link.user_id, rating=rating
-        ))
+        db.add(
+            TranscriptFeedback(
+                session_id=session_id, user_id=link.user_id, rating=rating
+            )
+        )
     else:
         existing.rating = rating
         from datetime import datetime, timezone
+
         existing.created_at = datetime.now(timezone.utc)
 
     await db.commit()
@@ -900,6 +946,7 @@ async def bot_delete_transcript_feedback(
 
 # ── Bot-proposed lore entries ─────────────────────────────────────────────────
 
+
 class BotLoreProposal(BaseModel):
     entry_type: str = Field(max_length=50)
     title: str = Field(max_length=200)
@@ -908,7 +955,9 @@ class BotLoreProposal(BaseModel):
     proposed_for_entry_id: uuid.UUID | None = None
 
 
-@router.post("/bot/sessions/{session_id}/lore-proposals", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/bot/sessions/{session_id}/lore-proposals", status_code=status.HTTP_201_CREATED
+)
 async def bot_create_lore_proposals(
     session_id: uuid.UUID,
     proposals: list[BotLoreProposal],
@@ -921,7 +970,9 @@ async def bot_create_lore_proposals(
 
     session = await db.get(Session, session_id)
     if session is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Session not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
 
     for p in proposals:
         try:
@@ -940,6 +991,7 @@ async def bot_create_lore_proposals(
 
 
 # ── /ask endpoint ─────────────────────────────────────────────────────────────
+
 
 class AskRequest(BaseModel):
     question: str

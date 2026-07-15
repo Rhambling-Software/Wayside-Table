@@ -13,12 +13,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign
-from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 
 
 # ── Create session ─────────────────────────────────────────────────────────────
+
 
 @patch("app.tasks.reminder_tasks.send_vote_nonresponders_reminder")
 @patch("app.tasks.reminder_tasks.send_session_proposed")
@@ -29,7 +35,9 @@ async def test_create_vote_session(
     campaign: Campaign,
 ):
     mock_task.delay = lambda *a, **kw: None
-    mock_vote_reminder.apply_async.return_value = SimpleNamespace(id="vote-reminder-task")
+    mock_vote_reminder.apply_async.return_value = SimpleNamespace(
+        id="vote-reminder-task"
+    )
     future = (datetime.now(timezone.utc) + timedelta(days=7)).isoformat()
     future2 = (datetime.now(timezone.utc) + timedelta(days=8)).isoformat()
     resp = await gm_client.post(
@@ -48,8 +56,10 @@ async def test_create_vote_session(
     mock_vote_reminder.apply_async.assert_called_once()
     assert mock_vote_reminder.apply_async.call_args.kwargs["args"] == [data["id"]]
     eta = mock_vote_reminder.apply_async.call_args.kwargs["eta"]
-    assert timedelta(days=2, hours=23) <= eta - datetime.now(timezone.utc) <= timedelta(
-        days=3, minutes=1
+    assert (
+        timedelta(days=2, hours=23)
+        <= eta - datetime.now(timezone.utc)
+        <= timedelta(days=3, minutes=1)
     )
 
 
@@ -91,7 +101,12 @@ async def test_create_direct_session_uses_admin_webhook_fallback(
     from app.models.app_setting import AppSetting
     from app.services.session_service import _effective_webhook
 
-    db.add(AppSetting(key="default_discord_webhook", value={"url": "https://discord.com/api/webhooks/test/fallback"}))
+    db.add(
+        AppSetting(
+            key="default_discord_webhook",
+            value={"url": "https://discord.com/api/webhooks/test/fallback"},
+        )
+    )
     await db.flush()
 
     resolved = await _effective_webhook(db, campaign)
@@ -121,7 +136,9 @@ async def test_create_session_player_forbidden(
     assert resp.status_code == 403
 
 
-async def test_create_session_requires_auth(anon_client: AsyncClient, campaign: Campaign):
+async def test_create_session_requires_auth(
+    anon_client: AsyncClient, campaign: Campaign
+):
     future = (datetime.now(timezone.utc) + timedelta(days=5)).isoformat()
     resp = await anon_client.post(
         f"/api/campaigns/{campaign.id}/sessions",
@@ -131,6 +148,7 @@ async def test_create_session_requires_auth(anon_client: AsyncClient, campaign: 
 
 
 # ── List sessions ──────────────────────────────────────────────────────────────
+
 
 async def test_list_sessions(
     gm_client: AsyncClient, campaign: Campaign, vote_session: Session
@@ -149,6 +167,7 @@ async def test_list_sessions_non_member_forbidden(
 
 # ── Get session ────────────────────────────────────────────────────────────────
 
+
 async def test_get_session_gm_sees_transcript(
     gm_client: AsyncClient,
     campaign: Campaign,
@@ -160,7 +179,10 @@ async def test_get_session_gm_sees_transcript(
             "category": "place",
             "prompt": "smuggler cove",
             "selected_name": "Blackwake",
-            "options": [{"name": "Blackwake", "description": ""}, {"name": "Saltreach", "description": ""}],
+            "options": [
+                {"name": "Blackwake", "description": ""},
+                {"name": "Saltreach", "description": ""},
+            ],
         }
     ]
     await db.flush()
@@ -217,7 +239,9 @@ async def test_generate_lore_proposals_from_completed_session(
     """Lore generation is now async — the endpoint queues a Celery task and returns 202."""
     mock_lore_task.delay = MagicMock(return_value=None)
 
-    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/lore-proposals/generate")
+    resp = await gm_client.post(
+        f"/api/sessions/{ready_audio_session.id}/lore-proposals/generate"
+    )
 
     assert resp.status_code == 202
     assert "queued" in resp.json()["detail"]
@@ -225,6 +249,7 @@ async def test_generate_lore_proposals_from_completed_session(
 
     await db.refresh(ready_audio_session)
     from app.models.session import LoreGenerationStatus
+
     assert ready_audio_session.lore_generation_status == LoreGenerationStatus.pending
 
 
@@ -232,7 +257,9 @@ async def test_generate_lore_proposals_requires_session_context(
     gm_client: AsyncClient,
     confirmed_session: Session,
 ):
-    resp = await gm_client.post(f"/api/sessions/{confirmed_session.id}/lore-proposals/generate")
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/lore-proposals/generate"
+    )
     assert resp.status_code == 400
     assert "summary or transcript" in resp.json()["detail"]
 
@@ -288,7 +315,10 @@ async def test_select_canonical_name_refreshes_summary_for_transcribed_session(
             "category": "place",
             "prompt": "smuggler cove",
             "selected_name": "Blackwake",
-            "options": [{"name": "Blackwake", "description": ""}, {"name": "Saltreach", "description": ""}],
+            "options": [
+                {"name": "Blackwake", "description": ""},
+                {"name": "Saltreach", "description": ""},
+            ],
         },
     )
 
@@ -304,6 +334,7 @@ async def test_select_canonical_name_refreshes_summary_for_transcribed_session(
 
 
 # ── Confirm session ────────────────────────────────────────────────────────────
+
 
 @patch("app.tasks.reminder_tasks.send_session_confirmed")
 async def test_confirm_vote_session(
@@ -347,6 +378,7 @@ async def test_cancel_confirmed_session(
 
 # ── Reopen for voting ─────────────────────────────────────────────────────────
 
+
 @patch("app.tasks.reminder_tasks.send_vote_nonresponders_reminder")
 @patch("app.tasks.reminder_tasks.send_session_proposed")
 async def test_reopen_confirmed_session_for_voting(
@@ -357,7 +389,9 @@ async def test_reopen_confirmed_session_for_voting(
     db: AsyncSession,
 ):
     mock_proposed.delay = lambda *a, **kw: None
-    mock_vote_reminder.apply_async.return_value = SimpleNamespace(id="vote-reminder-task")
+    mock_vote_reminder.apply_async.return_value = SimpleNamespace(
+        id="vote-reminder-task"
+    )
 
     future1 = (datetime.now(timezone.utc) + timedelta(days=10)).isoformat()
     future2 = (datetime.now(timezone.utc) + timedelta(days=11)).isoformat()
@@ -454,7 +488,9 @@ async def test_confirm_session_player_forbidden(
     )
     db.add(s)
     await db.flush()
-    slot = TimeSlot(session_id=s.id, proposed_time=datetime.now(timezone.utc) + timedelta(days=7))
+    slot = TimeSlot(
+        session_id=s.id, proposed_time=datetime.now(timezone.utc) + timedelta(days=7)
+    )
     db.add(slot)
     await db.flush()
 
@@ -496,6 +532,7 @@ async def test_complete_session_player_forbidden(
 
 
 # ── Session notes ──────────────────────────────────────────────────────────────
+
 
 async def test_upsert_private_note(
     gm_client: AsyncClient,
@@ -564,6 +601,7 @@ async def test_get_my_notes(
 
 # ── Attendance ─────────────────────────────────────────────────────────────────
 
+
 async def test_set_and_get_attendance(
     gm_client: AsyncClient,
     campaign_with_player: Campaign,
@@ -612,6 +650,7 @@ async def test_set_attendance_non_member_rejected(
 
 # ── Audio pipeline — approve ───────────────────────────────────────────────────
 
+
 @patch("app.tasks.reminder_tasks.generate_journal_entry")
 async def test_approve_audio(
     mock_journal,
@@ -644,7 +683,9 @@ async def test_approve_audio_bot_event_extra_shape(
     with patch(
         "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
     ) as mock_publish:
-        resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/approve")
+        resp = await gm_client.post(
+            f"/api/sessions/{ready_audio_session.id}/audio/approve"
+        )
 
     assert resp.status_code == 200
     mock_publish.assert_called_once()
@@ -656,9 +697,9 @@ async def test_approve_audio_bot_event_extra_shape(
     assert extra["title"] == ready_audio_session.title
     assert extra["summary"] == ready_audio_session.summary
     assert "campaign_name" in extra
-    assert "title" not in {k for k in payload if k != "extra"}, (
-        "'title' must not appear at the top level of the payload"
-    )
+    assert "title" not in {
+        k for k in payload if k != "extra"
+    }, "'title' must not appear at the top level of the payload"
 
 
 async def test_approve_audio_wrong_status_rejected(
@@ -666,7 +707,9 @@ async def test_approve_audio_wrong_status_rejected(
     campaign: Campaign,
     failed_audio_session: Session,
 ):
-    resp = await gm_client.post(f"/api/sessions/{failed_audio_session.id}/audio/approve")
+    resp = await gm_client.post(
+        f"/api/sessions/{failed_audio_session.id}/audio/approve"
+    )
     assert resp.status_code == 409
 
 
@@ -693,6 +736,7 @@ async def test_approve_audio_player_forbidden(
 
 
 # ── Audio pipeline — retry ─────────────────────────────────────────────────────
+
 
 @patch("app.tasks.reminder_tasks.process_audio")
 async def test_retry_failed_audio(
@@ -741,6 +785,7 @@ async def test_retry_failed_audio_rejects_invalid_stored_path(
 
 # ── ICS download ───────────────────────────────────────────────────────────────
 
+
 async def test_download_ics_confirmed_session(
     gm_client: AsyncClient, confirmed_session: Session
 ):
@@ -758,6 +803,7 @@ async def test_download_ics_proposed_session_rejected(
 
 
 # ── Recording dashboard live status ───────────────────────────────────────────
+
 
 async def test_record_live_passes_uncaptured_members(
     gm_client: AsyncClient,
@@ -778,9 +824,7 @@ async def test_record_live_passes_uncaptured_members(
         "speakers": [
             {"user_id": "111", "display_name": "Aster", "seconds_captured": 40}
         ],
-        "uncaptured_members": [
-            {"user_id": "222", "display_name": "Bryn"}
-        ],
+        "uncaptured_members": [{"user_id": "222", "display_name": "Bryn"}],
     }
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -790,8 +834,11 @@ async def test_record_live_passes_uncaptured_members(
     mock_instance.__aexit__ = AsyncMock(return_value=None)
     mock_instance.get = AsyncMock(return_value=mock_response)
 
-    with patch("app.services.bot_pubsub.get_cached_recording_status", new_callable=AsyncMock, return_value=None), \
-         patch("httpx.AsyncClient", return_value=mock_instance):
+    with patch(
+        "app.services.bot_pubsub.get_cached_recording_status",
+        new_callable=AsyncMock,
+        return_value=None,
+    ), patch("httpx.AsyncClient", return_value=mock_instance):
         resp = await gm_client.get(f"/api/sessions/{confirmed_session.id}/record/live")
 
     assert resp.status_code == 200
@@ -867,6 +914,6 @@ async def test_record_stream_emits_cached_and_live_updates(
 
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")
-    assert 'event: recording' in response.text
+    assert "event: recording" in response.text
     assert '"active": false' in response.text
     assert '"active": true' in response.text

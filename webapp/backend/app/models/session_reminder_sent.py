@@ -33,5 +33,7 @@ class SessionReminderSent(Base):
     )
 
     __table_args__ = (
-        UniqueConstraint("session_id", "offset_minutes", name="uq_reminder_sent_session_offset"),
+        UniqueConstraint(
+            "session_id", "offset_minutes", name="uq_reminder_sent_session_offset"
+        ),
     )

@@ -16,7 +16,9 @@ async def public_client(db):
         yield client
 
 
-async def test_metrics_allows_private_peer(anon_client: AsyncClient, monkeypatch: pytest.MonkeyPatch):
+async def test_metrics_allows_private_peer(
+    anon_client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+):
     monkeypatch.setattr(settings, "metrics_token", "")
     response = await anon_client.get("/metrics")
     assert response.status_code == 200
