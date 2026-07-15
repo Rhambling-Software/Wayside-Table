@@ -112,6 +112,14 @@ Common operations:
 - `make backup-now`
 - `make set-admin EMAIL=user@example.com`
 
+## Container Images
+
+Each tagged release publishes versioned `backend`, `frontend`, and `bot` images
+to the Forgejo container registry (`git.rhoving.com/rbrooks/quest-board-*`), so
+you can pin a deployment to exactly what was tested and roll back with a tag
+change instead of rebuilding from source. See
+[docs/OPERATIONS.md → Running from Published Images](docs/OPERATIONS.md#running-from-published-images).
+
 ## Notes
 
 - Review the code before running it in production. This project has been developed with AI coding assistance and may contain mistakes.

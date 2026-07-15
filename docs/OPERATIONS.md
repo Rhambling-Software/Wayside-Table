@@ -121,6 +121,64 @@ docker compose exec backend alembic upgrade head
 
 ---
 
+## Running from Published Images
+
+Every tagged release (`vX.Y.Z`) builds and pushes three images to the Forgejo
+container registry (see `.forgejo/workflows/release.yml`):
+
+- `git.rhoving.com/rbrooks/quest-board-backend:{version}` and `:latest`
+- `git.rhoving.com/rbrooks/quest-board-frontend:{version}` and `:latest`
+- `git.rhoving.com/rbrooks/quest-board-bot:{version}` and `:latest`
+
+`:latest` moves only for final releases; prereleases (`vX.Y.Z-rc1`) publish the
+version tag only. Building from source (`docker compose up -d --build`) still
+works and remains the default; pulling published images lets you pin a
+deployment to exactly what was tested and roll back with a tag change.
+
+### Registry publishing credentials (CI)
+
+The `images` job needs two Actions secrets (Settings → Actions → Secrets):
+
+| Secret | Value |
+|---|---|
+| `REGISTRY_USER` | A Forgejo user that can write packages under `rbrooks/` (e.g. `rbrooks`) |
+| `REGISTRY_TOKEN` | An access token for that user with the `write:package` scope |
+
+Without them the `images` job fails at `docker login`; the release-notes job is
+independent and still runs.
+
+### Consuming published images
+
+To run a pinned version instead of building locally, add an override that
+replaces each `build:` with an `image:` and drop it into your `up` command.
+Create `docker-compose.images.yml`:
+
+```yaml
+services:
+  migrate:
+    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
+  backend:
+    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
+  worker:
+    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
+  beat:
+    image: git.rhoving.com/rbrooks/quest-board-backend:3.4.0
+  frontend:
+    image: git.rhoving.com/rbrooks/quest-board-frontend:3.4.0
+  bot:
+    image: git.rhoving.com/rbrooks/quest-board-bot:3.4.0
+```
+
+Then bring the stack up with the base file plus this overlay (the `image:`
+wins over the base `build:`):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.images.yml up -d
+```
+
+Pin every service to the **same** version tag. To upgrade, bump the tag in the
+overlay and re-run the same command; to roll back, set it to the previous tag.
+
 ## Existing Installs — DML-only App User
 
 `webapp/postgres/init.sh` now provisions three separate roles on fresh
