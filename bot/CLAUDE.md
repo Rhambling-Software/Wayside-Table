@@ -86,6 +86,18 @@ Whisper/LLM configuration lives in the Quest Board admin panel (Admin → Bot Se
 Every API call uses `X-Bot-Key: <BOT_API_KEY>` header (see `questboard_bot/api_client.py`).
 Never log this value — use a placeholder string in any log lines that reference it.
 
+## Bot API contract version
+
+`api_client.py` defines `BOT_CONTRACT_VERSION` (an int). It must equal the
+backend's `BOT_CONTRACT_VERSION` in `webapp/backend/app/version.py`, and must be
+bumped on **both sides together, in the same commit**, whenever the bot API
+(`/api/bot/*`) changes in a backwards-incompatible way. Purely additive changes
+do not need a bump. At startup the bot calls `GET /api/bot/meta` and refuses to
+start (exits non-zero) if the backend reports a different contract version; a
+differing backend `app_version` alone only logs a warning. A 404 (older backend
+without the endpoint) or a briefly unreachable backend logs a warning and
+proceeds.
+
 ## Key conventions
 
 - Full async/await — no blocking I/O on the event loop

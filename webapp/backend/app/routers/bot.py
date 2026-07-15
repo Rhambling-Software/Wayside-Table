@@ -23,6 +23,7 @@ from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
 from app.services import attendance_service
+from app.version import APP_VERSION, BOT_CONTRACT_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,26 @@ async def _get_guild_owned_session(
 
 
 # ── Endpoints ─────────────────────────────────────────────────────────────────
+
+
+class BotMetaResponse(BaseModel):
+    app_version: str
+    bot_contract_version: int
+
+
+@router.get("/bot/meta", response_model=BotMetaResponse)
+async def bot_meta(
+    _: None = Depends(require_bot_auth),
+) -> BotMetaResponse:
+    """Return the backend version and bot API contract version.
+
+    The bot calls this once at startup to verify it is compatible with the
+    backend it is talking to (see the version handshake in the bot's main.py).
+    """
+    return BotMetaResponse(
+        app_version=APP_VERSION,
+        bot_contract_version=BOT_CONTRACT_VERSION,
+    )
 
 
 @router.get("/bot/sessions/upcoming", response_model=list[UpcomingSessionItem])
