@@ -10,7 +10,9 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### v3.3.0 — Hardening: bugs & security
+## [3.3.0] — 2026-07-14
+
+_Hardening: bugs & security._
 
 Correctness and security fixes from the July 2026 full-project review. All 13
 milestone issues; backend and bot test suites green.
