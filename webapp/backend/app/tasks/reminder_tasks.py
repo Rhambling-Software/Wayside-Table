@@ -147,7 +147,7 @@ def send_recap_email(self, session_id: str) -> None:
     logger = logging.getLogger(__name__)
 
     try:
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.campaign import Campaign
         from app.models.session import Session
         from app.models.session_attendance import SessionAttendance
@@ -158,7 +158,7 @@ def send_recap_email(self, session_id: str) -> None:
         loop = asyncio.new_event_loop()
         try:
             async def _fetch():
-                async with AsyncSessionLocal() as db:
+                async with task_session() as db:
                     session = await db.get(Session, session_id)
                     if session is None:
                         return None
@@ -814,13 +814,13 @@ async def _auto_close_voting_async(session_id: str) -> None:
 
     from sqlalchemy import select
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.models.session import SchedulingMode, Session, SessionStatus
     from app.models.timeslot import TimeSlot
     from app.models.vote import Availability, Vote
     from app.services import session_service
 
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         result = await db.execute(
             select(Session).where(Session.id == uuid.UUID(session_id))
         )
@@ -1649,14 +1649,14 @@ async def _cleanup_trashed_audio_async() -> None:
     from datetime import datetime, timedelta, timezone
     from sqlalchemy import select
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.models.session import AudioProcessingStatus, Session
     from app.services.audio_path_service import validate_audio_path
     from app.services.settings_service import get_audio_trash_retention_days
 
     logger = logging.getLogger(__name__)
 
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         retention_days = await get_audio_trash_retention_days(db)
         cutoff = datetime.now(timezone.utc) - timedelta(days=retention_days)
 
@@ -1770,14 +1770,14 @@ async def _run_backup_async(*, force: bool = False) -> None:
 
     from sqlalchemy.engine import make_url
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.models.backup_log import BackupLog, BackupStatus
     from app.services.backup_path_service import get_backup_root, resolve_backup_destination
     from app.services.settings_service import KEY_BACKUP_CONFIG, get_backup_config, get_setting
 
     logger = logging.getLogger(__name__)
 
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         raw_config = await get_setting(db, KEY_BACKUP_CONFIG) or {}
         if not bool(raw_config.get("enabled", False)) and not force:
             return
@@ -1877,7 +1877,7 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
     import logging
     import uuid as _uuid
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.services import settings_service
 
     logger = logging.getLogger(__name__)
@@ -1888,7 +1888,7 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
         logger.error("generate_lore_entry_summary: invalid entry_id %s", entry_id)
         return
 
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         from app.models.lore_entry import LoreEntry
         from sqlalchemy import select
 
@@ -1959,7 +1959,7 @@ async def _generate_lore_entry_draft_async(draft_id: str) -> None:
     import logging
     import uuid as _uuid
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
 
     logger = logging.getLogger(__name__)
 
@@ -1969,7 +1969,7 @@ async def _generate_lore_entry_draft_async(draft_id: str) -> None:
         logger.error("generate_lore_entry_draft: invalid draft_id %s", draft_id)
         return
 
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         await run_lore_entry_draft_generation(db, did)
 
 
@@ -1977,7 +1977,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
     """Run the LLM for a draft on an open session.
 
     Split out from the Celery wrapper so tests can drive it with the per-test
-    transactional session without having to patch ``AsyncSessionLocal``.
+    transactional session without having to patch the task's session factory.
     """
     import logging
     from app.models.lore_entry import LoreEntry
@@ -2070,7 +2070,7 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
     import logging
     import uuid as _uuid
 
-    from app.database import AsyncSessionLocal
+    from app.database import task_session
     from app.services import settings_service
     from app.services.relationship_service import create_bot_relationship_proposals
 
@@ -2082,7 +2082,7 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
         logger.error("propose_lore_relationships: invalid session_id %s", session_id)
         return
 
-    async with AsyncSessionLocal() as db:
+    async with task_session() as db:
         from app.models.session import Session
         from app.models.lore_entry import LoreEntry
         from sqlalchemy import select

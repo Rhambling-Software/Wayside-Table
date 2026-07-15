@@ -46,7 +46,7 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
         import redis.asyncio as aioredis
 
         from app.config import settings
-        from app.database import AsyncSessionLocal
+        from app.database import task_session
         from app.models.campaign import Campaign
         from app.services import audio_service, settings_service
 
@@ -60,7 +60,7 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                 return {"skipped": True}
 
             try:
-                async with AsyncSessionLocal() as db:
+                async with task_session() as db:
                     campaign = await db.get(Campaign, uuid.UUID(campaign_id))
                     llm_cfg = await settings_service.get_llm_config(db)
 
