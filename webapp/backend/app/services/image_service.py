@@ -78,7 +78,13 @@ def _resolve_and_check(hostname: str) -> None:
 
 
 def _media_dir(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path:
-    return Path(settings.media_root) / "campaigns" / str(campaign_id) / "lore" / str(entry_id)
+    return (
+        Path(settings.media_root)
+        / "campaigns"
+        / str(campaign_id)
+        / "lore"
+        / str(entry_id)
+    )
 
 
 def get_entry_image_path(campaign_id: uuid.UUID, entry_id: uuid.UUID) -> Path | None:
@@ -101,10 +107,13 @@ def _validate_and_save(data: bytes, campaign_id: uuid.UUID, entry_id: uuid.UUID)
 
     mime = magic.from_buffer(data, mime=True)
     if mime not in _ALLOWED_MIME_TYPES:
-        raise ImageError(f"Unsupported image type: {mime}. Allowed: JPEG, PNG, WebP, GIF.")
+        raise ImageError(
+            f"Unsupported image type: {mime}. Allowed: JPEG, PNG, WebP, GIF."
+        )
 
     try:
         import io
+
         img = Image.open(io.BytesIO(data))
         img.verify()
         # Re-open after verify (verify() leaves file position at end).
@@ -198,7 +207,9 @@ async def import_image_from_url(
     _resolve_and_check(parsed.hostname)
 
     try:
-        async with httpx.AsyncClient(timeout=_URL_IMPORT_TIMEOUT, follow_redirects=True) as client:
+        async with httpx.AsyncClient(
+            timeout=_URL_IMPORT_TIMEOUT, follow_redirects=True
+        ) as client:
             async with client.stream("GET", url) as resp:
                 if resp.status_code != 200:
                     raise ImageError(f"Remote server returned {resp.status_code}.")

@@ -43,6 +43,7 @@ def _client_ip(request: Request) -> str:
         request.client.host if request.client else "unknown"
     )
 
+
 _COOKIE_NAME = "qb_session"
 
 
@@ -71,8 +72,12 @@ def _error_redirect(message: str) -> RedirectResponse:
 @limiter.limit("10/minute")
 async def login(
     request: Request,
-    invite_code: str | None = Query(default=None, description="Required if INVITE_CODE is set"),
-    next: str | None = Query(default=None, description="Path to redirect to after login"),
+    invite_code: str | None = Query(
+        default=None, description="Required if INVITE_CODE is set"
+    ),
+    next: str | None = Query(
+        default=None, description="Path to redirect to after login"
+    ),
 ) -> RedirectResponse:
     """Initiate the OIDC authorization flow with PKCE.
 
@@ -172,22 +177,23 @@ async def callback(
 
         if user is None:
             # New user — check invite code gate
-            if settings.invite_code and not hmac.compare_digest(invite_code, settings.invite_code):
+            if settings.invite_code and not hmac.compare_digest(
+                invite_code, settings.invite_code
+            ):
                 return _error_redirect(
                     "A valid invite code is required to register. "
                     "Please ask your GM for an invite code and try again."
                 )
             # First user ever becomes admin automatically
             from sqlalchemy import func
+
             user_count = await db.scalar(select(func.count()).select_from(User)) or 0
             user = User(
                 id=uuid.uuid4(),
                 oidc_sub=sub,
                 oidc_issuer=issuer,
                 display_name=(
-                    userinfo.get("name")
-                    or userinfo.get("preferred_username")
-                    or sub
+                    userinfo.get("name") or userinfo.get("preferred_username") or sub
                 ),
                 email=userinfo.get("email"),
                 avatar_url=userinfo.get("picture"),
@@ -219,7 +225,11 @@ async def callback(
 
     logger.info(
         "login_success",
-        extra={"user_id": str(user.id), "ip": _client_ip(request), "is_new_user": is_new_user},
+        extra={
+            "user_id": str(user.id),
+            "ip": _client_ip(request),
+            "is_new_user": is_new_user,
+        },
     )
 
     # ── 5. Create server-side session and set cookie ───────────────────────────
@@ -280,9 +290,7 @@ async def discord_link(
     if qb_session:
         user_id = await get_session(qb_session)
         if user_id:
-            result = await db.execute(
-                select(User).where(User.id == uuid.UUID(user_id))
-            )
+            result = await db.execute(select(User).where(User.id == uuid.UUID(user_id)))
             current_user = result.scalar_one_or_none()
 
     if current_user is None:
@@ -325,12 +333,14 @@ async def discord_link(
         existing_mine.platform_user_id = discord_user_id
         existing_mine.verified_at = datetime.now(timezone.utc)
     else:
-        db.add(PlatformLink(
-            user_id=current_user.id,
-            platform=PlatformType.discord,
-            platform_user_id=discord_user_id,
-            verified_at=datetime.now(timezone.utc),
-        ))
+        db.add(
+            PlatformLink(
+                user_id=current_user.id,
+                platform=PlatformType.discord,
+                platform_user_id=discord_user_id,
+                verified_at=datetime.now(timezone.utc),
+            )
+        )
     await db.commit()
 
     # 4. Store the completion record so the bot can poll for success (15-min TTL)

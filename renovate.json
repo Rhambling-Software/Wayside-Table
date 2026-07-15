@@ -46,6 +46,12 @@
       "automerge": true
     },
     {
+      "description": "Hold ruff at the version the tree was formatted with (#20). ruff format output is version-sensitive; CI, the pre-commit hook, and requirements-dev.txt must all agree, so pin it and bump deliberately (updating .pre-commit-config.yaml and reformatting in the same change).",
+      "matchManagers": ["pip_requirements", "pre-commit"],
+      "matchPackageNames": ["ruff", "astral-sh/ruff-pre-commit"],
+      "enabled": false
+    },
+    {
       "description": "Major updates: never automerge. Require explicit approval from the dependency dashboard.",
       "matchUpdateTypes": ["major"],
       "automerge": false,

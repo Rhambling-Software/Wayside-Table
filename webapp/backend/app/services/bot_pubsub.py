@@ -50,7 +50,9 @@ async def get_cached_recording_status(guild_id: str) -> dict | None:
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
-        logger.warning("Ignoring malformed cached recording status for guild %s.", guild_id)
+        logger.warning(
+            "Ignoring malformed cached recording status for guild %s.", guild_id
+        )
         return None
 
 

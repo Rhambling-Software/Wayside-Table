@@ -97,8 +97,10 @@ def send_session_confirmed(
                 return  # bot event published; skip webhook to avoid double-posting
             except Exception as exc:
                 import logging
+
                 logging.getLogger(__name__).warning(
-                    "Bot notify (session_confirmed) failed, falling back to webhook: %s", exc
+                    "Bot notify (session_confirmed) failed, falling back to webhook: %s",
+                    exc,
                 )
 
         for backend in _BACKENDS:
@@ -109,7 +111,9 @@ def send_session_confirmed(
                 webhook_url=webhook_url,
             )
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -123,7 +127,9 @@ def send_test_email(self, to_address: str) -> None:
     try:
         email_backend.send_test(to_address=to_address)
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -157,6 +163,7 @@ def send_recap_email(self, session_id: str) -> None:
 
         loop = asyncio.new_event_loop()
         try:
+
             async def _fetch():
                 async with task_session() as db:
                     session = await db.get(Session, session_id)
@@ -179,7 +186,10 @@ def send_recap_email(self, session_id: str) -> None:
                             User.email.isnot(None),
                         )
                     )
-                    recipients = [(row.User.email, row.User.effective_display_name) for row in att_result]
+                    recipients = [
+                        (row.User.email, row.User.effective_display_name)
+                        for row in att_result
+                    ]
                     return {
                         "session_title": session.title or "Untitled Session",
                         "campaign_name": campaign.name,
@@ -244,7 +254,9 @@ def send_recap_email(self, session_id: str) -> None:
                 logger.warning("Recap email to %s failed: %s", to_email, exc)
 
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -274,15 +286,20 @@ def generate_lore_proposals(self, session_id: str) -> None:
 
         async def _run():
             import uuid as _uuid
+
             async with task_session() as db:
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session is None:
-                    logger.warning("generate_lore_proposals: session %s not found", session_id)
+                    logger.warning(
+                        "generate_lore_proposals: session %s not found", session_id
+                    )
                     return
 
                 if not (session.summary or session.transcript):
                     session.lore_generation_status = LoreGenerationStatus.failed
-                    session.lore_generation_error = "No summary or transcript available."
+                    session.lore_generation_error = (
+                        "No summary or transcript available."
+                    )
                     await db.commit()
                     return
 
@@ -299,7 +316,8 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     except Exception as exc:
                         logger.error(
                             "generate_lore_proposals (single-pass) failed: session=%s error=%s",
-                            session_id, exc,
+                            session_id,
+                            exc,
                         )
                         session.lore_generation_status = LoreGenerationStatus.failed
                         session.lore_generation_error = str(exc)
@@ -309,6 +327,7 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     # Clear any previous cache rows for this session.
                     from sqlalchemy import delete as _delete
                     from app.models.lore_extract_cache import LoreExtractCache
+
                     await db.execute(
                         _delete(LoreExtractCache).where(
                             LoreExtractCache.session_id == _uuid.UUID(session_id)
@@ -334,6 +353,7 @@ def generate_lore_proposals(self, session_id: str) -> None:
 
                     # Fire one extract task per chunk, then deduplicate.
                     from celery import group, chain
+
                     extract_group = group(
                         lore_chunk_extract.s(session_id, i, chunk)
                         for i, chunk in enumerate(chunks)
@@ -346,16 +366,20 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     workflow.delay()
                     logger.info(
                         "generate_lore_proposals (multi-pass): session=%s queued %d chunk(s)",
-                        session_id, len(chunks),
+                        session_id,
+                        len(chunks),
                     )
 
         asyncio.run(_run())
 
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 # ── Multi-pass lore pipeline tasks ────────────────────────────────────────────
+
 
 @celery_app.task(
     bind=True,
@@ -363,7 +387,9 @@ def generate_lore_proposals(self, session_id: str) -> None:
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.lore_chunk_extract",
 )
-def lore_chunk_extract(self, session_id: str, chunk_index: int, chunk_text: str) -> None:
+def lore_chunk_extract(
+    self, session_id: str, chunk_index: int, chunk_text: str
+) -> None:
     """Phase 2 — extract candidate lore entities from one transcript chunk.
 
     Saves results to lore_extract_cache so they survive worker restarts.
@@ -390,6 +416,7 @@ def lore_chunk_extract(self, session_id: str, chunk_index: int, chunk_text: str)
                     llm_cfg.model,
                 )
                 import uuid as _uuid
+
                 cache_row = LoreExtractCache(
                     session_id=_uuid.UUID(session_id),
                     chunk_index=chunk_index,
@@ -399,13 +426,17 @@ def lore_chunk_extract(self, session_id: str, chunk_index: int, chunk_text: str)
                 await db.commit()
                 _logger.info(
                     "lore_chunk_extract: session=%s chunk=%d extracted %d candidates",
-                    session_id, chunk_index, len(extracts),
+                    session_id,
+                    chunk_index,
+                    len(extracts),
                 )
 
         asyncio.run(_run())
 
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -434,6 +465,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
 
         async def _run():
             import uuid as _uuid
+
             async with task_session() as db:
                 # Load all cached extracts for this session.
                 rows = await db.execute(
@@ -447,12 +479,15 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
 
                 if not all_extracts:
                     _logger.warning(
-                        "lore_deduplicate_extracts: no extracts found for session=%s", session_id
+                        "lore_deduplicate_extracts: no extracts found for session=%s",
+                        session_id,
                     )
                     session = await db.get(Session, _uuid.UUID(session_id))
                     if session:
                         session.lore_generation_status = LoreGenerationStatus.failed
-                        session.lore_generation_error = "No lore candidates extracted from transcript."
+                        session.lore_generation_error = (
+                            "No lore candidates extracted from transcript."
+                        )
                         await db.commit()
                     return
 
@@ -468,11 +503,14 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                 )
                 _logger.info(
                     "lore_deduplicate_extracts: session=%s %d→%d after dedup",
-                    session_id, len(all_extracts), len(deduped),
+                    session_id,
+                    len(all_extracts),
+                    len(deduped),
                 )
 
                 # Group by entry_type and fire one match task per category.
                 from collections import defaultdict
+
                 by_type: dict[str, list[dict]] = defaultdict(list)
                 for item in deduped:
                     by_type[item.get("entry_type", "concept")].append(item)
@@ -497,7 +535,9 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
         asyncio.run(_run())
 
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -506,7 +546,9 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.lore_match_category",
 )
-def lore_match_category(self, session_id: str, entry_type: str, candidates: list[dict]) -> None:
+def lore_match_category(
+    self, session_id: str, entry_type: str, candidates: list[dict]
+) -> None:
     """Phase 4 — match candidates for one entry_type against existing approved lore.
 
     Writes matched proposals to lore_extract_cache under a stable negative
@@ -525,6 +567,7 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
 
         async def _run():
             import uuid as _uuid
+
             async with task_session() as db:
                 # Validate entry_type; fall back to concept if unknown.
                 try:
@@ -560,29 +603,37 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
                 )
                 _logger.info(
                     "lore_match_category: session=%s type=%s %d candidates→%d proposals",
-                    session_id, entry_type, len(candidates), len(proposals),
+                    session_id,
+                    entry_type,
+                    len(candidates),
+                    len(proposals),
                 )
 
                 type_index = lore_match_chunk_index(entry_type)
                 # Delete any previous match result for this type (idempotent retry).
                 from sqlalchemy import delete as _delete
+
                 await db.execute(
                     _delete(LoreExtractCache).where(
                         LoreExtractCache.session_id == _uuid.UUID(session_id),
                         LoreExtractCache.chunk_index == type_index,
                     )
                 )
-                db.add(LoreExtractCache(
-                    session_id=_uuid.UUID(session_id),
-                    chunk_index=type_index,
-                    extracts=proposals,
-                ))
+                db.add(
+                    LoreExtractCache(
+                        session_id=_uuid.UUID(session_id),
+                        chunk_index=type_index,
+                        extracts=proposals,
+                    )
+                )
                 await db.commit()
 
         asyncio.run(_run())
 
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -591,7 +642,9 @@ def lore_match_category(self, session_id: str, entry_type: str, candidates: list
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.lore_consolidate_proposals",
 )
-def lore_consolidate_proposals(self, session_id: str, expected_types: list[str]) -> None:
+def lore_consolidate_proposals(
+    self, session_id: str, expected_types: list[str]
+) -> None:
     """Phase 5 — collect match results, write final proposals, update session status.
 
     Retries up to 3 times (with backoff) if not all match tasks have finished yet.
@@ -609,6 +662,7 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
 
         async def _run():
             import uuid as _uuid
+
             async with task_session() as db:
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session is None:
@@ -622,21 +676,18 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
                     )
                 )
                 match_rows = list(rows.scalars())
-                completed_types = {
-                    r.chunk_index for r in match_rows
-                }
-                expected_indices = {
-                    lore_match_chunk_index(t) for t in expected_types
-                }
+                completed_types = {r.chunk_index for r in match_rows}
+                expected_indices = {lore_match_chunk_index(t) for t in expected_types}
                 missing = expected_indices - completed_types
                 if missing:
                     # Not all match tasks done yet — retry after backoff.
                     _logger.info(
                         "lore_consolidate_proposals: session=%s waiting for %d more match task(s)",
-                        session_id, len(missing),
+                        session_id,
+                        len(missing),
                     )
                     raise self.retry(
-                        countdown=30 * (2 ** self.request.retries),
+                        countdown=30 * (2**self.request.retries),
                         exc=RuntimeError("Waiting for match tasks"),
                     )
 
@@ -647,7 +698,8 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
 
                 _logger.info(
                     "lore_consolidate_proposals: session=%s %d total proposals",
-                    session_id, len(all_proposals),
+                    session_id,
+                    len(all_proposals),
                 )
 
                 # Delegate to existing lore_service to validate, dedup, cap, and write.
@@ -656,6 +708,7 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
                     list_lore_entries,
                     create_bot_lore_proposals,
                 )
+
                 approved_entries = await list_lore_entries(db, session.campaign_id)
                 valid_proposals, proposal_stats = _prepare_lore_proposals(
                     all_proposals,
@@ -697,21 +750,27 @@ def lore_consolidate_proposals(self, session_id: str, expected_types: list[str])
         asyncio.run(_run())
 
     except self.MaxRetriesExceededError:
+
         async def _fail():
             from app.database import task_session
             from app.models.session import LoreGenerationStatus, Session
             import uuid as _uuid
+
             async with task_session() as db:
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session:
                     session.lore_generation_status = LoreGenerationStatus.failed
-                    session.lore_generation_error = "Consolidation timed out waiting for match tasks."
+                    session.lore_generation_error = (
+                        "Consolidation timed out waiting for match tasks."
+                    )
                     await db.commit()
 
         asyncio.run(_fail())
 
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -765,6 +824,7 @@ def send_vote_notification(
             return  # bot event published; skip webhook
         except Exception as exc:
             import logging
+
             logging.getLogger(__name__).warning(
                 "Bot notify (vote_update) failed, falling back to webhook: %s", exc
             )
@@ -791,7 +851,9 @@ def send_vote_notification(
         resp = httpx.post(webhook_url, json={"content": message}, timeout=10)
         resp.raise_for_status()
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -850,8 +912,10 @@ async def _auto_close_voting_async(session_id: str) -> None:
             )
             votes = votes_result.scalars().all()
             score = sum(
-                2 if v.availability == Availability.yes
-                else 1 if v.availability == Availability.maybe
+                2
+                if v.availability == Availability.yes
+                else 1
+                if v.availability == Availability.maybe
                 else 0
                 for v in votes
             )
@@ -909,7 +973,9 @@ def send_session_completed(
             },
         )
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 @celery_app.task(
@@ -973,13 +1039,23 @@ async def _poll_session_reminders_async() -> None:
             if not campaign:
                 continue
 
-            offsets_minutes: list[int] = campaign.reminder_offsets_minutes or [7 * 24 * 60, 24 * 60, 60]
+            offsets_minutes: list[int] = campaign.reminder_offsets_minutes or [
+                7 * 24 * 60,
+                24 * 60,
+                60,
+            ]
 
-            webhook_url = await _effective_webhook(db, campaign) if not campaign.guild_id else None
+            webhook_url = (
+                await _effective_webhook(db, campaign)
+                if not campaign.guild_id
+                else None
+            )
 
-            confirmed_time = session.confirmed_time.replace(tzinfo=timezone.utc) \
-                if session.confirmed_time.tzinfo is None \
+            confirmed_time = (
+                session.confirmed_time.replace(tzinfo=timezone.utc)
+                if session.confirmed_time.tzinfo is None
                 else session.confirmed_time.astimezone(timezone.utc)
+            )
 
             for offset_minutes in offsets_minutes:
                 eta = confirmed_time - timedelta(minutes=offset_minutes)
@@ -988,16 +1064,19 @@ async def _poll_session_reminders_async() -> None:
 
                 # Claim this reminder atomically — skip if already sent.
                 try:
-                    db.add(SessionReminderSent(
-                        session_id=session.id,
-                        offset_minutes=offset_minutes,
-                    ))
+                    db.add(
+                        SessionReminderSent(
+                            session_id=session.id,
+                            offset_minutes=offset_minutes,
+                        )
+                    )
                     await db.flush()
                 except IntegrityError:
                     await db.rollback()
                     logger.info(
                         "poll_session_reminders: already sent session=%s offset=%d min",
-                        session.id, offset_minutes,
+                        session.id,
+                        offset_minutes,
                     )
                     continue
 
@@ -1015,7 +1094,8 @@ async def _poll_session_reminders_async() -> None:
                                     "session_id": session_id_str,
                                     "campaign_id": str(campaign.id),
                                     "guild_id": campaign.guild_id,
-                                    "channel_id": campaign.notification_channel_id or "",
+                                    "channel_id": campaign.notification_channel_id
+                                    or "",
                                     "extra": {
                                         "confirmed_time": confirmed_iso,
                                         "hours_until": hours_until,
@@ -1028,7 +1108,9 @@ async def _poll_session_reminders_async() -> None:
                             logger.warning(
                                 "poll_session_reminders: bot notify failed, falling back to webhook "
                                 "(session=%s offset=%d min): %s",
-                                session.id, offset_minutes, exc,
+                                session.id,
+                                offset_minutes,
+                                exc,
                             )
                             if webhook_url is None:
                                 webhook_url = await _effective_webhook(db, campaign)
@@ -1054,13 +1136,16 @@ async def _poll_session_reminders_async() -> None:
                     await db.commit()
                     logger.info(
                         "poll_session_reminders: delivered session=%s offset=%d min",
-                        session.id, offset_minutes,
+                        session.id,
+                        offset_minutes,
                     )
                 except Exception as exc:
                     await db.rollback()
                     logger.error(
                         "poll_session_reminders: failed to deliver session=%s offset=%d min: %s",
-                        session.id, offset_minutes, exc,
+                        session.id,
+                        offset_minutes,
+                        exc,
                     )
 
 
@@ -1100,12 +1185,18 @@ async def _auto_complete_sessions_async() -> None:
         bot_key = await get_bot_api_key(db) or ""
 
         # ── confirmed → in_progress ────────────────────────────────────────────
-        starting = (await db.execute(
-            select(Session).where(
-                Session.status == SessionStatus.confirmed,
-                Session.confirmed_time < now,
+        starting = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.status == SessionStatus.confirmed,
+                        Session.confirmed_time < now,
+                    )
+                )
             )
-        )).scalars().all()
+            .scalars()
+            .all()
+        )
 
         for session in starting:
             session.status = SessionStatus.in_progress
@@ -1113,15 +1204,21 @@ async def _auto_complete_sessions_async() -> None:
         # ── in_progress → completed ────────────────────────────────────────────
         # A session completes when its explicit end_time has passed, or when 8 h
         # have elapsed since the confirmed start time (safety fallback).
-        finishing = (await db.execute(
-            select(Session).where(
-                Session.status == SessionStatus.in_progress,
-                or_(
-                    Session.end_time < now,
-                    Session.confirmed_time < now - timedelta(hours=8),
-                ),
+        finishing = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.status == SessionStatus.in_progress,
+                        or_(
+                            Session.end_time < now,
+                            Session.confirmed_time < now - timedelta(hours=8),
+                        ),
+                    )
+                )
             )
-        )).scalars().all()
+            .scalars()
+            .all()
+        )
 
         for session in finishing:
             session.status = SessionStatus.completed
@@ -1135,18 +1232,22 @@ async def _auto_complete_sessions_async() -> None:
         for session in finishing:
             campaign = await db.get(Campaign, session.campaign_id)
             if campaign and campaign.guild_id:
-                att_rows = (await db.execute(
-                    select(SessionAttendance, User)
-                    .join(User, User.id == SessionAttendance.user_id)
-                    .where(SessionAttendance.session_id == session.id)
-                )).all()
+                att_rows = (
+                    await db.execute(
+                        select(SessionAttendance, User)
+                        .join(User, User.id == SessionAttendance.user_id)
+                        .where(SessionAttendance.session_id == session.id)
+                    )
+                ).all()
                 attended_names = [
                     (u.display_name_override or u.display_name)
-                    for sa, u in att_rows if sa.attended
+                    for sa, u in att_rows
+                    if sa.attended
                 ]
                 absent_names = [
                     (u.display_name_override or u.display_name)
-                    for sa, u in att_rows if not sa.attended
+                    for sa, u in att_rows
+                    if not sa.attended
                 ]
 
                 send_session_completed.delay(
@@ -1208,7 +1309,9 @@ def send_session_proposed(
 
         publish_bot_event(payload)
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
@@ -1264,7 +1367,9 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
                     .where(TimeSlot.session_id == session.id)
                     .distinct()
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
 
         rows = (
@@ -1371,7 +1476,7 @@ def send_vote_nonresponders_reminder(self, session_id: str) -> None:
     except Exception as exc:
         raise self.retry(
             exc=exc,
-            countdown=self.default_retry_delay * (2 ** self.request.retries),
+            countdown=self.default_retry_delay * (2**self.request.retries),
         )
 
 
@@ -1407,6 +1512,7 @@ def process_audio(
     import asyncio
     import json as _json
     import logging
+
     logger = logging.getLogger(__name__)
 
     async def _run() -> None:
@@ -1445,10 +1551,7 @@ def process_audio(
         else:
             speakers = {}
 
-        tracks = [
-            (wav, speakers.get(wav.stem, wav.stem))
-            for wav in wav_files
-        ]
+        tracks = [(wav, speakers.get(wav.stem, wav.stem)) for wav in wav_files]
 
         async with task_session() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
@@ -1467,6 +1570,7 @@ def process_audio(
             if speakers:
                 discord_ids = list(speakers.keys())
                 from sqlalchemy import select as sel
+
                 links_result = await db.execute(
                     sel(PlatformLink).where(
                         PlatformLink.platform == PlatformType.discord,
@@ -1474,7 +1578,9 @@ def process_audio(
                     )
                 )
                 links = links_result.scalars().all()
-                user_id_to_discord: dict = {str(lnk.user_id): lnk.platform_user_id for lnk in links}
+                user_id_to_discord: dict = {
+                    str(lnk.user_id): lnk.platform_user_id for lnk in links
+                }
                 linked_user_ids = [lnk.user_id for lnk in links]
 
                 if linked_user_ids:
@@ -1498,7 +1604,9 @@ def process_audio(
 
                 logger.info(
                     "process_audio: session=%s character_map=%s gm_names=%s",
-                    session_id_str, list(character_map.keys()), gm_names,
+                    session_id_str,
+                    list(character_map.keys()),
+                    gm_names,
                 )
 
             # Apply character names to segment speaker labels so the transcript
@@ -1507,7 +1615,10 @@ def process_audio(
                 if not character_map:
                     return segments
                 return [
-                    {**seg, "speaker": character_map.get(seg["speaker"], seg["speaker"])}
+                    {
+                        **seg,
+                        "speaker": character_map.get(seg["speaker"], seg["speaker"]),
+                    }
                     for seg in segments
                 ]
 
@@ -1550,12 +1661,14 @@ def process_audio(
                 )
 
                 from datetime import datetime, timezone
+
                 session.transcript = transcript
                 session.summary = summary
                 session.transcript_updated_at = datetime.now(timezone.utc)
                 session.audio_processing_status = AudioProcessingStatus.ready
                 session.audio_processing_error = None
                 from app.models.session import LoreGenerationStatus
+
                 session.lore_generation_status = LoreGenerationStatus.pending
                 session.lore_generation_error = None
                 await db.commit()
@@ -1585,13 +1698,17 @@ def process_audio(
                 )
                 logger.info(
                     "process_audio success: session=%s words=%d speakers=%d",
-                    session_id_str, word_count, len(tracks),
+                    session_id_str,
+                    word_count,
+                    len(tracks),
                 )
 
             except Exception as exc:
                 error_msg = str(exc)
                 logger.error(
-                    "process_audio failed: session=%s error=%s", session_id_str, error_msg
+                    "process_audio failed: session=%s error=%s",
+                    session_id_str,
+                    error_msg,
                 )
                 session.audio_processing_status = AudioProcessingStatus.failed
                 session.audio_processing_error = error_msg
@@ -1625,9 +1742,11 @@ async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra
         )
     except Exception as exc:
         import logging
+
         logging.getLogger(__name__).warning(
             "Failed to notify bot of session_summarised (session=%s): %s",
-            session_id_str, exc,
+            session_id_str,
+            exc,
         )
 
 
@@ -1641,6 +1760,7 @@ def cleanup_trashed_audio() -> None:
     app_settings (key: audio_trash_retention_days, default 7).
     """
     import asyncio
+
     asyncio.run(_cleanup_trashed_audio_async())
 
 
@@ -1675,20 +1795,25 @@ async def _cleanup_trashed_audio_async() -> None:
                     audio_path = validate_audio_path(session.audio_file_path)
                     if audio_path.is_dir():
                         import shutil
+
                         shutil.rmtree(audio_path, ignore_errors=False)
                     else:
                         audio_path.unlink(missing_ok=True)
                     logger.info(
                         "Deleted trashed audio: session=%s path=%s",
-                        session.id, session.audio_file_path,
+                        session.id,
+                        session.audio_file_path,
                     )
                 except ValueError as exc:
                     logger.error(
                         "Quarantined invalid audio path for session %s: %s",
-                        session.id, exc,
+                        session.id,
+                        exc,
                     )
                     session.audio_processing_status = AudioProcessingStatus.failed
-                    session.audio_processing_error = f"Invalid audio path quarantined: {exc}"
+                    session.audio_processing_error = (
+                        f"Invalid audio path quarantined: {exc}"
+                    )
                     session.audio_file_path = None
                     session.audio_trashed_at = None
                     session.audio_trashed_by_id = None
@@ -1708,7 +1833,10 @@ async def _cleanup_trashed_audio_async() -> None:
 
         if changed:
             await db.commit()
-            logger.info("cleanup_trashed_audio: permanently deleted %d audio files", len(sessions))
+            logger.info(
+                "cleanup_trashed_audio: permanently deleted %d audio files",
+                len(sessions),
+            )
 
 
 @celery_app.task(
@@ -1743,10 +1871,13 @@ def send_session_cancelled(
             },
         )
     except Exception as exc:
-        raise self.retry(exc=exc, countdown=self.default_retry_delay * (2 ** self.request.retries))
+        raise self.retry(
+            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+        )
 
 
 # ── Scheduled database backup ──────────────────────────────────────────────────
+
 
 @celery_app.task(
     name="app.tasks.reminder_tasks.run_scheduled_backup",
@@ -1759,6 +1890,7 @@ def run_scheduled_backup(force: bool = False) -> None:
     force=True (used by the admin "Run now" button).
     """
     import asyncio
+
     asyncio.run(_run_backup_async(force=force))
 
 
@@ -1772,8 +1904,15 @@ async def _run_backup_async(*, force: bool = False) -> None:
 
     from app.database import task_session
     from app.models.backup_log import BackupLog, BackupStatus
-    from app.services.backup_path_service import get_backup_root, resolve_backup_destination
-    from app.services.settings_service import KEY_BACKUP_CONFIG, get_backup_config, get_setting
+    from app.services.backup_path_service import (
+        get_backup_root,
+        resolve_backup_destination,
+    )
+    from app.services.settings_service import (
+        KEY_BACKUP_CONFIG,
+        get_backup_config,
+        get_setting,
+    )
 
     logger = logging.getLogger(__name__)
 
@@ -1796,6 +1935,7 @@ async def _run_backup_async(*, force: bool = False) -> None:
             dest_path = dest_dir / filename
 
             from app.config import settings
+
             # pg_dump needs to see every table, so it must run as the migrate
             # role (which owns the schema), not the DML-only app role used by
             # database_url.
@@ -1839,7 +1979,9 @@ async def _run_backup_async(*, force: bool = False) -> None:
                 try:
                     old.resolve().relative_to(get_backup_root())
                 except ValueError as exc:
-                    raise RuntimeError(f"Refusing to delete backup outside root: {old}") from exc
+                    raise RuntimeError(
+                        f"Refusing to delete backup outside root: {old}"
+                    ) from exc
                 old.unlink(missing_ok=True)
 
             log.status = BackupStatus.success
@@ -1870,6 +2012,7 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     after a new entry is created with a non-empty body.
     """
     import asyncio
+
     asyncio.run(_generate_lore_entry_summary_async(entry_id))
 
 
@@ -1892,9 +2035,7 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
         from app.models.lore_entry import LoreEntry
         from sqlalchemy import select
 
-        entry = await db.scalar(
-            select(LoreEntry).where(LoreEntry.id == eid)
-        )
+        entry = await db.scalar(select(LoreEntry).where(LoreEntry.id == eid))
         if entry is None:
             logger.warning("generate_lore_entry_summary: entry %s not found", entry_id)
             return
@@ -1904,12 +2045,19 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
 
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
-            logger.warning("generate_lore_entry_summary: LLM not configured, skipping entry %s", entry_id)
+            logger.warning(
+                "generate_lore_entry_summary: LLM not configured, skipping entry %s",
+                entry_id,
+            )
             return
 
         from app.services.audio_service import generate_structured_text
 
-        entry_type_str = entry.entry_type.value if hasattr(entry.entry_type, "value") else str(entry.entry_type)
+        entry_type_str = (
+            entry.entry_type.value
+            if hasattr(entry.entry_type, "value")
+            else str(entry.entry_type)
+        )
         prompt = (
             f"Write a 2-3 sentence summary of the following {entry_type_str} wiki entry "
             f"for a tabletop RPG campaign. Be concise and factual. "
@@ -1929,9 +2077,16 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
             if summary:
                 entry.summary = summary
                 await db.commit()
-                logger.info("generate_lore_entry_summary: updated summary for entry %s", entry_id)
+                logger.info(
+                    "generate_lore_entry_summary: updated summary for entry %s",
+                    entry_id,
+                )
         except Exception as exc:
-            logger.error("generate_lore_entry_summary: LLM call failed for entry %s: %s", entry_id, exc)
+            logger.error(
+                "generate_lore_entry_summary: LLM call failed for entry %s: %s",
+                entry_id,
+                exc,
+            )
 
 
 @celery_app.task(
@@ -1951,6 +2106,7 @@ def generate_lore_entry_draft(self, draft_id: str) -> None:
     `last_error` is populated; the GM can iterate or discard.
     """
     import asyncio
+
     asyncio.run(_generate_lore_entry_draft_async(draft_id))
 
 
@@ -1987,9 +2143,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
 
     logger = logging.getLogger(__name__)
 
-    draft = await db.scalar(
-        select(LoreEntryDraft).where(LoreEntryDraft.id == draft_id)
-    )
+    draft = await db.scalar(select(LoreEntryDraft).where(LoreEntryDraft.id == draft_id))
     if draft is None:
         logger.warning("generate_lore_entry_draft: draft %s not found", draft_id)
         return
@@ -1997,7 +2151,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         draft.status = LoreDraftStatus.failed
-        draft.last_error = "LLM is not configured. Configure it in Admin → Bot Settings."
+        draft.last_error = (
+            "LLM is not configured. Configure it in Admin → Bot Settings."
+        )
         await db.commit()
         return
 
@@ -2010,6 +2166,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             if proposal is None:
                 raise RuntimeError("Source proposal no longer exists")
             from app.services.audio_service import merge_lore_entry_body
+
             merged = await merge_lore_entry_body(
                 (draft.current_body or "").strip(),
                 (proposal.body or "").strip(),
@@ -2024,6 +2181,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             # iteration feedback (`last_directive` carries both — directive on the
             # first pass, GM feedback on subsequent passes).
             from app.services.audio_service import rephrase_lore_entry_body
+
             is_first_pass = (draft.iteration_count or 0) == 0
             rewritten = await rephrase_lore_entry_body(
                 draft.current_body or "",
@@ -2041,7 +2199,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
         await db.commit()
         logger.info("generate_lore_entry_draft: draft %s ready", draft_id)
     except Exception as exc:
-        logger.error("generate_lore_entry_draft: LLM call failed for draft %s: %s", draft_id, exc)
+        logger.error(
+            "generate_lore_entry_draft: LLM call failed for draft %s: %s", draft_id, exc
+        )
         # The LLM call raises before any draft mutation, so no rollback is
         # required — just record the failure on the draft we already loaded.
         draft.status = LoreDraftStatus.failed
@@ -2063,6 +2223,7 @@ def propose_lore_relationships(self, session_id: str) -> None:
     proposals for GM review.
     """
     import asyncio
+
     asyncio.run(_propose_lore_relationships_async(session_id))
 
 
@@ -2089,16 +2250,22 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
 
         session = await db.get(Session, sid)
         if session is None:
-            logger.warning("propose_lore_relationships: session %s not found", session_id)
+            logger.warning(
+                "propose_lore_relationships: session %s not found", session_id
+            )
             return
 
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
-            logger.warning("propose_lore_relationships: LLM not configured, skipping session %s", session_id)
+            logger.warning(
+                "propose_lore_relationships: LLM not configured, skipping session %s",
+                session_id,
+            )
             return
 
         # Load all approved lore entries for the campaign, with their session appearances.
         from sqlalchemy.orm import selectinload
+
         entries = list(
             (
                 await db.execute(
@@ -2109,11 +2276,16 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
                         LoreEntry.proposed_by_bot == False,  # noqa: E712
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
 
         if len(entries) < 2:
-            logger.info("propose_lore_relationships: session %s — fewer than 2 entries, skipping", session_id)
+            logger.info(
+                "propose_lore_relationships: session %s — fewer than 2 entries, skipping",
+                session_id,
+            )
             return
 
         # Build a concise entry list for the prompt, flagging which appeared in this session.
@@ -2147,7 +2319,11 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
             '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
         )
 
-        from app.services.audio_service import generate_structured_text, extract_json_object
+        from app.services.audio_service import (
+            generate_structured_text,
+            extract_json_object,
+        )
+
         try:
             raw = await generate_structured_text(
                 prompt,
@@ -2157,12 +2333,19 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
             )
             payload = extract_json_object(raw)
         except Exception as exc:
-            logger.error("propose_lore_relationships: LLM call failed for session %s: %s", session_id, exc)
+            logger.error(
+                "propose_lore_relationships: LLM call failed for session %s: %s",
+                session_id,
+                exc,
+            )
             return
 
         raw_proposals = payload.get("proposals")
         if not isinstance(raw_proposals, list):
-            logger.warning("propose_lore_relationships: session %s — no proposals array in response", session_id)
+            logger.warning(
+                "propose_lore_relationships: session %s — no proposals array in response",
+                session_id,
+            )
             return
 
         entry_id_set = {str(e.id) for e in entries}
@@ -2181,12 +2364,14 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
             if from_id == to_id:
                 continue
             try:
-                valid_proposals.append({
-                    "from_entry_id": _uuid.UUID(from_id),
-                    "to_entry_id": _uuid.UUID(to_id),
-                    "relation_label": label,
-                    "inverse_label": inverse,
-                })
+                valid_proposals.append(
+                    {
+                        "from_entry_id": _uuid.UUID(from_id),
+                        "to_entry_id": _uuid.UUID(to_id),
+                        "relation_label": label,
+                        "inverse_label": inverse,
+                    }
+                )
             except ValueError:
                 continue
 
@@ -2198,7 +2383,8 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
         )
         logger.info(
             "propose_lore_relationships: session %s — %d relationship proposals created",
-            session_id, len(created),
+            session_id,
+            len(created),
         )
 
 
@@ -2208,7 +2394,9 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
     max_retries=2,
     default_retry_delay=60,
 )
-def update_campaign_storyline(self, session_id: str, full_regenerate: bool = False) -> None:
+def update_campaign_storyline(
+    self, session_id: str, full_regenerate: bool = False
+) -> None:
     """Append a new chapter to the campaign storyline after a session is summarised.
 
     Triggered automatically by process_audio after summarisation completes.
@@ -2220,10 +2408,15 @@ def update_campaign_storyline(self, session_id: str, full_regenerate: bool = Fal
     full_regenerate=True (set on the task kwargs by the regenerate endpoint).
     """
     import asyncio
-    asyncio.run(_update_campaign_storyline_async(session_id, full_regenerate=full_regenerate))
+
+    asyncio.run(
+        _update_campaign_storyline_async(session_id, full_regenerate=full_regenerate)
+    )
 
 
-async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: bool = False) -> None:
+async def _update_campaign_storyline_async(
+    session_id: str, *, full_regenerate: bool = False
+) -> None:
     import logging
     import uuid as _uuid
     from datetime import datetime, timezone
@@ -2245,7 +2438,9 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
 
         session = await db.get(Session, sid)
         if session is None:
-            logger.warning("update_campaign_storyline: session %s not found", session_id)
+            logger.warning(
+                "update_campaign_storyline: session %s not found", session_id
+            )
             return
 
         campaign_id = session.campaign_id
@@ -2258,16 +2453,23 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
                     select(Session)
                     .where(
                         Session.campaign_id == campaign_id,
-                        Session.status.in_([SessionStatus.completed, SessionStatus.confirmed]),
+                        Session.status.in_(
+                            [SessionStatus.completed, SessionStatus.confirmed]
+                        ),
                         Session.summary.isnot(None),
                     )
                     .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
 
         if not completed_sessions:
-            logger.info("update_campaign_storyline: no summarised sessions for campaign %s", campaign_id)
+            logger.info(
+                "update_campaign_storyline: no summarised sessions for campaign %s",
+                campaign_id,
+            )
             return
 
         # Build body: one chapter per session, title + summary concatenated.
@@ -2288,7 +2490,9 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
             )
 
         storyline = await db.scalar(
-            select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+            select(CampaignStoryline).where(
+                CampaignStoryline.campaign_id == campaign_id
+            )
         )
         if storyline is None:
             storyline = CampaignStoryline(campaign_id=campaign_id)
@@ -2301,7 +2505,8 @@ async def _update_campaign_storyline_async(session_id: str, *, full_regenerate: 
         await db.commit()
         logger.info(
             "update_campaign_storyline: campaign %s updated (%d chapters)",
-            campaign_id, len(completed_sessions),
+            campaign_id,
+            len(completed_sessions),
         )
 
 
@@ -2327,6 +2532,7 @@ def generate_journal_entry(self, session_id: str) -> None:
     task is safe to call multiple times (e.g. from the backfill on startup).
     """
     import asyncio
+
     asyncio.run(_generate_journal_entry_async(session_id))
 
 
@@ -2354,7 +2560,10 @@ async def _generate_journal_entry_async(session_id: str) -> None:
             return
 
         if not session.summary:
-            logger.info("generate_journal_entry: session %s has no summary, skipping", session_id)
+            logger.info(
+                "generate_journal_entry: session %s has no summary, skipping",
+                session_id,
+            )
             return
 
         # Skip if a public note already exists for this session.
@@ -2373,7 +2582,10 @@ async def _generate_journal_entry_async(session_id: str) -> None:
 
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
-            logger.warning("generate_journal_entry: LLM not configured, skipping session %s", session_id)
+            logger.warning(
+                "generate_journal_entry: LLM not configured, skipping session %s",
+                session_id,
+            )
             return
 
         campaign = await db.get(Campaign, session.campaign_id)
@@ -2389,9 +2601,13 @@ async def _generate_journal_entry_async(session_id: str) -> None:
         members = list(
             (
                 await db.execute(
-                    select(CampaignMember).where(CampaignMember.campaign_id == session.campaign_id)
+                    select(CampaignMember).where(
+                        CampaignMember.campaign_id == session.campaign_id
+                    )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
         pc_pronouns = [
             f"{m.character_name} ({m.character_pronouns})"
@@ -2415,6 +2631,7 @@ async def _generate_journal_entry_async(session_id: str) -> None:
         prompt = "\n\n".join(prompt_parts)
 
         from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
+
         try:
             raw = await generate_structured_text(
                 prompt,
@@ -2428,11 +2645,17 @@ async def _generate_journal_entry_async(session_id: str) -> None:
             )
             entry_text = raw.strip()
         except Exception as exc:
-            logger.error("generate_journal_entry: LLM call failed for session %s: %s", session_id, exc)
+            logger.error(
+                "generate_journal_entry: LLM call failed for session %s: %s",
+                session_id,
+                exc,
+            )
             return
 
         if not entry_text:
-            logger.warning("generate_journal_entry: empty LLM response for session %s", session_id)
+            logger.warning(
+                "generate_journal_entry: empty LLM response for session %s", session_id
+            )
             return
 
         note = SessionNote(
@@ -2443,10 +2666,13 @@ async def _generate_journal_entry_async(session_id: str) -> None:
         )
         db.add(note)
         await db.commit()
-        logger.info("generate_journal_entry: journal entry created for session %s", session_id)
+        logger.info(
+            "generate_journal_entry: journal entry created for session %s", session_id
+        )
 
 
 # ── Startup backfill ──────────────────────────────────────────────────────────
+
 
 @celery_app.task(name="app.tasks.reminder_tasks.backfill_journal_entries")
 def backfill_journal_entries() -> None:
@@ -2456,6 +2682,7 @@ def backfill_journal_entries() -> None:
     feature shipped are automatically caught up.
     """
     import asyncio
+
     asyncio.run(_backfill_journal_entries_async())
 
 
@@ -2484,7 +2711,9 @@ async def _backfill_journal_entries_async() -> None:
                         ),
                     )
                 )
-            ).scalars().all()
+            )
+            .scalars()
+            .all()
         )
 
     if not missing:

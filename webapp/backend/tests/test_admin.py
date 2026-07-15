@@ -11,12 +11,18 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import settings
 from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign
-from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.models.user import User
 from app.services import settings_service
 
 
 # ── Auth enforcement ───────────────────────────────────────────────────────────
+
 
 async def test_admin_users_requires_admin(gm_client: AsyncClient):
     resp = await gm_client.get("/api/admin/users")
@@ -29,6 +35,7 @@ async def test_admin_users_requires_auth(anon_client: AsyncClient):
 
 
 # ── User management ────────────────────────────────────────────────────────────
+
 
 async def test_admin_list_users(admin_client: AsyncClient, gm_user: User):
     resp = await admin_client.get("/api/admin/users")
@@ -56,9 +63,7 @@ async def test_admin_set_admin_user_not_found(admin_client: AsyncClient):
     assert resp.status_code == 404
 
 
-async def test_admin_get_user_detail(
-    admin_client: AsyncClient, gm_user: User
-):
+async def test_admin_get_user_detail(admin_client: AsyncClient, gm_user: User):
     resp = await admin_client.get(f"/api/admin/users/{gm_user.id}/details")
     assert resp.status_code == 200
     data = resp.json()
@@ -72,6 +77,7 @@ async def test_admin_get_user_detail_not_found(admin_client: AsyncClient):
 
 
 # ── Notification settings ──────────────────────────────────────────────────────
+
 
 async def test_admin_get_notification_settings_defaults(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/settings/notifications")
@@ -107,6 +113,7 @@ async def test_admin_notification_settings_non_admin_forbidden(gm_client: AsyncC
 
 
 # ── Bot settings ───────────────────────────────────────────────────────────────
+
 
 async def test_admin_get_bot_settings(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/settings/bot")
@@ -156,7 +163,9 @@ async def test_admin_set_whisper_url_allows_private_ip_when_enabled(
     assert resp.json()["whisper_endpoint_url"] == "http://10.0.0.5:9000"
 
 
-async def test_admin_set_llm_url_allows_internal_service_hostname(admin_client: AsyncClient):
+async def test_admin_set_llm_url_allows_internal_service_hostname(
+    admin_client: AsyncClient,
+):
     resp = await admin_client.put(
         "/api/admin/settings/bot",
         json={"llm_endpoint_url": "http://ollama:11434", "llm_model": "llama3"},
@@ -194,10 +203,10 @@ async def test_admin_bot_ping_no_url_configured(admin_client: AsyncClient):
     assert resp.json()["reachable"] is False
 
 
-async def test_admin_bot_ping_with_url(
-    admin_client: AsyncClient, db: AsyncSession
-):
-    db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
+async def test_admin_bot_ping_with_url(admin_client: AsyncClient, db: AsyncSession):
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
     await db.flush()
 
     mock_response = MagicMock()
@@ -219,7 +228,10 @@ async def test_admin_bot_ping_connect_error(
     admin_client: AsyncClient, db: AsyncSession
 ):
     import httpx
-    db.add(AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"}))
+
+    db.add(
+        AppSetting(key=settings_service.KEY_BOT_URL, value={"url": "http://bot:8080"})
+    )
     await db.flush()
 
     mock_instance = MagicMock()
@@ -237,8 +249,11 @@ async def test_admin_bot_ping_connect_error(
 
 # ── Test notify ────────────────────────────────────────────────────────────────
 
+
 async def test_admin_test_notify_publishes_redis_event(admin_client: AsyncClient):
-    with patch("app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock) as mock_publish:
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as mock_publish:
         resp = await admin_client.post(
             "/api/admin/settings/bot/test-notify",
             json={"guild_id": "g1", "channel_id": "c1"},
@@ -260,6 +275,7 @@ async def test_admin_test_notify_non_admin_forbidden(gm_client: AsyncClient):
 
 # ── Test email ─────────────────────────────────────────────────────────────────
 
+
 async def test_admin_send_test_email_no_smtp(admin_client: AsyncClient):
     resp = await admin_client.post("/api/admin/settings/notifications/test-email")
     assert resp.status_code == 400
@@ -271,11 +287,19 @@ async def test_admin_send_test_email_no_email_address(
     admin_user.email = None
     await db.flush()
 
-    db.add(AppSetting(
-        key=settings_service.KEY_SMTP,
-        value={"host": "smtp.example.com", "port": 587,
-               "username": "", "password": "", "from_address": "", "use_tls": True},
-    ))
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "smtp.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "",
+                "use_tls": True,
+            },
+        )
+    )
     await db.flush()
 
     resp = await admin_client.post("/api/admin/settings/notifications/test-email")
@@ -287,11 +311,19 @@ async def test_admin_send_test_email_success(
     mock_task, admin_client: AsyncClient, db: AsyncSession
 ):
     mock_task.delay = lambda *a, **kw: None
-    db.add(AppSetting(
-        key=settings_service.KEY_SMTP,
-        value={"host": "smtp.example.com", "port": 587,
-               "username": "", "password": "", "from_address": "", "use_tls": True},
-    ))
+    db.add(
+        AppSetting(
+            key=settings_service.KEY_SMTP,
+            value={
+                "host": "smtp.example.com",
+                "port": 587,
+                "username": "",
+                "password": "",
+                "from_address": "",
+                "use_tls": True,
+            },
+        )
+    )
     await db.flush()
 
     resp = await admin_client.post("/api/admin/settings/notifications/test-email")
@@ -299,6 +331,7 @@ async def test_admin_send_test_email_success(
 
 
 # ── Recordings ─────────────────────────────────────────────────────────────────
+
 
 async def test_admin_list_recordings_empty(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/recordings")
@@ -389,6 +422,7 @@ async def test_admin_retry_audio_rejects_invalid_stored_path(
 
 # ── Audio retention setting ────────────────────────────────────────────────────
 
+
 async def test_admin_get_audio_retention_default(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/settings/audio-retention")
     assert resp.status_code == 200
@@ -414,6 +448,7 @@ async def test_admin_set_audio_retention_non_admin_forbidden(gm_client: AsyncCli
 
 # ── Backup config ─────────────────────────────────────────────────────────────
 
+
 async def test_admin_get_backup_config_default(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/backup/config")
     assert resp.status_code == 200
@@ -422,10 +457,16 @@ async def test_admin_get_backup_config_default(admin_client: AsyncClient):
     assert resp.json()["backup_root"] == "/app/backups"
 
 
-async def test_admin_set_backup_config_normalizes_relative_path(admin_client: AsyncClient):
+async def test_admin_set_backup_config_normalizes_relative_path(
+    admin_client: AsyncClient,
+):
     resp = await admin_client.put(
         "/api/admin/backup/config",
-        json={"enabled": True, "destination_path": "daily\\campaign-a", "retention_count": 3},
+        json={
+            "enabled": True,
+            "destination_path": "daily\\campaign-a",
+            "retention_count": 3,
+        },
     )
     assert resp.status_code == 200
     data = resp.json()
@@ -441,7 +482,10 @@ async def test_admin_set_backup_config_rejects_absolute_path(admin_client: Async
         json={"enabled": True, "destination_path": "/etc", "retention_count": 3},
     )
     assert resp.status_code == 400
-    assert "within /app/backups" in resp.json()["detail"] or "relative to /app/backups" in resp.json()["detail"]
+    assert (
+        "within /app/backups" in resp.json()["detail"]
+        or "relative to /app/backups" in resp.json()["detail"]
+    )
 
 
 async def test_admin_set_backup_config_rejects_traversal(admin_client: AsyncClient):

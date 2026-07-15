@@ -27,9 +27,19 @@ branch_labels = None
 depends_on = None
 
 _NEW_VALUES = (
-    "player_character", "npc", "settlement", "country", "geography",
-    "organization", "deity", "business", "historical_event", "artifact",
-    "creature", "concept", "document",
+    "player_character",
+    "npc",
+    "settlement",
+    "country",
+    "geography",
+    "organization",
+    "deity",
+    "business",
+    "historical_event",
+    "artifact",
+    "creature",
+    "concept",
+    "document",
 )
 
 _OLD_VALUES = ("location", "faction", "npc", "item", "event", "other")
@@ -66,7 +76,9 @@ def upgrade() -> None:
         "ALTER COLUMN entry_type_new TYPE loretype_new "
         "USING entry_type_new::loretype_new"
     )
-    op.alter_column("lore_entries", "entry_type_new", new_column_name="entry_type", nullable=False)
+    op.alter_column(
+        "lore_entries", "entry_type_new", new_column_name="entry_type", nullable=False
+    )
 
     # 4. Drop the old enum.
     op.execute("DROP TYPE loretype")
@@ -106,6 +118,8 @@ def downgrade() -> None:
         "ALTER COLUMN entry_type_old TYPE loretype_old "
         "USING entry_type_old::loretype_old"
     )
-    op.alter_column("lore_entries", "entry_type_old", new_column_name="entry_type", nullable=False)
+    op.alter_column(
+        "lore_entries", "entry_type_old", new_column_name="entry_type", nullable=False
+    )
     op.execute("DROP TYPE loretype")
     op.execute("ALTER TYPE loretype_old RENAME TO loretype")

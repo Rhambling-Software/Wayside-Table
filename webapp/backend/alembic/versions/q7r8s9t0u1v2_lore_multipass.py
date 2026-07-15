@@ -49,8 +49,7 @@ def downgrade() -> None:
     # Downgrade recreates the enum without the new values using the
     # same temp-column swap pattern used elsewhere in this project.
     op.execute(
-        "CREATE TYPE loregenerationstatus_old AS ENUM "
-        "('pending', 'ready', 'failed')"
+        "CREATE TYPE loregenerationstatus_old AS ENUM " "('pending', 'ready', 'failed')"
     )
     op.add_column(
         "sessions",
@@ -78,6 +77,4 @@ def downgrade() -> None:
         nullable=True,
     )
     op.execute("DROP TYPE loregenerationstatus")
-    op.execute(
-        "ALTER TYPE loregenerationstatus_old RENAME TO loregenerationstatus"
-    )
+    op.execute("ALTER TYPE loregenerationstatus_old RENAME TO loregenerationstatus")

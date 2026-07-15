@@ -28,38 +28,38 @@ class AudioProcessingStatus(str, enum.Enum):
     """Lifecycle state of the audio file associated with a session."""
 
     processing = "processing"  # Celery task running
-    ready = "ready"            # Transcript saved; MP3 on disk; awaiting GM approval
-    failed = "failed"          # Processing error; MP3 on disk; can be retried
-    trashed = "trashed"        # GM approved; MP3 on disk; within grace-period
-    approved = "approved"      # Grace period elapsed; MP3 permanently deleted
+    ready = "ready"  # Transcript saved; MP3 on disk; awaiting GM approval
+    failed = "failed"  # Processing error; MP3 on disk; can be retried
+    trashed = "trashed"  # GM approved; MP3 on disk; within grace-period
+    approved = "approved"  # Grace period elapsed; MP3 permanently deleted
 
 
 class LoreGenerationStatus(str, enum.Enum):
     """Lifecycle state of the async lore proposal generation for a session."""
 
-    pending = "pending"        # Task queued, not yet started
+    pending = "pending"  # Task queued, not yet started
     extracting = "extracting"  # Multi-pass: chunk extraction phase running
-    matching = "matching"      # Multi-pass: per-category match phase running
-    ready = "ready"            # Proposals saved; awaiting GM review
-    failed = "failed"          # Generation error; can be retried
+    matching = "matching"  # Multi-pass: per-category match phase running
+    ready = "ready"  # Proposals saved; awaiting GM review
+    failed = "failed"  # Generation error; can be retried
 
 
 class SchedulingMode(str, enum.Enum):
     """How a session is scheduled and confirmed."""
 
-    vote = "vote"           # Multiple candidate slots; players vote; GM confirms winner
-    direct = "direct"       # Single slot; session is confirmed on creation
-    tentative = "tentative" # Single slot; stays proposed until GM manually confirms
+    vote = "vote"  # Multiple candidate slots; players vote; GM confirms winner
+    direct = "direct"  # Single slot; session is confirmed on creation
+    tentative = "tentative"  # Single slot; stays proposed until GM manually confirms
 
 
 class SessionStatus(str, enum.Enum):
     """Current lifecycle state of a session."""
 
-    proposed = "proposed"       # Created but not yet confirmed
-    confirmed = "confirmed"     # Time is locked in; reminders are scheduled
-    in_progress = "in_progress" # Session has started; not yet wrapped up
-    completed = "completed"     # Session has taken place
-    cancelled = "cancelled"     # Session will not happen
+    proposed = "proposed"  # Created but not yet confirmed
+    confirmed = "confirmed"  # Time is locked in; reminders are scheduled
+    in_progress = "in_progress"  # Session has started; not yet wrapped up
+    completed = "completed"  # Session has taken place
+    cancelled = "cancelled"  # Session will not happen
 
 
 class Session(Base):

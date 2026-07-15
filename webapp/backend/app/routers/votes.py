@@ -23,6 +23,7 @@ router = APIRouter()
 
 # ── List all votes for a session ───────────────────────────────────────────────
 
+
 @router.get("/sessions/{session_id}/votes", response_model=list[VoteResponse])
 async def list_votes(
     session: Session = Depends(get_session_for_member),
@@ -33,6 +34,7 @@ async def list_votes(
 
 
 # ── Submit / update a vote ─────────────────────────────────────────────────────
+
 
 @router.put(
     "/sessions/{session_id}/timeslots/{slot_id}/vote",
@@ -75,9 +77,7 @@ async def submit_vote(
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign and campaign.vote_notification_mode:
         webhook_url = (
-            campaign.discord_webhook_url
-            or settings.default_discord_webhook_url
-            or None
+            campaign.discord_webhook_url or settings.default_discord_webhook_url or None
         )
         if webhook_url or campaign.guild_id:
             from app.tasks.reminder_tasks import send_vote_notification
@@ -125,6 +125,7 @@ async def submit_vote(
 
 
 # ── Remove a vote ──────────────────────────────────────────────────────────────
+
 
 @router.delete(
     "/sessions/{session_id}/timeslots/{slot_id}/vote",

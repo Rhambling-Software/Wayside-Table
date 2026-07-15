@@ -10,6 +10,7 @@ Adds:
   campaign_members — character_name
   session_notes — new table (one note per user per session)
 """
+
 from collections.abc import Sequence
 
 import sqlalchemy as sa
@@ -28,7 +29,9 @@ def upgrade() -> None:
     op.add_column("users", sa.Column("timezone", sa.Text(), nullable=True))
     op.add_column(
         "users",
-        sa.Column("is_admin", sa.Boolean(), nullable=False, server_default=sa.text("false")),
+        sa.Column(
+            "is_admin", sa.Boolean(), nullable=False, server_default=sa.text("false")
+        ),
     )
     op.add_column(
         "users",
@@ -74,7 +77,9 @@ def upgrade() -> None:
         sa.ForeignKeyConstraint(["session_id"], ["sessions.id"], ondelete="CASCADE"),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
-        sa.UniqueConstraint("session_id", "user_id", name="uq_session_notes_session_user"),
+        sa.UniqueConstraint(
+            "session_id", "user_id", name="uq_session_notes_session_user"
+        ),
     )
     op.create_index("ix_session_notes_session_id", "session_notes", ["session_id"])
     op.create_index("ix_session_notes_user_id", "session_notes", ["user_id"])

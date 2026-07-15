@@ -19,6 +19,7 @@ router = APIRouter()
 
 # ── Reuse the analytics response shape ─────────────────────────────────────────
 
+
 class PublicMemberAnalytics(BaseModel):
     user_id: str
     display_name: str
@@ -60,7 +61,9 @@ async def get_public_analytics(
     )
     campaign = result.scalar_one_or_none()
     if campaign is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Analytics link not found")
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Analytics link not found"
+        )
 
     data = await analytics_service.get_campaign_analytics(db, campaign.id)
     return PublicAnalyticsResponse(

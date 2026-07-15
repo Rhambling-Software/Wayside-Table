@@ -10,7 +10,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
-from app.models.lore_entry import LoreEntry, LoreEntryAlias, LoreEntryOwner, LoreEntryOwnerRole, LoreSessionAppearance, LoreType
+from app.models.lore_entry import (
+    LoreEntry,
+    LoreEntryAlias,
+    LoreEntryOwner,
+    LoreEntryOwnerRole,
+    LoreSessionAppearance,
+    LoreType,
+)
 from app.models.session import Session
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
@@ -47,7 +54,9 @@ def _normalise_entity_key(value: str) -> str:
 def _body_contains(existing_body: str | None, candidate_body: str | None) -> bool:
     existing = _normalise_key(existing_body or "")
     candidate = _normalise_key(candidate_body or "")
-    return bool(existing and candidate and (candidate in existing or existing == candidate))
+    return bool(
+        existing and candidate and (candidate in existing or existing == candidate)
+    )
 
 
 def _merge_unique_body(existing_body: str, candidate_body: str) -> str:
@@ -128,7 +137,9 @@ def _prepare_lore_proposals(
             target_id = None
 
         if target_id is None:
-            matched_entry = _find_existing_lore_match(approved_entries, entry_type, title)
+            matched_entry = _find_existing_lore_match(
+                approved_entries, entry_type, title
+            )
             if matched_entry is not None:
                 target_id = matched_entry.id
 
@@ -180,7 +191,9 @@ def _structured_visibility(item: dict) -> str:
     return visibility if visibility in {"public", "gm", "player_private"} else "public"
 
 
-def _owner_role_for(entry: LoreEntry, user_id: uuid.UUID | None) -> LoreEntryOwnerRole | None:
+def _owner_role_for(
+    entry: LoreEntry, user_id: uuid.UUID | None
+) -> LoreEntryOwnerRole | None:
     if user_id is None:
         return None
     for owner in getattr(entry, "owners", []):
@@ -210,16 +223,20 @@ def _visible_structured_text(
     owner_role: LoreEntryOwnerRole | None,
 ) -> str:
     parts: list[str] = []
-    for item in (entry.sidebar_fields or []):
+    for item in entry.sidebar_fields or []:
         if _can_view_structured_item(item, is_gm=is_gm, owner_role=owner_role):
             parts.extend(str(item.get(key) or "") for key in ("label", "value"))
-    for item in (entry.timeline_events or []):
+    for item in entry.timeline_events or []:
         if _can_view_structured_item(item, is_gm=is_gm, owner_role=owner_role):
             parts.extend(str(item.get(key) or "") for key in ("title", "details"))
     return " ".join(parts)
 
 
-def chunk_text(text: str, target_chars: int = _CHUNK_TARGET_CHARS, overlap_chars: int = _CHUNK_OVERLAP_CHARS) -> list[str]:
+def chunk_text(
+    text: str,
+    target_chars: int = _CHUNK_TARGET_CHARS,
+    overlap_chars: int = _CHUNK_OVERLAP_CHARS,
+) -> list[str]:
     """Split *text* into overlapping chunks of approximately *target_chars*.
 
     Splits preferentially at paragraph boundaries (double newline), then
@@ -318,7 +335,9 @@ async def list_lore_entries(
     filtered: list[LoreEntry] = []
     for entry in entries:
         owner_role = _owner_role_for(entry, viewer_user_id)
-        can_view_private = include_gm_private_search or owner_role == LoreEntryOwnerRole.primary
+        can_view_private = (
+            include_gm_private_search or owner_role == LoreEntryOwnerRole.primary
+        )
         haystack_parts = [
             entry.title,
             entry.body,
@@ -337,12 +356,19 @@ async def list_lore_entries(
     return filtered
 
 
-async def list_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> list[LoreEntry]:
+async def list_bot_proposals(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> list[LoreEntry]:
     """Return pending bot-proposed lore entries for a campaign (GM view only)."""
     from sqlalchemy.orm import selectinload
+
     result = await db.execute(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
+        .options(
+            selectinload(LoreEntry.session_appearances),
+            selectinload(LoreEntry.owners),
+            selectinload(LoreEntry.aliases),
+        )
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
@@ -367,6 +393,7 @@ async def create_lore_entry(
     timeline_events: list[dict] | None = None,
 ) -> LoreEntry:
     from sqlalchemy.orm import selectinload
+
     entry = LoreEntry(
         campaign_id=campaign_id,
         created_by=creator_id,
@@ -385,7 +412,11 @@ async def create_lore_entry(
     await db.refresh(entry)
     await db.execute(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
+        .options(
+            selectinload(LoreEntry.session_appearances),
+            selectinload(LoreEntry.owners),
+            selectinload(LoreEntry.aliases),
+        )
         .where(LoreEntry.id == entry.id)
     )
     return entry
@@ -396,9 +427,14 @@ async def get_lore_entry(
 ) -> LoreEntry | None:
     """Fetch a single lore entry with session appearances eagerly loaded."""
     from sqlalchemy.orm import selectinload
+
     return await db.scalar(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
+        .options(
+            selectinload(LoreEntry.session_appearances),
+            selectinload(LoreEntry.owners),
+            selectinload(LoreEntry.aliases),
+        )
         .where(LoreEntry.id == entry_id, LoreEntry.campaign_id == campaign_id)
     )
 
@@ -517,6 +553,7 @@ async def approve_lore_proposal(
 
             if existing_body and new_body and llm_cfg is not None:
                 from app.services.audio_service import merge_lore_entry_body
+
                 merged_body = await merge_lore_entry_body(
                     existing_body,
                     new_body,
@@ -551,11 +588,10 @@ async def approve_lore_proposal(
     return await get_lore_entry(db, entry.id, entry.campaign_id) or entry
 
 
-async def list_lore_versions(
-    db: AsyncSession, entry_id: uuid.UUID
-) -> list:
+async def list_lore_versions(db: AsyncSession, entry_id: uuid.UUID) -> list:
     """Return version snapshots for a lore entry, newest first."""
     from app.models.lore_entry_version import LoreEntryVersion
+
     result = await db.execute(
         select(LoreEntryVersion)
         .where(LoreEntryVersion.lore_entry_id == entry_id)
@@ -576,6 +612,7 @@ async def update_lore_entry(
     Only keys present in `updates` are written.
     """
     from app.models.lore_entry_version import LoreEntryVersion
+
     old_title = entry.title
 
     snapshot_fields = {
@@ -594,25 +631,32 @@ async def update_lore_entry(
             if hasattr(entry.entry_type, "value")
             else str(entry.entry_type)
         )
-        db.add(LoreEntryVersion(
-            lore_entry_id=entry.id,
-            entry_type=entry_type_str,
-            title=entry.title,
-            pronouns=entry.pronouns,
-            body=entry.body,
-            gm_notes=entry.gm_notes,
-            player_private_notes=entry.player_private_notes,
-            sidebar_fields=entry.sidebar_fields or [],
-            timeline_events=entry.timeline_events or [],
-            edited_by=editor_id,
-        ))
+        db.add(
+            LoreEntryVersion(
+                lore_entry_id=entry.id,
+                entry_type=entry_type_str,
+                title=entry.title,
+                pronouns=entry.pronouns,
+                body=entry.body,
+                gm_notes=entry.gm_notes,
+                player_private_notes=entry.player_private_notes,
+                sidebar_fields=entry.sidebar_fields or [],
+                timeline_events=entry.timeline_events or [],
+                edited_by=editor_id,
+            )
+        )
 
     for key, value in updates.items():
         setattr(entry, key, value)
     if (
         "title" in updates
         and entry.title != old_title
-        and (entry.entry_type.value if hasattr(entry.entry_type, "value") else entry.entry_type) == "player_character"
+        and (
+            entry.entry_type.value
+            if hasattr(entry.entry_type, "value")
+            else entry.entry_type
+        )
+        == "player_character"
     ):
         alias_exists = await db.scalar(
             select(LoreEntryAlias).where(
@@ -622,13 +666,22 @@ async def update_lore_entry(
         )
         if alias_exists is None:
             session_rows = (
-                await db.execute(
-                    select(Session.id)
-                    .join(LoreSessionAppearance, LoreSessionAppearance.session_id == Session.id)
-                    .where(LoreSessionAppearance.lore_entry_id == entry.id)
-                    .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
+                (
+                    await db.execute(
+                        select(Session.id)
+                        .join(
+                            LoreSessionAppearance,
+                            LoreSessionAppearance.session_id == Session.id,
+                        )
+                        .where(LoreSessionAppearance.lore_entry_id == entry.id)
+                        .order_by(
+                            Session.confirmed_time.nulls_last(), Session.created_at
+                        )
+                    )
                 )
-            ).scalars().all()
+                .scalars()
+                .all()
+            )
             db.add(
                 LoreEntryAlias(
                     lore_entry_id=entry.id,
@@ -644,7 +697,11 @@ async def update_lore_entry(
     db.expire(entry, ["aliases", "owners", "session_appearances"])
     refreshed = await db.scalar(
         select(LoreEntry)
-        .options(selectinload(LoreEntry.session_appearances), selectinload(LoreEntry.owners), selectinload(LoreEntry.aliases))
+        .options(
+            selectinload(LoreEntry.session_appearances),
+            selectinload(LoreEntry.owners),
+            selectinload(LoreEntry.aliases),
+        )
         .where(LoreEntry.id == entry.id)
     )
     return refreshed or entry
@@ -670,7 +727,9 @@ async def replace_lore_owners(
     entry: LoreEntry,
     assignments: list[tuple[uuid.UUID, LoreEntryOwnerRole]],
 ) -> list[LoreEntryOwner]:
-    await db.execute(delete(LoreEntryOwner).where(LoreEntryOwner.lore_entry_id == entry.id))
+    await db.execute(
+        delete(LoreEntryOwner).where(LoreEntryOwner.lore_entry_id == entry.id)
+    )
     for user_id, owner_role in assignments:
         db.add(
             LoreEntryOwner(
@@ -691,11 +750,15 @@ async def generate_session_lore_proposals(
     from app.services import audio_service, settings_service
 
     if not (session.summary or session.transcript):
-        raise ValueError("This session does not have a summary or transcript to analyse yet.")
+        raise ValueError(
+            "This session does not have a summary or transcript to analyse yet."
+        )
 
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
-        raise RuntimeError("LLM endpoint not configured. Set it in Admin → Bot Settings.")
+        raise RuntimeError(
+            "LLM endpoint not configured. Set it in Admin → Bot Settings."
+        )
 
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign is None:
@@ -770,8 +833,12 @@ async def generate_session_lore_proposals(
     )
     return {
         "count": len(created),
-        "updated_count": sum(1 for item in valid_proposals if item["proposed_for_entry_id"]),
-        "new_count": sum(1 for item in valid_proposals if not item["proposed_for_entry_id"]),
+        "updated_count": sum(
+            1 for item in valid_proposals if item["proposed_for_entry_id"]
+        ),
+        "new_count": sum(
+            1 for item in valid_proposals if not item["proposed_for_entry_id"]
+        ),
         "skipped_existing": proposal_stats["skipped_existing"],
         "skipped_duplicate": proposal_stats["skipped_duplicate"],
         "skipped_over_limit": proposal_stats["skipped_over_limit"],

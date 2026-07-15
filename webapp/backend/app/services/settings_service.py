@@ -39,11 +39,11 @@ LORE_PIPELINE_SINGLE_PASS = "single_pass"
 
 # Keys whose values contain secrets and must be stored encrypted at rest.
 _ENCRYPTED_KEYS = {
-    KEY_SMTP,          # contains smtp password
-    KEY_WHISPER,       # contains api_key
-    KEY_LLM,           # contains api_key
-    KEY_BOT_API_KEY,   # the bot authentication key
-    KEY_BOT_TOKEN,     # discord bot token
+    KEY_SMTP,  # contains smtp password
+    KEY_WHISPER,  # contains api_key
+    KEY_LLM,  # contains api_key
+    KEY_BOT_API_KEY,  # the bot authentication key
+    KEY_BOT_TOKEN,  # discord bot token
 }
 
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
@@ -71,15 +71,14 @@ def allowed_ai_internal_hosts() -> set[str]:
 
 # ── Generic get/set ────────────────────────────────────────────────────────────
 
+
 async def get_setting(db: AsyncSession, key: str) -> dict | None:
     """Return the decrypted JSON value for a key, or None if not set.
 
     Sensitive keys (in _ENCRYPTED_KEYS) are decrypted transparently.
     Plaintext rows written before encryption was introduced are returned as-is.
     """
-    result = await db.execute(
-        select(AppSetting).where(AppSetting.key == key)
-    )
+    result = await db.execute(select(AppSetting).where(AppSetting.key == key))
     row = result.scalar_one_or_none()
     if row is None:
         return None
@@ -93,11 +92,13 @@ async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSett
     """Upsert a key/value setting, encrypting sensitive keys at rest."""
     from datetime import datetime, timezone
 
-    stored_value = encrypt_setting(value) if (key in _ENCRYPTED_KEYS and value is not None) else value
-
-    result = await db.execute(
-        select(AppSetting).where(AppSetting.key == key)
+    stored_value = (
+        encrypt_setting(value)
+        if (key in _ENCRYPTED_KEYS and value is not None)
+        else value
     )
+
+    result = await db.execute(select(AppSetting).where(AppSetting.key == key))
     setting = result.scalar_one_or_none()
     if setting is None:
         setting = AppSetting(key=key, value=stored_value)
@@ -111,6 +112,7 @@ async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSett
 
 
 # ── Typed helpers ──────────────────────────────────────────────────────────────
+
 
 @dataclass
 class SmtpConfig:
@@ -272,7 +274,9 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
         destination_path=normalize_backup_destination(
             value.get("destination_path", _DEFAULT_BACKUP_DESTINATION)
         ),
-        retention_count=int(value.get("retention_count", _DEFAULT_BACKUP_RETENTION_COUNT)),
+        retention_count=int(
+            value.get("retention_count", _DEFAULT_BACKUP_RETENTION_COUNT)
+        ),
     )
 
 

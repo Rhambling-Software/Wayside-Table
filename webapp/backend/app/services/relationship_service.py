@@ -25,7 +25,9 @@ def _relationship_keys(
         (str(from_entry_id), str(to_entry_id), _normalise_label(relation_label)),
     }
     if inverse_label:
-        keys.add((str(to_entry_id), str(from_entry_id), _normalise_label(inverse_label)))
+        keys.add(
+            (str(to_entry_id), str(from_entry_id), _normalise_label(inverse_label))
+        )
     return {key for key in keys if key[2]}
 
 
@@ -41,6 +43,7 @@ async def list_relationships(
         q = q.where(LoreRelationship.proposed_by_bot == False)  # noqa: E712
     if entry_id is not None:
         from sqlalchemy import or_
+
         q = q.where(
             or_(
                 LoreRelationship.from_entry_id == entry_id,

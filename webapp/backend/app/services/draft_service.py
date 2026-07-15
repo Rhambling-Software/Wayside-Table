@@ -79,7 +79,9 @@ async def start_rephrase_draft(
         current_pronouns=entry.pronouns,
         current_body=entry.body or "",
         current_linked_session_id=entry.linked_session_id,
-        last_directive=(directives or None) if (directives and directives.strip()) else None,
+        last_directive=(directives or None)
+        if (directives and directives.strip())
+        else None,
         requested_by=requested_by,
     )
     db.add(draft)
@@ -117,7 +119,8 @@ async def start_merge_draft(
         # result, using proposal.body as the new content. If the worker fails
         # the GM still sees the target body unchanged (safe default).
         current_body=target.body or "",
-        current_linked_session_id=proposal.linked_session_id or target.linked_session_id,
+        current_linked_session_id=proposal.linked_session_id
+        or target.linked_session_id,
         requested_by=requested_by,
     )
     db.add(draft)
@@ -201,7 +204,9 @@ async def approve_draft(
     if draft.current_linked_session_id is not None:
         updates["linked_session_id"] = draft.current_linked_session_id
 
-    updated = await lore_service.update_lore_entry(db, target, updates, editor_id=editor_id)
+    updated = await lore_service.update_lore_entry(
+        db, target, updates, editor_id=editor_id
+    )
 
     # Delete the draft and the source proposal (if any) in the same transaction.
     await db.delete(draft)

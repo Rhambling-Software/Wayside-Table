@@ -30,7 +30,9 @@ user_id_ctx: ContextVar[str] = ContextVar("user_id", default="-")
 class _ContextInjectingFormatter(JsonFormatter):
     """Extends JsonFormatter to pull request_id and user_id from context vars."""
 
-    def add_fields(self, log_record: dict, record: logging.LogRecord, message_dict: dict) -> None:
+    def add_fields(
+        self, log_record: dict, record: logging.LogRecord, message_dict: dict
+    ) -> None:
         super().add_fields(log_record, record, message_dict)
         log_record["request_id"] = request_id_ctx.get()
         log_record["user_id"] = user_id_ctx.get()

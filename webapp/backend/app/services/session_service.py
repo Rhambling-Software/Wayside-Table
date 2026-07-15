@@ -25,6 +25,7 @@ from app.services import settings_service
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
+
 async def _effective_webhook(db: AsyncSession, campaign: Campaign) -> str | None:
     """Return the webhook URL to use: campaign-level, then admin-configured fallback."""
     return (
@@ -100,6 +101,7 @@ def _revoke_vote_close(session: Session) -> None:
 
 # ── Sessions ──────────────────────────────────────────────────────────────────
 
+
 async def create_session(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -156,6 +158,7 @@ async def create_session(
                 )
                 slot_ids = [str(s.id) for s in slots_result.scalars().all()]
                 from app.tasks.reminder_tasks import send_session_proposed
+
                 send_session_proposed.delay(
                     str(session.id),
                     str(campaign_id),
@@ -211,15 +214,18 @@ async def build_session_response(
     if session.transcript_feedback:
         counts = TranscriptFeedbackCounts(
             accurate=sum(
-                1 for f in session.transcript_feedback
+                1
+                for f in session.transcript_feedback
                 if f.rating == TranscriptRating.accurate
             ),
             issues=sum(
-                1 for f in session.transcript_feedback
+                1
+                for f in session.transcript_feedback
                 if f.rating == TranscriptRating.issues
             ),
             wrong=sum(
-                1 for f in session.transcript_feedback
+                1
+                for f in session.transcript_feedback
                 if f.rating == TranscriptRating.wrong
             ),
         )
@@ -298,7 +304,9 @@ async def update_session(
     if "reschedule_time" in updates:
         new_time = updates.pop("reschedule_time")
         if session.status not in (SessionStatus.confirmed, SessionStatus.in_progress):
-            raise ValueError("Session is not confirmed; use proposed_times to edit slots")
+            raise ValueError(
+                "Session is not confirmed; use proposed_times to edit slots"
+            )
         session.confirmed_time = new_time
         # Update or replace the time slot that matches the old confirmed time
         existing = await db.execute(
@@ -309,7 +317,9 @@ async def update_session(
         db.add(TimeSlot(session_id=session.id, proposed_time=new_time))
         # Clear sent-reminder records so the poller re-fires at the new time.
         sent = await db.execute(
-            select(SessionReminderSent).where(SessionReminderSent.session_id == session.id)
+            select(SessionReminderSent).where(
+                SessionReminderSent.session_id == session.id
+            )
         )
         for row in sent.scalars().all():
             await db.delete(row)
@@ -321,6 +331,7 @@ async def update_session(
 
     if "summary" in updates:
         from app.tasks.reminder_tasks import update_campaign_storyline
+
         update_campaign_storyline.delay(str(session.id))
 
     if rescheduled:
@@ -328,7 +339,9 @@ async def update_session(
         if campaign and session.confirmed_time is not None:
             # Reminders for the new time are delivered by the
             # poll_session_reminders beat task, as on confirmation.
-            await _send_confirmation_notice(db, session, campaign, session.confirmed_time)
+            await _send_confirmation_notice(
+                db, session, campaign, session.confirmed_time
+            )
 
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
@@ -346,7 +359,7 @@ def upsert_canonical_name(
     normalized_prompt = (prompt or "").strip()
     normalized_name = selected_name.strip()
     serialized_options: list = []
-    for opt in (options or []):
+    for opt in options or []:
         if hasattr(opt, "model_dump"):
             serialized_options.append(opt.model_dump())
         elif isinstance(opt, dict):
@@ -369,7 +382,8 @@ def upsert_canonical_name(
         if (
             isinstance(existing, dict)
             and existing.get("category") == normalized_category
-            and (existing.get("prompt") or "").strip().lower() == normalized_prompt.lower()
+            and (existing.get("prompt") or "").strip().lower()
+            == normalized_prompt.lower()
         ):
             current[index] = entry
             replaced = True
@@ -393,6 +407,7 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
         from app.tasks.reminder_tasks import send_session_cancelled
+
         send_session_cancelled.delay(
             str(session.id),
             str(session.campaign_id),
@@ -426,18 +441,22 @@ async def complete_session(
         bot_key = await settings_service.get_bot_api_key(db) or ""
         from app.tasks.reminder_tasks import send_session_completed
 
-        att_rows = (await db.execute(
-            select(SessionAttendance, User)
-            .join(User, User.id == SessionAttendance.user_id)
-            .where(SessionAttendance.session_id == session.id)
-        )).all()
+        att_rows = (
+            await db.execute(
+                select(SessionAttendance, User)
+                .join(User, User.id == SessionAttendance.user_id)
+                .where(SessionAttendance.session_id == session.id)
+            )
+        ).all()
         attended_names = [
             (u.display_name_override or u.display_name)
-            for sa_row, u in att_rows if sa_row.attended
+            for sa_row, u in att_rows
+            if sa_row.attended
         ]
         absent_names = [
             (u.display_name_override or u.display_name)
-            for sa_row, u in att_rows if not sa_row.attended
+            for sa_row, u in att_rows
+            if not sa_row.attended
         ]
         send_session_completed.delay(
             session_id=str(session.id),
@@ -462,7 +481,9 @@ async def confirm_session(
 ) -> Session:
     """Confirm a proposed session, setting confirmed_time from the chosen slot."""
     if session.status != SessionStatus.proposed:
-        raise ValueError(f"Cannot confirm a session with status '{session.status.value}'")
+        raise ValueError(
+            f"Cannot confirm a session with status '{session.status.value}'"
+        )
 
     if time_slot_id is not None:
         result = await db.execute(
@@ -559,6 +580,7 @@ async def reopen_session_for_voting(
             )
             slot_ids = [str(s.id) for s in slots_result.scalars().all()]
             from app.tasks.reminder_tasks import send_session_proposed
+
             send_session_proposed.delay(
                 str(session.id),
                 str(session.campaign_id),
@@ -576,6 +598,7 @@ async def reopen_session_for_voting(
 
 
 # ── Time slots ────────────────────────────────────────────────────────────────
+
 
 async def get_next_confirmed_session(
     db: AsyncSession,

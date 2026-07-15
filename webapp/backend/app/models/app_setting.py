@@ -22,9 +22,7 @@ class AppSetting(Base):
     __tablename__ = "app_settings"
 
     key: Mapped[str] = mapped_column(Text, primary_key=True)
-    value: Mapped[dict | None] = mapped_column(
-        JSONB(astext_type=Text()), nullable=True
-    )
+    value: Mapped[dict | None] = mapped_column(JSONB(astext_type=Text()), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

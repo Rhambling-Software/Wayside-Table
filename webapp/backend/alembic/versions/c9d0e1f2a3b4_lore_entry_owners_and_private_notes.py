@@ -22,13 +22,24 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.add_column("lore_entries", sa.Column("player_private_notes", sa.Text(), nullable=True))
-    op.add_column("lore_entry_versions", sa.Column("pronouns", sa.Text(), nullable=True))
-    op.add_column("lore_entry_versions", sa.Column("gm_notes", sa.Text(), nullable=True))
-    op.add_column("lore_entry_versions", sa.Column("player_private_notes", sa.Text(), nullable=True))
+    op.add_column(
+        "lore_entries", sa.Column("player_private_notes", sa.Text(), nullable=True)
+    )
+    op.add_column(
+        "lore_entry_versions", sa.Column("pronouns", sa.Text(), nullable=True)
+    )
+    op.add_column(
+        "lore_entry_versions", sa.Column("gm_notes", sa.Text(), nullable=True)
+    )
+    op.add_column(
+        "lore_entry_versions",
+        sa.Column("player_private_notes", sa.Text(), nullable=True),
+    )
     op.add_column(
         "campaign_members",
-        sa.Column("character_lore_entry_id", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column(
+            "character_lore_entry_id", postgresql.UUID(as_uuid=True), nullable=True
+        ),
     )
     op.create_foreign_key(
         "fk_campaign_members_character_lore_entry_id_lore_entries",
@@ -54,7 +65,9 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(["lore_entry_id"], ["lore_entries.id"], ondelete="CASCADE"),
+        sa.ForeignKeyConstraint(
+            ["lore_entry_id"], ["lore_entries.id"], ondelete="CASCADE"
+        ),
         sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("lore_entry_id", "user_id"),
     )

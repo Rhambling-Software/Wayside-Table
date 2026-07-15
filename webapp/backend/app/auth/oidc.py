@@ -41,6 +41,7 @@ async def fetch_oidc_discovery() -> dict:
 
 # ── JWKS ──────────────────────────────────────────────────────────────────────
 
+
 async def fetch_jwks(discovery: dict) -> dict:
     """Fetch (and cache) the provider's JSON Web Key Set."""
     global _jwks_cache, _jwks_cache_ts
@@ -81,6 +82,7 @@ def validate_id_token(id_token: str, discovery: dict, jwks: dict) -> dict:
 
 # ── PKCE ──────────────────────────────────────────────────────────────────────
 
+
 def generate_pkce_pair() -> tuple[str, str]:
     """Return (code_verifier, code_challenge_S256)."""
     code_verifier: str = generate_token(128)
@@ -94,6 +96,7 @@ def generate_state() -> str:
 
 
 # ── Authorization URL ─────────────────────────────────────────────────────────
+
 
 def build_authorization_url(
     discovery: dict,
@@ -118,6 +121,7 @@ def build_authorization_url(
 
 
 # ── Token exchange ────────────────────────────────────────────────────────────
+
 
 async def exchange_code_for_tokens(
     discovery: dict,
@@ -144,6 +148,7 @@ async def exchange_code_for_tokens(
 
 
 # ── Userinfo ──────────────────────────────────────────────────────────────────
+
 
 async def fetch_userinfo(discovery: dict, access_token: str) -> dict:
     """Fetch the authenticated user's profile from the userinfo endpoint."""

@@ -9,6 +9,7 @@ from app.models.session_note import NoteVisibility
 
 # ── Timeslot ──────────────────────────────────────────────────────────────────
 
+
 class TimeSlotResponse(BaseModel):
     id: uuid.UUID
     proposed_time: datetime
@@ -22,6 +23,7 @@ class TimeSlotCreate(BaseModel):
 
 
 # ── Session input ─────────────────────────────────────────────────────────────
+
 
 class SessionCreate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
@@ -41,14 +43,18 @@ class SessionCreate(BaseModel):
                 raise ValueError("Vote mode requires 2–5 proposed times")
         else:
             if len(times) != 1:
-                raise ValueError("Direct/tentative mode requires exactly 1 proposed time")
+                raise ValueError(
+                    "Direct/tentative mode requires exactly 1 proposed time"
+                )
         return self
 
 
 class SessionUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=200)
     description: str | None = Field(default=None, max_length=5000)
-    session_notes: str | None = Field(default=None, max_length=50000)  # GM adds post-session notes
+    session_notes: str | None = Field(
+        default=None, max_length=50000
+    )  # GM adds post-session notes
     end_time: datetime | None = None
     # For editing proposed times on a non-confirmed session (vote mode)
     proposed_times: list[datetime] | None = None
@@ -70,6 +76,7 @@ class ReopenForVotingRequest(BaseModel):
     Replaces the existing time slots with new candidates and reopens the
     session for player voting instead of the GM picking a time directly.
     """
+
     proposed_times: list[datetime]
 
     @model_validator(mode="after")
@@ -81,8 +88,10 @@ class ReopenForVotingRequest(BaseModel):
 
 # ── Session output ────────────────────────────────────────────────────────────
 
+
 class SessionListItem(BaseModel):
     """Lightweight representation returned in campaign session lists."""
+
     id: uuid.UUID
     campaign_id: uuid.UUID
     title: str | None
@@ -104,6 +113,7 @@ class SessionListItem(BaseModel):
 
 class TranscriptFeedbackCounts(BaseModel):
     """Tally of party member accuracy reactions on the session summary embed."""
+
     accurate: int = 0
     issues: int = 0
     wrong: int = 0
@@ -124,6 +134,7 @@ class SessionCanonicalName(BaseModel):
 
 class SessionResponse(BaseModel):
     """Full session detail including time slots."""
+
     id: uuid.UUID
     campaign_id: uuid.UUID
     title: str | None
@@ -181,6 +192,7 @@ class CanonicalNameSelectRequest(BaseModel):
 
 # ── Session notes ──────────────────────────────────────────────────────────────
 
+
 class SessionNoteUpsert(BaseModel):
     content: str = Field(max_length=50000)
     visibility: NoteVisibility = NoteVisibility.private
@@ -200,6 +212,7 @@ class SessionNoteResponse(BaseModel):
 
 # ── Attendance ──────────────────────────────────────────────────────────────────
 
+
 class AttendanceEntry(BaseModel):
     user_id: uuid.UUID
     display_name: str
@@ -213,6 +226,7 @@ class AttendanceUpsert(BaseModel):
 
 
 # ── Campaign notes (aggregated journal) ────────────────────────────────────────
+
 
 class CampaignNoteEntry(BaseModel):
     session_id: uuid.UUID

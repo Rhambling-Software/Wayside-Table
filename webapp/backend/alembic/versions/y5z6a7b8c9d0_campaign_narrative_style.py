@@ -5,6 +5,7 @@ Revises: x4y5z6a7b8c9
 Create Date: 2026-04-23
 
 """
+
 from alembic import op
 import sqlalchemy as sa
 

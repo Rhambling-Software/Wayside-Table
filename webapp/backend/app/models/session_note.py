@@ -13,7 +13,14 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum as SAEnum, ForeignKey, Text, UniqueConstraint, func
+from sqlalchemy import (
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -61,7 +68,9 @@ class SessionNote(Base):
 
     __table_args__ = (
         UniqueConstraint(
-            "session_id", "user_id", "visibility",
+            "session_id",
+            "user_id",
+            "visibility",
             name="uq_session_notes_session_user_visibility",
         ),
     )

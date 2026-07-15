@@ -36,7 +36,9 @@ def normalize_backup_destination(raw_path: str | None) -> str:
         try:
             relative = candidate.relative_to(get_backup_root())
         except ValueError as exc:
-            raise ValueError("Backup destination must stay within /app/backups") from exc
+            raise ValueError(
+                "Backup destination must stay within /app/backups"
+            ) from exc
         return "." if str(relative) == "." else relative.as_posix()
 
     posix_path = PurePosixPath(normalized_input)
@@ -59,4 +61,3 @@ def resolve_backup_destination(raw_path: str | None) -> Path:
     except ValueError as exc:
         raise ValueError("Backup destination must stay within /app/backups") from exc
     return resolved
-

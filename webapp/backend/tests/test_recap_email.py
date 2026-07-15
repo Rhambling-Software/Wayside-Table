@@ -27,7 +27,9 @@ def _nullpool_sessionmaker():
     event loop first used it.  The task runs in its own loop, so give it a
     NullPool factory (what task_session does) to avoid cross-loop connections."""
     engine = create_async_engine(settings.database_url, echo=False, poolclass=NullPool)
-    return engine, async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+    return engine, async_sessionmaker(
+        engine, class_=AsyncSession, expire_on_commit=False
+    )
 
 
 @asynccontextmanager
@@ -189,6 +191,7 @@ async def test_recap_email_subject_cannot_inject_headers(engine):
 
 
 # ── /ask error hygiene ─────────────────────────────────────────────────────────
+
 
 async def test_ask_returns_generic_error_and_logs_the_exception(
     bot_client: AsyncClient,

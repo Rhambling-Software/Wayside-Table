@@ -4,12 +4,14 @@ from ipaddress import ip_address
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 # Exact hosts only — a suffix match would accept discord.com.evil.example.
-DISCORD_WEBHOOK_HOSTS = frozenset({
-    "discord.com",
-    "discordapp.com",
-    "ptb.discord.com",
-    "canary.discord.com",
-})
+DISCORD_WEBHOOK_HOSTS = frozenset(
+    {
+        "discord.com",
+        "discordapp.com",
+        "ptb.discord.com",
+        "canary.discord.com",
+    }
+)
 _DISCORD_WEBHOOK_PATH_PREFIX = "/api/webhooks/"
 
 DISCORD_WEBHOOK_ERROR = (
@@ -76,7 +78,9 @@ def normalize_service_url(
     if not trimmed:
         return ""
 
-    allowed_internal_hosts = {host.lower() for host in (allowed_internal_hosts or set())}
+    allowed_internal_hosts = {
+        host.lower() for host in (allowed_internal_hosts or set())
+    }
 
     parsed = urlsplit(trimmed)
     if parsed.scheme not in {"http", "https"}:

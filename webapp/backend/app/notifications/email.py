@@ -113,9 +113,11 @@ class EmailNotificationBackend:
             # Celery tasks have no running event loop; spin up a temporary one.
             loop = asyncio.new_event_loop()
             try:
+
                 async def _fetch():
                     async with AsyncSessionLocal() as db:
                         return await get_smtp_config(db)
+
                 return loop.run_until_complete(_fetch())
             finally:
                 loop.close()

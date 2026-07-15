@@ -40,6 +40,7 @@ ACCEPTED_URLS = [
 
 # ── Validator unit tests ───────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("url", REJECTED_URLS)
 def test_validator_rejects_non_discord_webhooks(url):
     with pytest.raises(ValueError):
@@ -61,6 +62,7 @@ def test_validator_treats_empty_as_unset():
 
 
 # ── Campaign create / update ───────────────────────────────────────────────────
+
 
 @pytest.mark.parametrize("url", REJECTED_URLS)
 async def test_campaign_create_rejects_non_discord_webhook(gm_client: AsyncClient, url):
@@ -104,6 +106,7 @@ async def test_campaign_update_accepts_alternate_discord_host(
 
 # ── Admin fallback webhook ─────────────────────────────────────────────────────
 
+
 @pytest.mark.parametrize("url", REJECTED_URLS)
 async def test_admin_notification_settings_reject_non_discord_webhook(
     admin_client: AsyncClient, url
@@ -137,6 +140,7 @@ async def test_admin_notification_settings_allow_clearing_webhook(
 
 
 # ── Send-time revalidation (legacy rows written before validation existed) ─────
+
 
 def test_discord_backend_skips_legacy_non_discord_webhook(caplog):
     from datetime import datetime, timezone

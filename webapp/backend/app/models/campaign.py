@@ -9,7 +9,15 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Integer, Text, func
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Integer,
+    Text,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -19,7 +27,7 @@ from app.database import Base
 class MemberRole(str, enum.Enum):
     """Role a user holds within a campaign."""
 
-    gm = "gm"          # Game Master — full administrative access
+    gm = "gm"  # Game Master — full administrative access
     player = "player"  # Regular player — read/vote access only
 
 
@@ -89,7 +97,9 @@ class Campaign(Base):
         back_populates="campaign", cascade="all, delete-orphan"
     )
     arcs: Mapped[list["CampaignArc"]] = relationship(  # noqa: F821
-        back_populates="campaign", cascade="all, delete-orphan", order_by="CampaignArc.sort_order"
+        back_populates="campaign",
+        cascade="all, delete-orphan",
+        order_by="CampaignArc.sort_order",
     )
     plot_threads: Mapped[list["PlotThread"]] = relationship(  # noqa: F821
         back_populates="campaign", cascade="all, delete-orphan"

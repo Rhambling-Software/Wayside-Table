@@ -25,15 +25,30 @@ def upgrade() -> None:
         sa.Column("alias", sa.Text(), nullable=False),
         sa.Column("start_session_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("end_session_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.func.now(), nullable=False),
-        sa.ForeignKeyConstraint(["end_session_id"], ["sessions.id"], ondelete="SET NULL"),
-        sa.ForeignKeyConstraint(["lore_entry_id"], ["lore_entries.id"], ondelete="CASCADE"),
-        sa.ForeignKeyConstraint(["start_session_id"], ["sessions.id"], ondelete="SET NULL"),
+        sa.Column(
+            "created_at",
+            sa.DateTime(timezone=True),
+            server_default=sa.func.now(),
+            nullable=False,
+        ),
+        sa.ForeignKeyConstraint(
+            ["end_session_id"], ["sessions.id"], ondelete="SET NULL"
+        ),
+        sa.ForeignKeyConstraint(
+            ["lore_entry_id"], ["lore_entries.id"], ondelete="CASCADE"
+        ),
+        sa.ForeignKeyConstraint(
+            ["start_session_id"], ["sessions.id"], ondelete="SET NULL"
+        ),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index("ix_lore_entry_aliases_lore_entry_id", "lore_entry_aliases", ["lore_entry_id"])
+    op.create_index(
+        "ix_lore_entry_aliases_lore_entry_id", "lore_entry_aliases", ["lore_entry_id"]
+    )
 
 
 def downgrade() -> None:
-    op.drop_index("ix_lore_entry_aliases_lore_entry_id", table_name="lore_entry_aliases")
+    op.drop_index(
+        "ix_lore_entry_aliases_lore_entry_id", table_name="lore_entry_aliases"
+    )
     op.drop_table("lore_entry_aliases")

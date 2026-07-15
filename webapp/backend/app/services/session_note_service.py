@@ -137,7 +137,9 @@ async def get_campaign_notes(
                 session_id=session.id,
                 session_title=session.title,
                 confirmed_time=session.confirmed_time,
-                my_notes=[n.content for n in sorted(my_notes, key=lambda n: n.created_at)],
+                my_notes=[
+                    n.content for n in sorted(my_notes, key=lambda n: n.created_at)
+                ],
                 gm_public_note=gm_note.content if gm_note else None,
             )
         )

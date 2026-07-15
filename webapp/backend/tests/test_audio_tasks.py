@@ -8,7 +8,12 @@ from pathlib import Path
 from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models.campaign import Campaign
-from app.models.session import AudioProcessingStatus, SchedulingMode, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
 from app.models.user import User
 from app.tasks.reminder_tasks import _cleanup_trashed_audio_async
 
@@ -56,7 +61,9 @@ async def test_cleanup_trashed_audio_quarantines_invalid_paths():
             assert refreshed.audio_processing_status == AudioProcessingStatus.failed
             assert refreshed.audio_file_path is None
             assert refreshed.audio_trashed_at is None
-            assert "Invalid audio path quarantined" in (refreshed.audio_processing_error or "")
+            assert "Invalid audio path quarantined" in (
+                refreshed.audio_processing_error or ""
+            )
         assert invalid_path.exists()
     finally:
         shutil.rmtree(invalid_root, ignore_errors=True)

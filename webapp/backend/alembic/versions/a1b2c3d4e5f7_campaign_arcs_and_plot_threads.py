@@ -5,6 +5,7 @@ Revises: a7b8c9d0e1f2
 Create Date: 2026-05-05
 
 """
+
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
@@ -15,7 +16,9 @@ depends_on = None
 
 # Use create_type=False so SQLAlchemy doesn't try to CREATE TYPE itself;
 # we manage the enum lifecycle with raw SQL (per project convention).
-_arcstatus = postgresql.ENUM("planned", "active", "concluded", name="arcstatus", create_type=False)
+_arcstatus = postgresql.ENUM(
+    "planned", "active", "concluded", name="arcstatus", create_type=False
+)
 
 
 def upgrade() -> None:

@@ -49,23 +49,29 @@ async def get_user_detail(db: AsyncSession, user_id: uuid.UUID) -> UserDetail | 
         campaign: Campaign = m.campaign
 
         # Count sessions in this campaign (excluding cancelled)
-        session_count = await db.scalar(
-            select(func.count(Session.id)).where(
-                Session.campaign_id == campaign.id,
-                Session.status != SessionStatus.cancelled,
+        session_count = (
+            await db.scalar(
+                select(func.count(Session.id)).where(
+                    Session.campaign_id == campaign.id,
+                    Session.status != SessionStatus.cancelled,
+                )
             )
-        ) or 0
+            or 0
+        )
 
         # Count sessions this user attended
-        attended_count = await db.scalar(
-            select(func.count(SessionAttendance.id))
-            .join(Session, SessionAttendance.session_id == Session.id)
-            .where(
-                Session.campaign_id == campaign.id,
-                SessionAttendance.user_id == user_id,
-                SessionAttendance.attended == True,  # noqa: E712
+        attended_count = (
+            await db.scalar(
+                select(func.count(SessionAttendance.id))
+                .join(Session, SessionAttendance.session_id == Session.id)
+                .where(
+                    Session.campaign_id == campaign.id,
+                    SessionAttendance.user_id == user_id,
+                    SessionAttendance.attended == True,  # noqa: E712
+                )
             )
-        ) or 0
+            or 0
+        )
 
         campaign_stats.append(
             CampaignStat(

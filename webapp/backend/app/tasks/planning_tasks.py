@@ -56,7 +56,10 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
         async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
             acquired = await r.set(lock_key, "1", ex=300, nx=True)
             if not acquired:
-                logger.info("prefetch_name_options: lock held for campaign %s, skipping", campaign_id)
+                logger.info(
+                    "prefetch_name_options: lock held for campaign %s, skipping",
+                    campaign_id,
+                )
                 return {"skipped": True}
 
             try:
@@ -65,7 +68,10 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                     llm_cfg = await settings_service.get_llm_config(db)
 
                 if llm_cfg is None:
-                    logger.warning("prefetch_name_options: LLM not configured, skipping campaign %s", campaign_id)
+                    logger.warning(
+                        "prefetch_name_options: LLM not configured, skipping campaign %s",
+                        campaign_id,
+                    )
                     return {"skipped": True, "reason": "llm_not_configured"}
 
                 campaign_name = campaign.name if campaign else "Quest Board"
@@ -83,13 +89,21 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                             model=llm_cfg.model,
                         )
                         key = _cache_key(campaign_id, category)
-                        await r.set(key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
+                        await r.set(
+                            key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS
+                        )
                         results[category] = "ok"
-                        logger.debug("prefetch_name_options: cached %s for campaign %s", category, campaign_id)
+                        logger.debug(
+                            "prefetch_name_options: cached %s for campaign %s",
+                            category,
+                            campaign_id,
+                        )
                     except Exception as exc:
                         logger.warning(
                             "prefetch_name_options: failed category %s for campaign %s: %s",
-                            category, campaign_id, exc,
+                            category,
+                            campaign_id,
+                            exc,
                         )
                         results[category] = "error"
             finally:
@@ -100,5 +114,7 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
     try:
         return asyncio.run(_run())
     except Exception as exc:
-        logger.error("prefetch_name_options task failed for campaign %s: %s", campaign_id, exc)
+        logger.error(
+            "prefetch_name_options task failed for campaign %s: %s", campaign_id, exc
+        )
         raise self.retry(exc=exc)

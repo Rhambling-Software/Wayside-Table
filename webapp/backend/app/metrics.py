@@ -50,6 +50,7 @@ http_request_duration_seconds = Histogram(
 def _normalize_path(path: str) -> str:
     """Replace UUID segments with {id} to keep cardinality low."""
     import re
+
     return re.sub(
         r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
         "{id}",
@@ -59,6 +60,7 @@ def _normalize_path(path: str) -> str:
 
 
 # ── Middleware ─────────────────────────────────────────────────────────────────
+
 
 class PrometheusMiddleware(BaseHTTPMiddleware):
     """Record request count and latency for every HTTP request."""
@@ -77,13 +79,16 @@ class PrometheusMiddleware(BaseHTTPMiddleware):
         duration = time.perf_counter() - start
         status_code = str(response.status_code)
 
-        http_requests_total.labels(method=method, path=path, status_code=status_code).inc()
+        http_requests_total.labels(
+            method=method, path=path, status_code=status_code
+        ).inc()
         http_request_duration_seconds.labels(method=method, path=path).observe(duration)
 
         return response
 
 
 # ── Scrape endpoint ────────────────────────────────────────────────────────────
+
 
 @router.get("/metrics", include_in_schema=False)
 async def metrics(request: Request) -> Response:
@@ -93,11 +98,15 @@ async def metrics(request: Request) -> Response:
         expected_token = settings.metrics_token.strip()
         auth_header = request.headers.get("authorization", "")
         if not expected_token or not auth_header.startswith("Bearer "):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
+            )
 
         supplied_token = auth_header.removeprefix("Bearer ").strip()
         if not secrets.compare_digest(supplied_token, expected_token):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden"
+            )
 
     return Response(
         content=generate_latest(),

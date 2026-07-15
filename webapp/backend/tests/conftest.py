@@ -29,7 +29,9 @@ from urllib.parse import urlparse
 # ── Environment vars must be set before any app module is imported ─────────────
 os.environ.setdefault("SECRET_KEY", "test-secret-key-at-least-32-chars!!")
 
-DEFAULT_TEST_DATABASE_URL = "postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test"
+DEFAULT_TEST_DATABASE_URL = (
+    "postgresql+asyncpg://questboard:questboard@localhost:5432/questboard_test"
+)
 
 
 def _database_name(url: str) -> str:
@@ -48,7 +50,9 @@ elif not _database_name(os.environ["DATABASE_URL"]).endswith("_test"):
     )
 os.environ["DATABASE_MIGRATE_URL"] = os.environ["DATABASE_URL"]
 os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
-os.environ.setdefault("OIDC_DISCOVERY_URL", "http://localhost/oidc/.well-known/openid-configuration")
+os.environ.setdefault(
+    "OIDC_DISCOVERY_URL", "http://localhost/oidc/.well-known/openid-configuration"
+)
 os.environ.setdefault("OIDC_CLIENT_ID", "test-client-id")
 os.environ.setdefault("OIDC_CLIENT_SECRET", "test-client-secret")
 os.environ.setdefault("OIDC_REDIRECT_URI", "http://localhost:8000/auth/callback")
@@ -69,6 +73,7 @@ from sqlalchemy.pool import NullPool
 
 # Clear the settings LRU cache so our env vars are picked up
 from app.config import get_settings
+
 get_settings.cache_clear()
 
 import app.models  # registers all ORM models with Base before create_all
@@ -96,15 +101,18 @@ TEST_BOT_KEY = "test-bot-api-key-hex32chars0000"
 
 # ── Rate limiter reset ─────────────────────────────────────────────────────────
 
+
 @pytest.fixture(autouse=True)
 def reset_rate_limiter():
     """Reset the in-memory rate limit counters before every test so tests do
     not bleed rate-limit state into each other."""
     from app.limiter import limiter
+
     limiter.reset()
 
 
 # ── Session-scoped engine + schema ────────────────────────────────────────────
+
 
 @pytest_asyncio.fixture(scope="session")
 async def engine():
@@ -125,6 +133,7 @@ async def engine():
 
 
 # ── Per-test transactional session ────────────────────────────────────────────
+
 
 @pytest_asyncio.fixture
 async def db(engine):
@@ -156,6 +165,7 @@ async def db(engine):
 
 
 # ── User fixtures ──────────────────────────────────────────────────────────────
+
 
 @pytest_asyncio.fixture
 async def gm_user(db: AsyncSession) -> User:
@@ -204,6 +214,7 @@ async def admin_user(db: AsyncSession) -> User:
 
 # ── HTTP client fixtures ───────────────────────────────────────────────────────
 
+
 def _build_overrides(db_session: AsyncSession, auth_user=None, bot_auth=False):
     """Return a dependency_overrides dict for the given context."""
 
@@ -221,6 +232,7 @@ def _build_overrides(db_session: AsyncSession, auth_user=None, bot_auth=False):
         overrides[get_current_user] = _get_user
 
     if bot_auth:
+
         async def _bot_auth():
             return None
 
@@ -233,7 +245,9 @@ def _build_overrides(db_session: AsyncSession, auth_user=None, bot_auth=False):
 async def gm_client(db: AsyncSession, gm_user: User):
     """AsyncClient authenticated as the GM user."""
     app.dependency_overrides.update(_build_overrides(db, auth_user=gm_user))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         yield client
     app.dependency_overrides.clear()
 
@@ -242,7 +256,9 @@ async def gm_client(db: AsyncSession, gm_user: User):
 async def player_client(db: AsyncSession, player_user: User):
     """AsyncClient authenticated as the player user."""
     app.dependency_overrides.update(_build_overrides(db, auth_user=player_user))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         yield client
     app.dependency_overrides.clear()
 
@@ -251,7 +267,9 @@ async def player_client(db: AsyncSession, player_user: User):
 async def admin_client(db: AsyncSession, admin_user: User):
     """AsyncClient authenticated as the admin user."""
     app.dependency_overrides.update(_build_overrides(db, auth_user=admin_user))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         yield client
     app.dependency_overrides.clear()
 
@@ -260,7 +278,9 @@ async def admin_client(db: AsyncSession, admin_user: User):
 async def bot_client(db: AsyncSession):
     """AsyncClient with bot auth bypassed."""
     app.dependency_overrides.update(_build_overrides(db, bot_auth=True))
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         yield client
     app.dependency_overrides.clear()
 
@@ -273,12 +293,15 @@ async def anon_client(db: AsyncSession):
     # Explicitly remove any auth override that may have been set by a co-fixture
     # (e.g. gm_client) so that get_current_user runs its real 401 logic.
     app.dependency_overrides.pop(get_current_user, None)
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://test"
+    ) as client:
         yield client
     app.dependency_overrides.clear()
 
 
 # ── Campaign / session fixtures ────────────────────────────────────────────────
+
 
 @pytest_asyncio.fixture
 async def campaign(db: AsyncSession, gm_user: User) -> Campaign:
@@ -292,9 +315,15 @@ async def campaign(db: AsyncSession, gm_user: User) -> Campaign:
 
 
 @pytest_asyncio.fixture
-async def campaign_with_player(db: AsyncSession, campaign: Campaign, player_user: User) -> Campaign:
+async def campaign_with_player(
+    db: AsyncSession, campaign: Campaign, player_user: User
+) -> Campaign:
     """Same campaign as `campaign`, but player_user is also a member."""
-    db.add(CampaignMember(campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player))
+    db.add(
+        CampaignMember(
+            campaign_id=campaign.id, user_id=player_user.id, role=MemberRole.player
+        )
+    )
     await db.flush()
     return campaign
 
@@ -319,7 +348,9 @@ async def vote_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> S
 
 
 @pytest_asyncio.fixture
-async def confirmed_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
+async def confirmed_session(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+) -> Session:
     """A direct-mode session already in confirmed state."""
     s = Session(
         campaign_id=campaign.id,
@@ -335,7 +366,9 @@ async def confirmed_session(db: AsyncSession, campaign: Campaign, gm_user: User)
 
 
 @pytest_asyncio.fixture
-async def ready_audio_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
+async def ready_audio_session(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+) -> Session:
     """A session with audio in 'ready' state (transcript processed, awaiting GM approval)."""
     s = Session(
         campaign_id=campaign.id,
@@ -358,7 +391,9 @@ def media_root(tmp_path, monkeypatch):
     media_dir = tmp_path / "media"
     media_dir.mkdir(parents=True, exist_ok=True)
     monkeypatch.setattr("app.config.settings.media_root", str(media_dir))
-    monkeypatch.setattr("app.services.image_service.settings.media_root", str(media_dir))
+    monkeypatch.setattr(
+        "app.services.image_service.settings.media_root", str(media_dir)
+    )
     monkeypatch.setattr("app.config.settings.media_url", "/media/")
     monkeypatch.setattr("app.services.image_service.settings.media_url", "/media/")
     return media_dir
@@ -374,11 +409,19 @@ def tiny_png_bytes() -> bytes:
 
 
 @pytest.fixture
-def lore_image_file(media_root: Path, campaign: Campaign, db: AsyncSession, gm_user: User, tiny_png_bytes: bytes):
+def lore_image_file(
+    media_root: Path,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+    tiny_png_bytes: bytes,
+):
     from app.models.lore_entry import LoreEntry, LoreType
     from app.services.image_service import restore_exported_image
 
-    async def _create(title: str = "Illustrated Entry", pronouns: str | None = None) -> LoreEntry:
+    async def _create(
+        title: str = "Illustrated Entry", pronouns: str | None = None
+    ) -> LoreEntry:
         entry = LoreEntry(
             campaign_id=campaign.id,
             entry_type=LoreType.npc,
@@ -399,7 +442,9 @@ def lore_image_file(media_root: Path, campaign: Campaign, db: AsyncSession, gm_u
 
 
 @pytest_asyncio.fixture
-async def failed_audio_session(db: AsyncSession, campaign: Campaign, gm_user: User) -> Session:
+async def failed_audio_session(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+) -> Session:
     """A session with audio in 'failed' state."""
     s = Session(
         campaign_id=campaign.id,
@@ -417,6 +462,7 @@ async def failed_audio_session(db: AsyncSession, campaign: Campaign, gm_user: Us
 
 
 # ── Linked Discord user fixture ────────────────────────────────────────────────
+
 
 @pytest_asyncio.fixture
 async def discord_link(db: AsyncSession, player_user: User) -> PlatformLink:
@@ -446,6 +492,7 @@ async def unverified_discord_link(db: AsyncSession, player_user: User) -> Platfo
 
 
 # ── Bot API key fixture ────────────────────────────────────────────────────────
+
 
 @pytest_asyncio.fixture
 async def bot_api_key_setting(db: AsyncSession) -> str:

@@ -33,9 +33,7 @@ async def get_session_attendance(
 
     # Fetch existing attendance records for this session
     att_result = await db.execute(
-        select(SessionAttendance).where(
-            SessionAttendance.session_id == session_id
-        )
+        select(SessionAttendance).where(SessionAttendance.session_id == session_id)
     )
     attendance_map: dict[uuid.UUID, bool] = {
         a.user_id: a.attended for a in att_result.scalars().all()

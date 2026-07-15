@@ -23,6 +23,7 @@ from app.models.user import User
 
 # ── Auth enforcement ───────────────────────────────────────────────────────────
 
+
 async def test_bot_endpoint_rejects_missing_key(anon_client: AsyncClient):
     resp = await anon_client.get("/api/bot/sessions/upcoming")
     assert resp.status_code == 422  # missing required header → validation error
@@ -40,6 +41,7 @@ async def test_bot_endpoint_rejects_wrong_key(
 
 
 # ── Upcoming sessions ──────────────────────────────────────────────────────────
+
 
 async def test_bot_upcoming_sessions_empty(bot_client: AsyncClient):
     resp = await bot_client.get("/api/bot/sessions/upcoming")
@@ -93,6 +95,7 @@ async def test_bot_upcoming_excludes_past(
 
 # ── Linked users ───────────────────────────────────────────────────────────────
 
+
 async def test_bot_linked_users(
     bot_client: AsyncClient,
     campaign_with_player: Campaign,
@@ -115,6 +118,7 @@ async def test_bot_linked_users_empty_without_links(
 
 
 # ── Platform link lookup ───────────────────────────────────────────────────────
+
 
 async def test_bot_platform_link_found(
     bot_client: AsyncClient,
@@ -152,6 +156,7 @@ async def test_bot_platform_link_unknown_platform(bot_client: AsyncClient):
 
 # ── Bot vote submission ────────────────────────────────────────────────────────
 
+
 async def test_bot_submit_vote(
     bot_client: AsyncClient,
     campaign_with_player: Campaign,
@@ -160,6 +165,7 @@ async def test_bot_submit_vote(
     db: AsyncSession,
 ):
     from sqlalchemy import select
+
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )
@@ -176,6 +182,7 @@ async def test_bot_submit_vote_unlinked_user(
     bot_client: AsyncClient, vote_session: Session, db: AsyncSession
 ):
     from sqlalchemy import select
+
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )
@@ -193,12 +200,16 @@ async def test_bot_submit_vote_requires_verified_link(
     db: AsyncSession,
 ):
     from sqlalchemy import select
+
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )
     resp = await bot_client.put(
         f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
-        json={"discord_user_id": unverified_discord_link.platform_user_id, "availability": "yes"},
+        json={
+            "discord_user_id": unverified_discord_link.platform_user_id,
+            "availability": "yes",
+        },
     )
     assert resp.status_code == 404
 
@@ -210,17 +221,22 @@ async def test_bot_submit_vote_invalid_availability(
     db: AsyncSession,
 ):
     from sqlalchemy import select
+
     slot = await db.scalar(
         select(TimeSlot).where(TimeSlot.session_id == vote_session.id)
     )
     resp = await bot_client.put(
         f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
-        json={"discord_user_id": discord_link.platform_user_id, "availability": "definitely"},
+        json={
+            "discord_user_id": discord_link.platform_user_id,
+            "availability": "definitely",
+        },
     )
     assert resp.status_code == 400
 
 
 # ── Bot attendance ─────────────────────────────────────────────────────────────
+
 
 async def test_bot_set_attendance(
     bot_client: AsyncClient,
@@ -275,9 +291,8 @@ async def test_bot_set_attendance_requires_verified_link(
 
 # ── Session timeslots (bot) ────────────────────────────────────────────────────
 
-async def test_bot_session_timeslots(
-    bot_client: AsyncClient, vote_session: Session
-):
+
+async def test_bot_session_timeslots(bot_client: AsyncClient, vote_session: Session):
     resp = await bot_client.get(f"/api/bot/sessions/{vote_session.id}/timeslots")
     assert resp.status_code == 200
     data = resp.json()
@@ -293,6 +308,7 @@ async def test_bot_session_timeslots_not_found(bot_client: AsyncClient):
 
 
 # ── Guild endpoints ────────────────────────────────────────────────────────────
+
 
 async def test_bot_guild_next_session_found(
     bot_client: AsyncClient,
@@ -355,6 +371,7 @@ async def test_bot_guild_session_history(
 
 # ── Session summary ────────────────────────────────────────────────────────────
 
+
 async def test_bot_session_summary(
     bot_client: AsyncClient,
     campaign: Campaign,
@@ -368,9 +385,8 @@ async def test_bot_session_summary(
 
 # ── Bot unlink Discord ─────────────────────────────────────────────────────────
 
-async def test_bot_unlink_discord(
-    bot_client: AsyncClient, discord_link: PlatformLink
-):
+
+async def test_bot_unlink_discord(bot_client: AsyncClient, discord_link: PlatformLink):
     resp = await bot_client.delete(
         f"/api/bot/platform-links/discord/{discord_link.platform_user_id}"
     )
@@ -394,6 +410,7 @@ async def test_bot_unlink_discord_requires_verified_link(
 
 
 # ── Audio upload ───────────────────────────────────────────────────────────────
+
 
 @patch("app.tasks.reminder_tasks.process_audio")
 async def test_bot_upload_audio(
@@ -532,6 +549,7 @@ async def test_bot_guild_gms_404_when_no_campaign(bot_client: AsyncClient):
 
 # ── Transcript feedback ────────────────────────────────────────────────────────
 
+
 async def test_bot_upsert_transcript_feedback(
     bot_client: AsyncClient,
     campaign_with_player: Campaign,
@@ -592,11 +610,13 @@ async def test_bot_delete_transcript_feedback(
     )
     db.add(s)
     await db.flush()
-    db.add(TranscriptFeedback(
-        session_id=s.id,
-        user_id=discord_link.user_id,
-        rating=TranscriptRating.accurate,
-    ))
+    db.add(
+        TranscriptFeedback(
+            session_id=s.id,
+            user_id=discord_link.user_id,
+            rating=TranscriptRating.accurate,
+        )
+    )
     await db.flush()
 
     resp = await bot_client.delete(
@@ -623,12 +643,16 @@ async def test_bot_upsert_transcript_feedback_requires_verified_link(
 ):
     resp = await bot_client.put(
         f"/api/bot/sessions/{ready_audio_session.id}/transcript-feedback",
-        json={"discord_user_id": unverified_discord_link.platform_user_id, "rating": "accurate"},
+        json={
+            "discord_user_id": unverified_discord_link.platform_user_id,
+            "rating": "accurate",
+        },
     )
     assert resp.status_code == 404
 
 
 # ── Bot note creation ──────────────────────────────────────────────────────────
+
 
 async def test_bot_create_note(
     bot_client: AsyncClient,
@@ -649,7 +673,10 @@ async def test_bot_create_note(
 
     resp = await bot_client.post(
         f"/api/bot/sessions/{s.id}/notes",
-        json={"discord_user_id": discord_link.platform_user_id, "note": "Fought a dragon."},
+        json={
+            "discord_user_id": discord_link.platform_user_id,
+            "note": "Fought a dragon.",
+        },
     )
     assert resp.status_code == 201
     assert resp.json()["detail"] == "Note saved"
@@ -684,6 +711,7 @@ async def test_bot_create_note_appends_to_existing(
 
     from sqlalchemy import select
     from app.models.session_note import SessionNote
+
     note = await db.scalar(
         select(SessionNote).where(
             SessionNote.session_id == s.id,
@@ -701,12 +729,16 @@ async def test_bot_create_note_requires_verified_link(
 ):
     resp = await bot_client.post(
         f"/api/bot/sessions/{ready_audio_session.id}/notes",
-        json={"discord_user_id": unverified_discord_link.platform_user_id, "note": "Hidden lore."},
+        json={
+            "discord_user_id": unverified_discord_link.platform_user_id,
+            "note": "Hidden lore.",
+        },
     )
     assert resp.status_code == 404
 
 
 # ── Bot settings ───────────────────────────────────────────────────────────────
+
 
 async def test_bot_get_settings_no_config(bot_client: AsyncClient):
     resp = await bot_client.get("/api/bot/settings")
@@ -720,14 +752,22 @@ async def test_bot_get_settings_omits_raw_api_keys(
     bot_client: AsyncClient,
     db: AsyncSession,
 ):
-    db.add(AppSetting(
-        key="whisper_config",
-        value={"endpoint_url": "http://whisper:9000", "api_key": "secret-whisper"},
-    ))
-    db.add(AppSetting(
-        key="llm_config",
-        value={"endpoint_url": "http://ollama:11434", "api_key": "secret-llm", "model": "llama3"},
-    ))
+    db.add(
+        AppSetting(
+            key="whisper_config",
+            value={"endpoint_url": "http://whisper:9000", "api_key": "secret-whisper"},
+        )
+    )
+    db.add(
+        AppSetting(
+            key="llm_config",
+            value={
+                "endpoint_url": "http://ollama:11434",
+                "api_key": "secret-llm",
+                "model": "llama3",
+            },
+        )
+    )
     await db.flush()
 
     resp = await bot_client.get("/api/bot/settings")

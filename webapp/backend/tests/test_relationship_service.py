@@ -65,10 +65,16 @@ async def test_create_bot_relationship_proposals_dedupes_pending_and_inverse(
     assert len(created) == 1
     assert created[0].relation_label == "investigates"
     all_relationships = (
-        await db.execute(
-            select(LoreRelationship).where(LoreRelationship.campaign_id == campaign.id)
+        (
+            await db.execute(
+                select(LoreRelationship).where(
+                    LoreRelationship.campaign_id == campaign.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(all_relationships) == 2
 
 

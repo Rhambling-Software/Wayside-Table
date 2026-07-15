@@ -66,21 +66,29 @@ async def get_campaign_analytics(
 
     # Completed sessions ordered by confirmed_time — used for gap + last-30-days
     completed = sorted(
-        [s for s in sessions if s.status == SessionStatus.completed and s.confirmed_time],
+        [
+            s
+            for s in sessions
+            if s.status == SessionStatus.completed and s.confirmed_time
+        ],
         key=lambda s: s.confirmed_time,  # type: ignore[arg-type]
     )
 
     average_gap_days: float | None = None
     if len(completed) >= 2:
         gaps = [
-            (completed[i + 1].confirmed_time - completed[i].confirmed_time).total_seconds() / 86400  # type: ignore[operator]
+            (
+                completed[i + 1].confirmed_time - completed[i].confirmed_time
+            ).total_seconds()
+            / 86400  # type: ignore[operator]
             for i in range(len(completed) - 1)
         ]
         average_gap_days = round(sum(gaps) / len(gaps), 1)
 
     now = datetime.now(timezone.utc)
     sessions_last_30 = sum(
-        1 for s in completed
+        1
+        for s in completed
         if s.confirmed_time and (now - s.confirmed_time) <= timedelta(days=30)
     )
 
@@ -147,20 +155,24 @@ async def get_campaign_analytics(
         n_voted = len(voted_on_by_user.get(user.id, set()) & eligible_vote_ids)
         vote_rate = round(n_voted / n_vote_eligible, 3) if n_vote_eligible else None
 
-        member_stats.append(MemberStats(
-            user_id=user.id,
-            display_name=user.effective_display_name,
-            role=member.role.value,
-            sessions_eligible=n_eligible,
-            sessions_attended=n_attended,
-            attendance_rate=attendance_rate,
-            vote_sessions_eligible=n_vote_eligible,
-            vote_sessions_participated=n_voted,
-            vote_participation_rate=vote_rate,
-        ))
+        member_stats.append(
+            MemberStats(
+                user_id=user.id,
+                display_name=user.effective_display_name,
+                role=member.role.value,
+                sessions_eligible=n_eligible,
+                sessions_attended=n_attended,
+                attendance_rate=attendance_rate,
+                vote_sessions_eligible=n_vote_eligible,
+                vote_sessions_participated=n_voted,
+                vote_participation_rate=vote_rate,
+            )
+        )
 
     # GMs first, then alphabetical
-    member_stats.sort(key=lambda m: (0 if m.role == "gm" else 1, m.display_name.lower()))
+    member_stats.sort(
+        key=lambda m: (0 if m.role == "gm" else 1, m.display_name.lower())
+    )
 
     return CampaignAnalytics(
         total_sessions=len(sessions),
