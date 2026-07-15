@@ -53,13 +53,23 @@ Or:
 make up
 ```
 
-### 3. Run guarded migrations
+### 3. Migrations
+
+Migrations apply automatically. The `migrate` one-shot service runs
+`alembic upgrade head` (as `questboard_migrate`) after the database is healthy
+and before `backend`/`worker`/`beat` start — so a fresh install creates its
+schema on the first `up` with no manual step, and app services never boot
+against an old schema.
+
+For a **major** upgrade where you want a preflight check and a pre-migration
+backup, run the guarded flow explicitly **before** bringing up the new stack
+(the automatic path does neither):
 
 ```bash
 make migrate-safe
 ```
 
-This runs:
+This runs, against the currently-running stack:
 
 1. `python -m app.cli db_preflight`
 2. `python -m app.cli backup_now`
@@ -81,19 +91,35 @@ After first sign-in:
 
 ## Updating Production
 
-Use this sequence:
+Routine updates:
 
 ```bash
 git pull
 docker compose up -d --build
-make migrate-safe
+```
+
+The `migrate` service applies pending migrations in order before the app
+services start; if there are none it is a no-op. If the migration fails, the
+`migrate` container exits non-zero and `backend`/`worker`/`beat` do **not**
+start (their `depends_on` requires `migrate` to complete successfully) — the
+old containers keep running until you resolve it, rather than serving a
+half-migrated schema.
+
+For a **major** upgrade, take a pre-migration snapshot first — the automatic
+path does not:
+
+```bash
+make backup-now        # snapshot the running (pre-upgrade) database
+git pull
+docker compose up -d --build
 ```
 
 Notes:
 
-- `make migrate-safe` is preferred over calling Alembic directly
+- the automatic `migrate` service does **not** run `db_preflight` or take a
+  backup; use `make migrate-safe` for that when doing a risky major upgrade
 - active user sessions usually survive container restarts because they live in Redis
-- if there are no new migrations, the Alembic step exits cleanly
+- to inspect what the migrate step did: `docker compose logs migrate`
 
 ---
 
