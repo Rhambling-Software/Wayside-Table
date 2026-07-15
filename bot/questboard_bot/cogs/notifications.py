@@ -11,6 +11,7 @@ time slots without a round-trip to Quest Board.
 
 Payload shape from Quest Board (all events):
     {
+        "event_id": "<UUID>",   # stamped by the backend; used for idempotency
         "event_type": "session_proposed" | "session_confirmed"
                      | "session_reminder" | "session_vote_reminder"
                      | "session_cancelled" | "vote_update",
@@ -20,6 +21,11 @@ Payload shape from Quest Board (all events):
         "channel_id": "<snowflake string>",
         "extra": { ... event-specific fields ... }
     }
+
+Events reach this cog two ways: the durable Redis stream (see
+services/redis_bus.py) and the HTTP /notify fast path. Both dispatch
+on_bot_notify, which deduplicates on event_id so an event delivered by both
+routes (or redelivered after a crash) posts to Discord at most once.
 
 extra fields by event_type:
     session_proposed    — slot_ids: list[str], title: str, campaign_name: str
@@ -38,6 +44,7 @@ extra fields by event_type:
 import asyncio
 import json
 import logging
+import time
 import uuid
 from datetime import datetime, timezone
 
@@ -58,6 +65,14 @@ _ATTENDANCE_EMOJIS = ["✅", "❌"]
 
 _MSG_MAP_PREFIX = "qb_msg:"
 _MSG_MAP_TTL = 30 * 24 * 3600  # 30 days — long enough to cover any voting window
+
+# Idempotency store for backend event_ids. The bot receives each event over the
+# durable Redis stream and may *also* receive it over the HTTP /notify fast path
+# (or as a post-crash stream redelivery). Recording each handled event_id for a
+# short window lets duplicates be skipped without a second Discord post.
+_HANDLED_PREFIX = "qb:bot:handled:"
+_HANDLED_TTL = 3600  # 1 hour — covers reconnects and the HTTP/stream race
+_HANDLED_MEM_MAX = 2048  # cap the in-memory fallback set
 
 # Embed accent colours.
 _COLOR_PROPOSED = 0x5865F2    # Discord blurple
@@ -85,6 +100,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         self.bot = bot
         # In-memory fallback when Redis is not configured or unavailable.
         self._message_map: dict[int, dict] = {}
+        # event_id → monotonic expiry, used when Redis is unavailable.
+        self._handled_events: dict[str, float] = {}
         self._redis = None  # lazily initialised on first use
 
     # ── Redis helpers ──────────────────────────────────────────────────────────
@@ -151,15 +168,76 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 log.warning("Redis read failed, checking in-memory fallback: %s", exc)
         return self._message_map.get(message_id)
 
+    # ── Idempotency ────────────────────────────────────────────────────────────
+
+    async def _already_handled(self, event_id: str) -> bool:
+        """Return True if *event_id* was handled recently (so skip it)."""
+        r = await self._get_redis()
+        if r:
+            try:
+                return bool(await r.exists(f"{_HANDLED_PREFIX}{event_id}"))
+            except Exception as exc:
+                log.warning(
+                    "Redis idempotency check failed, using in-memory set: %s", exc
+                )
+        now = time.monotonic()
+        expiry = self._handled_events.get(event_id)
+        if expiry is None:
+            return False
+        if expiry < now:
+            self._handled_events.pop(event_id, None)
+            return False
+        return True
+
+    async def _mark_handled(self, event_id: str) -> None:
+        """Record *event_id* as handled with a short TTL.
+
+        Marked *before* the stream consumer XACKs the entry (mark-before-ack):
+        a crash in that window redelivers the entry, and this record makes the
+        redelivery a no-op instead of a duplicate Discord post.
+        """
+        r = await self._get_redis()
+        if r:
+            try:
+                await r.set(f"{_HANDLED_PREFIX}{event_id}", "1", ex=_HANDLED_TTL)
+                return
+            except Exception as exc:
+                log.warning(
+                    "Redis idempotency mark failed, using in-memory set: %s", exc
+                )
+        now = time.monotonic()
+        if len(self._handled_events) >= _HANDLED_MEM_MAX:
+            # Drop expired entries; if still full, this is a best-effort cap.
+            self._handled_events = {
+                k: v for k, v in self._handled_events.items() if v > now
+            }
+        self._handled_events[event_id] = now + _HANDLED_TTL
+
     # ── Main dispatcher ────────────────────────────────────────────────────────
 
     @commands.Cog.listener()
     async def on_bot_notify(self, payload: dict) -> None:
-        """Route an incoming notify payload to the appropriate embed handler."""
+        """Route an incoming notify payload to the appropriate embed handler.
+
+        Deduplicated by ``event_id``: the same event may arrive over the durable
+        Redis stream and the HTTP ``/notify`` fast path, or be redelivered after
+        a crash. The check-then-mark bracket ensures at most one Discord post per
+        event_id in the common case. Events without an ``event_id`` (legacy or
+        the admin ``test`` ping) bypass deduplication.
+        """
         event_type = payload.get("event_type", "")
         channel_id_str = payload.get("channel_id", "")
         session_id = payload.get("session_id", "")
         extra = payload.get("extra") or {}
+        event_id = payload.get("event_id") or ""
+
+        if event_id and await self._already_handled(event_id):
+            log.debug(
+                "Skipping already-handled event %s (event_type=%s)",
+                event_id,
+                event_type,
+            )
+            return
 
         if not channel_id_str:
             log.warning("Notify payload missing channel_id (event_type=%s)", event_type)
@@ -187,6 +265,10 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             if channel is None:
                 return
             await handler(channel, session_id, extra)
+            # Record only after the handler completed (handle-then-mark), so a
+            # failure part-way does not suppress a later legitimate retry.
+            if event_id:
+                await self._mark_handled(event_id)
         except Exception:
             log.exception(
                 "Unhandled error in %s handler (session_id=%s)", event_type, session_id

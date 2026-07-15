@@ -1,10 +1,29 @@
-"""Redis pub/sub helpers for backend ↔ bot messaging."""
+"""Redis helpers for backend ↔ bot messaging.
+
+Bot session events (``session_proposed``, ``session_confirmed``,
+``session_reminder``, ``session_completed``, ``session_summarised``,
+``vote_update``, ``session_summary_approved`` …) are delivered over a Redis
+**Stream** (:data:`BOT_EVENTS_STREAM`) consumed by the bot through a consumer
+group. The stream gives at-least-once delivery: an event ``XADD``-ed while the
+bot is down stays in the stream and is drained on restart, unlike the old
+fire-and-forget pub/sub which silently dropped anything published with no live
+subscriber. Every event is stamped with a UUID ``event_id`` so the bot can
+deduplicate re-deliveries (and the optional HTTP ``/notify`` fast path).
+
+The ephemeral **recording live-status** channel stays plain pub/sub — it is a
+best-effort ticker whose messages are fine to lose, so it must not go on the
+durable stream.
+
+Redis DB 0 (``settings.redis_url``) is used — never DB 1/2, which belong to
+Celery.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import json
 import logging
+import uuid
 from collections.abc import AsyncIterator
 
 import redis
@@ -14,8 +33,15 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-BOT_NOTIFICATIONS_CHANNEL = "qb:bot:notifications"
 RECORDING_STATUS_TTL_SECONDS = 15
+
+# Durable bot-event stream + consumer group (bot side must match these names).
+BOT_EVENTS_STREAM = "qb:bot:events"
+BOT_EVENTS_GROUP = "qb-bot-workers"
+# Cap the stream so a bot that is down for a long time (or never starts) cannot
+# grow it without bound. ``~`` (approximate) lets Redis trim on macro-node
+# boundaries, which is cheaper than exact trimming.
+BOT_EVENTS_MAXLEN = 10000
 
 
 def recording_channel(guild_id: str) -> str:
@@ -26,19 +52,46 @@ def recording_status_key(guild_id: str) -> str:
     return f"qb:recording:{guild_id}:status"
 
 
+def stamp_event_id(payload: dict) -> str:
+    """Ensure *payload* carries a stable ``event_id`` and return it.
+
+    Called at publish time so every copy of an event (the durable stream entry
+    and the optional HTTP ``/notify`` fast path) shares one id the bot can
+    deduplicate against. If the caller already stamped an id (e.g. before the
+    HTTP fast path posted it), that id is preserved.
+    """
+    event_id = payload.get("event_id")
+    if not event_id:
+        event_id = str(uuid.uuid4())
+        payload["event_id"] = event_id
+    return event_id
+
+
 def publish_bot_event(payload: dict) -> None:
-    """Publish a bot notification event from synchronous code."""
+    """Publish a bot notification event to the stream from synchronous code."""
+    stamp_event_id(payload)
     client = redis.from_url(settings.redis_url, decode_responses=True)
     try:
-        client.publish(BOT_NOTIFICATIONS_CHANNEL, json.dumps(payload))
+        client.xadd(
+            BOT_EVENTS_STREAM,
+            {"data": json.dumps(payload)},
+            maxlen=BOT_EVENTS_MAXLEN,
+            approximate=True,
+        )
     finally:
         client.close()
 
 
 async def publish_bot_event_async(payload: dict) -> None:
-    """Publish a bot notification event from async request handlers."""
+    """Publish a bot notification event to the stream from async handlers."""
+    stamp_event_id(payload)
     async with aioredis.from_url(settings.redis_url, decode_responses=True) as client:
-        await client.publish(BOT_NOTIFICATIONS_CHANNEL, json.dumps(payload))
+        await client.xadd(
+            BOT_EVENTS_STREAM,
+            {"data": json.dumps(payload)},
+            maxlen=BOT_EVENTS_MAXLEN,
+            approximate=True,
+        )
 
 
 async def get_cached_recording_status(guild_id: str) -> dict | None:

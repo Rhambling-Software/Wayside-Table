@@ -300,6 +300,56 @@ async def test_store_and_retrieve_message_map(cog):
     }
 
 
+# ── event_id idempotency ──────────────────────────────────────────────────────
+
+
+async def test_duplicate_event_id_is_skipped(cog, channel):
+    """A redelivered event_id must post to Discord at most once (in-memory store)."""
+    payload = _base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"})
+    payload["event_id"] = "evt-123"
+
+    await cog.on_bot_notify(payload)
+    await cog.on_bot_notify(payload)
+
+    channel.send.assert_called_once()
+
+
+async def test_distinct_event_ids_both_post(cog, channel):
+    first = _base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"})
+    first["event_id"] = "evt-a"
+    second = _base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"})
+    second["event_id"] = "evt-b"
+
+    await cog.on_bot_notify(first)
+    await cog.on_bot_notify(second)
+
+    assert channel.send.call_count == 2
+
+
+async def test_events_without_event_id_are_not_deduped(cog, channel):
+    """Legacy payloads without an event_id fall through un-deduplicated."""
+    payload = _base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"})
+
+    await cog.on_bot_notify(payload)
+    await cog.on_bot_notify(payload)
+
+    assert channel.send.call_count == 2
+
+
+async def test_event_id_recorded_only_after_successful_handling(cog, channel):
+    """A handler failure must not mark the event handled (so a retry can post)."""
+    payload = _base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"})
+    payload["event_id"] = "evt-retry"
+
+    channel.send.side_effect = [RuntimeError("discord down"), None]
+    await cog.on_bot_notify(payload)  # first attempt raises inside handler
+    assert not await cog._already_handled("evt-retry")
+
+    await cog.on_bot_notify(payload)  # retry succeeds and posts
+    assert channel.send.call_count == 2
+    assert await cog._already_handled("evt-retry")
+
+
 # ── _reminder_label helper ────────────────────────────────────────────────────
 
 
