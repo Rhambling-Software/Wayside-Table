@@ -10,7 +10,7 @@ _BYTES_PER_SECOND = 192_000  # 48 kHz stereo s16le
 def build_recording_status(bot: Any, rec: Any) -> dict:
     """Return the dashboard-safe live recording payload for an active session."""
     elapsed = int(time.monotonic() - rec.started_at)
-    audio_data = rec.sink.audio_data
+    captured = rec.sink.bytes_written()
 
     channel = getattr(rec.voice_client, "channel", None)
     channel_members = list(getattr(channel, "members", []) or [])
@@ -19,11 +19,11 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
         for member in channel_members
         if getattr(member, "id", None) is not None
     }
-    captured_user_ids = {int(user_id) for user_id in audio_data}
+    captured_user_ids = {int(user_id) for user_id in captured}
 
     speakers = []
-    for user_id, buf in audio_data.items():
-        seconds_captured = buf.tell() // _BYTES_PER_SECOND
+    for user_id, written in captured.items():
+        seconds_captured = written // _BYTES_PER_SECOND
         try:
             discord_user = members_by_id.get(int(user_id)) or bot.get_user(user_id)
             display_name = discord_user.display_name if discord_user else str(user_id)
