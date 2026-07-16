@@ -64,8 +64,12 @@ jobs:
           POSTGRES_USER: questboard
           POSTGRES_PASSWORD: testpass
           POSTGRES_DB: questboard_test
-        ports:
-          - 5432:5432
+        # No `ports:` host mapping on purpose. The job reaches this service by
+        # its network alias (`postgres:5432`, see DATABASE_URL below), so a
+        # host binding is unnecessary — and actively harmful: publishing 5432
+        # on the runner host collides with anything else already bound there
+        # ("Bind for 0.0.0.0:5432 failed: port is already allocated"), which
+        # fails the service container before any test runs. See #174.
         options: >-
           --health-cmd pg_isready
           --health-interval 10s
