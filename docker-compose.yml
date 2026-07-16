@@ -36,6 +36,24 @@ services:
       retries: 5
     restart: unless-stopped
 
+  # One-shot: bring the schema to head before any app service starts, in the
+  # correct order. Idempotent — on a fresh DB it creates everything; on an
+  # existing DB it applies only pending revisions; with nothing pending it is a
+  # no-op and exits 0. Alembic connects as questboard_migrate via
+  # DATABASE_MIGRATE_URL (env.py). This path does NOT take a pre-migration
+  # backup — for major upgrades run `make migrate-safe` first (see OPERATIONS.md).
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-prod
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    command: alembic upgrade head
+    restart: "no"
+
   backend:
     build:
       context: .
@@ -51,6 +69,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 2
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/ready')\""]
@@ -74,6 +94,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     command: celery -A app.tasks.celery_app worker --loglevel=info --concurrency=2
     restart: unless-stopped
 
@@ -90,6 +112,8 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     command: celery -A app.tasks.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
     restart: unless-stopped
 

@@ -87,13 +87,19 @@ See [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/INTEGRATIONS.md](docs/INT
 ```bash
 git pull
 docker compose up -d --build
-make migrate-safe
 ```
 
-If you want a manual snapshot before a risky change:
+Migrations now run automatically: a one-shot `migrate` service applies
+`alembic upgrade head` in the correct order before `backend`, `worker`, and
+`beat` start, so they never serve against an old schema. No manual migrate step.
+
+The automatic path does **not** take a pre-migration backup. Before a **major**
+upgrade, snapshot the database first (while the current stack is still running):
 
 ```bash
-make backup-now
+make backup-now        # or `make migrate-safe` to also preflight + migrate now
+git pull
+docker compose up -d --build
 ```
 
 ## Useful Make Targets
