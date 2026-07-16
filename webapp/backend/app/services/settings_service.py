@@ -33,6 +33,7 @@ KEY_BOT_URL = "bot_url"
 KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
+KEY_VAD = "vad_config"
 
 LORE_PIPELINE_MULTI_PASS = "multi_pass"
 LORE_PIPELINE_SINGLE_PASS = "single_pass"
@@ -49,6 +50,13 @@ _ENCRYPTED_KEYS = {
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
+
+# VAD (voice-activity-detection) silence trimming defaults.  Disabled by default
+# so the transcribe path is byte-identical to the untrimmed behaviour until an
+# admin opts in.
+VAD_DEFAULT_ENABLED = False
+VAD_DEFAULT_MIN_SILENCE_MS = 2000
+VAD_DEFAULT_NOISE_FLOOR_DB = -30
 _ALLOWED_BOT_INTERNAL_HOSTS = {"bot"}
 _ALLOWED_AI_INTERNAL_HOSTS = {"whisper", "ollama", "llamacpp"}
 
@@ -286,6 +294,41 @@ async def get_lore_pipeline_mode(db: AsyncSession) -> str:
     if value and value.get("mode") == LORE_PIPELINE_SINGLE_PASS:
         return LORE_PIPELINE_SINGLE_PASS
     return LORE_PIPELINE_MULTI_PASS
+
+
+@dataclass
+class VADConfig:
+    enabled: bool
+    min_silence_ms: int
+    noise_floor_db: int
+
+
+async def get_vad_config(db: AsyncSession) -> VADConfig:
+    """Return the VAD silence-trim configuration, with defaults if not set.
+
+    ``enabled`` defaults to False so the transcribe path stays byte-identical to
+    the untrimmed behaviour until an admin opts in.
+    """
+    value = await get_setting(db, KEY_VAD) or {}
+    enabled = bool(value.get("enabled", VAD_DEFAULT_ENABLED))
+
+    raw_silence = value.get("min_silence_ms", VAD_DEFAULT_MIN_SILENCE_MS)
+    try:
+        min_silence_ms = max(1, int(raw_silence))
+    except (TypeError, ValueError):
+        min_silence_ms = VAD_DEFAULT_MIN_SILENCE_MS
+
+    raw_floor = value.get("noise_floor_db", VAD_DEFAULT_NOISE_FLOOR_DB)
+    try:
+        noise_floor_db = int(raw_floor)
+    except (TypeError, ValueError):
+        noise_floor_db = VAD_DEFAULT_NOISE_FLOOR_DB
+
+    return VADConfig(
+        enabled=enabled,
+        min_silence_ms=min_silence_ms,
+        noise_floor_db=noise_floor_db,
+    )
 
 
 async def get_discord_webhook_fallback(db: AsyncSession) -> str | None:

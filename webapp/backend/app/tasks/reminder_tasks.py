@@ -1533,9 +1533,13 @@ def process_audio(
         from app.services.audio_service import (
             merge_attributed_transcript,
             summarise,
-            transcribe_session,
+            transcribe_with_optional_vad,
         )
-        from app.services.settings_service import get_llm_config, get_whisper_config
+        from app.services.settings_service import (
+            get_llm_config,
+            get_vad_config,
+            get_whisper_config,
+        )
 
         # ── Path traversal guard ──────────────────────────────────────────────
         session_dir = validate_audio_path(
@@ -1631,6 +1635,7 @@ def process_audio(
 
             whisper_cfg = await get_whisper_config(db)
             llm_cfg = await get_llm_config(db)
+            vad_cfg = await get_vad_config(db)
 
             try:
                 if whisper_cfg is None:
@@ -1641,12 +1646,23 @@ def process_audio(
                     raise RuntimeError(
                         "LLM endpoint not configured. Set it in Admin → Bot Settings."
                     )
-                # Transcribe all tracks in one request via /transcribe/session.
-                all_segments = await transcribe_session(
+                # When VAD is disabled this is byte-identical to the untrimmed
+                # path (single /transcribe/session request).  When enabled, each
+                # track is trimmed to its speech spans, transcribed per-span, and
+                # every segment offset back onto the session timeline.
+                all_segments, original_s, kept_s = await transcribe_with_optional_vad(
                     tracks,
                     whisper_cfg.endpoint_url,
                     whisper_cfg.api_key,
+                    vad_cfg,
                 )
+                if original_s is not None:
+                    logger.info(
+                        "process_audio: VAD trimmed %.1fh -> %.1fh of audio (session=%s)",
+                        original_s / 3600.0,
+                        (kept_s or 0.0) / 3600.0,
+                        session_id_str,
+                    )
                 all_segments = _apply_character_names(all_segments)
 
                 transcript = merge_attributed_transcript(all_segments)
