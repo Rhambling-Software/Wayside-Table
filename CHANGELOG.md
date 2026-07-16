@@ -10,6 +10,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[deps] Renovate no longer decouples `pydantic` from `pydantic-core`** — the
+  compiled `bot/requirements.txt` lockfile is now managed by Renovate's
+  `pip-compile` manager (which regenerates the lock) instead of
+  `pip_requirements` (which edits pins in place, one package per PR). pydantic
+  pins `pydantic-core` to an exact version, so in-place bumps broke every
+  pydantic update with `ResolutionImpossible`. Lock regenerated to a consistent
+  pair (`pydantic 2.13.4` / `pydantic-core 2.46.4`), which also picked up a
+  missing `pyjwt` pin required by `redis`. (#178)
+
 ## [3.4.1] — 2026-07-16
 
 _Patch: deploy healthcheck fix._

@@ -53,24 +53,25 @@ propcache==0.5.2
     #   yarl
 pycparser==3.0
     # via cffi
-pydantic==2.12.5
+pydantic==2.13.4
     # via pydantic-settings
-pydantic-core==2.41.5
+pydantic-core==2.46.4
     # via pydantic
 pydantic-settings==2.14.2
     # via -r requirements.in
+pyjwt==2.13.0
+    # via redis
 pynacl==1.6.2
     # via -r requirements.in
 python-dotenv==1.2.2
     # via pydantic-settings
 redis==5.3.1
     # via -r requirements.in
-sniffio==1.3.1
-    # via anyio
 typing-extensions==4.16.0
     # via
     #   aiohttp
     #   aiosignal
+    #   anyio
     #   pydantic
     #   pydantic-core
     #   typing-inspection
