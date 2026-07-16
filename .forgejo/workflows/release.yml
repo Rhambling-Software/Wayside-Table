@@ -53,3 +53,48 @@ jobs:
           release-notes: ${{ steps.changelog.outputs.notes }}
           prerelease: ${{ contains(forge.ref_name, '-') }}
           skip-assets: true
+
+  images:
+    name: Build and push versioned images
+    runs-on: ubuntu-latest
+
+    # Requires two repo/org Actions secrets:
+    #   REGISTRY_USER  — a Forgejo user (or bot) that owns/can write packages
+    #                    under rbrooks/, e.g. `rbrooks`.
+    #   REGISTRY_TOKEN — a Forgejo access token for that user with the
+    #                    `write:package` scope (read:package is implied).
+    # Create them under Settings → Actions → Secrets. Without them this job
+    # fails at login; the release job above still runs (separate job).
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v4
+
+      - name: Log in to the Forgejo container registry
+        run: echo "${{ secrets.REGISTRY_TOKEN }}" | docker login git.rhoving.com -u "${{ secrets.REGISTRY_USER }}" --password-stdin
+
+      - name: Build and push backend, frontend, and bot images
+        env:
+          REGISTRY: git.rhoving.com/rbrooks
+          REF_NAME: ${{ forge.ref_name }}
+        run: |
+          set -euo pipefail
+          # v3.4.0 -> 3.4.0
+          version="${REF_NAME#v}"
+          # Only move :latest for a final release, never a prerelease (v1.2.3-rc1).
+          publish_latest=""
+          case "$REF_NAME" in
+            *-*) echo "Prerelease $REF_NAME — tagging :$version only, not :latest" ;;
+            *)   publish_latest="1" ;;
+          esac
+
+          for comp in backend frontend bot; do
+            image="${REGISTRY}/quest-board-${comp}"
+            tags=(-t "${image}:${version}")
+            [ -n "$publish_latest" ] && tags+=(-t "${image}:latest")
+
+            echo "Building ${comp}-prod -> ${image}:${version}"
+            docker build --target "${comp}-prod" "${tags[@]}" .
+
+            docker push "${image}:${version}"
+            [ -n "$publish_latest" ] && docker push "${image}:latest"
+          done
