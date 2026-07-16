@@ -163,7 +163,12 @@ services:
       - "${FRONTEND_HTTP_PORT:-80}:80"
     command: ["nginx", "-g", "daemon off;"]
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost/"]
+      # Use 127.0.0.1, not localhost: the nginx:alpine image's /etc/hosts maps
+      # localhost to IPv6 ::1 only, but nginx binds IPv4 0.0.0.0:80, so a
+      # `localhost` probe gets connection-refused and flaps the container
+      # unhealthy. (backend/bot are debian images where localhost resolves to
+      # 127.0.0.1, so they're unaffected.)
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
       interval: 30s
       timeout: 5s
       retries: 3
