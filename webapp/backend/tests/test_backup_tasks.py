@@ -6,6 +6,7 @@ from unittest.mock import patch
 from sqlalchemy import select
 
 from app.database import AsyncSessionLocal
+from app.metrics import backup_failed_total
 from app.models.backup_log import BackupLog, BackupStatus
 from app.tasks.reminder_tasks import _run_backup_async
 from app.services.backup_path_service import get_backup_root
@@ -57,6 +58,8 @@ async def test_run_backup_uses_scoped_destination_and_safe_pg_dump_args():
 
 
 async def test_run_backup_logs_invalid_destination_failure():
+    before = backup_failed_total._value.get()
+
     async with AsyncSessionLocal() as db:
         await set_setting(
             db,
@@ -77,3 +80,5 @@ async def test_run_backup_logs_invalid_destination_failure():
         assert row is not None
         assert row.status == BackupStatus.failed
         assert "within /app/backups" in (row.error_message or "")
+
+    assert backup_failed_total._value.get() == before + 1

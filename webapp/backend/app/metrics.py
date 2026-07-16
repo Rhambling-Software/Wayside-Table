@@ -9,6 +9,12 @@ Metrics collected:
   - http_requests_total          (counter, labels: method, path, status_code)
   - http_request_duration_seconds (histogram, labels: method, path)
   - active_sessions_total        (gauge, sampled on each /metrics scrape)
+  - backup_failed_total          (counter) — scheduled backup task failures
+  - celery_task_failed_total     (counter, labels: task_name) — any Celery
+                                  task that raises, via the task_failure signal
+  - bot_event_delivery_failed_total (counter) — bot notification delivery
+                                  failures (Redis stream publish or HTTP
+                                  /notify fast path)
 
 Usage: mount the router in main.py like any other router.
 """
@@ -44,6 +50,26 @@ http_request_duration_seconds = Histogram(
     "HTTP request duration in seconds",
     ["method", "path"],
     buckets=(0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0),
+)
+
+# Background-job failure counters — these only ever increment; they exist so
+# an alert rule can fire on a failure nobody would otherwise see outside a
+# stdout log line (see docs/OPERATIONS.md "Alerting").
+
+backup_failed_total = Counter(
+    "backup_failed_total",
+    "Total scheduled database backup failures",
+)
+
+celery_task_failed_total = Counter(
+    "celery_task_failed_total",
+    "Total Celery tasks that raised an exception",
+    ["task_name"],
+)
+
+bot_event_delivery_failed_total = Counter(
+    "bot_event_delivery_failed_total",
+    "Total bot notification delivery failures (Redis stream publish or HTTP /notify)",
 )
 
 

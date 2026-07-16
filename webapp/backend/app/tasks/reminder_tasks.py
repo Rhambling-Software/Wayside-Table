@@ -5,6 +5,7 @@ import hashlib
 import html
 import logging
 
+from app.metrics import backup_failed_total, bot_event_delivery_failed_total
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services.bot_pubsub import publish_bot_event, stamp_event_id
@@ -98,6 +99,7 @@ def send_session_confirmed(
             except Exception as exc:
                 import logging
 
+                bot_event_delivery_failed_total.inc()
                 logging.getLogger(__name__).warning(
                     "Bot notify (session_confirmed) failed, falling back to webhook: %s",
                     exc,
@@ -825,6 +827,7 @@ def send_vote_notification(
         except Exception as exc:
             import logging
 
+            bot_event_delivery_failed_total.inc()
             logging.getLogger(__name__).warning(
                 "Bot notify (vote_update) failed, falling back to webhook: %s", exc
             )
@@ -973,6 +976,7 @@ def send_session_completed(
             },
         )
     except Exception as exc:
+        bot_event_delivery_failed_total.inc()
         raise self.retry(
             exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
         )
@@ -1105,6 +1109,7 @@ async def _poll_session_reminders_async() -> None:
                                 },
                             )
                         except Exception as exc:
+                            bot_event_delivery_failed_total.inc()
                             logger.warning(
                                 "poll_session_reminders: bot notify failed, falling back to webhook "
                                 "(session=%s offset=%d min): %s",
@@ -1313,6 +1318,7 @@ def send_session_proposed(
 
         publish_bot_event(payload)
     except Exception as exc:
+        bot_event_delivery_failed_total.inc()
         raise self.retry(
             exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
         )
@@ -1460,6 +1466,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
 
             publish_bot_event(payload)
         except Exception:
+            bot_event_delivery_failed_total.inc()
             await db.rollback()
             raise
 
@@ -1766,6 +1773,7 @@ async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra
     except Exception as exc:
         import logging
 
+        bot_event_delivery_failed_total.inc()
         logging.getLogger(__name__).warning(
             "Failed to notify bot of session_summarised (session=%s): %s",
             session_id_str,
@@ -1894,6 +1902,7 @@ def send_session_cancelled(
             },
         )
     except Exception as exc:
+        bot_event_delivery_failed_total.inc()
         raise self.retry(
             exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
         )
@@ -2014,6 +2023,7 @@ async def _run_backup_async(*, force: bool = False) -> None:
 
         except Exception as exc:
             logger.error("run_scheduled_backup failed: %s", exc)
+            backup_failed_total.inc()
             log.status = BackupStatus.failed
             log.completed_at = datetime.now(timezone.utc)
             log.error_message = str(exc)

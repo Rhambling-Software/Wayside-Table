@@ -11,8 +11,10 @@ All serialization is JSON to avoid pickle-related security risks.
 """
 
 from celery import Celery
+from celery.signals import task_failure
 
 from app.config import settings
+from app.metrics import celery_task_failed_total
 
 celery_app = Celery(
     "quest_board",
@@ -59,3 +61,15 @@ celery_app.conf.update(
         },
     },
 )
+
+
+@task_failure.connect
+def _record_task_failure(sender=None, **kwargs) -> None:
+    """Increment celery_task_failed_total for every task that raises.
+
+    Registered once here (rather than in each task) so newly added tasks are
+    covered automatically. ``sender`` is the Task instance; fall back to
+    "unknown" if Celery ever calls this without one.
+    """
+    task_name = getattr(sender, "name", None) or "unknown"
+    celery_task_failed_total.labels(task_name=task_name).inc()
