@@ -877,7 +877,7 @@ def auto_close_voting(session_id: str) -> None:
 async def _auto_close_voting_async(session_id: str) -> None:
     import uuid
 
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     from app.database import task_session
     from app.models.session import SchedulingMode, Session, SessionStatus
@@ -907,21 +907,25 @@ async def _auto_close_voting_async(session_id: str) -> None:
         if not slots:
             return
 
+        # One grouped aggregate for all slots (O(1) queries) instead of a vote
+        # query per slot (see #96). Score = 2·yes + 1·maybe; assemble in Python.
+        slot_ids = [slot.id for slot in slots]
+        scores: dict[uuid.UUID, int] = {slot_id: 0 for slot_id in slot_ids}
+        counts_result = await db.execute(
+            select(Vote.time_slot_id, Vote.availability, func.count())
+            .where(Vote.time_slot_id.in_(slot_ids))
+            .group_by(Vote.time_slot_id, Vote.availability)
+        )
+        for time_slot_id, availability, count in counts_result.all():
+            if availability == Availability.yes:
+                scores[time_slot_id] += 2 * count
+            elif availability == Availability.maybe:
+                scores[time_slot_id] += 1 * count
+
         best_slot = slots[0]
         best_score = -1
         for slot in slots:
-            votes_result = await db.execute(
-                select(Vote).where(Vote.time_slot_id == slot.id)
-            )
-            votes = votes_result.scalars().all()
-            score = sum(
-                2
-                if v.availability == Availability.yes
-                else 1
-                if v.availability == Availability.maybe
-                else 0
-                for v in votes
-            )
+            score = scores.get(slot.id, 0)
             if score > best_score:
                 best_score = score
                 best_slot = slot

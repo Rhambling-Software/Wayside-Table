@@ -307,6 +307,65 @@ async def test_bot_session_timeslots_not_found(bot_client: AsyncClient):
     assert resp.status_code == 404
 
 
+async def test_bot_session_timeslots_vote_aggregation(
+    bot_client: AsyncClient, vote_session: Session, db: AsyncSession
+):
+    """The grouped vote aggregate returns the same per-slot counts as counting
+    rows individually would, across a multi-slot / multi-vote fixture (#96)."""
+    from sqlalchemy import select
+
+    from app.models.vote import Availability, Vote
+
+    slots = (
+        (
+            await db.execute(
+                select(TimeSlot)
+                .where(TimeSlot.session_id == vote_session.id)
+                .order_by(TimeSlot.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(slots) == 2
+    slot_a, slot_b = slots
+
+    # Distinct voters (unique constraint is per slot+user).
+    voters = []
+    for i in range(4):
+        u = User(
+            oidc_sub=f"voter-{i}-{uuid.uuid4()}",
+            oidc_issuer="http://test-issuer",
+            display_name=f"Voter {i}",
+            email=f"voter{i}@test.example",
+            is_admin=False,
+        )
+        db.add(u)
+        voters.append(u)
+    await db.flush()
+
+    # slot_a: 2 yes, 1 maybe, 1 no ; slot_b: 1 yes, 0 maybe, 0 no
+    plan = {
+        slot_a.id: [
+            Availability.yes,
+            Availability.yes,
+            Availability.maybe,
+            Availability.no,
+        ],
+        slot_b.id: [Availability.yes],
+    }
+    for slot_id, avails in plan.items():
+        for voter, avail in zip(voters, avails):
+            db.add(Vote(time_slot_id=slot_id, user_id=voter.id, availability=avail))
+    await db.flush()
+
+    resp = await bot_client.get(f"/api/bot/sessions/{vote_session.id}/timeslots")
+    assert resp.status_code == 200
+    by_slot = {s["slot_id"]: s["vote_counts"] for s in resp.json()["slots"]}
+    assert by_slot[str(slot_a.id)] == {"yes": 2, "maybe": 1, "no": 1}
+    assert by_slot[str(slot_b.id)] == {"yes": 1, "maybe": 0, "no": 0}
+
+
 # ── Guild endpoints ────────────────────────────────────────────────────────────
 
 

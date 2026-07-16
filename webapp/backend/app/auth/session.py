@@ -18,10 +18,21 @@ _SESSION_PREFIX = "session:"
 _STATE_PREFIX = "oidc_state:"
 _PKCE_TTL = 600  # 10 minutes — OIDC state tokens expire quickly
 
+# Module-level async connection pool (Redis DB 0). Built once at import so every
+# session/PKCE/link helper reuses pooled connections instead of doing a connect +
+# teardown on every authenticated request (see #96). Clients created against this
+# pool check out a connection per command and return it — closing a client does
+# not disconnect the shared pool.
+_pool = aioredis.ConnectionPool.from_url(settings.redis_url, decode_responses=True)
+
 
 def _redis() -> aioredis.Redis:
-    """Return an async Redis client.  Use as an async context manager."""
-    return aioredis.from_url(settings.redis_url, decode_responses=True)
+    """Return an async Redis client backed by the shared connection pool.
+
+    Use as an async context manager; exiting releases the client without tearing
+    down the module-level pool.
+    """
+    return aioredis.Redis(connection_pool=_pool)
 
 
 # ── User sessions ─────────────────────────────────────────────────────────────

@@ -15,6 +15,13 @@ engine = create_async_engine(
     settings.database_url,
     echo=False,
     pool_pre_ping=True,
+    # Bound the pool explicitly rather than relying on the 5 + 10 defaults. Under
+    # bursts of concurrent requests (and long-lived endpoints like the SSE record
+    # stream) the defaults are easy to exhaust; 10 persistent connections with up
+    # to 20 overflow (30 max) gives headroom while staying well under Postgres'
+    # default max_connections. See #96.
+    pool_size=10,
+    max_overflow=20,
 )
 
 AsyncSessionLocal = async_sessionmaker(

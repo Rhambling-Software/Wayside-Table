@@ -43,6 +43,17 @@ BOT_EVENTS_GROUP = "qb-bot-workers"
 # boundaries, which is cheaper than exact trimming.
 BOT_EVENTS_MAXLEN = 10000
 
+# Module-level connection pools (Redis DB 0) built once at import so every publish
+# / status call reuses pooled connections instead of opening a fresh connection
+# per call (see #96). One sync pool for ``publish_bot_event`` (called from Celery
+# tasks) and one async pool for the async handlers. Clients created against a pool
+# check out a connection per command and return it; closing a client does not
+# disconnect the shared pool.
+_sync_pool = redis.ConnectionPool.from_url(settings.redis_url, decode_responses=True)
+_async_pool = aioredis.ConnectionPool.from_url(
+    settings.redis_url, decode_responses=True
+)
+
 
 def recording_channel(guild_id: str) -> str:
     return f"recording:{guild_id}"
@@ -70,34 +81,31 @@ def stamp_event_id(payload: dict) -> str:
 def publish_bot_event(payload: dict) -> None:
     """Publish a bot notification event to the stream from synchronous code."""
     stamp_event_id(payload)
-    client = redis.from_url(settings.redis_url, decode_responses=True)
-    try:
-        client.xadd(
-            BOT_EVENTS_STREAM,
-            {"data": json.dumps(payload)},
-            maxlen=BOT_EVENTS_MAXLEN,
-            approximate=True,
-        )
-    finally:
-        client.close()
+    client = redis.Redis(connection_pool=_sync_pool)
+    client.xadd(
+        BOT_EVENTS_STREAM,
+        {"data": json.dumps(payload)},
+        maxlen=BOT_EVENTS_MAXLEN,
+        approximate=True,
+    )
 
 
 async def publish_bot_event_async(payload: dict) -> None:
     """Publish a bot notification event to the stream from async handlers."""
     stamp_event_id(payload)
-    async with aioredis.from_url(settings.redis_url, decode_responses=True) as client:
-        await client.xadd(
-            BOT_EVENTS_STREAM,
-            {"data": json.dumps(payload)},
-            maxlen=BOT_EVENTS_MAXLEN,
-            approximate=True,
-        )
+    client = aioredis.Redis(connection_pool=_async_pool)
+    await client.xadd(
+        BOT_EVENTS_STREAM,
+        {"data": json.dumps(payload)},
+        maxlen=BOT_EVENTS_MAXLEN,
+        approximate=True,
+    )
 
 
 async def get_cached_recording_status(guild_id: str) -> dict | None:
     """Return the latest bot-published recording status for a guild, if fresh."""
-    async with aioredis.from_url(settings.redis_url, decode_responses=True) as client:
-        raw = await client.get(recording_status_key(guild_id))
+    client = aioredis.Redis(connection_pool=_async_pool)
+    raw = await client.get(recording_status_key(guild_id))
     if not raw:
         return None
     try:
@@ -111,7 +119,7 @@ async def get_cached_recording_status(guild_id: str) -> dict | None:
 
 async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
     """Yield live recording-status payloads published for a guild."""
-    redis_client = aioredis.from_url(settings.redis_url, decode_responses=True)
+    redis_client = aioredis.Redis(connection_pool=_async_pool)
     pubsub = redis_client.pubsub()
     try:
         await pubsub.subscribe(recording_channel(guild_id))
@@ -131,5 +139,6 @@ async def subscribe_recording_status(guild_id: str) -> AsyncIterator[dict]:
                     guild_id,
                 )
     finally:
+        # Closing the pubsub returns its dedicated connection to the shared pool;
+        # the client itself is pool-backed so it must not be aclose()-d here.
         await pubsub.close()
-        await redis_client.aclose()
