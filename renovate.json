@@ -6,6 +6,10 @@
     ":semanticCommits"
   ],
   "labels": ["dependencies"],
+  "pip-compile": {
+    "description": "bot/requirements.txt is a genuine pip-compile lockfile generated from bot/requirements.in. Manage it with the pip-compile manager so an update regenerates the whole lock and keeps exact-coupled transitive pins consistent (pydantic pins pydantic-core to an exact version). webapp/backend/requirements.txt has no .in source and is hand-maintained, so it intentionally stays on pip_requirements.",
+    "managerFilePatterns": ["/^bot/requirements\\.txt$/"]
+  },
   "schedule": ["before 9am on monday"],
   "prConcurrentLimit": 10,
   "prHourlyLimit": 3,
@@ -56,6 +60,12 @@
       "matchManagers": ["dockerfile"],
       "matchPackageNames": ["python"],
       "matchUpdateTypes": ["minor", "major"],
+      "enabled": false
+    },
+    {
+      "description": "Don't let pip_requirements also manage the compiled bot lockfile — the pip-compile manager owns it. pip_requirements edits pins in place, one package per PR, without re-running pip-compile; that decoupled pydantic from its exact pydantic-core pin and made every pydantic bump fail with ResolutionImpossible. Scoped to this one file so webapp/backend/requirements.txt and the requirements-dev.txt files keep using pip_requirements.",
+      "matchManagers": ["pip_requirements"],
+      "matchFileNames": ["bot/requirements.txt"],
       "enabled": false
     },
     {
