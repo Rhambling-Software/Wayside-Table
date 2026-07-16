@@ -10,6 +10,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.4.1] — 2026-07-16
+
+_Patch: deploy healthcheck fix._
+
+**Fixed**
+
+- **[ops] Frontend healthcheck probes `127.0.0.1` instead of `localhost`** — the
+  `nginx:alpine` image maps `localhost` to IPv6 `::1` only, but nginx binds IPv4
+  `0.0.0.0:80`, so the #84 `wget --spider http://localhost/` healthcheck got
+  connection-refused and flapped the container unhealthy even though nginx
+  served fine. (backend/bot use Debian images where `localhost` resolves to
+  `127.0.0.1`, so they were unaffected.)
+
 ## [3.4.0] — 2026-07-16
 
 _Reliability, operations & self-hosting._
