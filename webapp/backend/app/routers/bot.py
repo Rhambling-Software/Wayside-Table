@@ -9,14 +9,15 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_bot_auth
 from app.database import get_db
 from app.limiter import limiter
+from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import Session, SessionStatus
@@ -124,25 +125,36 @@ async def bot_meta(
 
 @router.get("/bot/sessions/upcoming", response_model=list[UpcomingSessionItem])
 async def bot_upcoming_sessions(
+    response: Response,
+    page: Pagination = Depends(pagination),
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> list[UpcomingSessionItem]:
-    """Return confirmed sessions in the next 7 days.
+    """Return confirmed sessions in the next 7 days (paginated).
 
     The bot uses this to schedule voice-channel joins and post vote messages.
+    The default limit of 200 keeps the existing bot client working unchanged.
     """
     now = datetime.now(timezone.utc)
     window_end = now + timedelta(days=7)
 
+    window = (
+        Session.status == SessionStatus.confirmed,
+        Session.confirmed_time >= now,
+        Session.confirmed_time <= window_end,
+    )
+    total = int(
+        await db.scalar(select(func.count()).select_from(Session).where(*window)) or 0
+    )
+    response.headers["X-Total-Count"] = str(total)
+
     rows = await db.execute(
         select(Session, Campaign)
         .join(Campaign, Campaign.id == Session.campaign_id)
-        .where(
-            Session.status == SessionStatus.confirmed,
-            Session.confirmed_time >= now,
-            Session.confirmed_time <= window_end,
-        )
-        .order_by(Session.confirmed_time)
+        .where(*window)
+        .order_by(Session.confirmed_time, Session.id)
+        .limit(page.limit)
+        .offset(page.offset)
     )
 
     result = []

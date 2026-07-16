@@ -261,14 +261,35 @@ async def build_session_response(
 async def list_campaign_sessions(
     db: AsyncSession,
     campaign_id: uuid.UUID,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[Session]:
-    """Return all sessions for a campaign, newest first.  Time slots are not loaded."""
-    result = await db.execute(
+    """Return sessions for a campaign, newest first.  Time slots are not loaded.
+
+    When *limit* is given the query is paginated; ``id`` is used as a stable
+    tiebreaker so pages never overlap or shuffle.
+    """
+    query = (
         select(Session)
         .where(Session.campaign_id == campaign_id)
-        .order_by(Session.created_at.desc())
+        .order_by(Session.created_at.desc(), Session.id)
     )
+    if limit is not None:
+        query = query.limit(limit).offset(offset)
+    result = await db.execute(query)
     return list(result.scalars().all())
+
+
+async def count_campaign_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """Return the total number of sessions for a campaign."""
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(Session)
+            .where(Session.campaign_id == campaign_id)
+        )
+        or 0
+    )
 
 
 async def update_session(

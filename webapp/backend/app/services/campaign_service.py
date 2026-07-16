@@ -240,14 +240,23 @@ async def search_non_members(
 async def list_members(
     db: AsyncSession,
     campaign_id: uuid.UUID,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[MemberResponse]:
-    """Return all members of a campaign ordered by join date (oldest first)."""
-    result = await db.execute(
+    """Return members of a campaign ordered by join date (oldest first).
+
+    When *limit* is given the query is paginated; ``user_id`` is a stable
+    tiebreaker so pages never overlap or shuffle.
+    """
+    query = (
         select(CampaignMember, User)
         .join(User, CampaignMember.user_id == User.id)
         .where(CampaignMember.campaign_id == campaign_id)
-        .order_by(CampaignMember.joined_at)
+        .order_by(CampaignMember.joined_at, CampaignMember.user_id)
     )
+    if limit is not None:
+        query = query.limit(limit).offset(offset)
+    result = await db.execute(query)
     return [
         MemberResponse(
             user_id=row.CampaignMember.user_id,
@@ -264,6 +273,18 @@ async def list_members(
         )
         for row in result.all()
     ]
+
+
+async def count_members(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """Return the total number of members in a campaign."""
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(CampaignMember)
+            .where(CampaignMember.campaign_id == campaign_id)
+        )
+        or 0
+    )
 
 
 async def list_unlinked_members(

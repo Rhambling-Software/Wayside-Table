@@ -27,10 +27,43 @@ async function request(path, options = {}) {
   return response.json();
 }
 
+/**
+ * Fetch a paginated list endpoint, returning both the items and the total.
+ *
+ * Reads the `X-Total-Count` response header (see docs/API.md). Falls back to
+ * the returned array length when the header is absent.
+ *
+ * @param {string} path - Absolute URL path
+ * @returns {Promise<{items: any[], total: number}>}
+ */
+async function requestList(path) {
+  const response = await fetch(path, {
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Request failed: ${response.status}`);
+  }
+  const items = await response.json();
+  const header = response.headers.get("X-Total-Count");
+  const total = header == null ? items.length : Number(header);
+  return { items, total };
+}
+
 // ── Sessions ──────────────────────────────────────────────────────────────────
 
 export const fetchSessions = (campaignId) =>
   request(`/api/campaigns/${campaignId}/sessions`);
+
+/**
+ * Paginated session list. Returns `{ items, total }` so callers can implement
+ * "Load more". Defaults match the backend (limit 200, offset 0).
+ */
+export const fetchSessionsPage = (campaignId, { limit = 200, offset = 0 } = {}) =>
+  requestList(
+    `/api/campaigns/${campaignId}/sessions?limit=${limit}&offset=${offset}`,
+  );
 
 export const fetchSession = (sessionId) =>
   request(`/api/sessions/${sessionId}`);

@@ -39,7 +39,7 @@ import {
   updateMember,
   updateMilestone,
 } from "../api/campaigns.js";
-import { completeSession, createSession, fetchMyNotes, fetchSessions, upsertMyNote } from "../api/sessions.js";
+import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, upsertMyNote } from "../api/sessions.js";
 import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 
@@ -243,6 +243,8 @@ export default function CampaignDetail() {
   const [stubAssignLoading, setStubAssignLoading] = useState(false);
   const [stubAssignSaving, setStubAssignSaving] = useState(false);
   const [sessions, setSessions]   = useState([]);
+  const [sessionsTotal, setSessionsTotal] = useState(0);
+  const [loadingMoreSessions, setLoadingMoreSessions] = useState(false);
   const [milestones, setMilestones] = useState([]);
   const [notes, setNotes]         = useState([]);
   const [loreEntries, setLoreEntries] = useState([]);
@@ -323,7 +325,7 @@ export default function CampaignDetail() {
     Promise.all([
       fetchCampaign(id),
       fetchMembers(id),
-      fetchSessions(id),
+      fetchSessionsPage(id),
       fetchMilestones(id),
       fetchCampaignNotes(id),
       fetchLoreEntries(id),
@@ -331,7 +333,8 @@ export default function CampaignDetail() {
       .then(([c, m, s, ms, n, le]) => {
         setCampaign(c);
         setMembers(m);
-        setSessions(s);
+        setSessions(s.items);
+        setSessionsTotal(s.total);
         setMilestones(ms ?? []);
         setNotes(n ?? []);
         setLoreEntries(le ?? []);
@@ -892,6 +895,19 @@ export default function CampaignDetail() {
         <Link to="/dashboard" className="text-sm text-indigo-400 hover:underline">Back to dashboard</Link>
       </div>
     );
+  }
+
+  async function loadMoreSessions() {
+    setLoadingMoreSessions(true);
+    try {
+      const { items, total } = await fetchSessionsPage(id, { offset: sessions.length });
+      setSessions((prev) => [...prev, ...items]);
+      setSessionsTotal(total);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoadingMoreSessions(false);
+    }
   }
 
   // ── Derived ────────────────────────────────────────────────────────────────
@@ -1861,6 +1877,18 @@ export default function CampaignDetail() {
                     </ul>
                   );
                 })()}
+                {sessions.length < sessionsTotal && (
+                  <div className="mt-3 text-center">
+                    <button
+                      type="button"
+                      onClick={loadMoreSessions}
+                      disabled={loadingMoreSessions}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition disabled:opacity-50"
+                    >
+                      {loadingMoreSessions ? "Loading…" : `Load more (${sessions.length} of ${sessionsTotal})`}
+                    </button>
+                  </div>
+                )}
               </div>
             </section>
 

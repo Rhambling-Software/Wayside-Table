@@ -9,6 +9,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 ## Table of Contents
 
 - [Authentication](#authentication)
+- [Pagination](#pagination)
 - [Users](#users)
 - [Platform Links](#platform-links)
 - [Campaigns](#campaigns)
@@ -25,6 +26,50 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Bot API](#bot-api)
 - [Health](#health)
 - [Error Responses](#error-responses)
+
+---
+
+## Pagination
+
+List endpoints accept optional `limit` and `offset` query parameters and return
+the total number of matching rows in the **`X-Total-Count`** response header. The
+response body is always a plain JSON array — pagination adds a header only, so
+existing clients that ignore it keep working unchanged.
+
+| Parameter | Type | Default | Notes |
+|-----------|------|---------|-------|
+| `limit`   | integer | `200` | Maximum items to return. Values above `500` are **clamped** to `500` (not rejected). Must be ≥ 1. |
+| `offset`  | integer | `0`   | Number of items to skip. Must be ≥ 0. |
+
+- Invalid values (negative, zero `limit`, or non-integer) return **`422 Unprocessable Entity`**.
+- Every paginated query uses a stable `ORDER BY` with a unique tiebreaker, so
+  pages never overlap or shuffle between requests.
+- With no query parameters, behaviour matches the pre-pagination API for result
+  sets of 200 rows or fewer (the default `limit` is 200).
+
+**Example**
+
+```
+GET /api/campaigns/{campaign_id}/sessions?limit=50&offset=100
+
+200 OK
+X-Total-Count: 237
+[ { … }, { … }, … ]   // up to 50 items
+```
+
+To page through a list, request successive `offset` values (`0`, `limit`,
+`2 × limit`, …) until `offset + items_returned >= X-Total-Count`.
+
+**Paginated endpoints:** `GET /api/campaigns/{id}/sessions`,
+`GET /api/campaigns/{id}/members`, `GET /api/campaigns/{id}/npcs`,
+`GET /api/campaigns/{id}/lore`, `GET /api/campaigns/{id}/lore/proposals`,
+`GET /api/campaigns/{id}/planning/arcs`, `GET /api/campaigns/{id}/planning/threads`,
+`GET /api/sessions/{id}/votes`, and `GET /api/bot/sessions/upcoming`.
+
+> Note: on `GET /api/campaigns/{id}/lore`, the `?search=` filter is applied in
+> the application layer (it spans structured fields and aliases), so
+> `X-Total-Count` reflects the post-filter total and pagination slices that
+> filtered result set.
 
 ---
 

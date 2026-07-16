@@ -16,6 +16,7 @@ from fastapi import (
     HTTPException,
     Query,
     Request,
+    Response,
     UploadFile,
     status,
 )
@@ -31,6 +32,7 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.limiter import limiter
+from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.user import User
@@ -1103,10 +1105,16 @@ async def add_member(
 @router.get("/{campaign_id}/members", response_model=list[MemberResponse])
 async def list_members(
     campaign_id: uuid.UUID,
+    response: Response,
+    page: Pagination = Depends(pagination),
     _: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[MemberResponse]:
-    return await campaign_service.list_members(db, campaign_id)
+    total = await campaign_service.count_members(db, campaign_id)
+    response.headers["X-Total-Count"] = str(total)
+    return await campaign_service.list_members(
+        db, campaign_id, limit=page.limit, offset=page.offset
+    )
 
 
 @router.get(
@@ -1570,11 +1578,17 @@ def _npc_response(npc) -> NPCResponse:
 @router.get("/{campaign_id}/npcs", response_model=list[NPCResponse])
 async def list_npcs(
     campaign_id: uuid.UUID,
+    response: Response,
+    page: Pagination = Depends(pagination),
     _: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[NPCResponse]:
-    """Return all NPCs for a campaign (any member)."""
-    npcs = await npc_service.list_npcs(db, campaign_id)
+    """Return NPCs for a campaign, ordered by name (any member, paginated)."""
+    total = await npc_service.count_npcs(db, campaign_id)
+    response.headers["X-Total-Count"] = str(total)
+    npcs = await npc_service.list_npcs(
+        db, campaign_id, limit=page.limit, offset=page.offset
+    )
     return [_npc_response(n) for n in npcs]
 
 
@@ -1659,15 +1673,19 @@ async def delete_npc(
 @router.get("/{campaign_id}/lore", response_model=list[LoreEntryResponse])
 async def list_lore_entries(
     campaign_id: uuid.UUID,
+    response: Response,
     search: str | None = Query(default=None, max_length=200),
     entry_type: str | None = Query(default=None, max_length=50),
+    page: Pagination = Depends(pagination),
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[LoreEntryResponse]:
-    """Return lore entries for a campaign (any member).
+    """Return lore entries for a campaign, paginated (any member).
 
     Optional ?search= filters by title or body. Optional ?entry_type= filters by type.
-    gm_notes is stripped from responses for non-GM members.
+    gm_notes is stripped from responses for non-GM members. ``X-Total-Count`` is the
+    total after search/type filtering. Because ?search= is applied in Python (it spans
+    structured fields and aliases), pagination here slices the filtered result set.
     """
     from app.models.campaign import CampaignMember
     from sqlalchemy import select as sel
@@ -1687,6 +1705,8 @@ async def list_lore_entries(
         viewer_user_id=current_user.id,
         include_gm_private_search=is_gm,
     )
+    response.headers["X-Total-Count"] = str(len(entries))
+    entries = entries[page.offset : page.offset + page.limit]
     return [
         _lore_response(e, current_user_id=current_user.id, is_gm=is_gm) for e in entries
     ]
@@ -1958,11 +1978,17 @@ async def approve_relationship_proposal(
 @router.get("/{campaign_id}/lore/proposals", response_model=list[LoreEntryResponse])
 async def list_lore_proposals(
     campaign_id: uuid.UUID,
+    response: Response,
+    page: Pagination = Depends(pagination),
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> list[LoreEntryResponse]:
-    """Return pending bot-proposed lore entries (GM only)."""
-    entries = await lore_service.list_bot_proposals(db, campaign_id)
+    """Return pending bot-proposed lore entries (GM only, paginated)."""
+    total = await lore_service.count_bot_proposals(db, campaign_id)
+    response.headers["X-Total-Count"] = str(total)
+    entries = await lore_service.list_bot_proposals(
+        db, campaign_id, limit=page.limit, offset=page.offset
+    )
     return [_lore_response(e, is_gm=True) for e in entries]
 
 
@@ -3734,15 +3760,28 @@ class ArcResponse(BaseModel):
 @router.get("/{campaign_id}/planning/arcs", response_model=list[ArcResponse])
 async def list_arcs(
     campaign_id: uuid.UUID,
+    response: Response,
+    page: Pagination = Depends(pagination),
     _user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> list[ArcResponse]:
     from app.models.campaign_arc import CampaignArc
 
+    total = int(
+        await db.scalar(
+            sel(func.count())
+            .select_from(CampaignArc)
+            .where(CampaignArc.campaign_id == campaign_id)
+        )
+        or 0
+    )
+    response.headers["X-Total-Count"] = str(total)
     rows = await db.scalars(
         sel(CampaignArc)
         .where(CampaignArc.campaign_id == campaign_id)
-        .order_by(CampaignArc.sort_order, CampaignArc.created_at)
+        .order_by(CampaignArc.sort_order, CampaignArc.created_at, CampaignArc.id)
+        .limit(page.limit)
+        .offset(page.offset)
     )
     return [ArcResponse.model_validate(r) for r in rows]
 
@@ -3917,15 +3956,28 @@ class ThreadResponse(BaseModel):
 @router.get("/{campaign_id}/planning/threads", response_model=list[ThreadResponse])
 async def list_threads(
     campaign_id: uuid.UUID,
+    response: Response,
+    page: Pagination = Depends(pagination),
     _user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> list[ThreadResponse]:
     from app.models.plot_thread import PlotThread
 
+    total = int(
+        await db.scalar(
+            sel(func.count())
+            .select_from(PlotThread)
+            .where(PlotThread.campaign_id == campaign_id)
+        )
+        or 0
+    )
+    response.headers["X-Total-Count"] = str(total)
     rows = await db.scalars(
         sel(PlotThread)
         .where(PlotThread.campaign_id == campaign_id)
-        .order_by(PlotThread.resolved, PlotThread.created_at)
+        .order_by(PlotThread.resolved, PlotThread.created_at, PlotThread.id)
+        .limit(page.limit)
+        .offset(page.offset)
     )
     return [ThreadResponse.model_validate(r) for r in rows]
 

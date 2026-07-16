@@ -44,6 +44,7 @@ vi.mock("../api/sessions.js", () => ({
   createSession: vi.fn(),
   fetchMyNotes: vi.fn(),
   fetchSessions: vi.fn(),
+  fetchSessionsPage: vi.fn(),
   upsertMyNote: vi.fn(),
 }));
 
@@ -116,8 +117,8 @@ async function renderPage(campaignOverrides = {}, members = [], loreEntries = []
   campaignsApi.fetchMilestones.mockResolvedValue([]);
   campaignsApi.fetchNpcs.mockResolvedValue([]);
 
-  const { fetchSessions } = await import("../api/sessions.js");
-  fetchSessions.mockResolvedValue([]);
+  const { fetchSessionsPage } = await import("../api/sessions.js");
+  fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
 
   render(
     <MemoryRouter>
@@ -162,8 +163,8 @@ describe("CampaignDetail", () => {
   });
 
   it("shows an empty-session message tailored to players", async () => {
-    const { fetchSessions } = await import("../api/sessions.js");
-    fetchSessions.mockResolvedValue([]);
+    const { fetchSessionsPage } = await import("../api/sessions.js");
+    fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
 
     await renderPage({}, [{ user_id: "user-1", role: "player", display_name: "Player" }]);
 
@@ -171,8 +172,8 @@ describe("CampaignDetail", () => {
   });
 
   it("shows a GM-tailored empty-session message for GMs", async () => {
-    const { fetchSessions } = await import("../api/sessions.js");
-    fetchSessions.mockResolvedValue([]);
+    const { fetchSessionsPage } = await import("../api/sessions.js");
+    fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
 
     await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
 
