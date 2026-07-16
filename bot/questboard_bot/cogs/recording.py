@@ -7,8 +7,9 @@ Flow:
   3. An auto-stop is scheduled for MAX_RECORDING_HOURS.
   4. GM runs /record stop (or auto-stop fires).
   5. Bot stops listening and leaves voice.
-  6. Each user's accumulated 48 kHz stereo PCM is written to a WAV file,
-     then resampled to 16 kHz mono WAV in
+  6. Each user's 48 kHz stereo PCM has already been streamed to an on-disk WAV
+     during capture; on stop those writers are closed and each raw WAV is
+     resampled to 16 kHz mono WAV in
      {audio_temp_dir}/{session_id}/{discord_user_id}.wav (utils/audio.py).
   7. A speakers.json is written to the session directory mapping
      discord_user_id → display_name for backend speaker attribution.
@@ -25,9 +26,9 @@ session_id, duration in seconds, file sizes, speaker count.
 """
 
 import asyncio
-import io
 import json
 import logging
+import struct
 import time
 import uuid
 import wave
@@ -72,11 +73,20 @@ DENIED_UNVERIFIABLE = (
 
 
 class PerUserPCMSink(voice_recv.AudioSink):
-    """Accumulates 48 kHz stereo s16le PCM per Discord user in memory.
+    """Streams 48 kHz stereo s16le PCM per Discord user to on-disk WAV files.
 
-    Requests decoded PCM (wants_opus=False) so the library's PacketDecoder
-    handles Opus decoding, DAVE inner decryption, jitter buffering, FEC, and
-    PLC.  We just accumulate the resulting PCM per user.
+    Requests raw Opus bytes (wants_opus=True) and decodes them ourselves so we
+    can skip the jitter buffer's PLC frames.  Rather than accumulating each
+    speaker's PCM in a ``BytesIO`` (which grows toward full session length and
+    is copied wholesale at stop), we open a ``wave.Wave_write`` per speaker on
+    their first packet and ``writeframesraw`` each packet's PCM straight to the
+    ``audio_temp`` volume.  Resident memory is therefore bounded to the OS file
+    buffer plus one Opus frame regardless of session length; a crash also keeps
+    whatever was already flushed to disk.
+
+    The on-disk raw WAVs (``{session_id}_{user_id}_raw.wav`` in the audio_temp
+    base dir) are the exact 48 kHz stereo files the finalize path used to build
+    in RAM — ``_process`` resamples each to 16 kHz mono with FFmpeg unchanged.
 
     Discord voice audio is always 48 kHz, 2-channel, signed 16-bit LE PCM.
     """
@@ -89,21 +99,59 @@ class PerUserPCMSink(voice_recv.AudioSink):
     _OPUS_DTX = b'\xf8\xff\xfe'
     # One 20 ms frame of silence (960 samples × 2 ch × 2 bytes).
     _SILENCE_FRAME = bytes(960 * 2 * 2)
+    # One second of silence, reused to pad late-joining speakers in bounded
+    # chunks instead of allocating a single multi-GB zero buffer.
+    _SILENCE_CHUNK = bytes(48_000 * 2 * 2)
 
-    def __init__(self) -> None:
+    def __init__(self, out_dir: Path, session_id: uuid.UUID) -> None:
         super().__init__()
-        self._buffers: dict[int, io.BytesIO] = {}
+        self._out_dir = Path(out_dir)
+        self._session_id = session_id
+        self._writers: dict[int, wave.Wave_write] = {}
+        self._paths: dict[int, Path] = {}
         self._decoders: dict[int, discord.opus.Decoder] = {}
+        # user_id → total bytes streamed to that speaker's WAV (silence + PCM).
+        # Used for live status reporting; independent of OS flush timing.
+        self._written_bytes: dict[int, int] = {}
         # [total, errors, first_logged]
         self._stats: dict[int, list] = {}
-        # PCM bytes written to the first buffer — used to pad late-joining speakers.
+        # Bytes on the first speaker's timeline — used to pad late-joining speakers.
         self._session_bytes: int = 0
+        self._closed = False
 
     # ── AudioSink interface ────────────────────────────────────────────────
 
     def wants_opus(self) -> bool:
         """Receive raw Opus bytes; we decode ourselves to skip jitter-buffer PLC frames."""
         return True
+
+    def _open_writer(self, uid: int) -> None:
+        """Open (and register) a fresh 48 kHz stereo WAV writer for *uid*."""
+        path = self._out_dir / f"{self._session_id}_{uid}_raw.wav"
+        writer = wave.open(str(path), "wb")
+        writer.setnchannels(self.CHANNELS)
+        writer.setsampwidth(self.SAMPLE_WIDTH)
+        writer.setframerate(self.SAMPLE_RATE)
+        self._writers[uid] = writer
+        self._paths[uid] = path
+        self._written_bytes[uid] = 0
+
+    def _write_frames(self, uid: int, data: bytes) -> None:
+        # writeframesraw avoids a header seek per packet; close() patches the
+        # RIFF/data sizes once at the end.
+        self._writers[uid].writeframesraw(data)
+        self._written_bytes[uid] += len(data)
+
+    def _write_silence(self, uid: int, nbytes: int) -> None:
+        """Stream *nbytes* of silence to *uid*'s WAV in bounded chunks."""
+        writer = self._writers[uid]
+        chunk = self._SILENCE_CHUNK
+        remaining = nbytes
+        while remaining > 0:
+            n = min(remaining, len(chunk))
+            writer.writeframesraw(chunk if n == len(chunk) else chunk[:n])
+            remaining -= n
+        self._written_bytes[uid] += nbytes
 
     def write(
         self,
@@ -118,13 +166,12 @@ class PerUserPCMSink(voice_recv.AudioSink):
             return
 
         uid = user.id
-        if uid not in self._decoders:
+        if uid not in self._writers:
             self._decoders[uid] = discord.opus.Decoder()
-            buf = io.BytesIO()
+            self._open_writer(uid)
             # Pad with silence so this speaker's timeline aligns with the session start.
             if self._session_bytes > 0:
-                buf.write(bytes(self._session_bytes))
-            self._buffers[uid] = buf
+                self._write_silence(uid, self._session_bytes)
             self._stats[uid] = [0, 0, False]  # total, errors, first_logged
 
         stats = self._stats[uid]
@@ -132,8 +179,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
         # DTX silence packet — write one 20 ms silence frame to keep timeline.
         if opus_bytes == self._OPUS_DTX:
-            self._buffers[uid].write(self._SILENCE_FRAME)
-            if uid == next(iter(self._buffers)):
+            self._write_frames(uid, self._SILENCE_FRAME)
+            if uid == next(iter(self._writers)):
                 self._session_bytes += len(self._SILENCE_FRAME)
             return
 
@@ -153,8 +200,8 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
         try:
             pcm = self._decoders[uid].decode(opus_bytes, fec=False)
-            self._buffers[uid].write(pcm)
-            if uid == next(iter(self._buffers)):
+            self._write_frames(uid, pcm)
+            if uid == next(iter(self._writers)):
                 self._session_bytes += len(pcm)
         except discord.opus.OpusError:
             self._decoders[uid] = discord.opus.Decoder()
@@ -168,30 +215,54 @@ class PerUserPCMSink(voice_recv.AudioSink):
                 )
 
     def cleanup(self) -> None:
-        # _buffers are preserved here — _process() reads them after stop_listening().
-        import struct as _struct
+        # Called by voice_recv on stop_listening(). Close the writers (finalising
+        # each WAV header) but leave the files on disk — _process() reads them.
+        self.close()
+
+    def close(self) -> None:
+        """Close all WAV writers, finalising their headers. Idempotent."""
+        if self._closed:
+            return
+        self._closed = True
+        for uid, writer in self._writers.items():
+            try:
+                writer.close()
+            except Exception as exc:
+                log.warning("Error closing WAV writer for user %s: %s", uid, exc)
         for uid, stats in self._stats.items():
             total, errors, _ = stats
-            buf = self._buffers.get(uid)
-            buf_bytes = len(buf.getvalue()) if buf else 0
-            peak = 0
-            if buf and buf_bytes > 0:
-                sample_data = buf.getvalue()[:96000]
-                if len(sample_data) >= 2:
-                    shorts = _struct.unpack_from(f"<{len(sample_data)//2}h", sample_data)
-                    peak = max(abs(s) for s in shorts)
+            path = self._paths.get(uid)
+            file_bytes = path.stat().st_size if path and path.exists() else 0
+            peak = self._peak_amplitude(path) if path else 0
             log.info(
-                "Audio stats user=%s: total=%d errors=%d buf_bytes=%d peak_amplitude=%d",
-                uid, total, errors, buf_bytes, peak,
+                "Audio stats user=%s: total=%d errors=%d file_bytes=%d peak_amplitude=%d",
+                uid, total, errors, file_bytes, peak,
             )
         self._decoders.clear()
 
-    # ── Accessor ───────────────────────────────────────────────────────────
+    @staticmethod
+    def _peak_amplitude(path: Path) -> int:
+        """Peak |sample| over the first ~0.5 s of *path* (bounded diagnostic read)."""
+        try:
+            with wave.open(str(path), "rb") as rf:
+                frames = rf.readframes(min(rf.getnframes(), 24_000))
+        except Exception:
+            return 0
+        if len(frames) < 2:
+            return 0
+        shorts = struct.unpack_from(f"<{len(frames) // 2}h", frames)
+        return max((abs(s) for s in shorts), default=0)
+
+    # ── Accessors ──────────────────────────────────────────────────────────
 
     @property
-    def audio_data(self) -> dict[int, io.BytesIO]:
-        """Dict of user_id → BytesIO containing raw PCM for that user."""
-        return dict(self._buffers)
+    def audio_files(self) -> dict[int, Path]:
+        """Dict of user_id → on-disk raw 48 kHz stereo WAV path for that user."""
+        return dict(self._paths)
+
+    def bytes_written(self) -> dict[int, int]:
+        """Dict of user_id → total PCM bytes streamed so far (live progress)."""
+        return dict(self._written_bytes)
 
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
@@ -332,7 +403,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             audio_dir.mkdir(parents=True, exist_ok=True)
             audio_dir.chmod(0o700)
 
-            sink = PerUserPCMSink()
+            sink = PerUserPCMSink(audio_dir, session_uuid)
             vc.listen(sink)
 
             rec = _RecordingSession(
@@ -429,7 +500,7 @@ class RecordingCog(commands.Cog, name="Recording"):
             audio_dir = Path(self.bot.settings.audio_temp_dir)
             audio_dir.mkdir(parents=True, exist_ok=True)
 
-            sink = PerUserPCMSink()
+            sink = PerUserPCMSink(audio_dir, session_id)
             vc.listen(sink)
 
             rec = _RecordingSession(
@@ -585,12 +656,18 @@ class RecordingCog(commands.Cog, name="Recording"):
         channel: discord.abc.Messageable,
         duration_s: int,
     ) -> None:
-        """Convert per-user PCM buffers → 16 kHz WAVs → notify backend to transcribe."""
-        raw_wav_files: list[Path] = []
+        """Resample the streamed per-user WAVs → 16 kHz WAVs → notify backend."""
+        # Ensure every WAV writer is closed and its header finalised before we
+        # read the files (idempotent — cleanup() normally closed them at stop).
+        rec.sink.close()
+
+        audio_files = rec.sink.audio_files
+        # Track every raw WAV so a mid-loop failure still cleans them all up.
+        raw_wav_files: list[Path] = list(audio_files.values())
         session_dir: Path | None = None
 
         try:
-            if not rec.sink.audio_data:
+            if not audio_files:
                 await channel.send(
                     "⚠️ No audio was captured. The recording may have been too short "
                     "or the bot had no voice data to process."
@@ -602,31 +679,26 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_dir.mkdir(parents=True, exist_ok=True)
             session_dir.chmod(0o700)
 
-            # ── Write each user's PCM buffer as a WAV file, then resample ─────
+            # ── Resample each user's streamed raw WAV to 16 kHz mono ──────────
             speakers: dict[str, str] = {}   # discord_user_id → display_name
             total_size = 0
 
-            for user_id, buf in rec.sink.audio_data.items():
+            for user_id, raw_wav in audio_files.items():
                 user_id_str = str(user_id)
+                if not raw_wav.exists():
+                    continue
+                raw_bytes = raw_wav.stat().st_size
 
-                # Write raw PCM to a WAV container so FFmpeg can read it.
-                raw_wav = rec.audio_dir / f"{rec.session_id}_{user_id_str}_raw.wav"
-                pcm_bytes = buf.getvalue()
-                with wave.open(str(raw_wav), "wb") as wf:
-                    wf.setnchannels(PerUserPCMSink.CHANNELS)
-                    wf.setsampwidth(PerUserPCMSink.SAMPLE_WIDTH)
-                    wf.setframerate(PerUserPCMSink.SAMPLE_RATE)
-                    wf.writeframes(pcm_bytes)
-                raw_wav_files.append(raw_wav)
-
-                # Resample to Whisper-compatible 16 kHz mono WAV.
+                # Resample the already-on-disk 48 kHz stereo WAV to a
+                # Whisper-compatible 16 kHz mono WAV.
                 out_wav = session_dir / f"{user_id_str}.wav"
                 await convert_to_whisper_wav(raw_wav, out_wav)
                 total_size += out_wav.stat().st_size
 
                 # Delete raw WAV immediately after conversion.
                 raw_wav.unlink(missing_ok=True)
-                raw_wav_files.remove(raw_wav)
+                if raw_wav in raw_wav_files:
+                    raw_wav_files.remove(raw_wav)
 
                 # Resolve display name from the Discord cache (best-effort).
                 try:
@@ -636,8 +708,8 @@ class RecordingCog(commands.Cog, name="Recording"):
                     display_name = user_id_str
                 speakers[user_id_str] = display_name
                 log.info(
-                    "Converted audio: user=%s pcm_bytes=%d wav_bytes=%d",
-                    user_id_str, len(pcm_bytes), out_wav.stat().st_size,
+                    "Converted audio: user=%s raw_bytes=%d wav_bytes=%d",
+                    user_id_str, raw_bytes, out_wav.stat().st_size,
                 )
 
             # ── Write speakers.json for backend attribution ───────────────────
