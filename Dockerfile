@@ -21,8 +21,11 @@
 FROM python:3.12-slim AS backend-base
 
 RUN groupadd -r appuser && useradd -r -g appuser appuser
+# ffmpeg is used by the audio worker for VAD silence trimming (silencedetect +
+# per-span cutting) before transcription. libmagic1/postgresql-client are for
+# upload sniffing and pg_dump backups.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libmagic1 postgresql-client \
+    && apt-get install -y --no-install-recommends libmagic1 postgresql-client ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

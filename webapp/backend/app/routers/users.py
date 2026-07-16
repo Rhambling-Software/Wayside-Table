@@ -113,6 +113,10 @@ class BotSettingsRequest(BaseModel):
     llm_endpoint_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
+    # VAD silence trimming (None = leave existing value untouched).
+    vad_trim_enabled: bool | None = None
+    vad_min_silence_ms: int | None = None
+    vad_noise_floor_db: int | None = None
 
 
 class BotSettingsResponse(BaseModel):
@@ -124,6 +128,9 @@ class BotSettingsResponse(BaseModel):
     llm_model: str
     llm_configured: bool
     api_key_configured: bool
+    vad_trim_enabled: bool
+    vad_min_silence_ms: int
+    vad_noise_floor_db: int
 
 
 router = APIRouter()
@@ -423,7 +430,9 @@ def _build_bot_settings_response(
     llm_raw: dict | None,
     api_key_raw: dict | None,
     bot_url: str = "",
+    vad_raw: dict | None = None,
 ) -> BotSettingsResponse:
+    vad = vad_raw or {}
     return BotSettingsResponse(
         bot_token_configured=bool(bot_raw and bot_raw.get("token")),
         bot_url=bot_url,
@@ -433,6 +442,13 @@ def _build_bot_settings_response(
         llm_model=(llm_raw or {}).get("model", ""),
         llm_configured=bool(llm_raw and llm_raw.get("endpoint_url")),
         api_key_configured=bool(api_key_raw and api_key_raw.get("key")),
+        vad_trim_enabled=bool(vad.get("enabled", settings_service.VAD_DEFAULT_ENABLED)),
+        vad_min_silence_ms=int(
+            vad.get("min_silence_ms", settings_service.VAD_DEFAULT_MIN_SILENCE_MS)
+        ),
+        vad_noise_floor_db=int(
+            vad.get("noise_floor_db", settings_service.VAD_DEFAULT_NOISE_FLOOR_DB)
+        ),
     )
 
 
@@ -449,8 +465,9 @@ async def admin_get_bot_settings(
         db, settings_service.KEY_BOT_API_KEY
     )
     bot_url = await settings_service.get_bot_url(db)
+    vad_raw = await settings_service.get_setting(db, settings_service.KEY_VAD)
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url
+        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw
     )
 
 
@@ -546,6 +563,35 @@ async def admin_set_bot_settings(
         },
     )
 
+    existing_vad = (
+        await settings_service.get_setting(db, settings_service.KEY_VAD) or {}
+    )
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_VAD,
+        {
+            "enabled": data.vad_trim_enabled
+            if data.vad_trim_enabled is not None
+            else bool(
+                existing_vad.get("enabled", settings_service.VAD_DEFAULT_ENABLED)
+            ),
+            "min_silence_ms": data.vad_min_silence_ms
+            if data.vad_min_silence_ms is not None
+            else int(
+                existing_vad.get(
+                    "min_silence_ms", settings_service.VAD_DEFAULT_MIN_SILENCE_MS
+                )
+            ),
+            "noise_floor_db": data.vad_noise_floor_db
+            if data.vad_noise_floor_db is not None
+            else int(
+                existing_vad.get(
+                    "noise_floor_db", settings_service.VAD_DEFAULT_NOISE_FLOOR_DB
+                )
+            ),
+        },
+    )
+
     await audit_service.log_event(
         db,
         event="admin.settings.bot.updated",
@@ -561,8 +607,9 @@ async def admin_set_bot_settings(
         db, settings_service.KEY_BOT_API_KEY
     )
     bot_url = await settings_service.get_bot_url(db)
+    vad_raw = await settings_service.get_setting(db, settings_service.KEY_VAD)
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url
+        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw
     )
 
 

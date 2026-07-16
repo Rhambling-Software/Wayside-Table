@@ -28,6 +28,9 @@ Only metadata (char counts, word count, session_id) appears in log lines.
 import json
 import logging
 import re
+import subprocess
+import tempfile
+import wave
 from pathlib import Path
 
 import httpx
@@ -35,6 +38,11 @@ import httpx
 log = logging.getLogger(__name__)
 
 _TRANSCRIBE_TIMEOUT = 600.0  # 10 minutes — large files take a while
+_FFMPEG_TIMEOUT = 600.0  # 10 minutes — silencedetect scans the whole track
+
+# Padding kept on each side of a detected speech span so word onsets/offsets are
+# not clipped when the track is cut for transcription.
+_VAD_PADDING_MS = 300
 _LLM_TIMEOUT = 300.0  # 5 minutes
 _PROSE_TIMEOUT = 600.0  # 10 minutes — narrative prose can be much longer than JSON
 
@@ -402,6 +410,287 @@ async def transcribe_session(
         len(tracks),
     )
     return segments
+
+
+# ── VAD silence trimming ──────────────────────────────────────────────────────
+#
+# The bot uploads per-speaker WAVs padded with silence to the full session
+# length, so a speaker who talks 8 minutes in a 4-hour session still ships a
+# 4-hour track.  When enabled, this path uses ffmpeg ``silencedetect`` to find
+# the speech spans in each track, cuts the track down to just those spans, and
+# transcribes only the speech — cutting Whisper time/cost dramatically.
+#
+# CORRECTNESS: every span is transcribed as its own file whose timestamps start
+# at 0, so each returned segment is offset by the span's session-relative start
+# time before it is merged.  The merged transcript is therefore identical
+# (ordering, timings, speaker attribution) to the untrimmed path.
+
+_SILENCE_START_RE = re.compile(r"silence_start:\s*(-?[\d.]+)")
+_SILENCE_END_RE = re.compile(r"silence_end:\s*(-?[\d.]+)")
+
+
+def _wav_duration_seconds(wav_path: Path) -> float:
+    """Return the duration of a PCM WAV file in seconds (no ffmpeg needed)."""
+    with wave.open(str(wav_path), "rb") as wf:
+        frames = wf.getnframes()
+        rate = wf.getframerate()
+    if rate <= 0:
+        return 0.0
+    return frames / float(rate)
+
+
+def parse_silencedetect(
+    stderr: str, total_duration: float
+) -> list[tuple[float, float]]:
+    """Parse ffmpeg ``silencedetect`` stderr into a list of ``(start, end)`` silences.
+
+    ffmpeg emits paired ``silence_start`` / ``silence_end`` lines.  A trailing
+    ``silence_start`` with no matching ``silence_end`` means the track is silent
+    through to the end, so it is closed at *total_duration*.  Only silences that
+    ffmpeg deemed long enough (its ``d=`` threshold) appear here, so shorter gaps
+    are implicitly folded into the surrounding speech.
+    """
+    starts = [float(m) for m in _SILENCE_START_RE.findall(stderr)]
+    ends = [float(m) for m in _SILENCE_END_RE.findall(stderr)]
+
+    silences: list[tuple[float, float]] = []
+    for i, start in enumerate(starts):
+        end = ends[i] if i < len(ends) else total_duration
+        start = max(0.0, min(start, total_duration))
+        end = max(0.0, min(end, total_duration))
+        if end > start:
+            silences.append((start, end))
+    silences.sort()
+    return silences
+
+
+def compute_speech_spans(
+    silences: list[tuple[float, float]],
+    total_duration: float,
+    padding_ms: int = _VAD_PADDING_MS,
+) -> list[tuple[float, float]]:
+    """Return padded, merged speech spans as the complement of *silences*.
+
+    The spans are the parts of ``[0, total_duration]`` not covered by a silence,
+    each expanded by ``padding_ms`` on either side (clamped to the track) and
+    merged where the padding makes neighbours overlap or touch.  A fully silent
+    track yields an empty list.
+    """
+    if total_duration <= 0:
+        return []
+
+    padding_s = max(0, padding_ms) / 1000.0
+
+    raw: list[tuple[float, float]] = []
+    cursor = 0.0
+    for s_start, s_end in silences:
+        if s_start > cursor:
+            raw.append((cursor, min(s_start, total_duration)))
+        cursor = max(cursor, s_end)
+    if cursor < total_duration:
+        raw.append((cursor, total_duration))
+
+    merged: list[tuple[float, float]] = []
+    for a, b in raw:
+        pa = max(0.0, a - padding_s)
+        pb = min(total_duration, b + padding_s)
+        if pb <= pa:
+            continue
+        if merged and pa <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], pb))
+        else:
+            merged.append((pa, pb))
+    return merged
+
+
+def _offset_segments(segments: list[dict], offset: float) -> list[dict]:
+    """Shift every segment's ``start``/``end`` by *offset* seconds (session-relative).
+
+    This is the single most correctness-critical step: a span cut from the track
+    is transcribed with timestamps starting at 0, so adding the span's own start
+    time restores the original session-relative timeline exactly.
+    """
+    return [
+        {**seg, "start": seg["start"] + offset, "end": seg["end"] + offset}
+        for seg in segments
+    ]
+
+
+def _run_silencedetect(wav_path: Path, noise_floor_db: int, min_silence_ms: int) -> str:
+    """Run ffmpeg ``silencedetect`` over *wav_path* and return its stderr text."""
+    min_silence_s = max(1, min_silence_ms) / 1000.0
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-hide_banner",
+        "-i",
+        str(wav_path),
+        "-af",
+        f"silencedetect=noise={noise_floor_db}dB:d={min_silence_s:g}",
+        "-f",
+        "null",
+        "-",
+    ]
+    proc = subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=_FFMPEG_TIMEOUT,
+    )
+    return proc.stderr or ""
+
+
+def _cut_segment(src: Path, start: float, end: float, dst: Path) -> None:
+    """Extract ``[start, end)`` of *src* into *dst* as a 16 kHz mono PCM WAV."""
+    duration = max(0.0, end - start)
+    cmd = [
+        "ffmpeg",
+        "-nostdin",
+        "-hide_banner",
+        "-y",
+        "-ss",
+        f"{start:.3f}",
+        "-t",
+        f"{duration:.3f}",
+        "-i",
+        str(src),
+        "-ac",
+        "1",
+        "-ar",
+        "16000",
+        "-c:a",
+        "pcm_s16le",
+        str(dst),
+    ]
+    subprocess.run(
+        cmd,
+        capture_output=True,
+        text=True,
+        timeout=_FFMPEG_TIMEOUT,
+        check=True,
+    )
+
+
+async def transcribe_track_vad(
+    wav_path: Path,
+    display_name: str,
+    endpoint_url: str,
+    api_key: str = "",
+    *,
+    min_silence_ms: int,
+    noise_floor_db: int,
+    padding_ms: int = _VAD_PADDING_MS,
+) -> tuple[list[dict], float, float]:
+    """Transcribe only the speech spans of one track, returned session-relative.
+
+    Returns ``(segments, original_seconds, kept_seconds)`` where *segments* are
+    already offset to the session timeline, *original_seconds* is the full track
+    length, and *kept_seconds* is the total audio actually sent to Whisper.
+
+    Each speech span is cut to a temporary WAV and transcribed on its own via the
+    per-file ``/transcribe`` endpoint; the returned (0-based) segments are offset
+    by the span's start time so the merged result is indistinguishable from
+    transcribing the untrimmed track.
+    """
+    total = _wav_duration_seconds(wav_path)
+    stderr = _run_silencedetect(wav_path, noise_floor_db, min_silence_ms)
+    silences = parse_silencedetect(stderr, total)
+    spans = compute_speech_spans(silences, total, padding_ms)
+
+    kept = sum(b - a for a, b in spans)
+    log.info(
+        "VAD track %r: %.1fs -> %.1fs across %d span(s)",
+        display_name,
+        total,
+        kept,
+        len(spans),
+    )
+
+    if not spans:
+        return [], total, 0.0
+
+    all_segments: list[dict] = []
+    with tempfile.TemporaryDirectory(prefix="qb-vad-") as tmpdir:
+        tmp = Path(tmpdir)
+        for idx, (start, end) in enumerate(spans):
+            segment_wav = tmp / f"{wav_path.stem}_{idx}.wav"
+            _cut_segment(wav_path, start, end, segment_wav)
+            raw_segments = await transcribe_track(
+                segment_wav, display_name, endpoint_url, api_key
+            )
+            all_segments.extend(_offset_segments(raw_segments, start))
+
+    return all_segments, total, kept
+
+
+async def transcribe_session_vad(
+    tracks: list[tuple[Path, str]],
+    endpoint_url: str,
+    api_key: str = "",
+    *,
+    min_silence_ms: int,
+    noise_floor_db: int,
+    padding_ms: int = _VAD_PADDING_MS,
+) -> tuple[list[dict], float, float]:
+    """VAD-trimmed counterpart to :func:`transcribe_session`.
+
+    Trims each per-speaker track to its speech spans, transcribes the spans
+    individually, and returns ``(segments, original_seconds, kept_seconds)`` with
+    every segment already on the session timeline.  *segments* are returned
+    unsorted; :func:`merge_attributed_transcript` sorts them by start time, so
+    the merged transcript matches the untrimmed path exactly.
+    """
+    all_segments: list[dict] = []
+    original_seconds = 0.0
+    kept_seconds = 0.0
+    for wav_path, display_name in tracks:
+        segments, original, kept = await transcribe_track_vad(
+            wav_path,
+            display_name,
+            endpoint_url,
+            api_key,
+            min_silence_ms=min_silence_ms,
+            noise_floor_db=noise_floor_db,
+            padding_ms=padding_ms,
+        )
+        all_segments.extend(segments)
+        original_seconds += original
+        kept_seconds += kept
+
+    log.info(
+        "Session VAD transcription complete: %d segments, %.1fs -> %.1fs kept",
+        len(all_segments),
+        original_seconds,
+        kept_seconds,
+    )
+    return all_segments, original_seconds, kept_seconds
+
+
+async def transcribe_with_optional_vad(
+    tracks: list[tuple[Path, str]],
+    endpoint_url: str,
+    api_key: str,
+    vad_cfg,
+) -> tuple[list[dict], float | None, float | None]:
+    """Select the transcribe path based on the VAD config.
+
+    When *vad_cfg* is ``None`` or disabled this is byte-identical to the
+    untrimmed behaviour: it calls :func:`transcribe_session` and returns its
+    segments unchanged with ``(segments, None, None)`` — no ffmpeg, no cutting,
+    no reduction metrics.  When enabled it delegates to
+    :func:`transcribe_session_vad` and returns
+    ``(segments, original_seconds, kept_seconds)``.
+    """
+    if vad_cfg is not None and getattr(vad_cfg, "enabled", False):
+        return await transcribe_session_vad(
+            tracks,
+            endpoint_url,
+            api_key,
+            min_silence_ms=vad_cfg.min_silence_ms,
+            noise_floor_db=vad_cfg.noise_floor_db,
+        )
+    segments = await transcribe_session(tracks, endpoint_url, api_key)
+    return segments, None, None
 
 
 def merge_attributed_transcript(all_segments: list[dict]) -> str:

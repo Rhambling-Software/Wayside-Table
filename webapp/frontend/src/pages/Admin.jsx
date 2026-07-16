@@ -313,6 +313,9 @@ function BotSettings() {
     llm_endpoint_url: "",
     llm_api_key: "",
     llm_model: "",
+    vad_trim_enabled: false,
+    vad_min_silence_ms: 2000,
+    vad_noise_floor_db: -30,
   });
 
   const checkConnection = async () => {
@@ -351,6 +354,9 @@ function BotSettings() {
           whisper_endpoint_url: s.whisper_endpoint_url || "",
           llm_endpoint_url: s.llm_endpoint_url || "",
           llm_model: s.llm_model || "",
+          vad_trim_enabled: s.vad_trim_enabled ?? false,
+          vad_min_silence_ms: s.vad_min_silence_ms ?? 2000,
+          vad_noise_floor_db: s.vad_noise_floor_db ?? -30,
         }));
         if (s.bot_url) {
           // Auto-check on load if a URL is configured
@@ -621,6 +627,50 @@ function BotSettings() {
             )}
           </div>
         )}
+        {/* VAD silence trimming */}
+        <div className="pt-2 border-t border-gray-200 dark:border-gray-700 space-y-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={form.vad_trim_enabled}
+              onChange={(e) => setForm((f) => ({ ...f, vad_trim_enabled: e.target.checked }))}
+              className="rounded border-gray-300 dark:border-gray-600 text-indigo-500 focus:ring-indigo-500"
+            />
+            <span>Trim silence before transcription (VAD)</span>
+          </label>
+          <p className="text-xs text-gray-500 dark:text-gray-500 -mt-1">
+            Detects speech spans in each per-speaker track and sends only those to Whisper,
+            cutting transcription time and cost. Off by default.
+          </p>
+          {form.vad_trim_enabled && (
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                  Min silence (ms)
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={form.vad_min_silence_ms}
+                  onChange={(e) => setForm((f) => ({ ...f, vad_min_silence_ms: Number(e.target.value) }))}
+                  className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                  Noise floor (dB)
+                </label>
+                <input
+                  type="number"
+                  max="0"
+                  value={form.vad_noise_floor_db}
+                  onChange={(e) => setForm((f) => ({ ...f, vad_noise_floor_db: Number(e.target.value) }))}
+                  className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+              </div>
+            </div>
+          )}
+        </div>
       </div>
 
       {/* LLM */}
