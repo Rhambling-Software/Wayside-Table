@@ -66,8 +66,12 @@ webapp/postgres/
 ```bash
 cp .env.example .env   # .env.example is at the monorepo root
 docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
-docker compose -f docker-compose.yml -f docker-compose.dev.yml exec backend alembic upgrade head
 ```
+
+The `migrate` service applies `alembic upgrade head` automatically on `up`
+(from the bind-mounted source in dev) before the backend starts — no manual
+migrate step. To apply a migration you just generated without restarting the
+stack: `docker compose ... exec backend alembic upgrade head`.
 
 - Frontend: `http://localhost:$FRONTEND_PORT` (default 5173)
 - Backend API: `http://localhost:$BACKEND_PORT` (default 8000)

@@ -1,6 +1,5 @@
 """Tests for the aiohttp HTTP server and bot startup helpers in main.py."""
 
-import io
 import time
 import uuid
 from types import SimpleNamespace
@@ -148,8 +147,6 @@ async def test_notify_invalid_json_returns_400(client):
 
 async def test_record_status_includes_uncaptured_voice_members(client, mock_bot):
     guild_id = 123456
-    captured_audio = io.BytesIO(b"\0" * 384_000)
-    captured_audio.seek(0, io.SEEK_END)
 
     captured_member = SimpleNamespace(id=111, display_name="Aster", bot=False)
     quiet_member = SimpleNamespace(id=222, display_name="Bryn", bot=False)
@@ -160,7 +157,7 @@ async def test_record_status_includes_uncaptured_voice_members(client, mock_bot)
         session_title="The Door Opens",
         started_at=time.monotonic() - 10,
         voice_client=SimpleNamespace(channel=channel),
-        sink=SimpleNamespace(audio_data={111: captured_audio}),
+        sink=SimpleNamespace(bytes_written=lambda: {111: 384_000}),
     )
     mock_bot.get_cog.return_value = SimpleNamespace(_active={guild_id: rec})
 

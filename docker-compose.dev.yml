@@ -4,6 +4,17 @@
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 services:
+  # Run migrations from the live bind-mounted source (not the image copy) so a
+  # freshly-written migration is applied on `up`. Command/env/depends_on are
+  # inherited from the base compose file.
+  migrate:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: backend-dev
+    volumes:
+      - ./webapp/backend:/app
+
   backend:
     build:
       context: .
