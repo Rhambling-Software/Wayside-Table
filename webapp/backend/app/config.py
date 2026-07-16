@@ -101,6 +101,12 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = 8 * 3600  # 8 hours
     metrics_token: str = ""
 
+    # ── Error reporting (optional) ────────────────────────────────────────────
+    # When set, app/main.py initializes sentry-sdk (with its Celery + FastAPI
+    # integrations) at startup. Left empty by default — the app boots and runs
+    # identically with no Sentry involvement at all when unset.
+    sentry_dsn: str = ""
+
     # ── Secret strength ────────────────────────────────────────────────────────
 
     @field_validator("secret_key")

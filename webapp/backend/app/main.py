@@ -42,6 +42,21 @@ from app.routers import (
 
 logger = logging.getLogger(__name__)
 
+# ── Optional error reporting ─────────────────────────────────────────────────
+# Only imports/initializes sentry-sdk when SENTRY_DSN is configured, so the app
+# boots and runs identically (and sentry-sdk need not even be importable) when
+# it is unset — which is the default and what tests/CI run with.
+if settings.sentry_dsn:
+    import sentry_sdk
+    from sentry_sdk.integrations.celery import CeleryIntegration
+    from sentry_sdk.integrations.fastapi import FastApiIntegration
+
+    sentry_sdk.init(
+        dsn=settings.sentry_dsn,
+        integrations=[FastApiIntegration(), CeleryIntegration()],
+    )
+    logger.info("Sentry error reporting initialized")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

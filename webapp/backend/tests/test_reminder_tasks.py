@@ -4,9 +4,11 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.metrics import bot_event_delivery_failed_total
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink
 from app.models.session import SchedulingMode, Session, SessionStatus
@@ -16,6 +18,7 @@ from app.models.user import User
 from app.models.vote import Availability, Vote
 from app.tasks.celery_app import celery_app
 from app.tasks.reminder_tasks import (
+    _notify_bot_summarised,
     _send_vote_nonresponders_reminder_async,
     send_session_proposed,
 )
@@ -160,6 +163,54 @@ def test_send_session_proposed_falls_back_to_redis_when_http_fails(
     mock_post.assert_called_once()
     mock_publish.assert_called_once()
     assert mock_publish.call_args.args[0]["event_type"] == "session_proposed"
+
+
+@patch(
+    "app.tasks.reminder_tasks.publish_bot_event",
+    side_effect=RuntimeError("redis stream down"),
+)
+@patch("httpx.post", side_effect=RuntimeError("bot unavailable"))
+def test_send_session_proposed_total_delivery_failure_increments_counter(
+    mock_post,
+    mock_publish,
+):
+    """Both the HTTP fast path and the Redis stream fallback fail: the task
+    retries (re-raising the triggering exception, per Celery's `self.retry(exc=exc)`
+    semantics) AND the failure is now observable via the counter."""
+    before = bot_event_delivery_failed_total._value.get()
+
+    with pytest.raises(RuntimeError, match="redis stream down"):
+        send_session_proposed.run(
+            session_id="session-123",
+            campaign_id="campaign-123",
+            campaign_name="Campaign",
+            session_title="Vote Night",
+            guild_id="guild-123",
+            notification_channel_id="channel-123",
+            slot_ids=["slot-a"],
+            bot_url="http://bot:8080",
+            bot_key="secret",
+        )
+
+    assert bot_event_delivery_failed_total._value.get() == before + 1
+
+
+async def test_notify_bot_summarised_failure_increments_counter():
+    before = bot_event_delivery_failed_total._value.get()
+
+    with patch(
+        "app.tasks.reminder_tasks.publish_bot_event",
+        side_effect=RuntimeError("redis stream down"),
+    ):
+        await _notify_bot_summarised(
+            db=None,
+            session_id_str="session-1",
+            guild_id="guild-1",
+            channel_id="channel-1",
+            extra={},
+        )
+
+    assert bot_event_delivery_failed_total._value.get() == before + 1
 
 
 async def test_vote_nonresponder_reminder_mentions_only_nonvoting_linked_players(

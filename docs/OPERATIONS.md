@@ -336,6 +336,66 @@ This must return `t`.
 
 ---
 
+## Alerting
+
+`/metrics` exposes Prometheus counters for background-job failures that
+otherwise only ever surface as a `logger.error` line nobody is watching at
+2am:
+
+| Metric | Labels | Incremented when |
+|---|---|---|
+| `backup_failed_total` | — | the scheduled `pg_dump` backup task fails |
+| `celery_task_failed_total` | `task_name` | any Celery task raises (via a `task_failure` signal handler, so new tasks are covered automatically) |
+| `bot_event_delivery_failed_total` | — | a bot notification fails to deliver, over either the Redis stream or the HTTP `/notify` fast path |
+
+Example Prometheus alert rules (adjust `for:` and thresholds to taste):
+
+```yaml
+groups:
+  - name: quest-board
+    rules:
+      - alert: QuestBoardBackupStale
+        # run-scheduled-backup fires every 24h; alert once it's clearly
+        # missed a cycle rather than on every transient failure.
+        expr: time() - max(backup_completed_timestamp_seconds) > 25 * 3600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Quest Board: no successful backup in over 25 hours"
+
+      - alert: QuestBoardCeleryTaskFailures
+        expr: sum(rate(celery_task_failed_total[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Quest Board: Celery tasks have been failing for 15+ minutes"
+          description: "{{ $labels.task_name }} is failing — check `docker compose logs worker`."
+
+      - alert: QuestBoardBotDeliveryFailures
+        expr: increase(bot_event_delivery_failed_total[15m]) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Quest Board: bot notification delivery is failing"
+          description: "Check the bot's Redis stream consumer and BOT_API_KEY / bot URL configuration."
+```
+
+`QuestBoardBackupStale` assumes a `backup_completed_timestamp_seconds` gauge
+is exported (or scraped/derived from `backup_log` some other way, e.g. via
+`pg_dump`-adjacent exporter). If you only track failures rather than last
+success, an alternative that needs no extra gauge is
+`increase(backup_failed_total[25h]) > 0`.
+
+Optionally, set `SENTRY_DSN` in `.env` to also report exceptions to
+[Sentry](https://sentry.io) (or a self-hosted instance). It is unset by
+default — `sentry-sdk` is only imported and initialized when a DSN is
+configured, so this is fully opt-in.
+
+---
+
 ## Container Resource Limits
 
 `docker-compose.yml` sets a `mem_limit` on the memory-hungriest services,
