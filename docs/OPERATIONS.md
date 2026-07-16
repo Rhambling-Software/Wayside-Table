@@ -145,6 +145,127 @@ docker compose exec backend alembic upgrade head
 - do not remove or recreate the production Postgres volume during routine deploys
 - if `db_preflight` reports a stamped-but-empty database, stop and investigate before continuing
 
+### What gets backed up (and what does not)
+
+- **Database** — `pg_dump` custom-format dumps (`questboard_*.dump`) in the
+  `backups` volume, written by the scheduled `run_scheduled_backup` task and
+  `make backup-now`, with retention. This is the authoritative record.
+- **`media` volume** — uploaded lore/character images. Permanent user data, but
+  **not** captured by the DB dump. Back it up separately (below).
+- **`audio_temp` volume** — deliberately **excluded**. It is transient scratch
+  space: the bot writes per-session WAVs here and they are removed once
+  transcription is approved. Nothing here needs to survive a restore.
+
+> A dump you have never restored is an untested backup. Rehearse the restore
+> below on a throwaway host at least once, and after any change to the DB roles
+> or the compose stack.
+
+### Restoring from a backup (disaster recovery)
+
+The dumps are PostgreSQL **custom-format** (`pg_dump --format=custom`), so they
+are restored with `pg_restore`. They are created connecting as
+`questboard_migrate` (the role that owns the schema), and are restored the same
+way. End to end:
+
+1. **Stop everything that writes** so nothing races the restore (leave `db`
+   running):
+
+   ```bash
+   docker compose stop backend worker beat bot
+   ```
+
+2. **Restore the dump.** The dumps live in the `backups` volume, which is
+   mounted into the backend image at `/app/backups`. Run a throwaway backend
+   container (it has both `pg_restore` and that volume) against the running
+   `db` service — this works even though the main `backend` is stopped:
+
+   ```bash
+   docker compose run --rm --no-deps \
+     -e PGPASSWORD="$POSTGRES_MIGRATE_PASSWORD" \
+     backend \
+     pg_restore --clean --if-exists --no-owner \
+       -h db -U questboard_migrate -d questboard \
+       /app/backups/questboard_YYYYMMDDTHHMMSSZ.dump
+   ```
+
+   - `--clean --if-exists` drops existing objects first, so this is safe to run
+     into the database created by a fresh `init.sh` boot **and** into an
+     existing one you are rolling back.
+   - `--no-owner` avoids ownership-reassignment errors if role names differ
+     between hosts; objects end up owned by the connecting `questboard_migrate`
+     role, and `init.sh`'s default privileges keep the DML-only `questboard`
+     app role's access intact.
+   - Restoring onto a brand-new host: bring up **only** `db` first
+     (`docker compose up -d db`) so `init.sh` creates the roles and the empty
+     `questboard` database, then run the `pg_restore` above.
+
+3. **Start back up in order:**
+
+   ```bash
+   docker compose up -d          # db → redis → migrate → backend/worker/beat → bot
+   ```
+
+   The one-shot `migrate` service runs `alembic upgrade head` before the app
+   services start; on a matching-version restore it is a no-op.
+
+4. **Verify:**
+
+   ```bash
+   # Alembic revision matches the code's head (no pending/necessary migration):
+   docker compose exec backend alembic current
+   docker compose exec backend alembic heads
+   # App is serving:
+   curl -fsS http://localhost:${FRONTEND_HTTP_PORT:-80}/ >/dev/null && echo OK
+   # Spot-check data is present:
+   docker compose exec -e PGPASSWORD="$POSTGRES_MIGRATE_PASSWORD" db \
+     psql -U questboard_migrate -d questboard -c "select count(*) from users;"
+   ```
+
+### Off-host backup copies
+
+The `backups` volume lives on the **same host and disk** as `postgres_data`, so
+a single disk/host failure loses the database *and* every backup of it. Copy the
+dumps off-host. A pull-based cron on a second machine keeps the credentials off
+the app host:
+
+```bash
+# On a separate backup host, hourly cron. Adjust the SSH target and the
+# compose-project volume path (see `docker volume inspect <project>_backups`
+# for the Mountpoint):
+rsync -az --delete \
+  quest-board-host:/var/lib/docker/volumes/questboard_backups/_data/ \
+  /srv/quest-board-backups/db/
+```
+
+`rclone` to an object store (S3/B2/etc.) works equally well — swap the `rsync`
+line for an `rclone sync`. Keep at least one copy in a different failure domain.
+
+### Backing up the `media` volume
+
+The DB dump does **not** include uploaded images. Snapshot the `media` volume
+alongside each DB backup and ship it off-host the same way. A dependency-free
+`tar` via a throwaway container (find the exact volume name with
+`docker volume ls` — Compose prefixes it with the project name, e.g.
+`questboard_media`):
+
+```bash
+docker run --rm \
+  -v questboard_media:/media:ro \
+  -v "$(pwd)":/backup alpine \
+  tar czf /backup/media_$(date -u +%Y%m%dT%H%M%SZ).tar.gz -C /media .
+```
+
+Restore it by extracting back into the volume (with the app stopped):
+
+```bash
+docker run --rm \
+  -v questboard_media:/media \
+  -v "$(pwd)":/backup alpine \
+  sh -c "rm -rf /media/* && tar xzf /backup/media_YYYYMMDDTHHMMSSZ.tar.gz -C /media"
+```
+
+Include the media tarballs in the same off-host copy job as the DB dumps.
+
 ---
 
 ## Running from Published Images
