@@ -14,7 +14,7 @@ import NavBar from "../components/NavBar.jsx";
 import {
   fetchCampaign,
   fetchMembers,
-  fetchLoreEntries,
+  fetchLoreEntriesPage,
   fetchStoryline,
   updateStoryline,
   regenerateStoryline,
@@ -116,6 +116,8 @@ export default function CampaignStoryline() {
   const [campaign, setCampaign] = useState(null);
   const [members, setMembers] = useState([]);
   const [allEntries, setAllEntries] = useState([]);
+  const [entriesTotal, setEntriesTotal] = useState(0);
+  const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
   const [sessions, setSessions] = useState([]);
   const [storyline, setStoryline] = useState(null); // null = not found yet
   const [loading, setLoading] = useState(true);
@@ -160,7 +162,7 @@ export default function CampaignStoryline() {
     Promise.all([
       fetchCampaign(campaignId),
       fetchMembers(campaignId),
-      fetchLoreEntries(campaignId),
+      fetchLoreEntriesPage(campaignId),
       fetchSessions(campaignId),
       fetchStoryline(campaignId).catch((e) => {
         // 404 = no storyline yet; anything else is a real error
@@ -171,7 +173,8 @@ export default function CampaignStoryline() {
       .then(([c, m, entries, sess, sl]) => {
         setCampaign(c);
         setMembers(m);
-        setAllEntries(entries);
+        setAllEntries(entries.items);
+        setEntriesTotal(entries.total);
         setSessions(sess ?? []);
         setStoryline(sl);
       })
@@ -192,6 +195,21 @@ export default function CampaignStoryline() {
   const hasGeneratableSessions = sessions.some(
     (s) => s.status === "completed" && s.has_summary
   );
+
+  async function loadMoreEntries() {
+    setLoadingMoreEntries(true);
+    try {
+      const { items, total } = await fetchLoreEntriesPage(campaignId, {
+        offset: allEntries.length,
+      });
+      setAllEntries((prev) => [...prev, ...items]);
+      setEntriesTotal(total);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setLoadingMoreEntries(false);
+    }
+  }
 
   // Group entries by type for sidebar
   const byType = {};
@@ -323,6 +341,16 @@ export default function CampaignStoryline() {
               onToggle={() => toggleSection(t)}
             />
           ))}
+          {allEntries.length < entriesTotal && (
+            <button
+              type="button"
+              onClick={loadMoreEntries}
+              disabled={loadingMoreEntries}
+              className="mt-2 w-full rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition disabled:opacity-50"
+            >
+              {loadingMoreEntries ? "Loading…" : `Load more (${allEntries.length} of ${entriesTotal})`}
+            </button>
+          )}
         </aside>
 
         {/* Main content */}

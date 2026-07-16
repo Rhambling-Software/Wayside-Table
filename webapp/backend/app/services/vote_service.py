@@ -3,21 +3,47 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.timeslot import TimeSlot
 from app.models.vote import Availability, Vote
 
 
-async def get_session_votes(db: AsyncSession, session_id: uuid.UUID) -> list[Vote]:
-    """Return all votes across every time slot of a session."""
-    result = await db.execute(
+async def get_session_votes(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[Vote]:
+    """Return votes across every time slot of a session.
+
+    When *limit* is given the query is paginated; ``Vote.id`` is a stable
+    tiebreaker so pages never overlap or shuffle.
+    """
+    query = (
         select(Vote)
         .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
         .where(TimeSlot.session_id == session_id)
+        .order_by(Vote.updated_at, Vote.id)
     )
+    if limit is not None:
+        query = query.limit(limit).offset(offset)
+    result = await db.execute(query)
     return list(result.scalars())
+
+
+async def count_session_votes(db: AsyncSession, session_id: uuid.UUID) -> int:
+    """Return the total number of votes cast across a session's time slots."""
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(Vote)
+            .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
+            .where(TimeSlot.session_id == session_id)
+        )
+        or 0
+    )
 
 
 async def upsert_vote(

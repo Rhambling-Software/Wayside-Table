@@ -325,7 +325,7 @@ async def list_lore_entries(
             q = q.where(LoreEntry.entry_type == LoreType(entry_type))
         except ValueError:
             pass
-    q = q.order_by(LoreEntry.entry_type, LoreEntry.title)
+    q = q.order_by(LoreEntry.entry_type, LoreEntry.title, LoreEntry.id)
     result = await db.execute(q)
     entries = list(result.scalars().all())
     if not search:
@@ -357,12 +357,19 @@ async def list_lore_entries(
 
 
 async def list_bot_proposals(
-    db: AsyncSession, campaign_id: uuid.UUID
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[LoreEntry]:
-    """Return pending bot-proposed lore entries for a campaign (GM view only)."""
+    """Return pending bot-proposed lore entries for a campaign (GM view only).
+
+    When *limit* is given the query is paginated; ``LoreEntry.id`` is a stable
+    tiebreaker so pages never overlap or shuffle.
+    """
     from sqlalchemy.orm import selectinload
 
-    result = await db.execute(
+    query = (
         select(LoreEntry)
         .options(
             selectinload(LoreEntry.session_appearances),
@@ -373,9 +380,29 @@ async def list_bot_proposals(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
         )
-        .order_by(LoreEntry.bot_proposed_at, LoreEntry.title)
+        .order_by(LoreEntry.bot_proposed_at, LoreEntry.title, LoreEntry.id)
     )
+    if limit is not None:
+        query = query.limit(limit).offset(offset)
+    result = await db.execute(query)
     return list(result.scalars().all())
+
+
+async def count_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """Return the total number of pending bot-proposed lore entries."""
+    from sqlalchemy import func
+
+    return int(
+        await db.scalar(
+            select(func.count())
+            .select_from(LoreEntry)
+            .where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.proposed_by_bot == True,  # noqa: E712
+            )
+        )
+        or 0
+    )
 
 
 async def create_lore_entry(

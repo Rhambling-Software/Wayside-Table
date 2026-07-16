@@ -2,7 +2,7 @@
 
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -10,15 +10,37 @@ from app.models.npc import NPC, NPCAppearance
 from app.models.session import Session
 
 
-async def list_npcs(db: AsyncSession, campaign_id: uuid.UUID) -> list[NPC]:
-    """Return all NPCs for a campaign with their appearances loaded."""
-    result = await db.execute(
+async def list_npcs(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    limit: int | None = None,
+    offset: int = 0,
+) -> list[NPC]:
+    """Return NPCs for a campaign with their appearances loaded.
+
+    When *limit* is given the query is paginated; ``NPC.id`` is a stable
+    tiebreaker so pages never overlap or shuffle.
+    """
+    query = (
         select(NPC)
         .where(NPC.campaign_id == campaign_id)
         .options(selectinload(NPC.appearances))
-        .order_by(NPC.name)
+        .order_by(NPC.name, NPC.id)
     )
+    if limit is not None:
+        query = query.limit(limit).offset(offset)
+    result = await db.execute(query)
     return list(result.scalars().all())
+
+
+async def count_npcs(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """Return the total number of NPCs in a campaign."""
+    return int(
+        await db.scalar(
+            select(func.count()).select_from(NPC).where(NPC.campaign_id == campaign_id)
+        )
+        or 0
+    )
 
 
 async def _get_npc_with_appearances(db: AsyncSession, npc_id: uuid.UUID) -> NPC:

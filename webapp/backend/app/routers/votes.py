@@ -2,7 +2,7 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,7 @@ from app.auth.dependencies import get_current_user, get_session_for_member
 from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
+from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session, SchedulingMode, SessionStatus
 from app.models.timeslot import TimeSlot
@@ -26,11 +27,17 @@ router = APIRouter()
 
 @router.get("/sessions/{session_id}/votes", response_model=list[VoteResponse])
 async def list_votes(
+    response: Response,
+    page: Pagination = Depends(pagination),
     session: Session = Depends(get_session_for_member),
     db: AsyncSession = Depends(get_db),
 ):
-    """Return every vote cast across all time slots of the session."""
-    return await vote_service.get_session_votes(db, session.id)
+    """Return votes cast across all time slots of the session (paginated)."""
+    total = await vote_service.count_session_votes(db, session.id)
+    response.headers["X-Total-Count"] = str(total)
+    return await vote_service.get_session_votes(
+        db, session.id, limit=page.limit, offset=page.offset
+    )
 
 
 # ── Submit / update a vote ─────────────────────────────────────────────────────

@@ -23,6 +23,7 @@ from app.auth.dependencies import (
 )
 from app.database import get_db
 from app.limiter import limiter
+from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.user import User
@@ -60,11 +61,17 @@ router = APIRouter()
 @router.get("/campaigns/{campaign_id}/sessions", response_model=list[SessionListItem])
 async def list_sessions(
     campaign_id: uuid.UUID,
+    response: Response,
+    page: Pagination = Depends(pagination),
     _: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> list[SessionListItem]:
-    """List all sessions for a campaign (members only)."""
-    sessions = await session_service.list_campaign_sessions(db, campaign_id)
+    """List sessions for a campaign, newest first (members only, paginated)."""
+    total = await session_service.count_campaign_sessions(db, campaign_id)
+    response.headers["X-Total-Count"] = str(total)
+    sessions = await session_service.list_campaign_sessions(
+        db, campaign_id, limit=page.limit, offset=page.offset
+    )
     return [SessionListItem.from_session(s) for s in sessions]
 
 
