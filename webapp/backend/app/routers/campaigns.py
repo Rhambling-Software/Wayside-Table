@@ -1440,18 +1440,29 @@ async def list_milestones(
         .scalars()
         .all()
     )
-    for npc in npcs:
-        appearances = (
+    # Fetch every NPC's appearances in ONE IN-based query (O(1) queries) instead
+    # of one query per NPC (see #96), then bucket by NPC in Python. Ordering by
+    # (npc_id, created_at) preserves the per-NPC chronological order the
+    # reappearance logic below depends on.
+    npc_ids = [npc.id for npc in npcs]
+    appearances_by_npc: dict[uuid.UUID, list[NPCAppearance]] = {}
+    if npc_ids:
+        all_appearances = (
             (
                 await db.execute(
                     sel(NPCAppearance)
-                    .where(NPCAppearance.npc_id == npc.id)
-                    .order_by(NPCAppearance.created_at)
+                    .where(NPCAppearance.npc_id.in_(npc_ids))
+                    .order_by(NPCAppearance.npc_id, NPCAppearance.created_at)
                 )
             )
             .scalars()
             .all()
         )
+        for appearance in all_appearances:
+            appearances_by_npc.setdefault(appearance.npc_id, []).append(appearance)
+
+    for npc in npcs:
+        appearances = appearances_by_npc.get(npc.id, [])
         for app_ in appearances[
             1:
         ]:  # skip first appearance; subsequent are reappearances

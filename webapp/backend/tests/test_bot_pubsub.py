@@ -30,12 +30,14 @@ def test_stamp_event_id_generates_and_preserves():
 
 
 def test_publish_bot_event_xadds_to_stream_with_event_id():
+    # Clients are now created off a shared connection pool (see #96), so patch the
+    # Redis constructor rather than the removed per-call from_url().
     client = MagicMock()
-    with patch("redis.from_url", return_value=client) as mock_from_url:
+    with patch("redis.Redis", return_value=client) as mock_redis:
         payload = {"event_type": "session_completed", "session_id": "s1"}
         publish_bot_event(payload)
 
-    mock_from_url.assert_called_once()
+    mock_redis.assert_called_once()
     client.xadd.assert_called_once()
     args, kwargs = client.xadd.call_args
     assert args[0] == BOT_EVENTS_STREAM
@@ -44,15 +46,12 @@ def test_publish_bot_event_xadds_to_stream_with_event_id():
     assert data["event_id"] == payload["event_id"]
     assert kwargs["maxlen"] == BOT_EVENTS_MAXLEN
     assert kwargs["approximate"] is True
-    client.close.assert_called_once()
 
 
 async def test_publish_bot_event_async_xadds_to_stream_with_event_id():
+    # Async publishes now use a pool-backed client (no `async with from_url`).
     client = AsyncMock()
-    cm = MagicMock()
-    cm.__aenter__ = AsyncMock(return_value=client)
-    cm.__aexit__ = AsyncMock(return_value=False)
-    with patch("redis.asyncio.from_url", return_value=cm):
+    with patch("redis.asyncio.Redis", return_value=client):
         payload = {"event_type": "session_summary_approved"}
         await publish_bot_event_async(payload)
 
@@ -67,7 +66,7 @@ async def test_publish_bot_event_async_xadds_to_stream_with_event_id():
 def test_send_session_completed_publishes_to_stream():
     """A previously pub/sub-only event type now XADDs to the stream."""
     client = MagicMock()
-    with patch("redis.from_url", return_value=client):
+    with patch("redis.Redis", return_value=client):
         send_session_completed.run(
             session_id="s1",
             campaign_id="c1",
@@ -85,7 +84,7 @@ def test_send_session_completed_publishes_to_stream():
 def test_send_session_cancelled_publishes_to_stream():
     """A previously pub/sub-only event type now XADDs to the stream."""
     client = MagicMock()
-    with patch("redis.from_url", return_value=client):
+    with patch("redis.Redis", return_value=client):
         send_session_cancelled.run(
             session_id="s1",
             campaign_id="c1",

@@ -709,8 +709,16 @@ async def session_record_stream(
         subscribe_recording_status,
     )
 
+    # Auth + campaign membership are already resolved by get_session_for_gm, which
+    # shares this request's pooled DB session. Read the one value the stream needs
+    # (guild_id) up front, then release the pooled connection *before* entering the
+    # long-lived SSE loop — otherwise a handful of open streams would each pin a
+    # connection for their whole lifetime and exhaust the pool (see #96).
     campaign = await db.get(Campaign, session.campaign_id)
-    if not campaign or not campaign.guild_id:
+    guild_id = campaign.guild_id if campaign else None
+    await db.close()
+
+    if not guild_id:
 
         async def empty_stream():
             yield 'event: recording\ndata: {"active": false}\n\n'
@@ -727,14 +735,14 @@ async def session_record_stream(
 
     async def event_stream():
         try:
-            cached = await get_cached_recording_status(campaign.guild_id)
+            cached = await get_cached_recording_status(guild_id)
         except Exception:
             cached = None
 
         if cached is not None:
             yield f"event: recording\ndata: {json.dumps(cached)}\n\n"
 
-        async for payload in subscribe_recording_status(campaign.guild_id):
+        async for payload in subscribe_recording_status(guild_id):
             if await request.is_disconnected():
                 break
             yield f"event: recording\ndata: {json.dumps(payload)}\n\n"

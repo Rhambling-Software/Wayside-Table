@@ -17,7 +17,16 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Computed, DateTime, Enum as SAEnum, ForeignKey, Text, func, text
+from sqlalchemy import (
+    Computed,
+    DateTime,
+    Enum as SAEnum,
+    ForeignKey,
+    Index,
+    Text,
+    func,
+    text,
+)
 from sqlalchemy.dialects.postgresql import JSONB, TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -66,6 +75,13 @@ class Session(Base):
     """A single planned game session within a campaign."""
 
     __tablename__ = "sessions"
+
+    # Composite index for the hot scheduling paths that filter on both columns:
+    # the poll_session_reminders minute-loop and the bot upcoming-session endpoint
+    # scan for confirmed sessions ordered/filtered by confirmed_time (see #96).
+    __table_args__ = (
+        Index("ix_sessions_status_confirmed_time", "status", "confirmed_time"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4

@@ -323,16 +323,26 @@ async def bot_session_timeslots(
     )
     slots = slots_result.scalars().all()
 
+    # One grouped aggregate for all slots (O(1) queries) instead of a vote query
+    # per slot (see #96). Assemble the per-slot counts in Python.
+    slot_ids = [slot.id for slot in slots]
+    counts_by_slot: dict[uuid.UUID, dict[Availability, int]] = {}
+    if slot_ids:
+        counts_result = await db.execute(
+            select(Vote.time_slot_id, Vote.availability, func.count())
+            .where(Vote.time_slot_id.in_(slot_ids))
+            .group_by(Vote.time_slot_id, Vote.availability)
+        )
+        for time_slot_id, availability, count in counts_result.all():
+            counts_by_slot.setdefault(time_slot_id, {})[availability] = count
+
     slot_details = []
     for slot in slots:
-        votes_result = await db.execute(
-            select(Vote).where(Vote.time_slot_id == slot.id)
-        )
-        votes = votes_result.scalars().all()
+        by_availability = counts_by_slot.get(slot.id, {})
         counts = VoteCounts(
-            yes=sum(1 for v in votes if v.availability == Availability.yes),
-            maybe=sum(1 for v in votes if v.availability == Availability.maybe),
-            no=sum(1 for v in votes if v.availability == Availability.no),
+            yes=by_availability.get(Availability.yes, 0),
+            maybe=by_availability.get(Availability.maybe, 0),
+            no=by_availability.get(Availability.no, 0),
         )
         slot_details.append(
             TimeSlotDetail(
