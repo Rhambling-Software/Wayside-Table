@@ -15,9 +15,10 @@ questboard/
 │   └── questboard_bot/      Python package (cogs/, services/, utils/)
 ├── docs/                    Architecture, API, and improvement docs
 ├── Dockerfile               Unified multi-stage (backend-dev/prod, frontend-dev/prod, bot-dev/prod)
-├── docker-compose.yml       Development stack
-├── docker-compose.prod.yml  Production overrides
-├── docker-compose.override.yml  Dev port bindings (auto-loaded)
+├── docker-compose.yml       Default (production-safe) stack — prod settings live here
+├── docker-compose.dev.yml   Development overrides (bind mounts, dev ports) — opt in explicitly
+├── docker-compose.prod.yml  No-op compatibility overlay (retained for old deploy scripts)
+├── docker-compose.override.yml  Intentionally empty (auto-loaded); dev lives in docker-compose.dev.yml
 ├── .env.example             Canonical env template (webapp + bot combined)
 └── CLAUDE.md                ← you are here
 ```

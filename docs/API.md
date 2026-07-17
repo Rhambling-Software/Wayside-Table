@@ -14,7 +14,9 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Platform Links](#platform-links)
 - [Campaigns](#campaigns)
 - [Campaign Members](#campaign-members)
+- [Availability](#availability)
 - [Sessions](#sessions)
+- [Recurring Series](#recurring-series)
 - [Session Notes](#session-notes)
 - [Attendance](#attendance)
 - [Time Slots](#time-slots)
@@ -22,6 +24,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Milestones](#milestones)
 - [Lore Entries](#lore-entries)
 - [Recording](#recording)
+- [Calendar](#calendar)
 - [Admin](#admin)
 - [Bot API](#bot-api)
 - [Health](#health)
@@ -163,10 +166,16 @@ Returns the currently authenticated user's profile.
   "avatar_url": "string | null",
   "timezone": "string | null",
   "is_admin": false,
+  "recap_email_opt_in": false,
+  "calendar_invite_opt_in": false,
   "last_login_at": "datetime | null",
   "created_at": "datetime"
 }
 ```
+
+`calendar_invite_opt_in` controls whether the user additionally receives an
+emailed iCalendar (iTIP) invite when a session is confirmed, rescheduled, or
+cancelled (#189) — independent of the subscribable feed below.
 
 ---
 
@@ -178,7 +187,9 @@ Updates the current user's profile. Only provided fields are changed.
 ```json
 {
   "display_name_override": "string | null",
-  "timezone": "string | null"
+  "timezone": "string | null",
+  "recap_email_opt_in": "boolean | null",
+  "calendar_invite_opt_in": "boolean | null"
 }
 ```
 
@@ -307,9 +318,15 @@ Returns full details for a campaign. Requires campaign membership.
   "guild_id": "string | null",
   "notification_channel_id": "string | null",
   "invite_code": "string | null",
+  "quorum_min_players": "integer | null",
   "created_at": "datetime"
 }
 ```
+
+`quorum_min_players` is the minimum number of confirmed attendees the GM
+expects for a session to go ahead; it drives the `at_risk` flag on
+`SessionResponse` (see [Sessions](#sessions)) and is only settable via
+`PATCH`, not on creation.
 
 ---
 
@@ -317,7 +334,10 @@ Returns full details for a campaign. Requires campaign membership.
 
 Updates campaign fields. Requires GM role. Only supplied fields are changed (partial update).
 
-**Request body:** Same fields as `POST /api/campaigns`, all optional.
+**Request body:** Same fields as `POST /api/campaigns`, all optional, plus:
+```json
+{ "quorum_min_players": "integer >= 1 | null" }
+```
 
 **Response `200`:** Updated `CampaignResponse`.
 
@@ -489,6 +509,133 @@ Removes a member from the campaign. Requires GM role.
 
 ---
 
+## Availability
+
+Standing weekly availability and dated absences (#104), used to compute
+per-member verdicts for candidate session times and to flag confirmed
+sessions likely to fall below a campaign's `quorum_min_players`.
+
+### `GET /api/campaigns/{campaign_id}/availability`
+
+Returns per-member availability verdicts for a set of candidate session times. Requires campaign membership.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `times` | array of datetime | Yes | Absolute instants (ISO-8601), repeated as `?times=...&times=...`. 1–50 values. |
+
+Each verdict is computed in the member's own timezone against their declared
+weekly availability windows and dated absences.
+
+**Response `200`:**
+```json
+{
+  "times": ["2026-08-03T19:00:00Z"],
+  "members": [
+    {
+      "user_id": "uuid",
+      "display_name": "string",
+      "verdicts": ["available"]
+    }
+  ]
+}
+```
+
+`verdicts` is aligned positionally with `times`. Each entry is one of:
+
+| Verdict | Meaning |
+|---------|---------|
+| `available` | Inside a declared weekly window |
+| `absent` | A dated absence overlaps the session's local date |
+| `unavailable` | Has weekly windows declared, but none cover this instant |
+| `unknown` | No weekly availability declared — no constraint |
+
+**Error responses:**
+- `422` — No `times` values provided, or more than 50
+
+---
+
+### `GET /api/me/availability`
+
+Returns the caller's recurring weekly availability windows.
+
+**Response `200`:**
+```json
+{
+  "windows": [
+    { "weekday": 0, "start_time": "18:00:00", "end_time": "22:00:00" }
+  ]
+}
+```
+
+`weekday` is `0`=Monday .. `6`=Sunday. Times are in the caller's own timezone.
+
+---
+
+### `PUT /api/me/availability`
+
+Replaces the caller's entire weekly availability set (up to 100 windows).
+
+**Request body:**
+```json
+{
+  "windows": [
+    { "weekday": 0, "start_time": "18:00:00", "end_time": "22:00:00" }
+  ]
+}
+```
+
+- `end_time` must be after `start_time`.
+
+**Response `200`:** Updated `WeeklyAvailabilityResponse` (same shape as GET).
+
+---
+
+### `GET /api/me/absences`
+
+Returns the caller's recorded absences, earliest first.
+
+**Response `200`:**
+```json
+[
+  { "id": "uuid", "start_date": "2026-08-01", "end_date": "2026-08-10", "note": "string | null" }
+]
+```
+
+---
+
+### `POST /api/me/absences`
+
+Records a dated absence for the caller.
+
+**Request body:**
+```json
+{
+  "start_date": "2026-08-01",
+  "end_date": "2026-08-10",
+  "note": "string | null"
+}
+```
+
+- `end_date` must be on or after `start_date`.
+- `note` is optional, max 500 characters.
+
+**Response `201`:** Created `AbsenceResponse`.
+
+---
+
+### `DELETE /api/me/absences/{absence_id}`
+
+Deletes one of the caller's absences.
+
+**Response `204 No Content`**
+
+**Error responses:**
+- `404` — Absence not found (or belongs to another user)
+
+---
+
 ## Sessions
 
 ### `GET /api/campaigns/{campaign_id}/sessions`
@@ -561,6 +708,7 @@ Returns full session details including time slots and transcript data. Requires 
     "issues": 0,
     "wrong": 0
   },
+  "at_risk": false,
   "created_by": "uuid",
   "created_at": "datetime",
   "time_slots": [
@@ -568,6 +716,12 @@ Returns full session details including time slots and transcript data. Requires 
   ]
 }
 ```
+
+`at_risk` is `true` when this session is `confirmed` and its projected
+attendance (based on member availability and votes/absences) falls below the
+campaign's `quorum_min_players`. Always `false` for non-confirmed sessions or
+campaigns with no quorum configured. Computed by the `poll_session_at_risk`
+Celery Beat task (#104), which also warns the GM once per confirmed time.
 
 ---
 
@@ -660,6 +814,122 @@ The event spans 4 hours from the confirmed time (no actual end-time data is stor
 
 **Error responses:**
 - `400` — Session is not confirmed
+
+---
+
+## Recurring Series
+
+Recurring session series (#98). A series generates future sessions
+automatically via the `materialize_session_series` Celery Beat task (hourly,
+a rolling 4-week horizon), idempotently.
+
+### `POST /api/campaigns/{campaign_id}/series`
+
+Creates a recurring series for a campaign. Requires GM role.
+
+**Request body:**
+```json
+{
+  "cadence": "weekly | biweekly | monthly_by_weekday",
+  "weekday": 0,
+  "time_of_day": "19:00:00",
+  "start_date": "2026-08-03",
+  "until_date": "2026-12-01",
+  "count": null,
+  "default_duration_minutes": 240,
+  "title_template": "string | null"
+}
+```
+
+- `weekday` is `0`=Monday .. `6`=Sunday.
+- `time_of_day` is interpreted in the campaign's configured timezone.
+- Specify at most one of `until_date` or `count` (or neither, for an open-ended series).
+- `until_date` must be on or after `start_date`.
+- `title_template` is optional, max 200 characters.
+
+**Response `201`:** Full `SeriesResponse`:
+```json
+{
+  "id": "uuid",
+  "campaign_id": "uuid",
+  "cadence": "weekly | biweekly | monthly_by_weekday",
+  "weekday": 0,
+  "time_of_day": "19:00:00",
+  "start_date": "2026-08-03",
+  "until_date": "2026-12-01",
+  "count": null,
+  "default_duration_minutes": 240,
+  "title_template": "string | null",
+  "created_by": "uuid | null",
+  "active": true,
+  "created_at": "datetime",
+  "updated_at": "datetime"
+}
+```
+
+**Error responses:**
+- `422` — Both `until_date` and `count` supplied, or `until_date` before `start_date`
+
+---
+
+### `GET /api/campaigns/{campaign_id}/series`
+
+Lists all series for a campaign. Requires campaign membership.
+
+**Response `200`:** Array of `SeriesResponse`.
+
+---
+
+### `PATCH /api/series/{series_id}`
+
+Updates a series definition. Requires GM role of the series' campaign.
+
+**Request body (all fields optional):**
+```json
+{
+  "cadence": "weekly | biweekly | monthly_by_weekday",
+  "weekday": 0,
+  "time_of_day": "19:00:00",
+  "start_date": "2026-08-03",
+  "until_date": "2026-12-01",
+  "count": null,
+  "default_duration_minutes": 240,
+  "title_template": "string | null",
+  "scope": "future_unmaterialized | future_all"
+}
+```
+
+- Unset fields leave the series definition unchanged.
+- `scope` (default `future_unmaterialized`):
+  - `future_unmaterialized` — only the series definition changes; already-materialized occurrences are left as-is, and only future materializations use the new rule.
+  - `future_all` — also recomputes future materialized occurrences that haven't been individually rescheduled.
+
+**Response `200`:** Updated `SeriesResponse`.
+
+---
+
+### `DELETE /api/series/{series_id}`
+
+Deactivates a series so no further occurrences are materialized. Requires GM role.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `cancel_future` | boolean | `false` | If `true`, also cancels this series' materialized sessions that haven't happened yet. |
+
+**Response `204 No Content`**
+
+---
+
+### `POST /api/sessions/{session_id}/detach-series`
+
+Detaches a single materialized session from its series, so future series edits or deactivation no longer affect it. Requires GM role.
+
+**Response `200`:**
+```json
+{ "detail": "Session detached from series" }
+```
 
 ---
 
@@ -1087,6 +1357,65 @@ Approves a processed transcript, moving the audio file to trash (recoverable for
 Re-queues a failed audio processing job. Requires `audio_processing_status` to be `failed`.
 
 **Response `200`:** Updated `SessionResponse`.
+
+---
+
+## Calendar
+
+Per-user iCalendar subscription feed (#107) and optional emailed invites
+(#189). Distinct from the per-session download at
+`GET /api/sessions/{session_id}/calendar.ics` (see [Sessions](#sessions)),
+which is a single-event, cookie-authenticated file for one session.
+
+### `GET /api/me/calendar-feed`
+
+Returns the caller's current calendar feed token/URL, if one has been generated.
+
+**Response `200`:**
+```json
+{ "token": "string | null", "feed_url": "string | null" }
+```
+
+Both fields are `null` if the caller has never generated a feed.
+
+---
+
+### `POST /api/me/calendar-feed`
+
+Generates (or rotates) the caller's calendar feed token. Rotating invalidates
+the previous `feed_url` — any calendar app still using the old URL stops
+receiving updates.
+
+**Response `200`:** `CalendarFeedResponse` (same shape as GET), token/URL populated.
+
+---
+
+### `DELETE /api/me/calendar-feed`
+
+Revokes the caller's calendar feed. The previously subscribed URL immediately stops working.
+
+**Response `204 No Content`**
+
+---
+
+### `GET /calendar/feed/{token}.ics`
+
+**Unauthenticated** — no session cookie is sent or required, so calendar
+clients can subscribe directly (`webcal://` / "Add by URL"). The token itself
+is the credential; treat a `feed_url` as a secret. Mounted at the application
+root (no `/api` prefix), so the subscription URL is a clean
+`{APP_URL}/calendar/feed/{token}.ics`.
+
+**Rate limit:** 30 requests/minute per IP.
+
+**Response `200`:** `text/calendar` — a multi-event feed of the user's
+sessions (confirmed, in-progress, completed, or cancelled) across every
+campaign they're a member of, whose `confirmed_time` falls within the last 90
+days. Older sessions age out of the feed naturally as clients re-poll; there
+is no explicit tombstone event.
+
+**Error responses:**
+- `404` — Unknown or revoked token (returned instead of `403`, so as not to leak which tokens exist)
 
 ---
 

@@ -119,6 +119,10 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 
 ### Current migration chain (in order)
 
+> Authoritative source: `alembic history` (run it in the backend container).
+> **Current head: `d1e2f3a4b5c6`** (calendar invite opt-in, #189). Keep this list
+> in sync when adding migrations, or at least update the head.
+
 1. `e3a8f2c1d9b4` — initial schema
 2. `a1b2c3d4e5f6` — feature columns (user profile fields, campaign timezone/reminders, session_notes table)
 3. `b3c4d5e6f7a8` — v1 completion and v2 groundwork
@@ -154,6 +158,29 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 33. `u1v2w3x4y5z6` — campaign storyline (campaign_storylines table)
 34. `v2w3x4y5z6a7` — session summary_discord_message_id (nullable text on sessions)
 35. `w3x4y5z6a7b8` — campaign journal_entry_enabled (boolean toggle on campaigns)
+36. `x4y5z6a7b8c9` — member character_pronouns
+37. `y5z6a7b8c9d0` — campaign narrative_style
+38. `z6a7b8c9d0e1` — drop narrative_style from campaign_storylines
+39. `a0b1c2d3e4f5` — unlinked_members table (campaign import stubs)
+40. `b1c2d3e4f5a` — restore NPC tracker tables from lore data when missing
+41. `c9d0e1f2a3b4` — lore entry owners, private notes, member wiki links
+42. `d4e5f6a7b8c9` — preserve imported character wiki links on unlinked member stubs
+43. `e5f6a7b8c9d0` — preserve imported lore entry owners for unlinked member stubs
+44. `f6a7b8c9d0e1` — lore entry aliases (non-destructive renames)
+45. `a7b8c9d0e1f2` — lore entry structured sidebar and timeline fields
+46. `a1b2c3d4e5f7` — campaign arcs and plot threads (campaign_arcs, plot_threads)
+47. `b2c3d4e5f6a8` — lore entry drafts (LLM rephrase / proposal-merge review)
+48. `c3d4e5f6g7h8` — session vote_reminder_sent_at timestamp
+49. `d4e5f6g7h8i9` — session summary and transcript search vectors
+50. `e5f6g7h8i9j0` — composite index on sessions (status, confirmed_time)
+51. `a8b9c0d1e2f3` — recurring session series (#98): session_series table, sessions.series_id/series_occurrence_date + partial unique index
+52. `b9c0d1e2f3a4` — standing availability, absences, session-at-risk (#104): user_weekly_availability, user_absences, session_at_risk_notified tables; campaigns.quorum_min_players
+53. `c0d1e2f3a4b5` — calendar feed token + session updated_at (#107): users.calendar_feed_token, sessions.updated_at
+54. `d1e2f3a4b5c6` — **(head)** calendar invite opt-in (#189): users.calendar_invite_opt_in
+
+Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
+`j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)
+is the merge point. Single linear head thereafter.
 
 ---
 
@@ -173,6 +200,14 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 | `Milestone` | `milestones` | Campaign milestones, optionally linked to a session. |
 | `LoreEntry` | `lore_entries` | Campaign wiki entries. `LoreType`: location/faction/npc/item/event/other. |
 | `AppSetting` | `app_settings` | Key-value store for admin-configurable settings (SMTP, bot key, LLM config, etc.). |
+| `SessionSeries` | `session_series` | Recurrence rule (#98). `SeriesCadence`: weekly/biweekly/monthly_by_weekday; `weekday` 0=Mon; `time_of_day` in campaign zone. Materialized into sessions by a Beat task. |
+| `UserWeeklyAvailability` | `user_weekly_availability` | Standing weekly availability window (#104), in the **user's own** timezone. |
+| `UserAbsence` | `user_absences` | Date-range absence (#104), with optional note. |
+| `SessionAtRiskNotified` | `session_at_risk_notified` | Sent-marker (#104) keyed on `(session_id, confirmed_time)`; one at-risk warning per session, re-arms on reschedule. |
+
+v3.6.0 also added columns: `sessions.series_id`/`series_occurrence_date`/`updated_at`,
+`campaigns.quorum_min_players`, `users.calendar_feed_token` (#107) and
+`users.calendar_invite_opt_in` (#189).
 
 ---
 
@@ -219,7 +254,13 @@ Routers are mounted in `main.py`:
 | `/api` | `routers/sessions.py` | Frontend |
 | `/api` | `routers/timeslots.py` | Frontend |
 | `/api` | `routers/votes.py` | Frontend |
+| `/api` | `routers/series.py` | Frontend — recurring series CRUD + detach (#98) |
+| `/calendar` | `routers/calendar.py` | **Unauthenticated** per-user iCal feed by token (#107) |
 | `/api` | `routers/bot.py` | Discord bot only (`X-Bot-Key`) |
+
+Availability endpoints (#104) live on the existing `campaigns.py`
+(`/campaigns/{id}/availability`) and `users.py` (`/me/availability`,
+`/me/absences`, `/me/calendar-feed`) routers.
 
 Route ordering matters inside campaign router: literal paths (`/join`, `/me`)
 must be declared **before** parameterised paths (`/{campaign_id}`).
@@ -241,6 +282,8 @@ All tasks live in `backend/app/tasks/reminder_tasks.py`. Key tasks:
 | `send_recap_email` | After bot uploads a transcript |
 | `auto_close_voting` | Scheduled when vote-mode session created (if vote_auto_close_hours set) |
 | `auto_complete_sessions` | Celery Beat, every 5 min; confirmed → completed when time passes |
+| `materialize_session_series` | Celery Beat, hourly; creates recurring-series occurrences a rolling 4 weeks ahead, idempotently (#98) |
+| `poll_session_at_risk` | Celery Beat, every 5 min; warns the GM once when a confirmed session is likely below quorum (#104) |
 
 ### Bot notification routing pattern
 
