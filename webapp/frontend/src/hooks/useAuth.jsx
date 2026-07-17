@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { fetchMe } from "../api/auth.js";
+import { clearApiCache, setUnauthorizedHandler } from "../api/client.js";
 
 const AuthContext = createContext(null);
 
@@ -10,6 +12,7 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+  const navigate = useNavigate();
 
   useEffect(() => {
     fetchMe()
@@ -17,6 +20,20 @@ export function AuthProvider({ children }) {
       .catch(() => setUser(null))
       .finally(() => setLoading(false));
   }, []);
+
+  // Session expiry: the shared API client calls this when an authenticated
+  // request comes back 401. Without it, an 8h session dying mid-use left every
+  // request failing while AuthGuard happily kept rendering a dead page.
+  //
+  // The `/api/me` probe above opts out of this handler — it answers 401 simply
+  // because nobody is logged in yet, which is not an expired session.
+  useEffect(() => {
+    return setUnauthorizedHandler(() => {
+      clearApiCache();
+      setUser(null);
+      navigate("/login", { replace: true });
+    });
+  }, [navigate]);
 
   const refreshUser = () =>
     fetchMe()

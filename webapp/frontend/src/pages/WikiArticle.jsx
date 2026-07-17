@@ -1270,13 +1270,15 @@ export default function WikiArticle({ mode = "read" }) {
   useEffect(() => {
     setLoading(true);
     setError(null);
+    const controller = new AbortController();
+    const { signal } = controller;
     Promise.all([
-      fetchCampaign(campaignId),
-      fetchLoreEntry(campaignId, entryId),
-      fetchLoreEntries(campaignId),
-      fetchMembers(campaignId),
-      fetchSessions(campaignId),
-      fetchMilestones(campaignId),
+      fetchCampaign(campaignId, { signal }),
+      fetchLoreEntry(campaignId, entryId, { signal }),
+      fetchLoreEntries(campaignId, {}, { signal }),
+      fetchMembers(campaignId, { signal }),
+      fetchSessions(campaignId, { signal }),
+      fetchMilestones(campaignId, { signal }),
     ])
       .then(([c, art, entries, m, s, ms]) => {
         setCampaign(c);
@@ -1294,8 +1296,11 @@ export default function WikiArticle({ mode = "read" }) {
         setAllSessions(s);
         setMilestones(ms);
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        if (e.name !== "AbortError") setError(e.message);
+      })
       .finally(() => setLoading(false));
+    return () => controller.abort();
   }, [campaignId, entryId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
@@ -1315,9 +1320,13 @@ export default function WikiArticle({ mode = "read" }) {
       setOwnersError(null);
       return;
     }
-    fetchLoreOwners(campaignId, entryId)
+    const controller = new AbortController();
+    fetchLoreOwners(campaignId, entryId, { signal: controller.signal })
       .then(setOwners)
-      .catch((e) => setOwnersError(e.message));
+      .catch((e) => {
+        if (e.name !== "AbortError") setOwnersError(e.message);
+      });
+    return () => controller.abort();
   }, [isGm, loadedEntryId, loadedEntryType, campaignId, entryId]);
 
   // Fetch current draft (if any) so we can show the pending-review banner.
@@ -1326,17 +1335,17 @@ export default function WikiArticle({ mode = "read" }) {
       setCurrentDraft(null);
       return;
     }
-    let cancelled = false;
-    fetchLoreDraft(campaignId, entryId)
-      .then((d) => { if (!cancelled) setCurrentDraft(d); })
+    const controller = new AbortController();
+    fetchLoreDraft(campaignId, entryId, { signal: controller.signal })
+      .then((d) => setCurrentDraft(d))
       .catch((e) => {
-        if (cancelled) return;
+        if (e.name === "AbortError") return;
         // 404 from the backend means "no draft" — that's the common case.
         if (/no draft/i.test(e.message) || /not found/i.test(e.message)) {
           setCurrentDraft(null);
         }
       });
-    return () => { cancelled = true; };
+    return () => controller.abort();
   }, [isGm, article?.entry?.id, campaignId, entryId]);
 
   async function handleStartRephrase() {

@@ -1,51 +1,50 @@
 /**
- * Fetch the currently authenticated user from /api/me.
+ * Auth / account API.
+ *
+ * Goes through the shared client (#103) like every other api module; the only
+ * special case is the `/api/me` probe below.
+ */
+
+import { request } from "./client.js";
+
+/**
+ * Fetch the currently authenticated user.
+ *
+ * Opts out of the global session-expiry handler: a 401 here means "nobody is
+ * logged in", which is the normal answer for an anonymous visitor — treating it
+ * as an expired session would redirect to /login in a loop. It also skips the
+ * GET cache so auth state is never served stale.
+ *
  * Throws if the response is not OK (e.g. 401 when not logged in).
  */
-export async function fetchMe() {
-  const response = await fetch("/api/me", { credentials: "include" });
-  if (!response.ok) throw new Error("Not authenticated");
-  return response.json();
-}
+export const fetchMe = () =>
+  request("/api/me", {
+    handleUnauthorized: false,
+    cache: false,
+    errorMessage: "Not authenticated",
+  });
 
 /**
  * Update the current user's profile (display name override, timezone).
  */
-export async function updateMe(data) {
-  const response = await fetch("/api/me", {
+export const updateMe = (data) =>
+  request("/api/me", {
     method: "PATCH",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
+    errorMessage: "Failed to update profile",
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? "Failed to update profile");
-  }
-  return response.json();
-}
 
 /**
  * Admin: list all users.
  */
-export async function fetchAdminUsers() {
-  const response = await fetch("/api/admin/users", { credentials: "include" });
-  if (!response.ok) throw new Error("Not authorized");
-  return response.json();
-}
+export const fetchAdminUsers = () =>
+  request("/api/admin/users", { errorMessage: "Not authorized" });
 
 /**
  * Admin: grant or revoke admin status.
  */
-export async function setAdminStatus(userId, isAdmin) {
-  const response = await fetch(`/api/admin/users/${userId}/admin?is_admin=${isAdmin}`, {
+export const setAdminStatus = (userId, isAdmin) =>
+  request(`/api/admin/users/${userId}/admin?is_admin=${isAdmin}`, {
     method: "PATCH",
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
+    errorMessage: "Failed to update admin status",
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? "Failed to update admin status");
-  }
-  return response.json();
-}

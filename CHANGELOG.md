@@ -12,6 +12,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] An expired session now sends you to the login page** — every
+  `src/api/*` module runs through a shared client that handles 401 centrally.
+  Previously auth was only checked once at mount, so when the 8h session expired
+  mid-use every request failed while the app carried on rendering a dead page.
+  The client also aborts in-flight requests on navigation (a slow response from
+  a route you already left can no longer resolve late and overwrite fresher
+  state) and de-duplicates identical concurrent GETs behind a short TTL cache,
+  so a dashboard with N campaigns no longer issues N uncached requests per
+  mount. (#103)
+- **[frontend] ESLint now actually enforces the React hooks rules** — the config
+  had registered a no-op stub for `eslint-plugin-react-hooks`, so
+  `exhaustive-deps` had never linted anything. Wiring up the real plugin
+  surfaced five genuine findings, including a recording-dashboard effect that
+  would have rebuilt its live-status EventSource on every render. (#21)
 - **[deps] Renovate no longer decouples `pydantic` from `pydantic-core`** — the
   compiled `bot/requirements.txt` lockfile is now managed by Renovate's
   `pip-compile` manager (which regenerates the lock) instead of

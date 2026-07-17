@@ -5,19 +5,7 @@
  * Non-OK responses throw an Error with the backend's `detail` message.
  */
 
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...options.headers },
-    ...options,
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed: ${response.status}`);
-  }
-  if (response.status === 204) return null;
-  return response.json();
-}
+import { request } from "./client.js";
 
 // ── Platform links ─────────────────────────────────────────────────────────────
 
