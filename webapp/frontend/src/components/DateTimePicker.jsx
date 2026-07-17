@@ -42,13 +42,14 @@ function combine(date, hour, minute, ampm) {
 const SELECT_CLS =
   "rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-2 text-sm text-gray-900 dark:text-gray-200 focus:outline-none focus:ring-2 focus:ring-indigo-500";
 
-export default function DateTimePicker({ value, onChange, className = "" }) {
+export default function DateTimePicker({ value, onChange, className = "", hint }) {
   const { date, hour, minute, ampm } = parse(value);
 
   const update = (d, h, m, ap) => onChange(combine(d, h, m, ap));
 
   return (
-    <div className={`flex items-center gap-2 flex-wrap ${className}`}>
+    <div className={className}>
+    <div className="flex items-center gap-2 flex-wrap">
       <input
         type="date"
         value={date}
@@ -85,6 +86,10 @@ export default function DateTimePicker({ value, onChange, className = "" }) {
         <option value="AM">AM</option>
         <option value="PM">PM</option>
       </select>
+    </div>
+      {hint && (
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">{hint}</p>
+      )}
     </div>
   );
 }

@@ -18,7 +18,12 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { fetchMembers } from "../api/campaigns.js";
+import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
+import {
+  formatSessionTime,
+  viewerSecondaryTime,
+  zonedNaiveToUtcIso,
+} from "../utils/datetime.js";
 import {
   approveAudio,
   cancelSession,
@@ -47,15 +52,9 @@ const STATUS_CLASSES = {
   cancelled: "bg-red-900/40 text-red-400",
 };
 
-function fmt(iso) {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: "short",
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+/** Session/slot time in the campaign zone, with an explicit zone label. */
+function fmt(iso, timeZone) {
+  return formatSessionTime(iso, timeZone);
 }
 
 /** Format a Date as YYYYMMDDTHHMMSSZ for Google Calendar URLs. */
@@ -394,6 +393,7 @@ export default function SessionDetail() {
   const navigate = useNavigate();
 
   const [session, setSession] = useState(null);
+  const [campaign, setCampaign] = useState(null);
   const [members, setMembers] = useState([]);
   const [votes, setVotes] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -441,10 +441,18 @@ export default function SessionDetail() {
         setSession(s);
         setNotes(s.session_notes ?? "");
         setEditForm({ title: s.title ?? "", description: s.description ?? "" });
-        return Promise.all([fetchMembers(s.campaign_id), fetchVotes(s.id), fetchMyNotes(s.id)]);
+        return Promise.all([
+          fetchMembers(s.campaign_id),
+          fetchVotes(s.id),
+          fetchMyNotes(s.id),
+          // Campaign timezone is the canonical scheduling zone (#95); the
+          // session response doesn't carry it, so load the campaign for it.
+          fetchCampaign(s.campaign_id).catch(() => null),
+        ]);
       })
-      .then(([m, v, notes]) => {
+      .then(([m, v, notes, camp]) => {
         setMembers(m);
+        setCampaign(camp);
         setVotes(v);
         setMyNotes(notes ?? []);
         const priv = (notes ?? []).find((n) => n.visibility === "private");
@@ -548,7 +556,9 @@ export default function SessionDetail() {
     setSavingTime(true);
     try {
       const updated = await updateSession(id, {
-        reschedule_time: new Date(rescheduleTime).toISOString(),
+        // The picker value is wall-clock time in the campaign zone; convert it
+        // to the correct UTC instant rather than the browser's zone (#95).
+        reschedule_time: zonedNaiveToUtcIso(rescheduleTime, campaign?.timezone),
       });
       setSession(updated);
       setEditingTime(false);
@@ -579,7 +589,8 @@ export default function SessionDetail() {
     try {
       const updated = await reopenForVoting(
         id,
-        times.map((t) => new Date(t).toISOString())
+        // Picker values are campaign-zone wall-clock times (#95).
+        times.map((t) => zonedNaiveToUtcIso(t, campaign?.timezone))
       );
       setSession(updated);
       setEditingReopen(false);
@@ -646,6 +657,12 @@ export default function SessionDetail() {
   const isScheduled = ["confirmed", "in_progress", "completed"].includes(session.status);
   const isVote = session.scheduling_mode === "vote";
   const isTentative = session.scheduling_mode === "tentative";
+  // Canonical scheduling zone (#95); viewer zone drives the "your time" line.
+  const campaignTz = campaign?.timezone;
+  const userTz = user?.timezone;
+  const timeZoneHint = campaignTz
+    ? `Enter times in campaign time (${campaignTz})`
+    : "Enter times in your device's timezone";
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
@@ -713,11 +730,20 @@ export default function SessionDetail() {
                     </div>
                   </div>
 
-                  {/* Confirmed time */}
+                  {/* Confirmed time — campaign zone, with the viewer's local
+                      time as a secondary line when their zone differs. */}
                   {session.confirmed_time && (
-                    <p className="mt-4 text-sm text-green-300 font-medium">
-                      {isScheduled ? "Confirmed:" : "Tentative:"} {fmt(session.confirmed_time)}
-                    </p>
+                    <div className="mt-4 text-sm text-green-300 font-medium">
+                      <p>
+                        {isScheduled ? "Confirmed:" : "Tentative:"}{" "}
+                        {fmt(session.confirmed_time, campaignTz)}
+                      </p>
+                      {viewerSecondaryTime(session.confirmed_time, campaignTz, userTz) && (
+                        <p className="text-xs font-normal text-gray-400">
+                          your time: {viewerSecondaryTime(session.confirmed_time, campaignTz, userTz)}
+                        </p>
+                      )}
+                    </div>
                   )}
 
                   {/* Reschedule / reopen-for-voting (confirmed or in-progress sessions) */}
@@ -728,13 +754,14 @@ export default function SessionDetail() {
                           <DateTimePicker
                             value={rescheduleTime}
                             onChange={setRescheduleTime}
+                            hint={timeZoneHint}
                           />
                           <button type="submit" disabled={savingTime} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition">{savingTime ? "…" : "Reschedule"}</button>
                           <button type="button" onClick={() => setEditingTime(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">Cancel</button>
                         </form>
                       ) : editingReopen ? (
                         <form onSubmit={handleReopenForVoting} className="space-y-2">
-                          <p className="text-xs text-gray-500 dark:text-gray-500">Propose 2–5 new times for the group to vote on.</p>
+                          <p className="text-xs text-gray-500 dark:text-gray-500">Propose 2–5 new times for the group to vote on. {timeZoneHint}.</p>
                           {reopenTimes.map((t, idx) => (
                             <div key={idx} className="flex items-center gap-2">
                               <DateTimePicker value={t} onChange={(v) => setReopenTime(idx, v)} />
@@ -835,7 +862,7 @@ export default function SessionDetail() {
                             : "bg-gray-200/40 dark:bg-gray-800/60"
                         }`}
                       >
-                        <span className="text-sm">{fmt(slot.proposed_time)}</span>
+                        <span className="text-sm">{fmt(slot.proposed_time, campaignTz)}</span>
                         <div className="flex items-center gap-3">
                           {isWinner && (
                             <span className="text-xs text-green-400 font-medium">Confirmed</span>
@@ -866,6 +893,8 @@ export default function SessionDetail() {
                     members={members}
                     currentUser={user}
                     initialVotes={votes}
+                    campaignTimeZone={campaignTz}
+                    userTimeZone={userTz}
                   />
                 </div>
               )}

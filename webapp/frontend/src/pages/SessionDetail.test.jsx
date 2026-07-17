@@ -41,6 +41,7 @@ vi.mock("../components/VotingGrid.jsx", () => ({
 
 vi.mock("../api/campaigns.js", () => ({
   fetchMembers: vi.fn(),
+  fetchCampaign: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -90,6 +91,11 @@ async function renderPage(status, overrides = {}) {
   campaignsApi.fetchMembers.mockResolvedValue([
     { user_id: "user-1", role: "gm", display_name: "GM" },
   ]);
+  // A fixed campaign timezone so scheduling conversions are deterministic (#95).
+  campaignsApi.fetchCampaign.mockResolvedValue({
+    id: "campaign-1",
+    timezone: "America/Chicago",
+  });
   sessionsApi.fetchSession.mockResolvedValue(buildSession(status, overrides));
   sessionsApi.fetchVotes.mockResolvedValue([]);
   sessionsApi.fetchMyNotes.mockResolvedValue([]);
@@ -154,6 +160,20 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: "Cancel Session" })).not.toBeInTheDocument();
   });
 
+  it("renders the confirmed time in the campaign zone with a 'your time' secondary line (#95)", async () => {
+    // Viewer in Tokyo, campaign in America/Chicago. confirmed_time
+    // 2026-04-21T20:00:00Z = 3:00 PM CDT (campaign) = 5:00 AM JST next day.
+    mockUser = { id: "user-1", display_name: "GM", is_admin: false, timezone: "Asia/Tokyo" };
+    await renderPage("confirmed");
+
+    const confirmed = await screen.findByText(/Confirmed:/);
+    expect(confirmed.textContent).toMatch(/3:00\s?PM/);
+    expect(confirmed.textContent).toMatch(/CDT/);
+
+    const secondary = await screen.findByText(/your time:/i);
+    expect(secondary.textContent).toMatch(/5:00\s?AM/);
+  });
+
   it("reopens a confirmed session for voting with the new proposed times", async () => {
     const user = userEvent.setup();
     sessionsApi.reopenForVoting.mockResolvedValue(
@@ -167,9 +187,11 @@ describe("SessionDetail", () => {
     await user.type(pickers[1], "2026-05-02T18:00");
     await user.click(screen.getByRole("button", { name: "Reopen for Voting" }));
 
+    // The picker values are campaign-zone (America/Chicago) wall-clock times,
+    // so 18:00 there is 23:00 UTC (CDT, UTC-5) — NOT the browser zone (#95).
     await waitFor(() => expect(sessionsApi.reopenForVoting).toHaveBeenCalledWith(
       "session-1",
-      [new Date("2026-05-01T18:00").toISOString(), new Date("2026-05-02T18:00").toISOString()]
+      ["2026-05-01T23:00:00.000Z", "2026-05-02T23:00:00.000Z"]
     ));
   });
 

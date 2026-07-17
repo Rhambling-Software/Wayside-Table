@@ -10,6 +10,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[webapp] Session times are now anchored to the campaign's timezone** — the
+  scheduler previously read the naive picker value in the *browser's* zone, so a
+  GM scheduling "7:00 PM" from a different timezone than the campaign stored (and
+  everyone saw) the wrong instant. Scheduling inputs now convert from campaign
+  time to UTC correctly (DST-aware), every displayed time carries an explicit
+  zone label, and the session detail page and voting grid add a "your time" line
+  when your zone differs from the campaign's. Milestone dates are treated as
+  floating calendar dates so they never shift a day across zones. Campaign
+  settings offer the full IANA timezone list. Backend and bot were already
+  correct (UTC storage; Discord dynamic timestamps). (#95)
+
 ## [3.5.0] — 2026-07-17
 
 _Frontend platform & PWA._
