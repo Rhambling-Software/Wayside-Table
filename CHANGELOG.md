@@ -10,6 +10,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.6.0] — 2026-07-17
+
+_Scheduling: timezones, recurrence, availability & calendar sync._
+
+Campaign-anchored timezone correctness, recurring session series, standing
+player availability with quorum-based at-risk warnings, a subscribable iCal
+feed, and emailed calendar invites. No API contract change
+(`BOT_CONTRACT_VERSION` stays 1). Ships four Alembic migrations.
+
 **Added**
 
 - **[webapp] Emailed calendar invites** — opt in (Profile → "Email me calendar
