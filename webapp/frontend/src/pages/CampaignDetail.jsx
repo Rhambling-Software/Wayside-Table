@@ -40,8 +40,10 @@ import {
   updateMilestone,
 } from "../api/campaigns.js";
 import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, upsertMyNote } from "../api/sessions.js";
+import { createSeries } from "../api/series.js";
 import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
+import SeriesManager from "../components/SeriesManager.jsx";
 import {
   formatSessionTime,
   formatZoned,
@@ -81,6 +83,14 @@ const MODE_LABELS = {
   direct: "Direct",
   tentative: "Tentative",
 };
+
+// Series weekday: 0=Monday .. 6=Sunday (matches the backend contract).
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const CADENCE_OPTIONS = [
+  { value: "weekly", label: "Weekly" },
+  { value: "biweekly", label: "Every other week" },
+  { value: "monthly_by_weekday", label: "Monthly (same weekday)" },
+];
 
 const UNITS = ["minutes", "hours", "days"];
 const UNIT_MULTIPLIER = { minutes: 1, hours: 60, days: 1440 };
@@ -300,6 +310,18 @@ export default function CampaignDetail() {
   });
   const [sessionError, setSessionError]     = useState(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  const [makeRecurring, setMakeRecurring] = useState(false);
+  const [seriesForm, setSeriesForm] = useState({
+    cadence: "weekly",
+    weekday: 0,
+    time_of_day: "",
+    start_date: "",
+    endMode: "open", // open | until | count
+    until_date: "",
+    count: 1,
+    default_duration_minutes: 180,
+  });
+  const [seriesSuccess, setSeriesSuccess] = useState(null);
   const [sessionSearchQuery, setSessionSearchQuery] = useState("");
   const [sessionSearchResults, setSessionSearchResults] = useState([]);
   const [sessionSearchLoading, setSessionSearchLoading] = useState(false);
@@ -745,6 +767,45 @@ export default function CampaignDetail() {
       setSessions((prev) => [created, ...prev]);
       setShowNewSession(false);
       setSessionForm({ title: "", description: "", scheduling_mode: "vote", times: ["", ""] });
+    } catch (e) {
+      setSessionError(e.message);
+    } finally {
+      setCreatingSession(false);
+    }
+  };
+
+  const resetSessionForm = () => {
+    setSessionForm({ title: "", description: "", scheduling_mode: "vote", times: ["", ""] });
+    setMakeRecurring(false);
+    setSeriesForm({
+      cadence: "weekly", weekday: 0, time_of_day: "", start_date: "",
+      endMode: "open", until_date: "", count: 1, default_duration_minutes: 180,
+    });
+  };
+
+  const handleCreateSeries = async (e) => {
+    e.preventDefault();
+    setCreatingSession(true);
+    setSessionError(null);
+    setSeriesSuccess(null);
+    try {
+      if (!seriesForm.time_of_day) throw new Error("Please choose a time of day");
+      if (!seriesForm.start_date) throw new Error("Please choose a start date");
+      await createSeries(id, {
+        cadence: seriesForm.cadence,
+        weekday: Number(seriesForm.weekday),
+        // Raw campaign-zone wall-clock value from <input type="time"> — the
+        // backend stores/interprets it in the campaign's zone, no conversion.
+        time_of_day: seriesForm.time_of_day,
+        start_date: seriesForm.start_date,
+        until_date: seriesForm.endMode === "until" ? (seriesForm.until_date || null) : null,
+        count: seriesForm.endMode === "count" ? (parseInt(seriesForm.count, 10) || null) : null,
+        default_duration_minutes: parseInt(seriesForm.default_duration_minutes, 10),
+        title_template: sessionForm.title.trim() || null,
+      });
+      setSeriesSuccess("Recurring series created — sessions will appear automatically.");
+      setShowNewSession(false);
+      resetSessionForm();
     } catch (e) {
       setSessionError(e.message);
     } finally {
@@ -1760,7 +1821,7 @@ export default function CampaignDetail() {
                 </div>
                 {isGm && (
                   <button
-                    onClick={() => { setShowNewSession((v) => !v); setSessionTab("upcoming"); }}
+                    onClick={() => { setShowNewSession((v) => !v); setSessionTab("upcoming"); setSeriesSuccess(null); }}
                     className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 transition my-2"
                   >
                     {showNewSession ? "Cancel" : "+ New Session"}
@@ -1769,30 +1830,43 @@ export default function CampaignDetail() {
               </div>
 
               <div className="p-4 space-y-3">
+                {seriesSuccess && (
+                  <p className="rounded-lg bg-green-900/30 border border-green-800 px-3 py-2 text-sm text-green-300">
+                    {seriesSuccess}
+                  </p>
+                )}
                 {/* New-session form */}
                 {showNewSession && sessionTab === "upcoming" && (
-                  <form onSubmit={handleCreateSession} className="rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-200/40 dark:bg-gray-800/50 p-4 space-y-3">
+                  <form
+                    onSubmit={makeRecurring ? handleCreateSeries : handleCreateSession}
+                    className="rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-200/40 dark:bg-gray-800/50 p-4 space-y-3"
+                  >
                     <h4 className="font-medium text-sm">New Session</h4>
                     <input
-                      placeholder="Title (optional)"
+                      placeholder={makeRecurring ? "Title template (optional)" : "Title (optional)"}
                       value={sessionForm.title}
                       onChange={(e) => setSessionForm((f) => ({ ...f, title: e.target.value }))}
                       className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
-                    <textarea
-                      placeholder="Description (optional)"
-                      rows={2}
-                      value={sessionForm.description}
-                      onChange={(e) => setSessionForm((f) => ({ ...f, description: e.target.value }))}
-                      className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
-                    />
+                    {!makeRecurring && (
+                      <textarea
+                        placeholder="Description (optional)"
+                        rows={2}
+                        value={sessionForm.description}
+                        onChange={(e) => setSessionForm((f) => ({ ...f, description: e.target.value }))}
+                        className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+                      />
+                    )}
                     <div>
                       <label className="text-xs text-gray-600 dark:text-gray-400 mb-1.5 block">Scheduling mode</label>
                       <div className="flex flex-wrap gap-2">
                         {[{ value: "vote", label: "Vote (2–5 slots)" }, { value: "direct", label: "Direct" }, { value: "tentative", label: "Tentative" }].map((opt) => (
                           <button
                             key={opt.value} type="button"
-                            onClick={() => setSessionForm((f) => ({ ...f, scheduling_mode: opt.value, times: opt.value === "vote" ? ["", ""] : [""] }))}
+                            onClick={() => {
+                              setSessionForm((f) => ({ ...f, scheduling_mode: opt.value, times: opt.value === "vote" ? ["", ""] : [""] }));
+                              if (opt.value !== "direct") setMakeRecurring(false);
+                            }}
                             className={`rounded-lg px-3 py-1.5 text-xs transition ${sessionForm.scheduling_mode === opt.value ? "bg-indigo-600 text-white" : "border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500"}`}
                           >
                             {opt.label}
@@ -1800,30 +1874,144 @@ export default function CampaignDetail() {
                         ))}
                       </div>
                     </div>
-                    <div className="space-y-2">
-                      <label className="text-xs text-gray-600 dark:text-gray-400 block">
-                        {sessionForm.scheduling_mode === "vote" ? "Proposed times" : "Session time"}
-                        <span className="ml-1 font-normal text-gray-500 dark:text-gray-500">
-                          — {campaign?.timezone ? `campaign time (${campaign.timezone})` : "your device's timezone"}
-                        </span>
+                    {sessionForm.scheduling_mode === "direct" && (
+                      <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400">
+                        <input
+                          type="checkbox"
+                          checked={makeRecurring}
+                          onChange={(e) => { setMakeRecurring(e.target.checked); setSessionError(null); }}
+                          className="h-3.5 w-3.5 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                        />
+                        Make this a recurring series
                       </label>
-                      {sessionForm.times.slice(0, sessionTimeCount).map((t, idx) => (
-                        <div key={idx} className="flex items-center gap-2 flex-wrap">
-                          <DateTimePicker value={t} onChange={(v) => setTime(idx, v)} />
-                          {sessionForm.scheduling_mode === "vote" && sessionForm.times.length > 2 && (
-                            <button type="button" onClick={() => removeTimeSlot(idx)} className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-xs transition">✕</button>
+                    )}
+                    {!makeRecurring && (
+                      <div className="space-y-2">
+                        <label className="text-xs text-gray-600 dark:text-gray-400 block">
+                          {sessionForm.scheduling_mode === "vote" ? "Proposed times" : "Session time"}
+                          <span className="ml-1 font-normal text-gray-500 dark:text-gray-500">
+                            — {campaign?.timezone ? `campaign time (${campaign.timezone})` : "your device's timezone"}
+                          </span>
+                        </label>
+                        {sessionForm.times.slice(0, sessionTimeCount).map((t, idx) => (
+                          <div key={idx} className="flex items-center gap-2 flex-wrap">
+                            <DateTimePicker value={t} onChange={(v) => setTime(idx, v)} />
+                            {sessionForm.scheduling_mode === "vote" && sessionForm.times.length > 2 && (
+                              <button type="button" onClick={() => removeTimeSlot(idx)} className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-xs transition">✕</button>
+                            )}
+                          </div>
+                        ))}
+                        {sessionForm.scheduling_mode === "vote" && sessionForm.times.length < 5 && (
+                          <button type="button" onClick={addTimeSlot} className="text-xs text-indigo-400 hover:text-indigo-300 transition">+ Add time slot</button>
+                        )}
+                      </div>
+                    )}
+                    {makeRecurring && (
+                      <div className="space-y-3 rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-100/50 dark:bg-gray-900/50 p-3">
+                        <p className="text-xs text-gray-500 dark:text-gray-500">
+                          The series generates sessions on this schedule automatically — no need to create them one by one.
+                        </p>
+                        <div>
+                          <label className="text-xs text-gray-600 dark:text-gray-400 mb-1.5 block">Cadence</label>
+                          <div className="flex flex-wrap gap-2">
+                            {CADENCE_OPTIONS.map((opt) => (
+                              <button
+                                key={opt.value} type="button"
+                                onClick={() => setSeriesForm((f) => ({ ...f, cadence: opt.value }))}
+                                className={`rounded-lg px-3 py-1.5 text-xs transition ${seriesForm.cadence === opt.value ? "bg-indigo-600 text-white" : "border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500"}`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-end gap-3">
+                          <div>
+                            <label htmlFor="series-weekday" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Weekday</label>
+                            <select
+                              id="series-weekday"
+                              value={seriesForm.weekday}
+                              onChange={(e) => setSeriesForm((f) => ({ ...f, weekday: Number(e.target.value) }))}
+                              className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            >
+                              {WEEKDAYS.map((label, idx) => (
+                                <option key={label} value={idx}>{label}</option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label htmlFor="series-time" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">
+                              Time
+                              <span className="ml-1 font-normal text-gray-500 dark:text-gray-500">
+                                — {campaign?.timezone ? `campaign time (${campaign.timezone})` : "your device's timezone"}
+                              </span>
+                            </label>
+                            <input
+                              id="series-time"
+                              type="time"
+                              value={seriesForm.time_of_day}
+                              onChange={(e) => setSeriesForm((f) => ({ ...f, time_of_day: e.target.value }))}
+                              className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor="series-duration" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Duration (minutes)</label>
+                            <input
+                              id="series-duration"
+                              type="number" min="1"
+                              value={seriesForm.default_duration_minutes}
+                              onChange={(e) => setSeriesForm((f) => ({ ...f, default_duration_minutes: e.target.value }))}
+                              className="w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          </div>
+                        </div>
+                        <div>
+                          <label htmlFor="series-start-date" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Start date</label>
+                          <input
+                            id="series-start-date"
+                            type="date"
+                            value={seriesForm.start_date}
+                            onChange={(e) => setSeriesForm((f) => ({ ...f, start_date: e.target.value }))}
+                            className="rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Ends</label>
+                          <div className="flex flex-wrap items-center gap-2">
+                            {[{ value: "open", label: "Open-ended" }, { value: "until", label: "On a date" }, { value: "count", label: "After N occurrences" }].map((opt) => (
+                              <button
+                                key={opt.value} type="button"
+                                onClick={() => setSeriesForm((f) => ({ ...f, endMode: opt.value }))}
+                                className={`rounded-lg px-3 py-1 text-xs transition ${seriesForm.endMode === opt.value ? "bg-indigo-600 text-white" : "border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500"}`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                          {seriesForm.endMode === "until" && (
+                            <input
+                              type="date"
+                              value={seriesForm.until_date}
+                              onChange={(e) => setSeriesForm((f) => ({ ...f, until_date: e.target.value }))}
+                              className="mt-2 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
+                          )}
+                          {seriesForm.endMode === "count" && (
+                            <input
+                              type="number" min="1"
+                              value={seriesForm.count}
+                              onChange={(e) => setSeriesForm((f) => ({ ...f, count: e.target.value }))}
+                              className="mt-2 w-24 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            />
                           )}
                         </div>
-                      ))}
-                      {sessionForm.scheduling_mode === "vote" && sessionForm.times.length < 5 && (
-                        <button type="button" onClick={addTimeSlot} className="text-xs text-indigo-400 hover:text-indigo-300 transition">+ Add time slot</button>
-                      )}
-                    </div>
+                      </div>
+                    )}
                     {sessionError && <p className="text-sm text-red-400">{sessionError}</p>}
                     <div className="flex gap-2 justify-end">
-                      <button type="button" onClick={() => { setShowNewSession(false); setSessionForm({ title: "", description: "", scheduling_mode: "vote", times: ["", ""] }); setSessionError(null); }} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition">Cancel</button>
+                      <button type="button" onClick={() => { setShowNewSession(false); resetSessionForm(); setSessionError(null); }} className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm hover:border-gray-400 dark:hover:border-gray-500 transition">Cancel</button>
                       <button type="submit" disabled={creatingSession} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition">
-                        {creatingSession ? "Creating…" : "Create Session"}
+                        {creatingSession ? "Creating…" : makeRecurring ? "Create Series" : "Create Session"}
                       </button>
                     </div>
                   </form>
@@ -1910,6 +2098,9 @@ export default function CampaignDetail() {
                 )}
               </div>
             </section>
+
+            {/* ── Recurring series (GM only) ────────────────────────────────── */}
+            {isGm && <SeriesManager campaignId={id} isGm={isGm} timezone={campaign?.timezone} />}
 
             {/* ── Panel 3: Journal | Wiki (tabbed) ──────────────────────────── */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">

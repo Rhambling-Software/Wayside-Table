@@ -39,3 +39,7 @@ from app.models.unlinked_lore_entry_owner import (
 from app.models.npc import NPC as NPC, NPCAppearance as NPCAppearance  # noqa: F401
 from app.models.campaign_arc import CampaignArc as CampaignArc  # noqa: F401
 from app.models.plot_thread import PlotThread as PlotThread  # noqa: F401
+from app.models.session_series import (
+    SessionSeries as SessionSeries,
+    SeriesCadence as SeriesCadence,
+)  # noqa: F401

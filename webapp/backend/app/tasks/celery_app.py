@@ -51,6 +51,10 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.auto_complete_sessions",
             "schedule": 300.0,  # every 5 minutes
         },
+        "materialize-session-series": {
+            "task": "app.tasks.reminder_tasks.materialize_session_series",
+            "schedule": 3600.0,  # every hour (rolling 28-day materialization window)
+        },
         "cleanup-trashed-audio": {
             "task": "app.tasks.reminder_tasks.cleanup_trashed_audio",
             "schedule": 86400.0,  # every 24 hours

@@ -10,6 +10,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Recurring session series** — GMs can set a game to repeat (weekly,
+  every other week, or monthly on the same weekday) at a fixed campaign-time,
+  and Quest Board auto-creates the sessions a few weeks ahead. Times stay put
+  across daylight-saving changes. Individual occurrences can be rescheduled,
+  cancelled, or detached without affecting the rest, and editing the series can
+  either apply to just future sessions or also update upcoming unmodified ones.
+  Reminders work exactly as they do for one-off sessions. (#98)
+
 **Fixed**
 
 - **[webapp] Session times are now anchored to the campaign's timezone** — the

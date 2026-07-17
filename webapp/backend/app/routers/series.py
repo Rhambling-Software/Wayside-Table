@@ -1,0 +1,111 @@
+"""Recurring session series API routes (#98).
+
+Mounted under ``/api``. The collection routes are campaign-scoped and use the
+``require_gm`` / ``require_campaign_member`` dependencies (which read the
+``campaign_id`` path param). The item routes take only a ``series_id`` and so
+resolve the campaign from the series themselves before authorising.
+"""
+
+import uuid
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.dependencies import (
+    get_current_user,
+    get_session_for_gm,
+    require_campaign_member,
+    require_gm,
+)
+from app.database import get_db
+from app.models.campaign import CampaignMember, MemberRole
+from app.models.session import Session
+from app.models.session_series import SessionSeries
+from app.models.user import User
+from app.schemas.series import SeriesCreate, SeriesResponse, SeriesUpdate
+from app.services import series_service
+
+router = APIRouter()
+
+
+async def get_series_for_gm(
+    series_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SessionSeries:
+    """Return the series if the current user is GM of its campaign, else 403/404."""
+    series = await series_service.get_series(db, series_id)
+    if series is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Series not found"
+        )
+    member = await db.scalar(
+        select(CampaignMember).where(
+            CampaignMember.campaign_id == series.campaign_id,
+            CampaignMember.user_id == current_user.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+    )
+    if member is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="GM role required for this campaign",
+        )
+    return series
+
+
+@router.post(
+    "/campaigns/{campaign_id}/series",
+    response_model=SeriesResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_series(
+    campaign_id: uuid.UUID,
+    data: SeriesCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SeriesResponse:
+    series = await series_service.create_series(db, campaign_id, current_user, data)
+    return SeriesResponse.model_validate(series)
+
+
+@router.get(
+    "/campaigns/{campaign_id}/series",
+    response_model=list[SeriesResponse],
+)
+async def list_series(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[SeriesResponse]:
+    series = await series_service.list_series(db, campaign_id)
+    return [SeriesResponse.model_validate(s) for s in series]
+
+
+@router.patch("/series/{series_id}", response_model=SeriesResponse)
+async def update_series(
+    data: SeriesUpdate,
+    series: SessionSeries = Depends(get_series_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SeriesResponse:
+    updated = await series_service.update_series(db, series, data, data.scope)
+    return SeriesResponse.model_validate(updated)
+
+
+@router.delete("/series/{series_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def deactivate_series(
+    cancel_future: bool = Query(default=False),
+    series: SessionSeries = Depends(get_series_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    await series_service.deactivate_series(db, series, cancel_future)
+
+
+@router.post("/sessions/{session_id}/detach-series", response_model=None)
+async def detach_series(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    await series_service.detach_session_from_series(db, session)
+    return {"detail": "Session detached from series"}
