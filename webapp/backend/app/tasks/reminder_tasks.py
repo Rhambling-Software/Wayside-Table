@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 
 _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
 
+# Rolling window that materialize_session_series looks ahead by. Occurrences are
+# created only up to today + this many days, so the task is cheap and re-runs
+# safely as time advances.
+SERIES_MATERIALIZE_WINDOW_DAYS = 28
+
 
 def lore_match_chunk_index(entry_type: str) -> int:
     """Return the synthetic lore_extract_cache chunk_index for an entry type.
@@ -2760,6 +2765,119 @@ async def _backfill_journal_entries_async() -> None:
     logger.info("backfill_journal_entries: queuing %d session(s)", len(missing))
     for sid in missing:
         generate_journal_entry.delay(str(sid))
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.materialize_session_series",
+)
+def materialize_session_series() -> None:
+    """Materialize concrete confirmed sessions for active recurring series (#98).
+
+    Runs hourly via Celery Beat. Each active series is expanded over a rolling
+    28-day window and its occurrences inserted with ON CONFLICT DO NOTHING, so
+    overlapping or re-run executions can never create duplicate sessions for the
+    same (series, occurrence date).
+    """
+    import asyncio
+
+    asyncio.run(_materialize_session_series_async())
+
+
+async def _materialize_session_series_async() -> None:
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select, text
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    from app.database import task_session
+    from app.models.campaign import Campaign, CampaignMember, MemberRole
+    from app.models.session import SchedulingMode, Session, SessionStatus
+    from app.models.session_series import SessionSeries
+    from app.services.series_service import (
+        compute_occurrence_times,
+        iter_series_occurrences,
+    )
+
+    today = datetime.now(timezone.utc).date()
+    window_end = today + timedelta(days=SERIES_MATERIALIZE_WINDOW_DAYS)
+
+    async with task_session() as db:
+        series_list = (
+            (
+                await db.execute(
+                    select(SessionSeries).where(SessionSeries.active.is_(True))
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        inserted = 0
+        for series in series_list:
+            # sessions.created_by is NOT NULL, but series.created_by is SET NULL
+            # when the creator deletes their account. Rather than let the group's
+            # recurring game silently stop, fall back to a current GM of the
+            # campaign; only skip if the campaign somehow has no GM at all.
+            creator_id = series.created_by
+            if creator_id is None:
+                creator_id = (
+                    await db.execute(
+                        select(CampaignMember.user_id)
+                        .where(
+                            CampaignMember.campaign_id == series.campaign_id,
+                            CampaignMember.role == MemberRole.gm,
+                        )
+                        .limit(1)
+                    )
+                ).scalar_one_or_none()
+                if creator_id is None:
+                    logger.warning(
+                        "materialize_session_series: skipping series=%s "
+                        "(creator deleted and campaign has no GM)",
+                        series.id,
+                    )
+                    continue
+            campaign = await db.get(Campaign, series.campaign_id)
+            tz_name = campaign.timezone if campaign else None
+            # Rolling window: never materialize before today or the series start.
+            window_start = max(series.start_date, today)
+
+            for _ordinal, occ_date in iter_series_occurrences(series, window_end):
+                if occ_date < window_start:
+                    continue
+                confirmed, end = compute_occurrence_times(
+                    occ_date,
+                    series.time_of_day,
+                    tz_name,
+                    series.default_duration_minutes,
+                )
+                stmt = (
+                    pg_insert(Session)
+                    .values(
+                        campaign_id=series.campaign_id,
+                        series_id=series.id,
+                        series_occurrence_date=occ_date,
+                        status=SessionStatus.confirmed,
+                        scheduling_mode=SchedulingMode.direct,
+                        confirmed_time=confirmed,
+                        end_time=end,
+                        title=series.title_template,
+                        created_by=creator_id,
+                    )
+                    .on_conflict_do_nothing(
+                        index_elements=["series_id", "series_occurrence_date"],
+                        index_where=text("series_id IS NOT NULL"),
+                    )
+                )
+                result = await db.execute(stmt)
+                inserted += result.rowcount or 0
+
+        await db.commit()
+        logger.info(
+            "materialize_session_series: inserted %d occurrence(s) across %d series",
+            inserted,
+            len(series_list),
+        )
 
 
 try:

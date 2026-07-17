@@ -15,10 +15,11 @@ and deduplicated by session_reminders_sent rows.
 
 import enum
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Computed,
+    Date,
     DateTime,
     Enum as SAEnum,
     ForeignKey,
@@ -81,6 +82,17 @@ class Session(Base):
     # scan for confirmed sessions ordered/filtered by confirmed_time (see #96).
     __table_args__ = (
         Index("ix_sessions_status_confirmed_time", "status", "confirmed_time"),
+        # Idempotency for recurring-series materialization: at most one session
+        # per (series, occurrence date). Partial so it only constrains rows that
+        # actually belong to a series and never the far larger set of ad-hoc
+        # sessions where series_id IS NULL.
+        Index(
+            "uq_session_series_occurrence",
+            "series_id",
+            "series_occurrence_date",
+            unique=True,
+            postgresql_where=text("series_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -184,6 +196,19 @@ class Session(Base):
 
     # GM-only pre-session planning notes (intended outcome, planned encounters, hooks).
     beat_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # ── Recurring session series (#98) ─────────────────────────────────────────
+    # Set when this session was materialized from a SessionSeries. SET NULL on
+    # series delete (and on explicit detach) so the session survives on its own.
+    series_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("session_series.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # The occurrence's calendar date in the campaign timezone; part of the
+    # (series_id, series_occurrence_date) idempotency key.
+    series_occurrence_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
     # ── Relationships ──────────────────────────────────────────────────────────
     campaign: Mapped["Campaign"] = relationship(  # noqa: F821
