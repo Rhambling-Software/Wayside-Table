@@ -9,10 +9,12 @@ from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, require_admin
+from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
 from app.models.platform_link import PlatformType
 from app.models.user import User
+from app.schemas.calendar import CalendarFeedResponse
 from app.schemas.user import UserResponse, UserUpdate
 from app.services.url_policy_service import (
     normalize_service_url,
@@ -222,6 +224,56 @@ async def update_me(
 ) -> User:
     """Update the current user's profile (display name override, timezone)."""
     return await user_service.update_user(db, current_user, data)
+
+
+# ── Calendar feed (issue #107 Phase A) ──────────────────────────────────────────
+
+
+def _feed_url(token: str) -> str:
+    return f"{settings.app_url}/calendar/feed/{token}.ics"
+
+
+@router.get("/me/calendar-feed", response_model=CalendarFeedResponse)
+async def get_my_calendar_feed(
+    current_user: User = Depends(get_current_user),
+) -> CalendarFeedResponse:
+    """Return the caller's current calendar feed token/URL, if generated."""
+    if not current_user.calendar_feed_token:
+        return CalendarFeedResponse(token=None, feed_url=None)
+    return CalendarFeedResponse(
+        token=current_user.calendar_feed_token,
+        feed_url=_feed_url(current_user.calendar_feed_token),
+    )
+
+
+@router.post("/me/calendar-feed", response_model=CalendarFeedResponse)
+async def generate_my_calendar_feed(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CalendarFeedResponse:
+    """Generate (or rotate) the caller's calendar feed token.
+
+    Rotating immediately revokes the old feed URL — lookups are by exact
+    token match, so the previous token simply stops resolving.
+    """
+    import secrets
+
+    current_user.calendar_feed_token = secrets.token_urlsafe(24)
+    await db.commit()
+    return CalendarFeedResponse(
+        token=current_user.calendar_feed_token,
+        feed_url=_feed_url(current_user.calendar_feed_token),
+    )
+
+
+@router.delete("/me/calendar-feed", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_my_calendar_feed(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Revoke the caller's calendar feed — the subscribed URL stops working."""
+    current_user.calendar_feed_token = None
+    await db.commit()
 
 
 # ── Standing availability (interpreted in the caller's own timezone) ────────────

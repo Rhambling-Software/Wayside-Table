@@ -44,6 +44,12 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # Subscribable per-user iCal feed token (issue #107 Phase A). None = feed
+    # not yet generated. Rotating (POST /api/me/calendar-feed) revokes the old
+    # URL immediately since lookups are by exact token match.
+    calendar_feed_token: Mapped[str | None] = mapped_column(
+        Text, unique=True, nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("oidc_sub", "oidc_issuer", name="uq_users_oidc_sub_issuer"),

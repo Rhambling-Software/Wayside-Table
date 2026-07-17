@@ -5,6 +5,7 @@ import Profile from "./Profile.jsx";
 import * as authApi from "../api/auth.js";
 import * as usersApi from "../api/users.js";
 import * as availabilityApi from "../api/availability.js";
+import * as calendarApi from "../api/calendar.js";
 
 let mockUser = {
   id: "user-1",
@@ -41,6 +42,12 @@ vi.mock("../api/availability.js", () => ({
   deleteMyAbsence: vi.fn(),
 }));
 
+vi.mock("../api/calendar.js", () => ({
+  fetchMyCalendarFeed: vi.fn(),
+  generateMyCalendarFeed: vi.fn(),
+  revokeMyCalendarFeed: vi.fn(),
+}));
+
 async function renderPage() {
   usersApi.fetchPlatformLinks.mockResolvedValue([]);
   // fetchMyAvailability/fetchMyAbsences defaults are set in beforeEach, so a
@@ -67,6 +74,7 @@ describe("Profile", () => {
     };
     availabilityApi.fetchMyAvailability.mockResolvedValue({ windows: [] });
     availabilityApi.fetchMyAbsences.mockResolvedValue([]);
+    calendarApi.fetchMyCalendarFeed.mockResolvedValue({ token: null, feed_url: null });
   });
 
   afterEach(() => {
@@ -320,5 +328,92 @@ describe("Profile", () => {
     await user.click(await screen.findByRole("button", { name: "Delete" }));
 
     expect(availabilityApi.deleteMyAbsence).toHaveBeenCalledWith("abs-1");
+  });
+
+  // ── Calendar subscription (issue #107 Phase A) ────────────────────────────
+
+  it("shows the Calendar subscription heading", async () => {
+    await renderPage();
+
+    expect(
+      await screen.findByRole("heading", { name: "Calendar subscription" })
+    ).toBeInTheDocument();
+  });
+
+  it("shows a Generate calendar feed button when no feed exists", async () => {
+    await renderPage();
+
+    expect(
+      await screen.findByRole("button", { name: "Generate calendar feed" })
+    ).toBeInTheDocument();
+  });
+
+  it("generates a feed and displays the URL with Regenerate/Revoke actions", async () => {
+    calendarApi.generateMyCalendarFeed.mockResolvedValue({
+      token: "tok-1",
+      feed_url: "http://test/calendar/feed/tok-1.ics",
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Generate calendar feed" }));
+
+    expect(await screen.findByDisplayValue("http://test/calendar/feed/tok-1.ics")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Regenerate" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument();
+  });
+
+  it("shows the existing feed URL when one was already generated", async () => {
+    calendarApi.fetchMyCalendarFeed.mockResolvedValue({
+      token: "tok-existing",
+      feed_url: "http://test/calendar/feed/tok-existing.ics",
+    });
+
+    await renderPage();
+
+    expect(
+      await screen.findByDisplayValue("http://test/calendar/feed/tok-existing.ics")
+    ).toBeInTheDocument();
+  });
+
+  it("revokes the feed after confirmation", async () => {
+    calendarApi.fetchMyCalendarFeed.mockResolvedValue({
+      token: "tok-1",
+      feed_url: "http://test/calendar/feed/tok-1.ics",
+    });
+    calendarApi.revokeMyCalendarFeed.mockResolvedValue(null);
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+
+    await waitFor(() => {
+      expect(calendarApi.revokeMyCalendarFeed).toHaveBeenCalledOnce();
+    });
+    expect(
+      await screen.findByRole("button", { name: "Generate calendar feed" })
+    ).toBeInTheDocument();
+
+    vi.unstubAllGlobals();
+  });
+
+  it("does not revoke the feed when the confirmation is dismissed", async () => {
+    calendarApi.fetchMyCalendarFeed.mockResolvedValue({
+      token: "tok-1",
+      feed_url: "http://test/calendar/feed/tok-1.ics",
+    });
+    vi.stubGlobal("confirm", vi.fn(() => false));
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Revoke" }));
+
+    expect(calendarApi.revokeMyCalendarFeed).not.toHaveBeenCalled();
+
+    vi.unstubAllGlobals();
   });
 });

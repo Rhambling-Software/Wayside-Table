@@ -10,6 +10,11 @@ import NavBar from "../components/NavBar.jsx";
 import { updateMe } from "../api/auth.js";
 import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
 import {
+  fetchMyCalendarFeed,
+  generateMyCalendarFeed,
+  revokeMyCalendarFeed,
+} from "../api/calendar.js";
+import {
   createMyAbsence,
   deleteMyAbsence,
   fetchMyAbsences,
@@ -96,6 +101,72 @@ export default function Profile() {
 
   const discordLink = links.find((link) => link.platform === "discord") ?? null;
   const matrixLinks = links.filter((link) => link.platform !== "discord");
+
+  // Calendar subscription feed (issue #107 Phase A)
+  const [feedUrl, setFeedUrl] = useState(null);
+  const [feedLoading, setFeedLoading] = useState(true);
+  const [feedWorking, setFeedWorking] = useState(false);
+  const [feedError, setFeedError] = useState(null);
+  const [feedCopied, setFeedCopied] = useState(false);
+
+  useEffect(() => {
+    fetchMyCalendarFeed()
+      .then((res) => setFeedUrl(res.feed_url ?? null))
+      .catch((e) => setFeedError(e.message))
+      .finally(() => setFeedLoading(false));
+  }, []);
+
+  const handleGenerateFeed = async () => {
+    setFeedWorking(true);
+    setFeedError(null);
+    try {
+      const res = await generateMyCalendarFeed();
+      setFeedUrl(res.feed_url ?? null);
+    } catch (e) {
+      setFeedError(e.message);
+    } finally {
+      setFeedWorking(false);
+    }
+  };
+
+  const handleRegenerateFeed = async () => {
+    if (
+      !confirm(
+        "Regenerate the calendar feed URL? Any calendar app subscribed to the current URL will immediately stop receiving updates."
+      )
+    ) {
+      return;
+    }
+    await handleGenerateFeed();
+  };
+
+  const handleRevokeFeed = async () => {
+    if (
+      !confirm(
+        "Revoke the calendar feed? The subscribed URL will stop working immediately."
+      )
+    ) {
+      return;
+    }
+    setFeedWorking(true);
+    setFeedError(null);
+    try {
+      await revokeMyCalendarFeed();
+      setFeedUrl(null);
+    } catch (e) {
+      setFeedError(e.message);
+    } finally {
+      setFeedWorking(false);
+    }
+  };
+
+  const handleCopyFeedUrl = () => {
+    if (!feedUrl) return;
+    navigator.clipboard.writeText(feedUrl).then(() => {
+      setFeedCopied(true);
+      setTimeout(() => setFeedCopied(false), 2000);
+    });
+  };
 
   // Standing weekly availability (#104)
   const [windows, setWindows] = useState([]);
@@ -590,6 +661,68 @@ export default function Profile() {
                 </p>
                 {linkError && <p className="text-sm text-red-400">{linkError}</p>}
               </form>
+            </div>
+
+            <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+              <h2 className="text-lg font-bold mb-1">Calendar subscription</h2>
+              <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+                Subscribe to a read-only feed of your confirmed sessions across every campaign
+                you belong to, using "Add by URL" in Google Calendar, Apple Calendar, or any
+                other app that supports webcal subscriptions.
+              </p>
+
+              {feedLoading ? (
+                <p className="text-sm text-gray-500">Loading...</p>
+              ) : feedUrl ? (
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={feedUrl}
+                      aria-label="Calendar feed URL"
+                      className="flex-1 min-w-0 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm font-mono text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyFeedUrl}
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition shrink-0"
+                    >
+                      {feedCopied ? "Copied!" : "Copy"}
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRegenerateFeed}
+                      disabled={feedWorking}
+                      title="Generate a new URL (old URL stops working)"
+                      className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 transition"
+                    >
+                      Regenerate
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRevokeFeed}
+                      disabled={feedWorking}
+                      className="rounded-lg px-3 py-1.5 text-xs font-medium text-red-400 hover:text-red-300 disabled:opacity-50 transition"
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleGenerateFeed}
+                  disabled={feedWorking}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                >
+                  {feedWorking ? "Generating..." : "Generate calendar feed"}
+                </button>
+              )}
+
+              {feedError && <p className="mt-2 text-sm text-red-400">{feedError}</p>}
             </div>
           </div>
         </div>

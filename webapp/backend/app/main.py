@@ -32,6 +32,7 @@ from app.routers import (
     admin,
     auth,
     bot,
+    calendar,
     campaigns,
     public,
     series,
@@ -121,6 +122,7 @@ app.include_router(votes.router, prefix="/api", tags=["votes"])
 app.include_router(bot.router, prefix="/api", tags=["bot"])
 app.include_router(admin.router, prefix="/api", tags=["admin"])
 app.include_router(public.router, prefix="/public", tags=["public"])
+app.include_router(calendar.router, tags=["calendar"])
 app.include_router(metrics_router, tags=["observability"])
 
 # ── Media file serving ─────────────────────────────────────────────────────────
