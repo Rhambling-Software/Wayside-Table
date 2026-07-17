@@ -10,8 +10,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Quest Board is installable** — a web manifest, icons (including a
+  maskable one) and a service worker mean you can add it to a phone home screen
+  and open it as a standalone app. The app shell and every route chunk are
+  precached, so a refresh with no signal renders the real UI instead of the
+  browser's offline error. Authenticated API responses are deliberately **never**
+  cached: they always go to the network, so nothing stale is ever shown as
+  current. New deploys activate immediately rather than leaving anyone on a
+  stale bundle. (#108)
+
 **Changed**
 
+- **[webapp] First visit now follows your system light/dark setting** instead of
+  always starting dark, and the theme is applied before first paint, so
+  light-mode users no longer get a dark flash on every load. An explicit choice
+  via the toggle still wins and persists; until you make one, the app keeps
+  following the OS. (#108)
 - **[webapp] Pages now load on demand** — routes are code-split, cutting the
   initial JavaScript download by **64%** (686 kB → 244 kB; 172 kB → 78 kB
   gzipped). Opening the dashboard no longer downloads the admin panel and the

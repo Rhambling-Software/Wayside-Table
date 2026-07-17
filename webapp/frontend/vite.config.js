@@ -1,8 +1,84 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
-  plugins: [react({ jsxRuntime: "automatic" })],
+  plugins: [
+    react({ jsxRuntime: "automatic" }),
+    VitePWA({
+      // autoUpdate: a new service worker skips waiting, claims clients and
+      // reloads. Chosen over an update prompt deliberately (#108): the app is
+      // route-split, so a tab left open across a deploy can ask for a lazy
+      // chunk whose hash no longer exists. Activating immediately keeps the
+      // precache and the running page on the same build instead of leaving
+      // users stuck on stale bundles.
+      registerType: "autoUpdate",
+      injectRegister: "auto",
+      includeAssets: ["favicon.png", "apple-touch-icon.png"],
+      manifest: {
+        name: "Quest Board",
+        short_name: "Quest Board",
+        description:
+          "Session scheduling for tabletop RPG groups — vote on times, get reminders, keep the campaign wiki.",
+        start_url: "/dashboard",
+        scope: "/",
+        display: "standalone",
+        orientation: "portrait-primary",
+        // Matches the dark app chrome. The light-mode counterpart is declared
+        // via the media-scoped <meta name="theme-color"> in index.html, which
+        // browsers prefer over this value for the UI chrome.
+        theme_color: "#111827",
+        background_color: "#111827",
+        icons: [
+          { src: "/pwa-192x192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "/pwa-512x512.png", sizes: "512x512", type: "image/png", purpose: "any" },
+          // Maskable art must keep its content inside the inner 80% safe zone,
+          // or launchers crop the monogram when they apply their own shape.
+          { src: "/pwa-maskable-512x512.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
+        ],
+      },
+      workbox: {
+        // Precache the whole build, including every route chunk from #105, so
+        // lazily-loaded pages are cache-first and work offline once visited.
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,woff,woff2}"],
+        // The route chunks make the precache manifest large; the default 2 MiB
+        // cap would silently drop the biggest entries (e.g. the wiki's markdown
+        // chunk) from the precache.
+        maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+        // SPA navigations resolve to the cached app shell, so a hard refresh
+        // while offline renders the real UI (and the app's own error states)
+        // rather than the browser's offline page.
+        navigateFallback: "/index.html",
+        // ...but never hijack the backend. These must always hit the network.
+        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/public\//],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
+        runtimeCaching: [
+          {
+            // Authenticated JSON is NEVER cached. Not NetworkFirst with a short
+            // TTL: any cached copy can still be served as though fresh once the
+            // network drops, and for session-scoped data that means showing one
+            // user's campaigns after a logout or an expiry. NetworkOnly is the
+            // only strategy that cannot do that. Offline, these simply fail and
+            // the app surfaces its normal error state.
+            urlPattern: ({ url }) => url.pathname.startsWith("/api/"),
+            handler: "NetworkOnly",
+          },
+          {
+            // The OIDC flow and public share links must never be intercepted.
+            urlPattern: ({ url }) =>
+              url.pathname.startsWith("/auth/") || url.pathname.startsWith("/public/"),
+            handler: "NetworkOnly",
+          },
+        ],
+      },
+      devOptions: {
+        // Keep the service worker out of `vite dev`; it only confuses HMR.
+        enabled: false,
+      },
+    }),
+  ],
   test: {
     environment: "jsdom",
     globals: true,

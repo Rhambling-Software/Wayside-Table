@@ -4,6 +4,47 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Quest Board</title>
+    <meta
+      name="description"
+      content="Session scheduling for tabletop RPG groups — vote on times, get reminders, keep the campaign wiki."
+    />
+
+    <!-- Media-scoped so the browser chrome matches the theme actually rendered,
+         instead of always claiming the dark colour. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)" />
+
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!--
+      Apply the theme before first paint.
+
+      ThemeProvider sets the `dark` class from an effect, which only runs after
+      React has mounted and painted — so a light-mode user got a dark flash on
+      every cold load. This must stay inline and synchronous in <head> to land
+      before the first paint; it is deliberately duplicated with the resolution
+      logic in src/hooks/useTheme.jsx, which remains the source of truth once
+      React is running. Keep the two in sync (#108).
+    -->
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem("qb_theme");
+          var theme =
+            stored === "dark" || stored === "light"
+              ? stored
+              : window.matchMedia &&
+                window.matchMedia("(prefers-color-scheme: light)").matches
+              ? "light"
+              : "dark";
+          if (theme === "dark") document.documentElement.classList.add("dark");
+        } catch (e) {
+          // localStorage can throw in private browsing; fall back to the CSS
+          // default rather than blocking the app from booting.
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
