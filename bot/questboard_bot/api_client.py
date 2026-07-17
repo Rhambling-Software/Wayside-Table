@@ -27,7 +27,7 @@ BOT_CONTRACT_VERSION = 1
 # The backend app_version this bot build was released alongside.  A differing
 # backend app_version is only informational when the contract still matches; it
 # never blocks startup.
-BOT_EXPECTED_APP_VERSION = "3.4.1"
+BOT_EXPECTED_APP_VERSION = "3.5.0"
 
 
 # ── Response models ───────────────────────────────────────────────────────────

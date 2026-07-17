@@ -10,6 +10,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.5.0] — 2026-07-17
+
+_Frontend platform & PWA._
+
+Modernises the SPA foundation: a shared API client with session-expiry
+handling, route-level code splitting, real ESLint enforcement, and installable
+PWA scaffolding. Frontend suite grew 69 → 106 tests. No API contract change.
+
 **Added**
 
 - **[webapp] Quest Board is installable** — a web manifest, icons (including a
