@@ -87,6 +87,7 @@ class CampaignUpdate(BaseModel):
     reminder_offsets_minutes: list[int] | None = None
     vote_notification_mode: str | None = None
     vote_auto_close_hours: int | None = None
+    quorum_min_players: int | None = Field(default=None, ge=1)
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
@@ -157,6 +158,7 @@ class CampaignResponse(BaseModel):
     reminder_offsets_minutes: list[int] | None
     vote_notification_mode: str | None
     vote_auto_close_hours: int | None
+    quorum_min_players: int | None = None
     recap_email_enabled: bool
     journal_entry_enabled: bool
     narrative_style: str | None

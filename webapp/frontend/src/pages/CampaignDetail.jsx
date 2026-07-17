@@ -40,6 +40,7 @@ import {
   updateMilestone,
 } from "../api/campaigns.js";
 import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, upsertMyNote } from "../api/sessions.js";
+import { fetchCampaignAvailability } from "../api/availability.js";
 import { createSeries } from "../api/series.js";
 import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
@@ -310,6 +311,9 @@ export default function CampaignDetail() {
   });
   const [sessionError, setSessionError]     = useState(null);
   const [creatingSession, setCreatingSession] = useState(false);
+  // Per-proposed-time availability conflict hints (#104): index -> [{ user_id, display_name }]
+  const [sessionTimeConflicts, setSessionTimeConflicts] = useState({});
+  const sessionTimeCount = sessionForm.scheduling_mode === "vote" ? sessionForm.times.length : 1;
   const [makeRecurring, setMakeRecurring] = useState(false);
   const [seriesForm, setSeriesForm] = useState({
     cadence: "weekly",
@@ -375,6 +379,7 @@ export default function CampaignDetail() {
           reminders: (c.reminder_offsets_minutes ?? []).map(minutesToReminder),
           vote_notification_mode: c.vote_notification_mode ?? "",
           vote_auto_close_hours: c.vote_auto_close_hours ?? "",
+          quorum_min_players: c.quorum_min_players ?? "",
           recap_email_enabled: c.recap_email_enabled ?? false,
           journal_entry_enabled: c.journal_entry_enabled ?? false,
           narrative_style: c.narrative_style ?? "",
@@ -417,6 +422,43 @@ export default function CampaignDetail() {
     return () => controller.abort();
   }, [id, isGm]);
 
+  // Availability conflict hints for the new-session proposed times (#104,
+  // lighter-weight sibling of the VotingGrid overlay).
+  useEffect(() => {
+    if (!showNewSession || makeRecurring) {
+      setSessionTimeConflicts({});
+      return;
+    }
+    const isoTimes = sessionForm.times
+      .slice(0, sessionTimeCount)
+      .map((t) => (t ? zonedNaiveToUtcIso(t, campaign?.timezone) : null));
+    if (isoTimes.every((t) => !t)) {
+      setSessionTimeConflicts({});
+      return;
+    }
+    const controller = new AbortController();
+    // Only request the filled-in slots, but keep track of their original index.
+    const filledIndexes = isoTimes
+      .map((t, idx) => (t ? idx : null))
+      .filter((idx) => idx !== null);
+    const filledTimes = filledIndexes.map((idx) => isoTimes[idx]);
+    fetchCampaignAvailability(id, filledTimes, { signal: controller.signal })
+      .then((res) => {
+        const byIndex = {};
+        filledIndexes.forEach((idx, i) => {
+          const conflicted = (res.members ?? [])
+            .filter((m) => m.verdicts?.[i] === "absent" || m.verdicts?.[i] === "unavailable")
+            .map((m) => m.display_name);
+          if (conflicted.length > 0) byIndex[idx] = conflicted;
+        });
+        setSessionTimeConflicts(byIndex);
+      })
+      .catch((e) => {
+        if (e.name !== "AbortError") setSessionTimeConflicts({});
+      });
+    return () => controller.abort();
+  }, [id, showNewSession, makeRecurring, sessionTimeCount, sessionForm.times, campaign?.timezone]);
+
   // ── Campaign handlers ──────────────────────────────────────────────────────
   const handleSave = async (e) => {
     e.preventDefault();
@@ -425,6 +467,7 @@ export default function CampaignDetail() {
     try {
       const minutesList = remindersToMinutes(editForm.reminders);
       const autoCloseHours = parseInt(editForm.vote_auto_close_hours, 10);
+      const quorumMinPlayers = parseInt(editForm.quorum_min_players, 10);
       const updated = await updateCampaign(id, {
         name: editForm.name,
         game_system: editForm.game_system || null,
@@ -436,6 +479,7 @@ export default function CampaignDetail() {
         reminder_offsets_minutes: minutesList.length > 0 ? minutesList : null,
         vote_notification_mode: editForm.vote_notification_mode || null,
         vote_auto_close_hours: autoCloseHours > 0 ? autoCloseHours : null,
+        quorum_min_players: quorumMinPlayers > 0 ? quorumMinPlayers : null,
         recap_email_enabled: editForm.recap_email_enabled,
         journal_entry_enabled: editForm.journal_entry_enabled,
         narrative_style: editForm.narrative_style || null,
@@ -745,7 +789,6 @@ export default function CampaignDetail() {
   };
 
   // ── Session handlers ───────────────────────────────────────────────────────
-  const sessionTimeCount = sessionForm.scheduling_mode === "vote" ? sessionForm.times.length : 1;
 
   const handleCreateSession = async (e) => {
     e.preventDefault();
@@ -1659,6 +1702,18 @@ export default function CampaignDetail() {
                       className="w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                   </div>
+                  <div>
+                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Minimum players (quorum)</label>
+                    <input
+                      type="number" min="1" placeholder="e.g. 3"
+                      value={editForm.quorum_min_players}
+                      onChange={(e) => setEditForm((f) => ({ ...f, quorum_min_players: e.target.value }))}
+                      className="w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      Warn the GM when a confirmed session is likely to fall below this many players. Leave blank to disable.
+                    </p>
+                  </div>
                   <div className="flex items-start gap-3 pt-1">
                     <input
                       id="recap_email_enabled" type="checkbox"
@@ -1898,6 +1953,14 @@ export default function CampaignDetail() {
                             <DateTimePicker value={t} onChange={(v) => setTime(idx, v)} />
                             {sessionForm.scheduling_mode === "vote" && sessionForm.times.length > 2 && (
                               <button type="button" onClick={() => removeTimeSlot(idx)} className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-xs transition">✕</button>
+                            )}
+                            {sessionTimeConflicts[idx]?.length > 0 && (
+                              <span
+                                className="text-xs font-medium text-amber-500 dark:text-amber-400"
+                                title={`Likely unavailable: ${sessionTimeConflicts[idx].join(", ")}`}
+                              >
+                                ⚠ {sessionTimeConflicts[idx].length} unavailable
+                              </span>
                             )}
                           </div>
                         ))}

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import Profile from "./Profile.jsx";
 import * as authApi from "../api/auth.js";
 import * as usersApi from "../api/users.js";
+import * as availabilityApi from "../api/availability.js";
 
 let mockUser = {
   id: "user-1",
@@ -32,8 +33,18 @@ vi.mock("../api/users.js", () => ({
   removePlatformLink: vi.fn(),
 }));
 
+vi.mock("../api/availability.js", () => ({
+  fetchMyAvailability: vi.fn(),
+  replaceMyAvailability: vi.fn(),
+  fetchMyAbsences: vi.fn(),
+  createMyAbsence: vi.fn(),
+  deleteMyAbsence: vi.fn(),
+}));
+
 async function renderPage() {
   usersApi.fetchPlatformLinks.mockResolvedValue([]);
+  // fetchMyAvailability/fetchMyAbsences defaults are set in beforeEach, so a
+  // caller that overrides them before calling renderPage() isn't clobbered here.
 
   await act(async () => {
     render(
@@ -54,6 +65,8 @@ describe("Profile", () => {
       recap_email_opt_in: false,
       refreshUser: vi.fn(),
     };
+    availabilityApi.fetchMyAvailability.mockResolvedValue({ windows: [] });
+    availabilityApi.fetchMyAbsences.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -199,5 +212,113 @@ describe("Profile", () => {
     await waitFor(() => {
       expect(usersApi.addPlatformLink).toHaveBeenCalledWith("matrix", "@alice:matrix.org");
     });
+  });
+
+  // ── Availability ────────────────────────────────────────────────────────────
+
+  it("shows the Availability heading", async () => {
+    await renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Availability" })).toBeInTheDocument();
+  });
+
+  it("renders existing weekly windows from fetchMyAvailability", async () => {
+    availabilityApi.fetchMyAvailability.mockResolvedValue({
+      windows: [{ weekday: 1, start_time: "18:00:00", end_time: "22:00:00" }],
+    });
+
+    await renderPage();
+
+    expect(await screen.findByDisplayValue("18:00")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("22:00")).toBeInTheDocument();
+  });
+
+  it("adds a window and saves the full set via replaceMyAvailability", async () => {
+    availabilityApi.replaceMyAvailability.mockResolvedValue({
+      windows: [{ weekday: 0, start_time: "18:00:00", end_time: "22:00:00" }],
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "+ Add window" }));
+    await user.click(screen.getByRole("button", { name: "Save availability" }));
+
+    await waitFor(() => {
+      expect(availabilityApi.replaceMyAvailability).toHaveBeenCalledWith([
+        { weekday: 0, start_time: "18:00", end_time: "22:00" },
+      ]);
+    });
+  });
+
+  it("removes a window row", async () => {
+    availabilityApi.fetchMyAvailability.mockResolvedValue({
+      windows: [{ weekday: 0, start_time: "18:00:00", end_time: "22:00:00" }],
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await screen.findByDisplayValue("18:00");
+    await user.click(screen.getByText("✕"));
+
+    expect(screen.queryByDisplayValue("18:00")).not.toBeInTheDocument();
+  });
+
+  // ── Absences ────────────────────────────────────────────────────────────────
+
+  it("shows the Absences heading", async () => {
+    await renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Absences" })).toBeInTheDocument();
+  });
+
+  it("renders existing absences from fetchMyAbsences", async () => {
+    availabilityApi.fetchMyAbsences.mockResolvedValue([
+      { id: "abs-1", start_date: "2026-08-01", end_date: "2026-08-10", note: "Vacation" },
+    ]);
+
+    await renderPage();
+
+    expect(await screen.findByText("Vacation")).toBeInTheDocument();
+    expect(screen.getByText("2026-08-01 – 2026-08-10")).toBeInTheDocument();
+  });
+
+  it("creates an absence via the add-absence form", async () => {
+    availabilityApi.createMyAbsence.mockResolvedValue({
+      id: "abs-2",
+      start_date: "2026-09-01",
+      end_date: "2026-09-05",
+      note: null,
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.type(screen.getByLabelText("Start date"), "2026-09-01");
+    await user.type(screen.getByLabelText("End date"), "2026-09-05");
+    await user.click(screen.getByRole("button", { name: "Add absence" }));
+
+    await waitFor(() => {
+      expect(availabilityApi.createMyAbsence).toHaveBeenCalledWith({
+        start_date: "2026-09-01",
+        end_date: "2026-09-05",
+        note: null,
+      });
+    });
+  });
+
+  it("deletes an absence when Delete is clicked", async () => {
+    availabilityApi.fetchMyAbsences.mockResolvedValue([
+      { id: "abs-1", start_date: "2026-08-01", end_date: "2026-08-10", note: null },
+    ]);
+    availabilityApi.deleteMyAbsence.mockResolvedValue(null);
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+
+    expect(availabilityApi.deleteMyAbsence).toHaveBeenCalledWith("abs-1");
   });
 });

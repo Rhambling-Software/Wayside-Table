@@ -758,6 +758,16 @@ export default function SessionDetail() {
                     </div>
                   )}
 
+                  {/* At-risk warning (#104) — confirmed session likely below the
+                      campaign's minimum-players quorum. */}
+                  {session.at_risk && (
+                    <div className="mt-3 rounded-lg border border-amber-800 bg-amber-950/40 px-3 py-2">
+                      <p className="text-sm font-medium text-amber-300">
+                        ⚠️ At risk — likely below the campaign's minimum players
+                      </p>
+                    </div>
+                  )}
+
                   {/* Reschedule / reopen-for-voting (confirmed or in-progress sessions) */}
                   {isGm && (isConfirmed || session.status === "in_progress") && (
                     <div className="mt-3">
@@ -916,6 +926,7 @@ export default function SessionDetail() {
                     initialVotes={votes}
                     campaignTimeZone={campaignTz}
                     userTimeZone={userTz}
+                    campaignId={session.campaign_id}
                   />
                 </div>
               )}

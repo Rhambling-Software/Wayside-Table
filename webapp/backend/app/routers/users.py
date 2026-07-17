@@ -21,9 +21,16 @@ from app.services.url_policy_service import (
 from app.services import (
     admin_service,
     audit_service,
+    availability_service,
     platform_link_service,
     settings_service,
     user_service,
+)
+from app.schemas.availability import (
+    AbsenceCreate,
+    AbsenceResponse,
+    WeeklyAvailabilityResponse,
+    WeeklyAvailabilityUpdate,
 )
 
 
@@ -215,6 +222,93 @@ async def update_me(
 ) -> User:
     """Update the current user's profile (display name override, timezone)."""
     return await user_service.update_user(db, current_user, data)
+
+
+# ── Standing availability (interpreted in the caller's own timezone) ────────────
+
+
+@router.get("/me/availability", response_model=WeeklyAvailabilityResponse)
+async def get_my_availability(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> WeeklyAvailabilityResponse:
+    """Return the caller's recurring weekly availability windows."""
+    rows = await availability_service.get_weekly_availability(db, current_user.id)
+    return WeeklyAvailabilityResponse(
+        windows=[
+            {
+                "weekday": r.weekday,
+                "start_time": r.start_time,
+                "end_time": r.end_time,
+            }
+            for r in rows
+        ]
+    )
+
+
+@router.put("/me/availability", response_model=WeeklyAvailabilityResponse)
+async def replace_my_availability(
+    data: WeeklyAvailabilityUpdate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> WeeklyAvailabilityResponse:
+    """Replace the caller's entire weekly availability set."""
+    rows = await availability_service.replace_weekly_availability(
+        db,
+        current_user.id,
+        [(w.weekday, w.start_time, w.end_time) for w in data.windows],
+    )
+    return WeeklyAvailabilityResponse(
+        windows=[
+            {
+                "weekday": r.weekday,
+                "start_time": r.start_time,
+                "end_time": r.end_time,
+            }
+            for r in rows
+        ]
+    )
+
+
+@router.get("/me/absences", response_model=list[AbsenceResponse])
+async def get_my_absences(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[AbsenceResponse]:
+    """Return the caller's recorded absences (earliest first)."""
+    rows = await availability_service.list_absences(db, current_user.id)
+    return [AbsenceResponse.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/me/absences",
+    response_model=AbsenceResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_my_absence(
+    data: AbsenceCreate,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AbsenceResponse:
+    """Record a dated absence for the caller."""
+    row = await availability_service.create_absence(
+        db, current_user.id, data.start_date, data.end_date, data.note
+    )
+    return AbsenceResponse.model_validate(row)
+
+
+@router.delete("/me/absences/{absence_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_my_absence(
+    absence_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete one of the caller's absences."""
+    deleted = await availability_service.delete_absence(db, current_user.id, absence_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Absence not found"
+        )
 
 
 # ── Admin endpoints ────────────────────────────────────────────────────────────

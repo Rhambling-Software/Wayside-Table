@@ -203,12 +203,15 @@ async def get_session_with_slots(
 async def build_session_response(
     session: Session,
     is_gm: bool = False,
+    at_risk: bool = False,
 ) -> SessionResponse:
     """Build a SessionResponse from a Session ORM object.
 
     - Strips the full transcript for non-GMs.
     - Computes transcript_feedback_counts from the eagerly loaded relationship.
     - Serialises audio_processing_status as a string value or None.
+    - ``at_risk`` is the caller-computed quorum flag (see availability_service);
+      it defaults False so callers that don't need it can omit it.
     """
     counts: TranscriptFeedbackCounts | None = None
     if session.transcript_feedback:
@@ -255,6 +258,7 @@ async def build_session_response(
         ),
         audio_processing_error=session.audio_processing_error,
         transcript_feedback_counts=counts,
+        at_risk=at_risk,
     )
 
 

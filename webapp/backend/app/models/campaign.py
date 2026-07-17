@@ -54,6 +54,10 @@ class Campaign(Base):
     vote_notification_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Auto-close voting after this many hours (None = never auto-close)
     vote_auto_close_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Minimum players expected for a confirmed session to go ahead. When set, the
+    # poll_session_at_risk beat task warns the GM if likely attendance falls
+    # below this. None = feature off (a session is never flagged at-risk).
+    quorum_min_players: Mapped[int | None] = mapped_column(Integer, nullable=True)
     recap_email_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )

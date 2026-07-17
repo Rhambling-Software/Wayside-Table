@@ -54,6 +54,7 @@ from app.schemas.session import CampaignNoteEntry, SessionListItem
 from app.services import (
     analytics_service,
     audit_service,
+    availability_service,
     campaign_service,
     lore_service,
     milestone_service,
@@ -62,6 +63,7 @@ from app.services import (
     session_note_service,
     session_service,
 )
+from app.schemas.availability import AvailabilityGridResponse, MemberAvailability
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -1311,6 +1313,47 @@ async def get_next_session(
 ) -> SessionListItem | None:
     """Return the next upcoming confirmed session for this campaign, or null."""
     return await session_service.get_next_confirmed_session(db, campaign_id)
+
+
+@router.get(
+    "/{campaign_id}/availability",
+    response_model=AvailabilityGridResponse,
+)
+async def get_campaign_availability(
+    campaign_id: uuid.UUID,
+    times: list[datetime] = Query(default_factory=list),
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> AvailabilityGridResponse:
+    """Per-member availability verdicts for candidate session times (any member).
+
+    Each ``times`` value is an absolute instant (ISO-8601); verdicts are computed
+    in each member's own timezone. Used by the session-create form and the
+    voting grid. Verdict per member/time is one of: available, absent,
+    unavailable, unknown.
+    """
+    if not times:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="At least one 'times' value is required",
+        )
+    if len(times) > 50:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="At most 50 candidate times may be checked at once",
+        )
+    verdicts = await availability_service.availability_for_times(db, campaign_id, times)
+    return AvailabilityGridResponse(
+        times=times,
+        members=[
+            MemberAvailability(
+                user_id=v.user_id,
+                display_name=v.display_name,
+                verdicts=v.verdicts,
+            )
+            for v in verdicts
+        ],
+    )
 
 
 @router.get(
