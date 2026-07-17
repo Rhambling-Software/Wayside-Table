@@ -127,6 +127,16 @@ class Session(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
+    # Bumped on every UPDATE (SQLAlchemy issues it automatically whenever the
+    # row is flushed with changes). Drives the iCal SEQUENCE / LAST-MODIFIED
+    # in the per-user calendar feed (issue #107 Phase A) so subscribers refresh
+    # on reschedule/cancel.
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
     # Legacy: IDs of ETA-scheduled reminder tasks.  Reminders are now delivered
     # by the poll_session_reminders beat task, so nothing writes this column.
     celery_task_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
