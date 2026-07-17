@@ -11,6 +11,16 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSessions, generateNameOptions } from "../api/sessions.js";
+import { formatZoned } from "../utils/datetime.js";
+
+/** A session's calendar date in the campaign zone, for title-fallback labels. */
+function sessionDateLabel(iso, timeZone) {
+  return formatZoned(iso, timeZone, {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  });
+}
 import {
   triggerNamePrefetch, getCachedNameOptions, saveCanonicalName,
   fetchArcs, createArc, updateArc, deleteArc,
@@ -215,7 +225,7 @@ function ArcBoard({ campaignId }) {
 
 // ── Session Beat Planner ──────────────────────────────────────────────────────
 
-function BeatPlanner({ campaignId, sessions }) {
+function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   const [selectedId, setSelectedId] = useState("");
   const [draft, setDraft] = useState("");
   const [saved, setSaved] = useState(false);
@@ -271,7 +281,7 @@ function BeatPlanner({ campaignId, sessions }) {
           >
             {activeSessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled session")}
+                {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled session")}
                 {" "}({s.status})
               </option>
             ))}
@@ -301,7 +311,7 @@ function BeatPlanner({ campaignId, sessions }) {
 
 // ── Plot Thread Tracker ───────────────────────────────────────────────────────
 
-function ThreadTracker({ campaignId, sessions }) {
+function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
   const [threads, setThreads] = useState([]);
   const [error, setError] = useState(null);
   const [showResolved, setShowResolved] = useState(false);
@@ -362,7 +372,7 @@ function ThreadTracker({ campaignId, sessions }) {
   const sessionLabel = (id) => {
     const s = sessions.find((s) => s.id === id);
     if (!s) return id?.slice(0, 8);
-    return s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled");
+    return s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled");
   };
 
   return (
@@ -461,7 +471,7 @@ function ThreadTracker({ campaignId, sessions }) {
                     <option value="">No session linked</option>
                     {sessions.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled")}
+                        {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled")}
                       </option>
                     ))}
                   </select>
@@ -493,7 +503,7 @@ function ThreadTracker({ campaignId, sessions }) {
           <option value="">Introduced in session (optional)…</option>
           {sessions.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled")}
+              {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled")}
             </option>
           ))}
         </select>
@@ -504,7 +514,7 @@ function ThreadTracker({ campaignId, sessions }) {
 
 // ── Name Generator ────────────────────────────────────────────────────────────
 
-function NameGeneratorPanel({ campaignId, sessions }) {
+function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
   const [category, setCategory] = useState("npc");
   const [customPrompt, setCustomPrompt] = useState("");
   const [options, setOptions] = useState([]);
@@ -612,7 +622,7 @@ function NameGeneratorPanel({ campaignId, sessions }) {
           >
             {activeSessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title || (s.confirmed_time ? new Date(s.confirmed_time).toLocaleDateString() : "Untitled")}
+                {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled")}
               </option>
             ))}
           </select>
@@ -779,9 +789,9 @@ export default function CampaignPlanning() {
 
       <main className="max-w-2xl mx-auto px-4 py-8 space-y-8">
         <ArcBoard campaignId={campaignId} />
-        <BeatPlanner campaignId={campaignId} sessions={sessions} />
-        <ThreadTracker campaignId={campaignId} sessions={sessions} />
-        <NameGeneratorPanel campaignId={campaignId} sessions={sessions} />
+        <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
+        <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
+        <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
       </main>
     </div>
   );

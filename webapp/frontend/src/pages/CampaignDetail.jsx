@@ -42,6 +42,14 @@ import {
 import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, upsertMyNote } from "../api/sessions.js";
 import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
+import {
+  formatSessionTime,
+  formatZoned,
+  formatFloatingDate,
+  floatingDateToUtcIso,
+  utcIsoToDateInput,
+  zonedNaiveToUtcIso,
+} from "../utils/datetime.js";
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -51,6 +59,14 @@ const COMMON_TIMEZONES = [
   "Europe/Berlin","Europe/Amsterdam","Europe/Moscow","Asia/Dubai","Asia/Kolkata",
   "Asia/Singapore","Asia/Shanghai","Asia/Tokyo","Australia/Sydney","Pacific/Auckland",
 ];
+
+// The full IANA zone list when the runtime supports it (#95); every value is a
+// valid zone, so offering the whole list is its own validation. Falls back to
+// the curated set on older engines.
+const ALL_TIMEZONES =
+  typeof Intl.supportedValuesOf === "function"
+    ? Intl.supportedValuesOf("timeZone")
+    : COMMON_TIMEZONES;
 
 const STATUS_CLASSES = {
   proposed:    "bg-blue-900/50 text-blue-300",
@@ -132,16 +148,15 @@ function remindersToMinutes(rows) {
     .sort((a, b) => b - a);
 }
 
-function fmt(iso) {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: "short", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit",
-  });
+/** Session time in the campaign zone, with a zone label (#95). */
+function fmt(iso, timeZone) {
+  return formatSessionTime(iso, timeZone);
 }
 
-function fmtDate(iso) {
+/** Session date in the campaign zone (date only, no label). */
+function fmtDate(iso, timeZone) {
   if (!iso) return null;
-  return new Date(iso).toLocaleDateString(undefined, {
+  return formatZoned(iso, timeZone, {
     month: "short", day: "numeric", year: "numeric",
   });
 }
@@ -660,9 +675,9 @@ export default function CampaignDetail() {
         title: milestoneForm.title.trim(),
         description: milestoneForm.description.trim() || null,
         session_id: milestoneForm.session_id || null,
-        milestone_date: milestoneForm.milestone_date
-          ? new Date(milestoneForm.milestone_date).toISOString()
-          : null,
+        // Milestone dates are floating calendar dates (#95): anchor at UTC noon
+        // so the day never shifts across viewer timezones.
+        milestone_date: floatingDateToUtcIso(milestoneForm.milestone_date),
         icon: milestoneForm.icon || null,
       });
       setMilestones((prev) => [...prev, created]);
@@ -684,9 +699,8 @@ export default function CampaignDetail() {
         title: editMilestoneForm.title || undefined,
         description: editMilestoneForm.description || null,
         session_id: editMilestoneForm.session_id || null,
-        milestone_date: editMilestoneForm.milestone_date
-          ? new Date(editMilestoneForm.milestone_date).toISOString()
-          : null,
+        // Floating calendar date (#95) — see handleCreateMilestone.
+        milestone_date: floatingDateToUtcIso(editMilestoneForm.milestone_date),
         icon: editMilestoneForm.icon || null,
       });
       setMilestones((prev) => prev.map((m) => m.id === milestoneId ? updated : m));
@@ -719,7 +733,8 @@ export default function CampaignDetail() {
       const times = sessionForm.times
         .slice(0, sessionTimeCount)
         .filter(Boolean)
-        .map((t) => new Date(t).toISOString());
+        // Picker values are campaign-zone wall-clock times (#95).
+        .map((t) => zonedNaiveToUtcIso(t, campaign?.timezone));
       if (times.length < sessionTimeCount) throw new Error("Please fill in all proposed times");
       const created = await createSession(id, {
         title: sessionForm.title || null,
@@ -1524,8 +1539,13 @@ export default function CampaignDetail() {
                       className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     >
                       <option value="">— Use server default —</option>
-                      {COMMON_TIMEZONES.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
+                      {ALL_TIMEZONES.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
                     </select>
+                    {!editForm.timezone && (
+                      <p className="mt-1 text-xs text-amber-600 dark:text-amber-500/80">
+                        No campaign timezone set — session times fall back to each viewer's device timezone. Set one so everyone schedules against the same clock.
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Reminders (up to 4)</label>
@@ -1699,7 +1719,7 @@ export default function CampaignDetail() {
                         </p>
                         {result.occurred_at && (
                           <span className="shrink-0 text-xs text-gray-500">
-                            {fmtDate(result.occurred_at)}
+                            {fmtDate(result.occurred_at, campaign?.timezone)}
                           </span>
                         )}
                       </div>
@@ -1783,6 +1803,9 @@ export default function CampaignDetail() {
                     <div className="space-y-2">
                       <label className="text-xs text-gray-600 dark:text-gray-400 block">
                         {sessionForm.scheduling_mode === "vote" ? "Proposed times" : "Session time"}
+                        <span className="ml-1 font-normal text-gray-500 dark:text-gray-500">
+                          — {campaign?.timezone ? `campaign time (${campaign.timezone})` : "your device's timezone"}
+                        </span>
                       </label>
                       {sessionForm.times.slice(0, sessionTimeCount).map((t, idx) => (
                         <div key={idx} className="flex items-center gap-2 flex-wrap">
@@ -1832,7 +1855,7 @@ export default function CampaignDetail() {
                             <div className="min-w-0">
                               <p className="font-medium text-sm truncate">{s.title ?? "Untitled Session"}</p>
                               {s.confirmed_time ? (
-                                <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{fmt(s.confirmed_time)}</p>
+                                <p className="text-xs text-gray-600 dark:text-gray-400 mt-0.5">{fmt(s.confirmed_time, campaign?.timezone)}</p>
                               ) : (
                                 <p className="text-xs text-gray-500 mt-0.5">{MODE_LABELS[s.scheduling_mode] ?? s.scheduling_mode}</p>
                               )}
@@ -1936,7 +1959,7 @@ export default function CampaignDetail() {
                             {entry.session_title ?? "Untitled Session"}
                           </Link>
                           {entry.confirmed_time && (
-                            <p className="text-xs text-gray-500 dark:text-gray-500 mt-0.5">{fmtDate(entry.confirmed_time)}</p>
+                            <p className="text-xs text-gray-500 dark:text-gray-500 mt-0.5">{fmtDate(entry.confirmed_time, campaign?.timezone)}</p>
                           )}
                         </div>
                         {entry.my_notes?.length > 0 && (
@@ -2277,7 +2300,7 @@ export default function CampaignDetail() {
                           )}
                           <div className="flex items-center gap-3 mt-1">
                             {m.milestone_date && (
-                              <span className="text-xs text-gray-500 dark:text-gray-600">{fmtDate(m.milestone_date)}</span>
+                              <span className="text-xs text-gray-500 dark:text-gray-600">{formatFloatingDate(m.milestone_date)}</span>
                             )}
                             {m.session_id && (() => {
                               const linkedSession = sessions.find((s) => s.id === m.session_id);
@@ -2300,7 +2323,7 @@ export default function CampaignDetail() {
                                     title: m.title,
                                     description: m.description ?? "",
                                     session_id: m.session_id ?? "",
-                                    milestone_date: m.milestone_date ? new Date(m.milestone_date).toISOString().slice(0, 10) : "",
+                                    milestone_date: utcIsoToDateInput(m.milestone_date),
                                     icon: m.icon ?? "",
                                   });
                                 }}

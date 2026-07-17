@@ -17,6 +17,7 @@
 
 import { useState } from "react";
 import { deleteVote, submitVote } from "../api/sessions.js";
+import { formatSessionTime, viewerSecondaryTime } from "../utils/datetime.js";
 
 const AVAIL_STYLES = {
   yes:   "bg-green-700/60 text-green-300",
@@ -36,15 +37,32 @@ function slotScore(voteMap) {
   }, 0);
 }
 
-/** Format an ISO datetime string for display in the grid header. */
-function fmt(iso) {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: "short", month: "short", day: "numeric",
-    hour: "2-digit", minute: "2-digit",
-  });
-}
-
-export default function VotingGrid({ session, members, currentUser, initialVotes }) {
+export default function VotingGrid({
+  session,
+  members,
+  currentUser,
+  initialVotes,
+  campaignTimeZone,
+  userTimeZone,
+}) {
+  // Slot times render in the campaign zone with a zone label (#95), with the
+  // viewer's local time as a secondary line when their zone differs.
+  const fmt = (iso) =>
+    formatSessionTime(iso, campaignTimeZone, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+  const fmtLocal = (iso) =>
+    viewerSecondaryTime(iso, campaignTimeZone, userTimeZone, {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
   const [votes, setVotes] = useState(initialVotes);
   const [busy, setBusy] = useState(null); // slotId currently being updated
 
@@ -147,6 +165,11 @@ export default function VotingGrid({ session, members, currentUser, initialVotes
                   {fmt(slot.proposed_time)}
                   {isWinner && (
                     <span className="ml-1.5 text-green-500">★</span>
+                  )}
+                  {fmtLocal(slot.proposed_time) && (
+                    <div className="text-[11px] text-gray-500 dark:text-gray-500">
+                      your time: {fmtLocal(slot.proposed_time)}
+                    </div>
                   )}
                 </td>
 
