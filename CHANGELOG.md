@@ -12,6 +12,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp+bot] Standing availability, absences, and session-at-risk warnings** —
+  players can set recurring weekly availability (in their own timezone) and mark
+  date-range absences on their profile; when a GM proposes times, the voting grid
+  and create form flag who is unavailable. Campaigns can set a minimum-players
+  quorum, and when a confirmed session is likely to fall below it (from absences
+  or explicit "no" votes) the GM gets a one-time Discord warning and the session
+  is flagged in the web app. (#104)
 - **[webapp] Recurring session series** — GMs can set a game to repeat (weekly,
   every other week, or monthly on the same weekday) at a fixed campaign-time,
   and Quest Board auto-creates the sessions a few weeks ahead. Times stay put
