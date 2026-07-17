@@ -40,6 +40,7 @@ import {
   updateSession,
   upsertMyNote,
 } from "../api/sessions.js";
+import { detachSeriesFromSession } from "../api/series.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import NavBar from "../components/NavBar.jsx";
@@ -508,6 +509,17 @@ export default function SessionDetail() {
     }
   };
 
+  const handleDetachSeries = async () => {
+    if (!confirm("Detach this session from its series? It stays on the calendar but the series will no longer follow or update it.")) return;
+    setActionError(null);
+    try {
+      await detachSeriesFromSession(id);
+      setSession((prev) => (prev ? { ...prev, series_id: null } : prev));
+    } catch (e) {
+      setActionError(e.message);
+    }
+  };
+
   const handleComplete = async () => {
     if (!confirm("Mark this session as completed?")) return;
     setActionError(null);
@@ -819,6 +831,15 @@ export default function SessionDetail() {
                           className="rounded-lg border border-red-900 px-3 py-1.5 text-sm text-red-400 hover:border-red-700 transition"
                         >
                           Cancel Session
+                        </button>
+                      )}
+                      {session.series_id && (
+                        <button
+                          onClick={handleDetachSeries}
+                          title="Keep this session but stop it following the series"
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 transition"
+                        >
+                          Detach from series
                         </button>
                       )}
                     </div>
