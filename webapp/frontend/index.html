@@ -18,33 +18,15 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 
     <!--
-      Apply the theme before first paint.
+      Applies the theme before first paint (see public/theme-init.js).
 
-      ThemeProvider sets the `dark` class from an effect, which only runs after
-      React has mounted and painted — so a light-mode user got a dark flash on
-      every cold load. This must stay inline and synchronous in <head> to land
-      before the first paint; it is deliberately duplicated with the resolution
-      logic in src/hooks/useTheme.jsx, which remains the source of truth once
-      React is running. Keep the two in sync (#108).
+      Synchronous and render-blocking on purpose: it must land before the first
+      paint, otherwise light-mode users get a dark flash while React mounts.
+      External rather than inline because the production CSP is
+      `script-src 'self'` — an inline script would be blocked by nginx and fail
+      silently in prod while working fine in dev.
     -->
-    <script>
-      (function () {
-        try {
-          var stored = localStorage.getItem("qb_theme");
-          var theme =
-            stored === "dark" || stored === "light"
-              ? stored
-              : window.matchMedia &&
-                window.matchMedia("(prefers-color-scheme: light)").matches
-              ? "light"
-              : "dark";
-          if (theme === "dark") document.documentElement.classList.add("dark");
-        } catch (e) {
-          // localStorage can throw in private browsing; fall back to the CSS
-          // default rather than blocking the app from booting.
-        }
-      })();
-    </script>
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>
