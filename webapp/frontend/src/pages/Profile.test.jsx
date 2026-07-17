@@ -13,6 +13,7 @@ let mockUser = {
   display_name_override: null,
   timezone: null,
   recap_email_opt_in: false,
+  calendar_invite_opt_in: false,
   refreshUser: vi.fn(),
 };
 
@@ -142,6 +143,22 @@ describe("Profile", () => {
     await waitFor(() => {
       expect(authApi.updateMe).toHaveBeenCalledWith(
         expect.objectContaining({ display_name_override: "Alyx" })
+      );
+    });
+  });
+
+  it("sends calendar_invite_opt_in to updateMe", async () => {
+    authApi.updateMe.mockResolvedValue({});
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByLabelText("Email me calendar invites"));
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(authApi.updateMe).toHaveBeenCalledWith(
+        expect.objectContaining({ calendar_invite_opt_in: true })
       );
     });
   });

@@ -36,6 +36,136 @@ def lore_match_chunk_index(entry_type: str) -> int:
     return -(int(digest, 16) % 10_000 + 1)
 
 
+def _send_calendar_invites(session_id: str, method: str) -> None:
+    """Email opted-in campaign members a per-member iCalendar (iTIP) invite.
+
+    ``method`` is ``"REQUEST"`` (session confirmed or rescheduled — called
+    from send_session_confirmed) or ``"CANCEL"`` (called from
+    send_session_cancelled). Issue #189.
+
+    Additive and best-effort: any failure (bad session_id, DB hiccup, SMTP
+    down) is logged and swallowed rather than raised, so this step can never
+    turn an otherwise-successful Discord/bot notification into a Celery
+    retry, and can never break callers (e.g. tests) that invoke these tasks
+    directly with a synthetic session_id.
+    """
+    try:
+        _send_calendar_invites_impl(session_id, method)
+    except Exception as exc:
+        logger.warning(
+            "Calendar invite dispatch failed (session=%s method=%s): %s",
+            session_id,
+            method,
+            exc,
+        )
+
+
+def _send_calendar_invites_impl(session_id: str, method: str) -> None:
+    import asyncio
+    import uuid as _uuid
+
+    from sqlalchemy import select as _select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign, CampaignMember
+    from app.models.session import Session as _Session
+    from app.models.user import User
+    from app.services import calendar_service, settings_service
+
+    async def _build() -> list[dict]:
+        session_uuid = _uuid.UUID(session_id)
+        async with task_session() as db:
+            session = await db.get(_Session, session_uuid)
+            if session is None or session.confirmed_time is None:
+                return []
+            campaign = await db.get(Campaign, session.campaign_id)
+            if campaign is None:
+                return []
+
+            rows = await db.execute(
+                _select(CampaignMember, User)
+                .join(User, User.id == CampaignMember.user_id)
+                .where(
+                    CampaignMember.campaign_id == campaign.id,
+                    User.email.isnot(None),
+                    User.calendar_invite_opt_in == True,  # noqa: E712
+                )
+            )
+            recipient_emails = sorted(
+                {user.email for _member, user in rows.all() if user.email}
+            )
+            if not recipient_emails:
+                return []
+
+            # Checked here via task_session()'s disposable per-call engine
+            # (see #129 — task modules must never touch the pooled engine
+            # email_backend._load_config() uses) so a campaign with opted-in
+            # members but no SMTP config is a cheap no-op. The actual send
+            # below still re-checks via email_backend.send_calendar_invite.
+            cfg = await settings_service.get_smtp_config(db)
+            if cfg is None or not cfg.from_address:
+                return []
+            organizer_email = cfg.from_address
+
+            title = session.title or "Untitled Session"
+            verb = "Cancelled" if method == "CANCEL" else "Confirmed"
+            subject = f"[Quest Board] Session {verb} — {title}"
+            when = session.confirmed_time.astimezone(timezone.utc).strftime(
+                "%A, %B %-d %Y at %H:%M UTC"
+            )
+            if method == "CANCEL":
+                heading = "❌ Session Cancelled"
+                action = (
+                    "This session has been cancelled and removed from your calendar."
+                )
+            else:
+                heading = "📅 Calendar Invite"
+                action = "Add this session to your calendar with the attached invite."
+            html_body = (
+                f"<h2>{heading}</h2>"
+                f"<p><strong>Campaign:</strong> {campaign.name}</p>"
+                f"<p><strong>Session:</strong> {title}</p>"
+                f"<p><strong>When:</strong> {when}</p>"
+                f"<p>{action}</p>"
+                f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
+                f"To unsubscribe, uncheck <em>Email me calendar invites</em> in your "
+                f"Profile settings.</p>"
+            )
+
+            return [
+                {
+                    "to_address": email,
+                    "organizer_email": organizer_email,
+                    "subject": subject,
+                    "html_body": html_body,
+                    "ics_text": calendar_service.build_itip_invite(
+                        session,
+                        campaign.name,
+                        organizer_email=organizer_email,
+                        attendee_email=email,
+                        method=method,
+                    ),
+                }
+                for email in recipient_emails
+            ]
+
+    loop = asyncio.new_event_loop()
+    try:
+        invites = loop.run_until_complete(_build())
+    finally:
+        loop.close()
+
+    for invite in invites:
+        email_backend.send_calendar_invite(
+            to_address=invite["to_address"],
+            organizer_email=invite["organizer_email"],
+            subject=invite["subject"],
+            html_body=invite["html_body"],
+            ics_text=invite["ics_text"],
+            method=method,
+        )
+
+
 def _post_bot_notification(bot_url: str, bot_key: str, payload: dict) -> bool:
     """POST a notification directly to the bot when a bot URL is configured."""
     if not bot_url:
@@ -84,6 +214,12 @@ def send_session_confirmed(
         )
         title = session_title or "Untitled Session"
 
+        # Published to the bot over Redis when the campaign has a guild_id;
+        # otherwise (or on bot delivery failure) falls back to the webhook.
+        # Unlike before, a successful bot publish no longer short-circuits the
+        # whole task — the calendar-invite step below must still run, since
+        # it's independent of Discord/bot configuration (issue #189).
+        bot_notified = False
         if guild_id:
             try:
                 publish_bot_event(
@@ -100,7 +236,7 @@ def send_session_confirmed(
                         },
                     },
                 )
-                return  # bot event published; skip webhook to avoid double-posting
+                bot_notified = True
             except Exception as exc:
                 import logging
 
@@ -110,13 +246,18 @@ def send_session_confirmed(
                     exc,
                 )
 
-        for backend in _BACKENDS:
-            backend.send_confirmation(
-                campaign_name=campaign_name,
-                session_title=title,
-                confirmed_time=confirmed_time,
-                webhook_url=webhook_url,
-            )
+        if not bot_notified:
+            for backend in _BACKENDS:
+                backend.send_confirmation(
+                    campaign_name=campaign_name,
+                    session_title=title,
+                    confirmed_time=confirmed_time,
+                    webhook_url=webhook_url,
+                )
+
+        # Per-member iCalendar (iTIP) invites to opted-in members — additive,
+        # independent of the Discord/bot/webhook path above (issue #189).
+        _send_calendar_invites(session_id, method="REQUEST")
     except Exception as exc:
         raise self.retry(
             exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
@@ -2020,25 +2161,32 @@ def send_session_cancelled(
     bot_url: str = "",
     bot_key: str = "",
 ) -> None:
-    """Notify the bot when a session is cancelled."""
-    if not guild_id:
-        return
-    try:
-        publish_bot_event(
-            {
-                "event_type": "session_cancelled",
-                "session_id": session_id,
-                "campaign_id": campaign_id,
-                "guild_id": guild_id,
-                "channel_id": notification_channel_id,
-                "extra": {"title": session_title, "campaign_name": campaign_name},
-            },
-        )
-    except Exception as exc:
-        bot_event_delivery_failed_total.inc()
-        raise self.retry(
-            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
-        )
+    """Notify the bot when a session is cancelled, and email calendar
+    cancellations to opted-in members (issue #189).
+
+    The bot notification only fires when the campaign has a guild_id — the
+    calendar step below fires unconditionally, since it's independent of
+    Discord/bot configuration.
+    """
+    if guild_id:
+        try:
+            publish_bot_event(
+                {
+                    "event_type": "session_cancelled",
+                    "session_id": session_id,
+                    "campaign_id": campaign_id,
+                    "guild_id": guild_id,
+                    "channel_id": notification_channel_id,
+                    "extra": {"title": session_title, "campaign_name": campaign_name},
+                },
+            )
+        except Exception as exc:
+            bot_event_delivery_failed_total.inc()
+            raise self.retry(
+                exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
+            )
+
+    _send_calendar_invites(session_id, method="CANCEL")
 
 
 # ── Scheduled database backup ──────────────────────────────────────────────────

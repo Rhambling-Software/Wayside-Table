@@ -41,14 +41,18 @@ async def _send_confirmation_notice(
     campaign: Campaign,
     confirmed_time: datetime,
 ) -> None:
-    """Queue the immediate notification that a session has been confirmed."""
+    """Queue the immediate notification that a session has been confirmed.
+
+    Always queued when there's a campaign — even with neither a bot guild nor
+    a Discord webhook configured — because send_session_confirmed also emails
+    per-member calendar invites (issue #189), which are independent of
+    Discord configuration. The Discord/bot backends themselves already no-op
+    silently when unconfigured (see DiscordNotificationBackend._post /
+    EmailNotificationBackend._load_config), so queuing unconditionally is safe.
+    """
     from app.tasks.reminder_tasks import send_session_confirmed
 
     webhook_url = await _effective_webhook(db, campaign)
-    use_bot = bool(campaign.guild_id)
-    if not use_bot and not webhook_url:
-        return
-
     bot_url = await settings_service.get_bot_url(db) or ""
     bot_key = await settings_service.get_bot_api_key(db) or ""
     send_session_confirmed.delay(
@@ -428,7 +432,11 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
     _revoke_vote_close(session)
     session.status = SessionStatus.cancelled
     campaign = await db.get(Campaign, session.campaign_id)
-    if campaign and campaign.guild_id:
+    if campaign:
+        # Always queued (not just when bot-connected) — send_session_cancelled
+        # also emails per-member calendar cancellations (issue #189), which
+        # must fire regardless of Discord configuration. The task itself only
+        # publishes the bot event when guild_id is set.
         bot_url = await settings_service.get_bot_url(db)
         bot_key = await settings_service.get_bot_api_key(db) or ""
         from app.tasks.reminder_tasks import send_session_cancelled
@@ -438,7 +446,7 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
             str(session.campaign_id),
             campaign.name,
             session.title or "Untitled Session",
-            campaign.guild_id,
+            campaign.guild_id or "",
             campaign.notification_channel_id or "",
             bot_url,
             bot_key,

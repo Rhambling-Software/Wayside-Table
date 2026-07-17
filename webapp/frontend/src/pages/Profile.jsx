@@ -77,6 +77,7 @@ export default function Profile() {
     display_name_override: user?.display_name_override ?? "",
     timezone: user?.timezone ?? "",
     recap_email_opt_in: user?.recap_email_opt_in ?? false,
+    calendar_invite_opt_in: user?.calendar_invite_opt_in ?? false,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -271,6 +272,7 @@ export default function Profile() {
         display_name_override: form.display_name_override || null,
         timezone: form.timezone || null,
         recap_email_opt_in: form.recap_email_opt_in,
+        calendar_invite_opt_in: form.calendar_invite_opt_in,
       });
       if (refreshUser) await refreshUser();
       setSaved(true);
@@ -382,6 +384,26 @@ export default function Profile() {
                   <p className="text-xs text-gray-500 mt-0.5">
                     When the bot uploads a session transcript, receive an AI-generated summary
                     to your account email. Requires SMTP to be configured by an admin.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3">
+                <input
+                  id="calendar_invite_opt_in"
+                  type="checkbox"
+                  checked={form.calendar_invite_opt_in}
+                  onChange={(e) => setForm((f) => ({ ...f, calendar_invite_opt_in: e.target.checked }))}
+                  className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                />
+                <div>
+                  <label htmlFor="calendar_invite_opt_in" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">
+                    Email me calendar invites
+                  </label>
+                  <p className="text-xs text-gray-500 mt-0.5">
+                    When a session is confirmed or rescheduled, receive a calendar invite
+                    (.ics) at your account email that updates or cancels itself automatically.
+                    Requires SMTP to be configured by an admin.
                   </p>
                 </div>
               </div>

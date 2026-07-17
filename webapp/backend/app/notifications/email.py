@@ -11,6 +11,8 @@ import logging
 import smtplib
 import ssl
 from datetime import datetime, timezone
+from email import encoders
+from email.mime.base import MIMEBase
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 
@@ -84,6 +86,53 @@ class EmailNotificationBackend:
         )
         self._send(cfg, subject, body)
 
+    def send_calendar_invite(
+        self,
+        *,
+        to_address: str,
+        organizer_email: str,  # unused here; From: is always the SMTP from-address
+        subject: str,
+        html_body: str,
+        ics_text: str,
+        method: str,
+    ) -> None:
+        """Send a per-recipient iTIP calendar invite (issue #189).
+
+        ``method`` is ``"REQUEST"`` (confirm/reschedule) or ``"CANCEL"``. The
+        message is multipart/mixed containing:
+          - a multipart/alternative with the HTML body and a text/calendar
+            part (``method=<METHOD>``) so Gmail/Apple Mail/Outlook render an
+            Accept/Decline UI inline (iMIP), and
+          - the same .ics content again as an application/ics attachment for
+            clients that only honour attachments.
+        No-ops silently if SMTP is unconfigured, like the other send_* methods.
+        """
+        cfg = self._load_config()
+        if cfg is None:
+            return
+
+        msg = MIMEMultipart("mixed")
+        msg["Subject"] = subject
+        msg["From"] = cfg.from_address
+        msg["To"] = to_address
+
+        alt = MIMEMultipart("alternative")
+        alt.attach(MIMEText(html_body, "html"))
+        calendar_part = MIMEText(ics_text, "calendar", "utf-8")
+        calendar_part.set_param("method", method)
+        alt.attach(calendar_part)
+        msg.attach(alt)
+
+        attachment = MIMEBase("application", "ics")
+        attachment.set_payload(ics_text.encode("utf-8"))
+        encoders.encode_base64(attachment)
+        attachment.add_header(
+            "Content-Disposition", "attachment", filename="invite.ics"
+        )
+        msg.attach(attachment)
+
+        self._deliver(cfg, to_address, msg, context="Calendar invite")
+
     def send_test(self, *, to_address: str) -> None:
         """Send a test email to verify SMTP config (called from admin panel)."""
         cfg = self._load_config()
@@ -138,12 +187,24 @@ class EmailNotificationBackend:
         msg["From"] = cfg.from_address
         msg["To"] = to_addr
         msg.attach(MIMEText(html_body, "html"))
+        self._deliver(cfg, to_addr, msg)
+
+    @staticmethod
+    def _deliver(
+        cfg: "SmtpConfig",  # noqa: F821
+        to_addr: str,
+        msg: MIMEMultipart,
+        *,
+        context: str = "Email",
+    ) -> None:
+        """Send a fully-built message via smtplib. Shared transport for every
+        send_* method above so the TLS/login/sendmail logic lives in one place."""
         try:
             if cfg.use_tls:
-                context = ssl.create_default_context()
+                tls_context = ssl.create_default_context()
                 with smtplib.SMTP(cfg.host, cfg.port, timeout=15) as server:
                     server.ehlo()
-                    server.starttls(context=context)
+                    server.starttls(context=tls_context)
                     if cfg.username:
                         server.login(cfg.username, cfg.password)
                     server.sendmail(cfg.from_address, to_addr, msg.as_string())
@@ -153,7 +214,7 @@ class EmailNotificationBackend:
                         server.login(cfg.username, cfg.password)
                     server.sendmail(cfg.from_address, to_addr, msg.as_string())
         except Exception as exc:
-            logger.warning("Email send failed: %s", exc)
+            logger.warning("%s send failed: %s", context, exc)
 
 
 # Module-level singleton

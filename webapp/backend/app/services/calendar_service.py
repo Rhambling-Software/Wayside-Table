@@ -122,6 +122,72 @@ def build_single_session_ics(session: Session, campaign_name: str) -> str:
     return build_ics_document([_build_vevent(session, campaign_name)])
 
 
+def build_itip_invite(
+    session: Session,
+    campaign_name: str,
+    *,
+    organizer_email: str,
+    attendee_email: str,
+    method: str,
+) -> str:
+    """Build a single-VEVENT iTIP VCALENDAR document for a per-member invite.
+
+    ``method`` is ``"REQUEST"`` (session confirmed or rescheduled) or
+    ``"CANCEL"`` (session cancelled) per RFC 5546. Reuses the same UID
+    (so a calendar client recognises a reschedule/cancel as an update to the
+    same event, not a new one), SEQUENCE, and date/escaping helpers as the
+    feed and download builders (issue #107), plus an ORGANIZER and a single
+    ATTENDEE line addressed to the recipient (issue #189).
+
+    Unlike ``_build_vevent`` (which derives STATUS from the session's own
+    status for the read-only feed/download), a CANCEL invite always carries
+    ``STATUS:CANCELLED`` regardless of the session's current status — the
+    session may already have moved on (e.g. reopened for a new vote) by the
+    time this cancellation notice is built.
+    """
+    confirmed = session.confirmed_time.astimezone(timezone.utc)  # type: ignore[union-attr]
+    dtend = (
+        session.end_time.astimezone(timezone.utc)
+        if session.end_time is not None
+        else confirmed + _DEFAULT_DURATION
+    )
+    now = datetime.now(timezone.utc)
+    updated = session.updated_at.astimezone(timezone.utc)
+
+    title = _escape(session.title or "Game Session")
+    campaign = _escape(campaign_name)
+    summary = f"{title} — {campaign}"
+    desc = _escape(session.description or "")
+    ics_status = "CANCELLED" if method == "CANCEL" else "CONFIRMED"
+    sequence = int(updated.timestamp())
+
+    vevent = (
+        "BEGIN:VEVENT\r\n"
+        f"UID:{session.id}@questboard\r\n"
+        f"DTSTAMP:{_fmt(now)}\r\n"
+        f"DTSTART:{_fmt(confirmed)}\r\n"
+        f"DTEND:{_fmt(dtend)}\r\n"
+        f"SUMMARY:{summary}\r\n"
+        f"DESCRIPTION:{desc}\r\n"
+        f"STATUS:{ics_status}\r\n"
+        f"SEQUENCE:{sequence}\r\n"
+        f"LAST-MODIFIED:{_fmt(updated)}\r\n"
+        f"ORGANIZER;CN=Quest Board:mailto:{organizer_email}\r\n"
+        f"ATTENDEE;ROLE=REQ-PARTICIPANT;RSVP=TRUE:mailto:{attendee_email}\r\n"
+        "END:VEVENT\r\n"
+    )
+
+    return (
+        "BEGIN:VCALENDAR\r\n"
+        "VERSION:2.0\r\n"
+        "PRODID:-//Quest Board//Quest Board//EN\r\n"
+        "CALSCALE:GREGORIAN\r\n"
+        f"METHOD:{method}\r\n"
+        f"{vevent}"
+        "END:VCALENDAR\r\n"
+    )
+
+
 def build_session_feed(
     sessions: list[Session], *, campaign_names: dict[uuid.UUID, str]
 ) -> str:
