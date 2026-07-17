@@ -4,6 +4,29 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Quest Board</title>
+    <meta
+      name="description"
+      content="Session scheduling for tabletop RPG groups — vote on times, get reminders, keep the campaign wiki."
+    />
+
+    <!-- Media-scoped so the browser chrome matches the theme actually rendered,
+         instead of always claiming the dark colour. -->
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111827" media="(prefers-color-scheme: dark)" />
+
+    <link rel="icon" type="image/png" href="/favicon.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!--
+      Applies the theme before first paint (see public/theme-init.js).
+
+      Synchronous and render-blocking on purpose: it must land before the first
+      paint, otherwise light-mode users get a dark flash while React mounts.
+      External rather than inline because the production CSP is
+      `script-src 'self'` — an inline script would be blocked by nginx and fail
+      silently in prod while working fine in dev.
+    -->
+    <script src="/theme-init.js"></script>
   </head>
   <body>
     <div id="root"></div>
