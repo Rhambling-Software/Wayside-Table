@@ -1,24 +1,36 @@
+import { lazy, Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router-dom";
 import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
+import LoadingScreen from "./components/LoadingScreen.jsx";
+
+// Login stays eager (#105). It is small, and it is the landing point for every
+// logged-out visitor: AuthGuard bounces them here right after the /api/me probe
+// resolves, so lazily loading it would put a second chunk round-trip — and a
+// fallback flash — on the most common cold-start path. Every other page is
+// route-split, so the entry chunk no longer carries the admin panel and the
+// markdown toolchain for a player just opening the dashboard.
 import Login from "./pages/Login.jsx";
-import AuthError from "./pages/AuthError.jsx";
-import Dashboard from "./pages/Dashboard.jsx";
-import CampaignDetail from "./pages/CampaignDetail.jsx";
-import SessionDetail from "./pages/SessionDetail.jsx";
-import RecordingDashboard from "./pages/RecordingDashboard.jsx";
-import Profile from "./pages/Profile.jsx";
-import Admin from "./pages/Admin.jsx";
-import CampaignNotes from "./pages/CampaignNotes.jsx";
-import CampaignAnalytics from "./pages/CampaignAnalytics.jsx";
-import WikiArticle from "./pages/WikiArticle.jsx";
-import WikiNewEntry from "./pages/WikiNewEntry.jsx";
-import CampaignStoryline from "./pages/CampaignStoryline.jsx";
-import WikiProposals from "./pages/WikiProposals.jsx";
-import WikiDraftReview from "./pages/WikiDraftReview.jsx";
-import PublicAnalytics from "./pages/PublicAnalytics.jsx";
-import CampaignPlanning from "./pages/CampaignPlanning.jsx";
+
+const AuthError = lazy(() => import("./pages/AuthError.jsx"));
+const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
+const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
+const SessionDetail = lazy(() => import("./pages/SessionDetail.jsx"));
+const RecordingDashboard = lazy(() => import("./pages/RecordingDashboard.jsx"));
+const Profile = lazy(() => import("./pages/Profile.jsx"));
+const Admin = lazy(() => import("./pages/Admin.jsx"));
+const CampaignNotes = lazy(() => import("./pages/CampaignNotes.jsx"));
+const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
+// Sole consumer of react-markdown; splitting it keeps micromark/mdast out of
+// the entry chunk.
+const WikiArticle = lazy(() => import("./pages/WikiArticle.jsx"));
+const WikiNewEntry = lazy(() => import("./pages/WikiNewEntry.jsx"));
+const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
+const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
+const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
+const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
+const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 
 function LegacyWikiRedirect() {
   const { id } = useParams();
@@ -30,6 +42,10 @@ export default function App() {
     <ThemeProvider>
     <BrowserRouter>
       <AuthProvider>
+        {/* One boundary around the whole route table: a page chunk is only
+            fetched when its route is matched, and AuthGuard still gates
+            protected routes before their chunk is requested. */}
+        <Suspense fallback={<LoadingScreen />}>
         <Routes>
           {/* Public */}
           <Route path="/login" element={<Login />} />
@@ -170,6 +186,7 @@ export default function App() {
           {/* Catch-all: send authenticated users to dashboard, others to login */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
+        </Suspense>
       </AuthProvider>
     </BrowserRouter>
     </ThemeProvider>

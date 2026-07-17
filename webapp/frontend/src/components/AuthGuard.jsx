@@ -1,5 +1,6 @@
 import { Navigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
+import LoadingScreen from "./LoadingScreen.jsx";
 
 /**
  * Wraps any route that requires authentication.
@@ -10,11 +11,7 @@ export default function AuthGuard({ children }) {
   const { user, loading } = useAuth();
 
   if (loading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <p className="text-gray-600 dark:text-gray-400">Loading…</p>
-      </div>
-    );
+    return <LoadingScreen />;
   }
 
   if (!user) {

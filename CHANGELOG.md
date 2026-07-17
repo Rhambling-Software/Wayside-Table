@@ -10,6 +10,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Changed**
+
+- **[webapp] Pages now load on demand** — routes are code-split, cutting the
+  initial JavaScript download by **64%** (686 kB → 244 kB; 172 kB → 78 kB
+  gzipped). Opening the dashboard no longer downloads the admin panel and the
+  entire markdown toolchain first: the wiki's 169 kB markdown renderer is
+  fetched only when you actually open a wiki article. (#105)
+
 **Fixed**
 
 - **[webapp] An expired session now sends you to the login page** — every
