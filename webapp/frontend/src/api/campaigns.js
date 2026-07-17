@@ -6,55 +6,11 @@
  * `detail` field, making it safe to display directly in the UI.
  */
 
+import { request, requestList, requestUpload } from "./client.js";
+
 const BASE = "/api/campaigns";
 
-/**
- * Shared fetch wrapper for campaign endpoints.
- *
- * @param {string} path - Absolute URL path (e.g. "/api/campaigns/123")
- * @param {RequestInit} options - Merged into the fetch options
- * @returns {Promise<any>} Parsed JSON body, or null for 204 No Content
- * @throws {Error} With the backend's detail message on non-OK responses
- */
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...options.headers },
-    ...options,
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed: ${response.status}`);
-  }
-  if (response.status === 204) return null;
-  return response.json();
-}
-
-/**
- * Fetch a paginated list endpoint, returning both the items and the total.
- *
- * Reads the `X-Total-Count` response header (see docs/API.md). Falls back to
- * the returned array length when the header is absent.
- *
- * @param {string} path - Absolute URL path
- * @returns {Promise<{items: any[], total: number}>}
- */
-async function requestList(path) {
-  const response = await fetch(path, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed: ${response.status}`);
-  }
-  const items = await response.json();
-  const header = response.headers.get("X-Total-Count");
-  const total = header == null ? items.length : Number(header);
-  return { items, total };
-}
-
-export const fetchCampaigns = () => request(BASE);
+export const fetchCampaigns = (options = {}) => request(BASE, options);
 
 /**
  * Import a campaign from a Quest Board export zip.
@@ -63,19 +19,12 @@ export const fetchCampaigns = () => request(BASE);
 export async function importCampaign(file) {
   const form = new FormData();
   form.append("file", file);
-  const response = await fetch(`${BASE}/import`, {
-    method: "POST",
-    credentials: "include",
-    body: form,
+  return requestUpload(`${BASE}/import`, form, {
+    errorMessage: "Import failed",
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Import failed: ${response.status}`);
-  }
-  return response.json();
 }
 
-export const fetchCampaign = (id) => request(`${BASE}/${id}`);
+export const fetchCampaign = (id, options = {}) => request(`${BASE}/${id}`, options);
 
 export const createCampaign = (data) =>
   request(BASE, { method: "POST", body: JSON.stringify(data) });
@@ -101,8 +50,9 @@ export const joinCampaign = (inviteCode) =>
 export const regenerateInviteCode = (id) =>
   request(`${BASE}/${id}/invite/regenerate`, { method: "POST" });
 
-export const fetchMembers = (id) => request(`${BASE}/${id}/members`);
-export const fetchUnlinkedMembers = (id) => request(`${BASE}/${id}/unlinked-members`);
+export const fetchMembers = (id, options = {}) => request(`${BASE}/${id}/members`, options);
+export const fetchUnlinkedMembers = (id, options = {}) =>
+  request(`${BASE}/${id}/unlinked-members`, options);
 export const assignUnlinkedMember = (campaignId, unlinkedMemberId, userId) =>
   request(`${BASE}/${campaignId}/unlinked-members/${unlinkedMemberId}/assign`, {
     method: "POST",
@@ -136,16 +86,16 @@ export const removeMember = (campaignId, userId) =>
 export const leaveCampaign = (campaignId) =>
   request(`${BASE}/${campaignId}/members/me`, { method: "DELETE" });
 
-export const fetchNextSession = (campaignId) =>
-  request(`${BASE}/${campaignId}/next-session`);
+export const fetchNextSession = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/next-session`, options);
 
-export const fetchCampaignNotes = (campaignId) =>
-  request(`${BASE}/${campaignId}/my-notes`);
+export const fetchCampaignNotes = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/my-notes`, options);
 
 // Milestones
 
-export const fetchMilestones = (campaignId) =>
-  request(`${BASE}/${campaignId}/milestones`);
+export const fetchMilestones = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/milestones`, options);
 
 export const createMilestone = (campaignId, data) =>
   request(`${BASE}/${campaignId}/milestones`, {
@@ -172,23 +122,16 @@ export const revokeAnalyticsShareToken = (campaignId) =>
   request(`${BASE}/${campaignId}/analytics/share-token`, { method: "DELETE" });
 
 export const fetchPublicAnalytics = (shareToken) =>
-  fetch(`/public/analytics/${shareToken}`, { headers: { "Content-Type": "application/json" } })
-    .then(async (r) => {
-      if (!r.ok) {
-        const body = await r.json().catch(() => ({}));
-        throw new Error(body.detail ?? `Request failed: ${r.status}`);
-      }
-      return r.json();
-    });
+  request(`/public/analytics/${shareToken}`, { auth: false });
 
 // Lore entries / wiki
 
-export const fetchLoreEntries = (campaignId, { search, entryType } = {}) => {
+export const fetchLoreEntries = (campaignId, { search, entryType } = {}, options = {}) => {
   const params = new URLSearchParams();
   if (search) params.set("search", search);
   if (entryType) params.set("entry_type", entryType);
   const qs = params.toString();
-  return request(`${BASE}/${campaignId}/lore${qs ? `?${qs}` : ""}`);
+  return request(`${BASE}/${campaignId}/lore${qs ? `?${qs}` : ""}`, options);
 };
 
 /**
@@ -207,8 +150,8 @@ export const fetchLoreEntriesPage = (
   return requestList(`${BASE}/${campaignId}/lore?${params.toString()}`);
 };
 
-export const fetchLoreEntry = (campaignId, entryId) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}`);
+export const fetchLoreEntry = (campaignId, entryId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}`, options);
 
 export const createLoreEntry = (campaignId, data) =>
   request(`${BASE}/${campaignId}/lore`, {
@@ -225,8 +168,8 @@ export const updateLoreEntry = (campaignId, entryId, data) =>
 export const deleteLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}`, { method: "DELETE" });
 
-export const fetchLoreProposals = (campaignId) =>
-  request(`${BASE}/${campaignId}/lore/proposals`);
+export const fetchLoreProposals = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/proposals`, options);
 
 export const approveLoreEntry = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/approve`, { method: "POST" });
@@ -234,8 +177,8 @@ export const approveLoreEntry = (campaignId, entryId) =>
 export const fetchLoreVersions = (campaignId, entryId) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/versions`);
 
-export const fetchLoreOwners = (campaignId, entryId) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}/owners`);
+export const fetchLoreOwners = (campaignId, entryId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/owners`, options);
 
 export const replaceLoreOwners = (campaignId, entryId, data) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/owners`, {
@@ -257,8 +200,8 @@ export const startLoreDraft = (campaignId, entryId, { directives = null, sourceP
     }),
   });
 
-export const fetchLoreDraft = (campaignId, entryId) =>
-  request(`${BASE}/${campaignId}/lore/${entryId}/draft`);
+export const fetchLoreDraft = (campaignId, entryId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/draft`, options);
 
 export const patchLoreDraft = (campaignId, entryId, draftId, data) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}`, {
@@ -282,20 +225,11 @@ export const discardLoreDraft = (campaignId, entryId, draftId) =>
     method: "DELETE",
   });
 
-export const uploadLoreImage = async (campaignId, entryId, file) => {
+export const uploadLoreImage = (campaignId, entryId, file) => {
   const form = new FormData();
   form.append("file", file);
   // Don't set Content-Type — the browser sets it automatically with the boundary.
-  const response = await fetch(`${BASE}/${campaignId}/lore/${entryId}/image`, {
-    method: "POST",
-    credentials: "include",
-    body: form,
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed: ${response.status}`);
-  }
-  return response.json();
+  return requestUpload(`${BASE}/${campaignId}/lore/${entryId}/image`, form);
 };
 
 export const importLoreImageFromUrl = (campaignId, entryId, url) =>
@@ -359,14 +293,10 @@ export const appendStorylineChapter = (campaignId) =>
  * Triggers a browser download rather than returning parsed JSON.
  */
 export async function exportCampaign(campaignId, campaignName) {
-  const response = await fetch(`${BASE}/${campaignId}/export`, {
-    credentials: "include",
+  const blob = await request(`${BASE}/${campaignId}/export`, {
+    responseType: "blob",
+    errorMessage: "Export failed",
   });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Export failed: ${response.status}`);
-  }
-  const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

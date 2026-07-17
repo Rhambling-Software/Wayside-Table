@@ -41,9 +41,13 @@ function SessionCountdown({ campaignId }) {
   const timerRef = useRef(null);
 
   useEffect(() => {
-    fetchNextSession(campaignId)
+    const controller = new AbortController();
+    fetchNextSession(campaignId, { signal: controller.signal })
       .then(setNext)
-      .catch(() => setNext(null));
+      .catch((e) => {
+        if (e.name !== "AbortError") setNext(null);
+      });
+    return () => controller.abort();
   }, [campaignId]);
 
   useEffect(() => {
@@ -124,10 +128,14 @@ export default function Dashboard() {
   const [importResult, setImportResult] = useState(null);
 
   useEffect(() => {
-    fetchCampaigns()
+    const controller = new AbortController();
+    fetchCampaigns({ signal: controller.signal })
       .then(setCampaigns)
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        if (e.name !== "AbortError") setError(e.message);
+      })
       .finally(() => setLoading(false));
+    return () => controller.abort();
   }, []);
 
   const handleCreate = async (e) => {

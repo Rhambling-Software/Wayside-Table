@@ -5,64 +5,21 @@
  * Non-OK responses throw an Error with the backend's `detail` message.
  */
 
-/**
- * Shared fetch wrapper for session/timeslot/vote endpoints.
- *
- * @param {string} path - Absolute URL path
- * @param {RequestInit} options - Merged into the fetch options
- * @returns {Promise<any>} Parsed JSON body, or null for 204 No Content
- * @throws {Error} With the backend's detail message on non-OK responses
- */
-async function request(path, options = {}) {
-  const response = await fetch(path, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json", ...options.headers },
-    ...options,
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed: ${response.status}`);
-  }
-  if (response.status === 204) return null;
-  return response.json();
-}
-
-/**
- * Fetch a paginated list endpoint, returning both the items and the total.
- *
- * Reads the `X-Total-Count` response header (see docs/API.md). Falls back to
- * the returned array length when the header is absent.
- *
- * @param {string} path - Absolute URL path
- * @returns {Promise<{items: any[], total: number}>}
- */
-async function requestList(path) {
-  const response = await fetch(path, {
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-  });
-  if (!response.ok) {
-    const body = await response.json().catch(() => ({}));
-    throw new Error(body.detail ?? `Request failed: ${response.status}`);
-  }
-  const items = await response.json();
-  const header = response.headers.get("X-Total-Count");
-  const total = header == null ? items.length : Number(header);
-  return { items, total };
-}
+import { request, requestList } from "./client.js";
 
 // ── Sessions ──────────────────────────────────────────────────────────────────
 
-export const fetchSessions = (campaignId) =>
-  request(`/api/campaigns/${campaignId}/sessions`);
+export const fetchSessions = (campaignId, options = {}) =>
+  request(`/api/campaigns/${campaignId}/sessions`, options);
 
 /**
  * Paginated session list. Returns `{ items, total }` so callers can implement
  * "Load more". Defaults match the backend (limit 200, offset 0).
  */
-export const fetchSessionsPage = (campaignId, { limit = 200, offset = 0 } = {}) =>
+export const fetchSessionsPage = (campaignId, { limit = 200, offset = 0 } = {}, options = {}) =>
   requestList(
     `/api/campaigns/${campaignId}/sessions?limit=${limit}&offset=${offset}`,
+    options,
   );
 
 export const fetchSession = (sessionId) =>

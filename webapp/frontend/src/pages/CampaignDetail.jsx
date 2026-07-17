@@ -309,13 +309,15 @@ export default function CampaignDetail() {
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     Promise.all([
-      fetchCampaign(id),
-      fetchMembers(id),
-      fetchSessionsPage(id),
-      fetchMilestones(id),
-      fetchCampaignNotes(id),
-      fetchLoreEntries(id),
+      fetchCampaign(id, { signal }),
+      fetchMembers(id, { signal }),
+      fetchSessionsPage(id, {}, { signal }),
+      fetchMilestones(id, { signal }),
+      fetchCampaignNotes(id, { signal }),
+      fetchLoreEntries(id, {}, { signal }),
     ])
       .then(([c, m, s, ms, n, le]) => {
         setCampaign(c);
@@ -346,16 +348,23 @@ export default function CampaignDetail() {
         setCharSheetUrlInput(myMember?.character_sheet_url ?? "");
         setCharSheetNotesInput(myMember?.character_sheet_notes ?? "");
       })
-      .catch((e) => setError(e.message))
+      .catch((e) => {
+        if (e.name !== "AbortError") setError(e.message);
+      })
       .finally(() => setLoading(false));
     // `user?.id` is read above to seed the character inputs from this user's
     // membership. AuthGuard resolves the session before this page renders, so
     // in practice the id is stable and this effect still runs once per `id`.
+    return () => controller.abort();
   }, [id, user?.id]);
 
   useEffect(() => {
     if (!isGm) return;
-    fetchLoreProposals(id).then(setLoreProposals).catch(() => {});
+    const controller = new AbortController();
+    fetchLoreProposals(id, { signal: controller.signal })
+      .then(setLoreProposals)
+      .catch(() => {});
+    return () => controller.abort();
   }, [id, isGm]);
 
   useEffect(() => {
@@ -364,7 +373,11 @@ export default function CampaignDetail() {
       setIncludeTranscriptSearch(false);
       return;
     }
-    fetchUnlinkedMembers(id).then(setUnlinkedMembers).catch(() => {});
+    const controller = new AbortController();
+    fetchUnlinkedMembers(id, { signal: controller.signal })
+      .then(setUnlinkedMembers)
+      .catch(() => {});
+    return () => controller.abort();
   }, [id, isGm]);
 
   // ── Campaign handlers ──────────────────────────────────────────────────────
