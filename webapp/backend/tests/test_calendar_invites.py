@@ -85,7 +85,12 @@ SMTP_CONFIG = {
 }
 
 
-async def _seed(*, confirmed_time: datetime | None = None) -> dict:
+async def _seed(
+    *,
+    confirmed_time: datetime | None = None,
+    campaign_name: str | None = None,
+    session_title: str = "Test Session",
+) -> dict:
     """A campaign with three members:
 
     - opted-in-with-email — should receive invites
@@ -118,7 +123,7 @@ async def _seed(*, confirmed_time: datetime | None = None) -> dict:
         db.add_all([opted_in, opted_out, no_email])
         await db.flush()
 
-        campaign = Campaign(name=f"Camp {suffix}")
+        campaign = Campaign(name=campaign_name or f"Camp {suffix}")
         db.add(campaign)
         await db.flush()
 
@@ -133,7 +138,7 @@ async def _seed(*, confirmed_time: datetime | None = None) -> dict:
         when = confirmed_time or (datetime.now(timezone.utc) + timedelta(days=3))
         session = Session(
             campaign_id=campaign.id,
-            title="Test Session",
+            title=session_title,
             scheduling_mode=SchedulingMode.direct,
             status=SessionStatus.confirmed,
             confirmed_time=when,
@@ -257,6 +262,13 @@ def _calendar_body(msg: Message) -> str:
     return _calendar_part(msg).get_payload(decode=True).decode("utf-8")
 
 
+def _html_body(msg: Message) -> str:
+    for part in msg.walk():
+        if part.get_content_type() == "text/html":
+            return part.get_payload(decode=True).decode("utf-8")
+    raise AssertionError("no text/html part in message")
+
+
 def _sequence(body: str) -> int:
     match = re.search(r"SEQUENCE:(\d+)", body)
     assert match, "no SEQUENCE line in ICS body"
@@ -299,6 +311,26 @@ async def test_confirm_emails_only_opted_in_members_with_email(engine):
         calendar_part = _calendar_part(msg)
         assert calendar_part.get_param("method") == "REQUEST"
         assert _has_ics_attachment(msg)
+    finally:
+        await _cleanup(seed)
+
+
+async def test_invite_html_body_escapes_campaign_name_and_title(engine):
+    # Campaign name / session title are GM-controlled free text and must be
+    # HTML-escaped in the invite email body (no stored XSS).
+    seed = await _seed(
+        campaign_name="Camp <script>alert(1)</script>",
+        session_title="Title <img src=x onerror=alert(2)>",
+    )
+    try:
+        when = datetime.now(timezone.utc) + timedelta(days=3)
+        raws = await _run_confirmed(seed["session_id"], seed["campaign_name"], when)
+        html_body = _html_body(_calendar_messages(raws)[0])
+
+        assert "<script>" not in html_body
+        assert "<img src=x" not in html_body
+        assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html_body
+        assert "&lt;img src=x onerror=alert(2)&gt;" in html_body
     finally:
         await _cleanup(seed)
 

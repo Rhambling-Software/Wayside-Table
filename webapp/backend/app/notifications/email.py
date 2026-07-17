@@ -8,6 +8,7 @@ If no SMTP config is stored, all methods no-op silently.
 """
 
 import logging
+import html
 import smtplib
 import ssl
 from datetime import datetime, timezone
@@ -52,11 +53,14 @@ class EmailNotificationBackend:
         cfg = self._load_config()
         if cfg is None:
             return
+        # Escape GM-controlled free text before embedding it in the HTML body.
+        campaign_safe = html.escape(campaign_name)
+        title_safe = html.escape(session_title)
         subject = f"[Quest Board] Session Confirmed — {session_title}"
         body = (
             f"<h2>✅ Session Confirmed</h2>"
-            f"<p><strong>Campaign:</strong> {campaign_name}</p>"
-            f"<p><strong>Session:</strong> {session_title}</p>"
+            f"<p><strong>Campaign:</strong> {campaign_safe}</p>"
+            f"<p><strong>Session:</strong> {title_safe}</p>"
             f"<p><strong>When:</strong> {_fmt(confirmed_time)}</p>"
             f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board</p>"
         )
@@ -75,12 +79,14 @@ class EmailNotificationBackend:
         if cfg is None:
             return
         label = _hours_label(hours_until)
+        campaign_safe = html.escape(campaign_name)
+        title_safe = html.escape(session_title)
         subject = f"[Quest Board] Reminder — {label} until {session_title}!"
         body = (
             f"<h2>⏰ Session Reminder</h2>"
             f"<p><strong>{label}</strong> until your next session!</p>"
-            f"<p><strong>Campaign:</strong> {campaign_name}</p>"
-            f"<p><strong>Session:</strong> {session_title}</p>"
+            f"<p><strong>Campaign:</strong> {campaign_safe}</p>"
+            f"<p><strong>Session:</strong> {title_safe}</p>"
             f"<p><strong>When:</strong> {_fmt(confirmed_time)}</p>"
             f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board</p>"
         )

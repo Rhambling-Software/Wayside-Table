@@ -121,10 +121,14 @@ def _send_calendar_invites_impl(session_id: str, method: str) -> None:
             else:
                 heading = "📅 Calendar Invite"
                 action = "Add this session to your calendar with the attached invite."
+            # HTML-escape the GM-controlled campaign name and session title
+            # before interpolating them into the email body (they are free text).
+            campaign_name_safe = html.escape(campaign.name)
+            title_safe = html.escape(title)
             html_body = (
                 f"<h2>{heading}</h2>"
-                f"<p><strong>Campaign:</strong> {campaign.name}</p>"
-                f"<p><strong>Session:</strong> {title}</p>"
+                f"<p><strong>Campaign:</strong> {campaign_name_safe}</p>"
+                f"<p><strong>Session:</strong> {title_safe}</p>"
                 f"<p><strong>When:</strong> {when}</p>"
                 f"<p>{action}</p>"
                 f"<hr><p style='color:#888;font-size:12px;'>Sent by Quest Board · "
