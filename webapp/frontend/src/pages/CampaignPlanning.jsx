@@ -557,7 +557,7 @@ function NameGeneratorPanel({ campaignId, sessions }) {
       setIsCached(false);
     } catch (err) { setError(err.message); }
     finally { setBusy(null); }
-  }, [campaignId, category, customPrompt, selectedSessionId, handleLoad]);
+  }, [category, customPrompt, selectedSessionId, handleLoad]);
 
   const handleRerollDescription = useCallback(async (opt) => {
     if (!selectedSessionId) { setError("Select a session to re-roll descriptions."); return; }

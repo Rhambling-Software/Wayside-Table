@@ -1,57 +1,33 @@
 // Flat ESLint config (ESLint 10).
 //
-// Intentionally dependency-free: only `eslint` itself is installed, so this
-// avoids pulling @eslint/js or eslint-plugin-react (which would require
-// regenerating package-lock.json). Espree — ESLint's default parser — handles
-// JSX via ecmaFeatures.jsx, so no extra parser is needed either.
+// This config is no longer dependency-free (#21). `@eslint/js`, `globals`, and
+// `eslint-plugin-react-hooks` are real devDependencies now, which lets us drop
+// two workarounds that used to live here:
 //
-// The rule set is deliberately lean. The "error" rules are all AST-based checks
-// that cannot false-positive on valid code, so they make a safe merge gate.
-// `no-undef`/`no-unused-vars` are "warn" so an incomplete globals list (below)
-// never fails CI; tighten them once @eslint/js + the React plugins are added.
+//   1. The hand-maintained `browserGlobals` map, replaced by the `globals`
+//      package. The old list was incomplete (no EventSource, FileReader, ...),
+//      which is why `no-undef` could only be a warning.
+//   2. The no-op `react-hooks` stub, which existed purely so the source's
+//      `// eslint-disable-next-line react-hooks/exhaustive-deps` directives
+//      resolved instead of erroring. Hooks rules were therefore never actually
+//      enforced. The real plugin is wired up below.
+//
+// With accurate globals, `no-undef` and `no-unused-vars` now come from
+// @eslint/js recommended at "error" — a real merge gate rather than noise.
+//
+// On react-hooks: `rules-of-hooks` and `exhaustive-deps` are enabled explicitly
+// rather than by spreading the plugin's `recommended` preset. As of
+// eslint-plugin-react-hooks v7 that preset also turns on the React Compiler
+// rule set (static-components, use-memo, immutability, purity,
+// set-state-in-effect, ...), mostly at "error". Adopting those is a separate,
+// much larger piece of work and is deliberately out of scope here.
 
-const browserGlobals = {
-  window: "readonly",
-  document: "readonly",
-  navigator: "readonly",
-  console: "readonly",
-  fetch: "readonly",
-  localStorage: "readonly",
-  sessionStorage: "readonly",
-  location: "readonly",
-  history: "readonly",
-  URL: "readonly",
-  URLSearchParams: "readonly",
-  FormData: "readonly",
-  Headers: "readonly",
-  Request: "readonly",
-  Response: "readonly",
-  AbortController: "readonly",
-  Event: "readonly",
-  CustomEvent: "readonly",
-  setTimeout: "readonly",
-  clearTimeout: "readonly",
-  setInterval: "readonly",
-  clearInterval: "readonly",
-  requestAnimationFrame: "readonly",
-  cancelAnimationFrame: "readonly",
-  alert: "readonly",
-  confirm: "readonly",
-  structuredClone: "readonly",
-};
+import js from "@eslint/js";
+import globals from "globals";
+import reactHooks from "eslint-plugin-react-hooks";
 
-// The source carries `// eslint-disable-next-line react-hooks/exhaustive-deps`
-// directives. Without eslint-plugin-react-hooks installed, ESLint errors on the
-// unknown rule reference ("Definition for rule ... was not found"). Registering
-// a no-op stub plugin makes those directives resolve so they don't fail the
-// build. Swap this for the real plugin once it's added to package.json.
-const reactHooksStub = {
-  rules: {
-    "exhaustive-deps": { create: () => ({}) },
-    "rules-of-hooks": { create: () => ({}) },
-  },
-};
-
+// The `globals` package has no vitest entry; these are the globals our suite
+// relies on.
 const vitestGlobals = {
   describe: "readonly",
   it: "readonly",
@@ -64,47 +40,28 @@ const vitestGlobals = {
   afterEach: "readonly",
 };
 
-const errorRules = {
-  "constructor-super": "error",
-  "for-direction": "error",
-  "no-class-assign": "error",
-  "no-cond-assign": "error",
-  "no-const-assign": "error",
-  "no-debugger": "error",
-  "no-dupe-args": "error",
-  "no-dupe-class-members": "error",
-  "no-dupe-keys": "error",
-  "no-duplicate-case": "error",
-  "no-func-assign": "error",
-  "no-import-assign": "error",
-  "no-invalid-regexp": "error",
-  "no-self-assign": "error",
-  "no-unreachable": "error",
-  "no-unsafe-negation": "error",
-  "use-isnan": "error",
-  "valid-typeof": "error",
-};
-
 export default [
   {
     files: ["src/**/*.{js,jsx}"],
-    plugins: { "react-hooks": reactHooksStub },
+    plugins: { "react-hooks": reactHooks },
     languageOptions: {
       ecmaVersion: "latest",
       sourceType: "module",
       parserOptions: { ecmaFeatures: { jsx: true } },
-      globals: browserGlobals,
+      globals: globals.browser,
     },
     rules: {
-      ...errorRules,
-      "no-undef": "warn",
-      "no-unused-vars": "warn",
+      ...js.configs.recommended.rules,
+      "react-hooks/rules-of-hooks": "error",
+      "react-hooks/exhaustive-deps": "warn",
     },
   },
   {
+    // Tests run under vitest on Node, so they also get Node globals on top of
+    // the browser/jsdom ones.
     files: ["src/**/*.test.{js,jsx}", "src/test/**/*.{js,jsx}"],
     languageOptions: {
-      globals: { ...browserGlobals, ...vitestGlobals },
+      globals: { ...globals.browser, ...globals.node, ...vitestGlobals },
     },
   },
 ];

@@ -72,7 +72,7 @@ export default function Profile() {
   const [linkForm, setLinkForm] = useState({ platform: "matrix", platform_user_id: "" });
   const [linkError, setLinkError] = useState(null);
   const [linkSaving, setLinkSaving] = useState(false);
-  const [linkSuccess, setLinkSuccess] = useState(
+  const [linkSuccess] = useState(
     searchParams.get("linked") ? `${searchParams.get("linked")} account linked successfully!` : null
   );
 

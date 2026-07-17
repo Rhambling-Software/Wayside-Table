@@ -9,7 +9,7 @@
  *   - Approve / Retry transcript actions
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
 import {
@@ -70,7 +70,12 @@ export default function RecordingDashboard() {
     liveRef.current = live;
   }, [live]);
 
-  const refreshSession = () => fetchSession(id).then(setSession).catch(() => {});
+  // Memoised on `id` so the SSE effect below can depend on it without tearing
+  // down and rebuilding the EventSource on every render.
+  const refreshSession = useCallback(
+    () => fetchSession(id).then(setSession).catch(() => {}),
+    [id],
+  );
 
   // Load the latest live status, then subscribe for push updates.
   useEffect(() => {
@@ -141,7 +146,7 @@ export default function RecordingDashboard() {
       }
       closeStream();
     };
-  }, [id]);
+  }, [id, refreshSession]);
 
   const handleStart = async () => {
     setActionBusy("start");

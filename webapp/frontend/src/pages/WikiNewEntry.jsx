@@ -40,22 +40,6 @@ const TYPE_LABELS = {
   document:         "Document",
 };
 
-const TYPE_COLOURS = {
-  player_character: "text-cyan-400 bg-cyan-950 border-cyan-800",
-  npc:              "text-sky-400 bg-sky-950 border-sky-800",
-  settlement:       "text-emerald-400 bg-emerald-950 border-emerald-800",
-  country:          "text-teal-400 bg-teal-950 border-teal-800",
-  geography:        "text-green-400 bg-green-950 border-green-800",
-  organization:     "text-violet-400 bg-violet-950 border-violet-800",
-  deity:            "text-yellow-400 bg-yellow-950 border-yellow-800",
-  business:         "text-orange-400 bg-orange-950 border-orange-800",
-  historical_event: "text-rose-400 bg-rose-950 border-rose-800",
-  artifact:         "text-amber-400 bg-amber-950 border-amber-800",
-  creature:         "text-red-400 bg-red-950 border-red-800",
-  concept:          "text-gray-400 bg-gray-900 border-gray-700",
-  document:         "text-slate-400 bg-slate-900 border-slate-700",
-};
-
 function makeClientId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
   return `tmp-${Date.now()}-${Math.random().toString(16).slice(2)}`;

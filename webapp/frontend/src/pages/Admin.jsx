@@ -772,7 +772,7 @@ const AUDIO_STATUS_LABELS = {
 
 function RecordingsSection() {
   const [recordings, setRecordings] = useState(null);
-  const [retention, setRetention] = useState(null);
+  const [, setRetention] = useState(null);
   const [retentionInput, setRetentionInput] = useState("");
   const [savingRetention, setSavingRetention] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -983,7 +983,7 @@ function fmtBytes(bytes) {
 }
 
 function BackupSection() {
-  const [config, setConfig] = useState(null);
+  const [, setConfig] = useState(null);
   const [logs, setLogs] = useState(null);
   const [form, setForm] = useState(null);
   const [loading, setLoading] = useState(true);

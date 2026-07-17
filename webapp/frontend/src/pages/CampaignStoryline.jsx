@@ -78,35 +78,6 @@ function SidebarSection({ type, entries, campaignId, isOpen, onToggle }) {
   );
 }
 
-// ── Narrative style picker ─────────────────────────────────────────────────────
-
-const STYLE_PRESETS = [
-  "epic fantasy prose",
-  "neutral chronicle",
-  "in-world historian",
-  "bardic tale",
-  "newspaper report",
-];
-
-function StylePicker({ value, onChange }) {
-  return (
-    <div className="flex flex-col gap-1.5">
-      <label className="text-xs text-gray-500 font-medium">Narrative style</label>
-      <input
-        type="text"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        list="style-presets"
-        className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 px-2.5 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-        placeholder="e.g. epic fantasy prose"
-      />
-      <datalist id="style-presets">
-        {STYLE_PRESETS.map((s) => <option key={s} value={s} />)}
-      </datalist>
-    </div>
-  );
-}
-
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function CampaignStoryline() {
@@ -151,7 +122,7 @@ export default function CampaignStoryline() {
     setOpenSections((prev) => {
       const next = new Set(prev);
       next.has(type) ? next.delete(type) : next.add(type);
-      try { sessionStorage.setItem("wikiSidebarOpen", JSON.stringify([...next])); } catch {}
+      try { sessionStorage.setItem("wikiSidebarOpen", JSON.stringify([...next])); } catch { /* ignore: sessionStorage may be unavailable (e.g. private browsing quota) */ }
       return next;
     });
   }

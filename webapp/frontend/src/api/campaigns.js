@@ -370,7 +370,7 @@ export async function exportCampaign(campaignId, campaignName) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${campaignName.replace(/[^\w\s\-]/g, "").trim().replace(/\s+/g, "_") || "campaign"}_export.zip`;
+  a.download = `${campaignName.replace(/[^\w\s-]/g, "").trim().replace(/\s+/g, "_") || "campaign"}_export.zip`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

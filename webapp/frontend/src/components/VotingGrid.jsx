@@ -135,7 +135,6 @@ export default function VotingGrid({ session, members, currentUser, initialVotes
           {session.time_slots.map((slot) => {
             const slotId = String(slot.id);
             const isWinner = maxScore > 0 && scores[slotId] === maxScore;
-            const myAvail = bySlot[slotId]?.[String(currentUser.id)];
 
             return (
               <tr
