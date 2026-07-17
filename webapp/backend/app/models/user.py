@@ -38,6 +38,11 @@ class User(Base):
     recap_email_opt_in: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Per-member iCalendar (iTIP) invite emails on session confirm / reschedule /
+    # cancel — issue #189. Independent of recap_email_opt_in.
+    calendar_invite_opt_in: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

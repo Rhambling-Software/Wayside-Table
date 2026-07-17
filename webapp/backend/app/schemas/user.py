@@ -22,6 +22,7 @@ class UserResponse(BaseModel):
     timezone: str | None = None
     is_admin: bool = False
     recap_email_opt_in: bool = False
+    calendar_invite_opt_in: bool = False
     last_login_at: datetime | None = None
     created_at: datetime
 
@@ -34,3 +35,4 @@ class UserUpdate(BaseModel):
     display_name_override: str | None = Field(default=None, max_length=100)
     timezone: str | None = Field(default=None, max_length=100)
     recap_email_opt_in: bool | None = None
+    calendar_invite_opt_in: bool | None = None

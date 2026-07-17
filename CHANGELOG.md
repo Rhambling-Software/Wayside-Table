@@ -12,6 +12,11 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Emailed calendar invites** — opt in (Profile → "Email me calendar
+  invites") to receive a real calendar invite by email when a session is
+  confirmed. It adds straight to Gmail, Apple Calendar, or Outlook, updates in
+  place when the session is rescheduled, and is removed if it's cancelled — no
+  Google sign-in or setup required. (#189)
 - **[webapp] Subscribable calendar feed** — each user can generate a personal
   iCal feed URL (Profile → Calendar subscription) and subscribe to it in Google
   Calendar, Apple Calendar, or Outlook to see all their confirmed sessions,
