@@ -6,6 +6,8 @@
  *   members     {object[]} Campaign members (user_id, display_name, role, …)
  *   currentUser {object}   The authenticated user (id, display_name, …)
  *   initialVotes {object[]} Pre-fetched votes from GET /sessions/{id}/votes
+ *   campaignId  {string}   Campaign id — used to fetch the standing-availability
+ *                          overlay (#104) for each proposed slot.
  *
  * Behaviour:
  *   - Each row is a time slot; each column is a member who has voted.
@@ -13,9 +15,13 @@
  *     yes → maybe → no → (cleared) on each click.
  *   - The slot with the highest score is highlighted with ★ and a green tint.
  *   - Scoring: yes = +2, maybe = +1, no = 0.
+ *   - Each row also shows a standing-availability conflict indicator when one
+ *     or more members are `absent` or `unavailable` at that slot's time,
+ *     per their weekly availability / recorded absences (#104).
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { fetchCampaignAvailability } from "../api/availability.js";
 import { deleteVote, submitVote } from "../api/sessions.js";
 import { formatSessionTime, viewerSecondaryTime } from "../utils/datetime.js";
 
@@ -37,6 +43,9 @@ function slotScore(voteMap) {
   }, 0);
 }
 
+// Verdicts that count as a scheduling conflict for the overlay indicator.
+const CONFLICT_VERDICTS = new Set(["absent", "unavailable"]);
+
 export default function VotingGrid({
   session,
   members,
@@ -44,6 +53,7 @@ export default function VotingGrid({
   initialVotes,
   campaignTimeZone,
   userTimeZone,
+  campaignId,
 }) {
   // Slot times render in the campaign zone with a zone label (#95), with the
   // viewer's local time as a secondary line when their zone differs.
@@ -65,6 +75,38 @@ export default function VotingGrid({
     });
   const [votes, setVotes] = useState(initialVotes);
   const [busy, setBusy] = useState(null); // slotId currently being updated
+
+  // Standing-availability overlay (#104): slotId -> [{ user_id, display_name }]
+  // of members who are absent/unavailable at that slot's time. Depends on
+  // `session` (not a derived slot-times array) so the effect has a stable,
+  // directly-referenced dependency for exhaustive-deps.
+  const [conflictsBySlot, setConflictsBySlot] = useState({});
+
+  useEffect(() => {
+    const slots = session.time_slots;
+    if (!campaignId || slots.length === 0) {
+      setConflictsBySlot({});
+      return;
+    }
+    const controller = new AbortController();
+    fetchCampaignAvailability(campaignId, slots.map((s) => s.proposed_time), {
+      signal: controller.signal,
+    })
+      .then((res) => {
+        const bySlot = {};
+        slots.forEach((slot, idx) => {
+          const conflicted = (res.members ?? [])
+            .filter((m) => CONFLICT_VERDICTS.has(m.verdicts?.[idx]))
+            .map((m) => ({ user_id: m.user_id, display_name: m.display_name }));
+          if (conflicted.length > 0) bySlot[String(slot.id)] = conflicted;
+        });
+        setConflictsBySlot(bySlot);
+      })
+      .catch((e) => {
+        if (e.name !== "AbortError") setConflictsBySlot({});
+      });
+    return () => controller.abort();
+  }, [campaignId, session]);
 
   // Build lookup: slotId → userId → availability
   const bySlot = {};
@@ -153,6 +195,7 @@ export default function VotingGrid({
           {session.time_slots.map((slot) => {
             const slotId = String(slot.id);
             const isWinner = maxScore > 0 && scores[slotId] === maxScore;
+            const conflicts = conflictsBySlot[slotId] ?? [];
 
             return (
               <tr
@@ -169,6 +212,14 @@ export default function VotingGrid({
                   {fmtLocal(slot.proposed_time) && (
                     <div className="text-[11px] text-gray-500 dark:text-gray-500">
                       your time: {fmtLocal(slot.proposed_time)}
+                    </div>
+                  )}
+                  {conflicts.length > 0 && (
+                    <div
+                      className="mt-0.5 text-[11px] font-medium text-amber-500 dark:text-amber-400"
+                      title={`Likely unavailable: ${conflicts.map((c) => c.display_name).join(", ")}`}
+                    >
+                      ⚠ {conflicts.length} unavailable
                     </div>
                   )}
                 </td>

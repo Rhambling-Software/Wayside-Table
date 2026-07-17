@@ -9,6 +9,17 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import { updateMe } from "../api/auth.js";
 import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
+import {
+  createMyAbsence,
+  deleteMyAbsence,
+  fetchMyAbsences,
+  fetchMyAvailability,
+  replaceMyAvailability,
+} from "../api/availability.js";
+import { browserZone } from "../utils/datetime.js";
+
+// Weekday: 0=Monday .. 6=Sunday (matches the backend's `weekday()` semantics).
+const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 // Common IANA timezone list (subset of most-used zones)
 const COMMON_TIMEZONES = [
@@ -86,6 +97,99 @@ export default function Profile() {
   const discordLink = links.find((link) => link.platform === "discord") ?? null;
   const matrixLinks = links.filter((link) => link.platform !== "discord");
 
+  // Standing weekly availability (#104)
+  const [windows, setWindows] = useState([]);
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+  const [availabilitySaving, setAvailabilitySaving] = useState(false);
+  const [availabilityError, setAvailabilityError] = useState(null);
+  const [availabilitySaved, setAvailabilitySaved] = useState(false);
+
+  // Absences (#104)
+  const [absences, setAbsences] = useState([]);
+  const [absencesLoading, setAbsencesLoading] = useState(true);
+  const [absenceForm, setAbsenceForm] = useState({ start_date: "", end_date: "", note: "" });
+  const [absenceError, setAbsenceError] = useState(null);
+  const [absenceSaving, setAbsenceSaving] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchMyAvailability({ signal: controller.signal })
+      .then((res) => setWindows(res.windows ?? []))
+      .catch((e) => {
+        if (e.name !== "AbortError") setAvailabilityError(e.message);
+      })
+      .finally(() => setAvailabilityLoading(false));
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchMyAbsences({ signal: controller.signal })
+      .then(setAbsences)
+      .catch((e) => {
+        if (e.name !== "AbortError") setAbsenceError(e.message);
+      })
+      .finally(() => setAbsencesLoading(false));
+    return () => controller.abort();
+  }, []);
+
+  const addWindow = () =>
+    setWindows((prev) => [...prev, { weekday: 0, start_time: "18:00", end_time: "22:00" }]);
+  const updateWindow = (idx, field, value) =>
+    setWindows((prev) => {
+      const next = [...prev];
+      next[idx] = { ...next[idx], [field]: field === "weekday" ? Number(value) : value };
+      return next;
+    });
+  const removeWindow = (idx) =>
+    setWindows((prev) => prev.filter((_, i) => i !== idx));
+
+  const handleSaveAvailability = async () => {
+    setAvailabilitySaving(true);
+    setAvailabilityError(null);
+    setAvailabilitySaved(false);
+    try {
+      const res = await replaceMyAvailability(windows);
+      setWindows(res.windows ?? []);
+      setAvailabilitySaved(true);
+      setTimeout(() => setAvailabilitySaved(false), 3000);
+    } catch (e) {
+      setAvailabilityError(e.message);
+    } finally {
+      setAvailabilitySaving(false);
+    }
+  };
+
+  const handleAddAbsence = async (e) => {
+    e.preventDefault();
+    if (!absenceForm.start_date || !absenceForm.end_date) return;
+    setAbsenceSaving(true);
+    setAbsenceError(null);
+    try {
+      const created = await createMyAbsence({
+        start_date: absenceForm.start_date,
+        end_date: absenceForm.end_date,
+        note: absenceForm.note || null,
+      });
+      setAbsences((prev) => [...prev, created]);
+      setAbsenceForm({ start_date: "", end_date: "", note: "" });
+    } catch (e) {
+      setAbsenceError(e.message);
+    } finally {
+      setAbsenceSaving(false);
+    }
+  };
+
+  const handleDeleteAbsence = async (absenceId) => {
+    setAbsenceError(null);
+    try {
+      await deleteMyAbsence(absenceId);
+      setAbsences((prev) => prev.filter((a) => a.id !== absenceId));
+    } catch (e) {
+      setAbsenceError(e.message);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setSaving(true);
@@ -148,6 +252,7 @@ export default function Profile() {
 
       <main className="mx-auto max-w-6xl px-4 py-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="space-y-6">
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <h2 className="text-lg font-bold mb-1">Your Profile</h2>
             <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
@@ -223,6 +328,166 @@ export default function Profile() {
                 </button>
               </div>
             </form>
+          </div>
+
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <h2 className="text-lg font-bold mb-1">Availability</h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mb-6">
+              Times below are interpreted in your own timezone
+              ({user?.timezone || browserZone()}).
+            </p>
+
+            {/* Weekly availability */}
+            <section className="mb-8">
+              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
+                Weekly availability
+              </h3>
+              {availabilityLoading ? (
+                <p className="text-sm text-gray-500">Loading...</p>
+              ) : (
+                <div className="space-y-2">
+                  {windows.length === 0 && (
+                    <p className="text-sm text-gray-500 dark:text-gray-600">
+                      No recurring windows set. Add one below.
+                    </p>
+                  )}
+                  {windows.map((w, idx) => (
+                    <div key={idx} className="flex items-center gap-2 flex-wrap">
+                      <select
+                        aria-label="Weekday"
+                        value={w.weekday}
+                        onChange={(e) => updateWindow(idx, "weekday", e.target.value)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {WEEKDAYS.map((label, wd) => (
+                          <option key={wd} value={wd}>{label}</option>
+                        ))}
+                      </select>
+                      <input
+                        aria-label="Start time"
+                        type="time"
+                        value={w.start_time?.slice(0, 5) ?? ""}
+                        onChange={(e) => updateWindow(idx, "start_time", e.target.value)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <span className="text-xs text-gray-500">to</span>
+                      <input
+                        aria-label="End time"
+                        type="time"
+                        value={w.end_time?.slice(0, 5) ?? ""}
+                        onChange={(e) => updateWindow(idx, "end_time", e.target.value)}
+                        className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeWindow(idx)}
+                        className="text-gray-500 dark:text-gray-600 hover:text-red-400 text-xs transition"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={addWindow}
+                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                  >
+                    + Add window
+                  </button>
+                </div>
+              )}
+
+              {availabilityError && <p className="mt-2 text-sm text-red-400">{availabilityError}</p>}
+              {availabilitySaved && <p className="mt-2 text-sm text-green-400">Saved!</p>}
+
+              <div className="flex justify-end mt-3">
+                <button
+                  type="button"
+                  onClick={handleSaveAvailability}
+                  disabled={availabilitySaving || availabilityLoading}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                >
+                  {availabilitySaving ? "Saving..." : "Save availability"}
+                </button>
+              </div>
+            </section>
+
+            {/* Absences */}
+            <section>
+              <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
+                Absences
+              </h3>
+              {absencesLoading ? (
+                <p className="text-sm text-gray-500">Loading...</p>
+              ) : (
+                <ul className="space-y-2 mb-3">
+                  {absences.length === 0 && (
+                    <p className="text-sm text-gray-500 dark:text-gray-600">No absences recorded.</p>
+                  )}
+                  {absences.map((a) => (
+                    <li
+                      key={a.id}
+                      className="flex items-center justify-between gap-3 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm">
+                          {a.start_date} – {a.end_date}
+                        </p>
+                        {a.note && (
+                          <p className="text-xs text-gray-500 dark:text-gray-400 truncate">{a.note}</p>
+                        )}
+                      </div>
+                      <button
+                        onClick={() => handleDeleteAbsence(a.id)}
+                        className="shrink-0 text-xs text-red-400 hover:text-red-300 transition"
+                      >
+                        Delete
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+
+              <form onSubmit={handleAddAbsence} className="space-y-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <input
+                    aria-label="Start date"
+                    type="date"
+                    required
+                    value={absenceForm.start_date}
+                    onChange={(e) => setAbsenceForm((f) => ({ ...f, start_date: e.target.value }))}
+                    className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <span className="text-xs text-gray-500">to</span>
+                  <input
+                    aria-label="End date"
+                    type="date"
+                    required
+                    value={absenceForm.end_date}
+                    onChange={(e) => setAbsenceForm((f) => ({ ...f, end_date: e.target.value }))}
+                    className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                </div>
+                <input
+                  type="text"
+                  placeholder="Note (optional)"
+                  value={absenceForm.note}
+                  onChange={(e) => setAbsenceForm((f) => ({ ...f, note: e.target.value }))}
+                  className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                {absenceError && <p className="text-sm text-red-400">{absenceError}</p>}
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={absenceSaving}
+                    className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                  >
+                    {absenceSaving ? "Adding..." : "Add absence"}
+                  </button>
+                </div>
+              </form>
+            </section>
+          </div>
           </div>
 
           <div className="space-y-6 lg:sticky lg:top-6">
