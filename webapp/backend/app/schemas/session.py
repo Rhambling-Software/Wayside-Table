@@ -160,6 +160,10 @@ class SessionResponse(BaseModel):
     # Lore generation pipeline status (null = never triggered)
     lore_generation_status: str | None = None
     lore_generation_error: str | None = None
+    # True when this confirmed session's likely attendance is below the
+    # campaign quorum (see availability_service.evaluate_session_at_risk).
+    # Always False for non-confirmed sessions or campaigns with no quorum set.
+    at_risk: bool = False
 
     model_config = {"from_attributes": True}
 

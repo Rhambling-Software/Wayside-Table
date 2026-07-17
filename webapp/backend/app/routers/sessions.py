@@ -46,6 +46,7 @@ from app.models.lore_entry import LoreType
 from app.services import (
     attendance_service,
     audio_service,
+    availability_service,
     lore_service,
     session_note_service,
     session_service,
@@ -123,7 +124,14 @@ async def get_session(
             )
         )
     )
-    return await session_service.build_session_response(session, is_gm=is_gm)
+    # Dashboard at-risk flag: only meaningful for confirmed sessions; the service
+    # returns False when the campaign has no quorum configured.
+    at_risk = False
+    if session.status == SessionStatus.confirmed:
+        at_risk, _, _ = await availability_service.evaluate_session_at_risk(db, session)
+    return await session_service.build_session_response(
+        session, is_gm=is_gm, at_risk=at_risk
+    )
 
 
 @router.patch("/sessions/{session_id}", response_model=SessionResponse)

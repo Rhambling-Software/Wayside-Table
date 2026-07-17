@@ -35,6 +35,9 @@ extra fields by event_type:
     session_cancelled   — title: str, campaign_name: str
     session_completed   — title: str, campaign_name: str,
                           attended: list[str], absent: list[str]
+    session_at_risk     — title: str, campaign_name: str,
+                          confirmed_time: ISO-8601 str, likely_attendance: int,
+                          quorum: int
     session_summarised      — title: str, campaign_name: str, summary: str
     session_summary_approved — title: str, campaign_name: str, summary: str,
                                summary_discord_message_id: str | None
@@ -81,6 +84,7 @@ _COLOR_REMINDER = 0xF0A500    # Amber
 _COLOR_CANCELLED = 0xED4245   # Red
 _COLOR_COMPLETED = 0x99AAB5   # Grey
 _COLOR_SUMMARISED = 0x57F287  # Green — summary ready
+_COLOR_AT_RISK = 0xE67E22     # Orange — session at risk (below quorum)
 
 # Transcript accuracy feedback reactions seeded on session_summarised embeds.
 _FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
@@ -250,6 +254,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_vote_reminder": self._handle_vote_reminder,
             "session_cancelled": self._handle_cancelled,
             "session_completed": self._handle_session_completed,
+            "session_at_risk": self._handle_session_at_risk,
             "session_summarised": self._handle_session_summarised,
             "session_summary_approved": self._handle_summary_approved,
             "vote_update": self._handle_vote_update,
@@ -549,6 +554,44 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         await channel.send(embed=embed)
         log.info("Posted session_completed (session_id=%s)", session_id)
+
+    async def _handle_session_at_risk(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post a GM-facing warning that a confirmed session is below quorum."""
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+        likely = extra.get("likely_attendance")
+        quorum = extra.get("quorum")
+
+        if likely is not None and quorum is not None:
+            description = (
+                f"Only **{likely}** of the party are expected, "
+                f"below the quorum of **{quorum}**."
+            )
+        else:
+            description = "Expected attendance has fallen below the quorum."
+
+        embed = discord.Embed(
+            title=f"⚠️ Session at risk — {title}",
+            description=description,
+            color=_COLOR_AT_RISK,
+        )
+        _add_time_field(embed, extra.get("confirmed_time"), "When")
+        embed.add_field(
+            name="What now?",
+            value="Consider rescheduling or rallying the party in Quest Board.",
+            inline=False,
+        )
+        embed.set_footer(text=campaign_name)
+
+        await channel.send(embed=embed)
+        log.info(
+            "Posted session_at_risk (session_id=%s likely=%s quorum=%s)",
+            session_id,
+            likely,
+            quorum,
+        )
 
     async def _handle_session_summarised(
         self, channel: discord.TextChannel, session_id: str, extra: dict

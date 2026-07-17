@@ -81,6 +81,31 @@ async def test_handle_cancelled_posts_embed(cog, channel):
     assert "Cancelled" in embed.title
 
 
+# ── _handle_session_at_risk ───────────────────────────────────────────────────
+
+
+async def test_handle_session_at_risk_posts_embed(cog, channel):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_at_risk",
+            {
+                "title": "Dragon Fight",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+                "likely_attendance": 2,
+                "quorum": 4,
+            },
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "at risk" in embed.title.lower()
+    assert "Dragon Fight" in embed.title
+    # Counts surface in the description.
+    assert "2" in embed.description
+    assert "4" in embed.description
+
+
 # ── _handle_confirmed ─────────────────────────────────────────────────────────
 
 

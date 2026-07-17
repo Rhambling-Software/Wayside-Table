@@ -1164,6 +1164,130 @@ async def _poll_session_reminders_async() -> None:
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.poll_session_at_risk",
+)
+def poll_session_at_risk() -> None:
+    """Warn GMs when a confirmed session's likely attendance is below quorum.
+
+    Runs every 5 minutes via Celery Beat. For each confirmed, upcoming,
+    bot-connected session on a campaign with a quorum set, evaluates likely
+    attendance and — if the session is at risk and no marker exists for the
+    current (session_id, confirmed_time) pair — publishes exactly one
+    ``session_at_risk`` bot event and records the marker. A reschedule changes
+    confirmed_time, producing a new key that re-arms the warning once more.
+    """
+    import asyncio
+
+    asyncio.run(_poll_session_at_risk_async())
+
+
+async def _poll_session_at_risk_async() -> None:
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+    from sqlalchemy.exc import IntegrityError
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.session import Session, SessionStatus
+    from app.models.session_at_risk_notified import SessionAtRiskNotified
+    from app.services.availability_service import evaluate_session_at_risk
+
+    now = datetime.now(timezone.utc)
+
+    async with task_session() as db:
+        sessions = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.status == SessionStatus.confirmed,
+                        Session.confirmed_time > now,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if not sessions:
+            return
+
+        for session in sessions:
+            campaign = await db.get(Campaign, session.campaign_id)
+            # Only bot-connected campaigns with a quorum configured can be at risk.
+            if (
+                not campaign
+                or not campaign.guild_id
+                or campaign.quorum_min_players is None
+            ):
+                continue
+
+            at_risk, likely_attendance, quorum = await evaluate_session_at_risk(
+                db, session
+            )
+            if not at_risk:
+                continue
+
+            confirmed_time = (
+                session.confirmed_time.replace(tzinfo=timezone.utc)
+                if session.confirmed_time.tzinfo is None
+                else session.confirmed_time.astimezone(timezone.utc)
+            )
+
+            # Claim the (session_id, confirmed_time) marker atomically — an
+            # existing row means this exact time was already warned about.
+            try:
+                db.add(
+                    SessionAtRiskNotified(
+                        session_id=session.id,
+                        confirmed_time=confirmed_time,
+                    )
+                )
+                await db.flush()
+            except IntegrityError:
+                await db.rollback()
+                logger.info(
+                    "poll_session_at_risk: already warned session=%s time=%s",
+                    session.id,
+                    confirmed_time.isoformat(),
+                )
+                continue
+
+            try:
+                publish_bot_event(
+                    {
+                        "event_type": "session_at_risk",
+                        "session_id": str(session.id),
+                        "campaign_id": str(campaign.id),
+                        "guild_id": campaign.guild_id,
+                        "channel_id": campaign.notification_channel_id or "",
+                        "extra": {
+                            "title": session.title or "Untitled Session",
+                            "campaign_name": campaign.name,
+                            "confirmed_time": confirmed_time.isoformat(),
+                            "likely_attendance": likely_attendance,
+                            "quorum": quorum,
+                        },
+                    },
+                )
+                await db.commit()
+                logger.info(
+                    "poll_session_at_risk: warned session=%s likely=%d quorum=%s",
+                    session.id,
+                    likely_attendance,
+                    quorum,
+                )
+            except Exception as exc:
+                # Roll back the marker so the warning re-arms on the next run.
+                await db.rollback()
+                bot_event_delivery_failed_total.inc()
+                logger.error(
+                    "poll_session_at_risk: failed to publish session=%s: %s",
+                    session.id,
+                    exc,
+                )
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.auto_complete_sessions",
 )
 def auto_complete_sessions() -> None:
