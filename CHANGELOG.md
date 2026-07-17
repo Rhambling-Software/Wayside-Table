@@ -10,6 +10,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.6.1] — 2026-07-17
+
+_Patch: make the calendar feed reachable behind nginx._
+
+**Fixed**
+
+- **[ops] The iCal calendar feed (#107) is now proxied to the backend.** The
+  feed lives at the app root (`/calendar/feed/{token}.ics`), but nginx only
+  proxied `/api`, `/auth`, `/public`, and `/media` — so the feed URL fell
+  through to the SPA catch-all and returned the app HTML instead of the
+  calendar. Added a `location /calendar/` proxy block. (Caught on the dev
+  deploy before v3.6.0 reached production.)
+
 ## [3.6.0] — 2026-07-17
 
 _Scheduling: timezones, recurrence, availability & calendar sync._
