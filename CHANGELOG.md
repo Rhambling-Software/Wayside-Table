@@ -12,6 +12,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Subscribable calendar feed** — each user can generate a personal
+  iCal feed URL (Profile → Calendar subscription) and subscribe to it in Google
+  Calendar, Apple Calendar, or Outlook to see all their confirmed sessions,
+  updated automatically when a session is rescheduled or cancelled. (#107)
 - **[webapp+bot] Standing availability, absences, and session-at-risk warnings** —
   players can set recurring weekly availability (in their own timezone) and mark
   date-range absences on their profile; when a GM proposes times, the voting grid
