@@ -146,11 +146,6 @@ function fmtDate(iso) {
   });
 }
 
-function sessionSummary(session) {
-  const date = session.confirmed_time ? fmtDate(session.confirmed_time) : null;
-  return date ? `${session.title ?? "Untitled Session"} (${date})` : (session.title ?? "Untitled Session");
-}
-
 function renderSearchSnippet(snippet) {
   const parts = String(snippet ?? "").split(/(@@QB_HIT_START@@|@@QB_HIT_END@@)/g);
   let highlighted = false;
@@ -212,14 +207,6 @@ function LoreTypeBadge({ type }) {
       {LORE_TYPE_LABELS[type] ?? type}
     </span>
   );
-}
-
-async function refreshMilestonesSafe(campaignId, setMilestones, setActionError) {
-  try {
-    setMilestones(await fetchMilestones(campaignId));
-  } catch (err) {
-    setActionError(`NPC updated, but milestone refresh failed: ${err.message}`);
-  }
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -361,7 +348,10 @@ export default function CampaignDetail() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [id]);
+    // `user?.id` is read above to seed the character inputs from this user's
+    // membership. AuthGuard resolves the session before this page renders, so
+    // in practice the id is stable and this effect still runs once per `id`.
+  }, [id, user?.id]);
 
   useEffect(() => {
     if (!isGm) return;
@@ -581,7 +571,7 @@ export default function CampaignDetail() {
     }
   };
 
-  const handleAddMember = async (userId, displayName) => {
+  const handleAddMember = async (userId) => {
     try {
       const newMember = await addMember(id, userId);
       setMembers((prev) => [...prev, newMember]);
@@ -1103,7 +1093,7 @@ export default function CampaignDetail() {
                             {addMemberResults.map((u) => (
                               <li key={u.user_id}>
                                 <button
-                                  onClick={() => handleAddMember(u.user_id, u.display_name)}
+                                  onClick={() => handleAddMember(u.user_id)}
                                   className="w-full flex items-center gap-2 px-2 py-1.5 text-sm hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition text-left"
                                 >
                                   {u.avatar_url ? (
@@ -1133,13 +1123,6 @@ export default function CampaignDetail() {
                               (entry) => normaliseCharacterTitle(entry.title) === normaliseCharacterTitle(m.character_name)
                             )
                           : null;
-                        const wikiStatus = linkedCharacterEntry
-                          ? { label: "Wiki linked", tone: "text-emerald-300 bg-emerald-950/60 border-emerald-800" }
-                          : matchingCharacterEntry
-                            ? { label: "Wiki match available", tone: "text-amber-300 bg-amber-950/50 border-amber-800" }
-                            : m.character_name
-                              ? { label: "No wiki page yet", tone: "text-gray-400 bg-gray-900 border-gray-700" }
-                              : null;
                         return (
                           <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">
                             {/* Row 1: role pill + name + (you) */}

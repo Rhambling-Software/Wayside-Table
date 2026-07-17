@@ -1262,7 +1262,7 @@ export default function WikiArticle({ mode = "read" }) {
     setOpenSections((prev) => {
       const next = new Set(prev);
       next.has(type) ? next.delete(type) : next.add(type);
-      try { sessionStorage.setItem("wikiSidebarOpen", JSON.stringify([...next])); } catch {}
+      try { sessionStorage.setItem("wikiSidebarOpen", JSON.stringify([...next])); } catch { /* ignore: sessionStorage may be unavailable (e.g. private browsing quota) */ }
       return next;
     });
   }
@@ -1302,8 +1302,15 @@ export default function WikiArticle({ mode = "read" }) {
   const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
   const isEditMode = mode === "edit" && article?.entry?.can_edit;
 
+  // Depend on the primitives this effect actually needs rather than the
+  // `article.entry` object: the owner list only changes when the entry's
+  // identity or type changes, so re-running on every new entry object (e.g.
+  // after a save replaces it) would refetch for nothing.
+  const loadedEntryId = article?.entry?.id;
+  const loadedEntryType = article?.entry?.entry_type;
+
   useEffect(() => {
-    if (!isGm || !article?.entry || article.entry.entry_type !== "player_character") {
+    if (!isGm || !loadedEntryId || loadedEntryType !== "player_character") {
       setOwners([]);
       setOwnersError(null);
       return;
@@ -1311,7 +1318,7 @@ export default function WikiArticle({ mode = "read" }) {
     fetchLoreOwners(campaignId, entryId)
       .then(setOwners)
       .catch((e) => setOwnersError(e.message));
-  }, [isGm, article?.entry?.id, article?.entry?.entry_type, campaignId, entryId]);
+  }, [isGm, loadedEntryId, loadedEntryType, campaignId, entryId]);
 
   // Fetch current draft (if any) so we can show the pending-review banner.
   useEffect(() => {
@@ -1469,7 +1476,7 @@ export default function WikiArticle({ mode = "read" }) {
     } finally {
       setArticleSaving(false);
     }
-  }, [article, articleEditForm, campaignId, entryId, navigate]);
+  }, [article, articleEditForm, campaignId, entryId, isGm, navigate]);
 
   const handleDelete = useCallback(async () => {
     if (!confirm(`Delete "${article?.entry?.title}"? This cannot be undone.`)) return;

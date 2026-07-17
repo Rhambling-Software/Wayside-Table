@@ -1,11 +1,9 @@
-import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Admin from "./Admin.jsx";
 import * as authApi from "../api/auth.js";
 import * as sessionsApi from "../api/sessions.js";
-import * as usersApi from "../api/users.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "admin-1", display_name: "Admin", is_admin: true };

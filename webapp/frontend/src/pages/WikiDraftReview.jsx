@@ -35,7 +35,7 @@ export default function WikiDraftReview() {
   const navigate = useNavigate();
   const { user } = useAuth();
 
-  const [campaign, setCampaign] = useState(null);
+  const [, setCampaign] = useState(null);
   const [article, setArticle] = useState(null);
   const [allEntries, setAllEntries] = useState([]);
   const [members, setMembers] = useState([]);

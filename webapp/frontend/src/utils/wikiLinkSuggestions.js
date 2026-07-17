@@ -4,7 +4,7 @@ export function escapeRegex(value) {
 
 function findProtectedRanges(text) {
   const ranges = [];
-  const patterns = [/\[\[[^\]]+\]\]/g, /\[[^\]]+\]\([^\)]+\)/g];
+  const patterns = [/\[\[[^\]]+\]\]/g, /\[[^\]]+\]\([^)]+\)/g];
   for (const pattern of patterns) {
     pattern.lastIndex = 0;
     let match;
