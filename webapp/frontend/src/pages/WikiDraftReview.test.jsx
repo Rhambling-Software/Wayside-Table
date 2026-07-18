@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import WikiDraftReview from "./WikiDraftReview.jsx";
 import * as campaignsApi from "../api/campaigns.js";
+import * as gameSystemsApi from "../api/gameSystems.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
@@ -61,6 +62,10 @@ vi.mock("../api/campaigns.js", () => ({
   discardLoreDraft: vi.fn(),
 }));
 
+vi.mock("../api/gameSystems.js", () => ({
+  fetchGameSystemSchema: vi.fn(),
+}));
+
 function buildEntry(overrides = {}) {
   return {
     id: "entry-1",
@@ -87,9 +92,9 @@ function buildDraft(overrides = {}) {
   };
 }
 
-async function renderReview({ draft } = {}) {
-  const entry = buildEntry();
-  campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", name: "Campaign One" });
+async function renderReview({ draft, campaign, entry: entryOverride } = {}) {
+  const entry = entryOverride ?? buildEntry();
+  campaignsApi.fetchCampaign.mockResolvedValue(campaign ?? { id: "campaign-1", name: "Campaign One" });
   campaignsApi.fetchLoreEntry.mockResolvedValue({ entry, relationships: [], sessions: [] });
   campaignsApi.fetchLoreEntries.mockResolvedValue([entry]);
   campaignsApi.fetchMembers.mockResolvedValue([{ user_id: "user-1", role: "gm", display_name: "GM" }]);
@@ -170,5 +175,120 @@ describe("WikiDraftReview — stat block review (#130)", () => {
         })
       );
     }, { timeout: 3000 });
+  });
+});
+
+// ── convert_stats mapping review (#145) ────────────────────────────────────
+
+const LINKED_CAMPAIGN = {
+  id: "campaign-1",
+  name: "Campaign One",
+  game_system_ref: { id: "sys-dnd5e", key: "dnd5e", name: "D&D 5e", short_name: "D&D 5e" },
+};
+
+const DND5E_SCHEMA = {
+  system_key: "dnd5e",
+  version: 1,
+  definition: {
+    npc: {
+      groups: [
+        {
+          key: "defenses",
+          label: "Defenses",
+          fields: [
+            { key: "armor_class", label: "Armor Class", type: "int" },
+            { key: "hit_points", label: "Hit Points", type: "int" },
+          ],
+        },
+      ],
+    },
+  },
+};
+
+function buildConvertDraft(overrides = {}) {
+  return buildDraft({
+    mode: "convert_stats",
+    // Prose is seeded unchanged for this mode.
+    current_body: "A trader in the market district.",
+    current_sidebar_fields: null,
+    current_stats: {
+      system: "dnd5e",
+      schema_version: 1,
+      values: { armor_class: 15, hit_points: 22 },
+      visibility: "gm",
+    },
+    current_stats_notes: [
+      { key: "armor_class", confidence: "high", source: "sidebar: AC 15" },
+      { key: "hit_points", confidence: "medium", source: "described as sturdy" },
+    ],
+    ...overrides,
+  });
+}
+
+describe("WikiDraftReview — convert_stats mapping review (#145)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    gameSystemsApi.fetchGameSystemSchema.mockResolvedValue(DND5E_SCHEMA);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("renders the mapped stat block with schema labels, confidence and source", async () => {
+    await renderReview({ draft: buildConvertDraft(), campaign: LINKED_CAMPAIGN });
+
+    expect(
+      await screen.findByText("Proposed stat block (mapped from existing text)")
+    ).toBeInTheDocument();
+
+    // Keys are labelled via the fetched schema (raw-key fallback until it loads).
+    expect(await screen.findByText("Armor Class")).toBeInTheDocument();
+    expect(screen.getByText("Hit Points")).toBeInTheDocument();
+    expect(screen.getByText("15")).toBeInTheDocument();
+    expect(screen.getByText("22")).toBeInTheDocument();
+
+    // Per-field provenance is shown for review.
+    expect(screen.getByText("high")).toBeInTheDocument();
+    expect(screen.getByText(/sidebar: AC 15/)).toBeInTheDocument();
+    expect(screen.getByText("medium")).toBeInTheDocument();
+
+    // Prose is NOT rewritten: no editable body / "Proposed draft" column, just a
+    // read-only reference panel.
+    expect(screen.getByText("Article text (unchanged)")).toBeInTheDocument();
+    expect(screen.queryByText("Proposed draft")).not.toBeInTheDocument();
+  });
+
+  it("approves a convert_stats draft and returns to the article", async () => {
+    const user = userEvent.setup();
+    campaignsApi.approveLoreDraft.mockResolvedValue({});
+    await renderReview({ draft: buildConvertDraft(), campaign: LINKED_CAMPAIGN });
+
+    const approveBtn = await screen.findByRole("button", { name: "Approve stat block" });
+    await user.click(approveBtn);
+
+    await waitFor(() =>
+      expect(campaignsApi.approveLoreDraft).toHaveBeenCalledWith("campaign-1", "entry-1", "draft-1")
+    );
+    // Append-only stats write: approve must not PATCH the (unchanged) body.
+    expect(campaignsApi.patchLoreDraft).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith("/campaigns/campaign-1/wiki/entry-1")
+    );
+  });
+
+  it("shows an empty-mapping message when the LLM found no stats to map", async () => {
+    await renderReview({
+      draft: buildConvertDraft({
+        current_stats: { system: "dnd5e", schema_version: 1, values: {}, visibility: "gm" },
+        current_stats_notes: [],
+      }),
+      campaign: LINKED_CAMPAIGN,
+    });
+
+    expect(
+      await screen.findByText(/did not find any stats to map/)
+    ).toBeInTheDocument();
   });
 });

@@ -88,6 +88,7 @@ vi.mock("../api/campaigns.js", () => ({
   exportCampaign: vi.fn(),
   fetchCampaign: vi.fn(),
   fetchCampaignNotes: vi.fn(),
+  fetchConvertStatsQueue: vi.fn(),
   fetchLoreEntries: vi.fn(),
   fetchLoreProposals: vi.fn(),
   fetchLoreVersions: vi.fn(),
@@ -139,11 +140,12 @@ function buildCampaign(overrides = {}) {
   };
 }
 
-async function renderPage(campaignOverrides = {}, members = [], loreEntries = [], gameSystems = []) {
+async function renderPage(campaignOverrides = {}, members = [], loreEntries = [], gameSystems = [], convertQueue = []) {
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
   campaignsApi.fetchMembers.mockResolvedValue(members);
   campaignsApi.fetchUnlinkedMembers.mockResolvedValue([]);
   campaignsApi.fetchCampaignNotes.mockResolvedValue([]);
+  campaignsApi.fetchConvertStatsQueue.mockResolvedValue(convertQueue);
   campaignsApi.fetchLoreEntries.mockResolvedValue(loreEntries);
   campaignsApi.fetchLoreProposals.mockResolvedValue([]);
   campaignsApi.fetchLoreVersions.mockResolvedValue([]);
@@ -579,8 +581,9 @@ describe("CampaignDetail - game system selector (#135)", () => {
       GAME_SYSTEMS,
     );
 
-    await screen.findByText("D&D 5e");
-    expect(screen.getByText("Linked")).toBeInTheDocument();
+    // Both the header system name and the #145 conversion wizard render "D&D 5e",
+    // so assert the header's linked state via the unique "Linked" badge.
+    expect(await screen.findByText("Linked")).toBeInTheDocument();
   });
 });
 
@@ -666,5 +669,90 @@ describe("CampaignDetail - suggested game system match nudge (#135)", () => {
     expect(campaignsApi.updateCampaign).toHaveBeenCalledWith("campaign-1", { game_system_id: "sys-dnd5e" });
     expect(await screen.findByText("Linked")).toBeInTheDocument();
     expect(screen.queryByText(/looks like/)).not.toBeInTheDocument();
+  });
+});
+
+// ── Stat conversion wizard (#145) ──────────────────────────────────────────
+
+const LINKED_DND5E = {
+  game_system: "D&D 5e",
+  game_system_ref: {
+    id: "sys-dnd5e",
+    key: "dnd5e",
+    name: "Dungeons & Dragons 5th Edition",
+    short_name: "D&D 5e",
+  },
+};
+
+describe("CampaignDetail - stat conversion wizard (#145)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lists eligible entries and starts a convert_stats draft on Convert, then navigates to review", async () => {
+    const user = userEvent.setup();
+    campaignsApi.startLoreDraft.mockResolvedValue({ id: "draft-9" });
+    await renderPage(LINKED_DND5E, GM_MEMBER, [], GAME_SYSTEMS, [
+      { id: "npc-1", title: "Gorbag the Goblin", entry_type: "creature" },
+      { id: "npc-2", title: "Mira the Merchant", entry_type: "npc" },
+    ]);
+
+    expect(await screen.findByText("Gorbag the Goblin")).toBeInTheDocument();
+    expect(screen.getByText("Mira the Merchant")).toBeInTheDocument();
+    expect(campaignsApi.fetchConvertStatsQueue).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.anything()
+    );
+
+    const convertButtons = screen.getAllByRole("button", { name: "Convert" });
+    expect(convertButtons).toHaveLength(2);
+    await user.click(convertButtons[0]);
+
+    expect(campaignsApi.startLoreDraft).toHaveBeenCalledWith("campaign-1", "npc-1", {
+      mode: "convert_stats",
+    });
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith("/campaigns/campaign-1/wiki/npc-1/draft")
+    );
+  });
+
+  it("shows an empty state when no entries need conversion", async () => {
+    await renderPage(LINKED_DND5E, GM_MEMBER, [], GAME_SYSTEMS, []);
+
+    expect(await screen.findByText("Stat conversion")).toBeInTheDocument();
+    expect(await screen.findByText("No entries need conversion.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Convert" })).not.toBeInTheDocument();
+  });
+
+  it("does not show the wizard for an unlinked campaign", async () => {
+    await renderPage({ game_system: "Homebrew", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS, []);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByText("Stat conversion")).not.toBeInTheDocument();
+    expect(campaignsApi.fetchConvertStatsQueue).not.toHaveBeenCalled();
+  });
+
+  it("does not show the wizard to players even when the campaign is linked", async () => {
+    mockUser = { id: "user-2", is_admin: false, display_name: "Player Two" };
+    await renderPage(
+      LINKED_DND5E,
+      [
+        { user_id: "user-1", role: "gm", display_name: "GM" },
+        { user_id: "user-2", role: "player", display_name: "Player Two" },
+      ],
+      [],
+      GAME_SYSTEMS,
+      [{ id: "npc-1", title: "Gorbag the Goblin", entry_type: "creature" }],
+    );
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByText("Stat conversion")).not.toBeInTheDocument();
+    expect(campaignsApi.fetchConvertStatsQueue).not.toHaveBeenCalled();
   });
 });

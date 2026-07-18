@@ -26,6 +26,7 @@ import {
   exportCampaign,
   fetchCampaign,
   fetchCampaignNotes,
+  fetchConvertStatsQueue,
   fetchLoreEntries,
   fetchLoreProposals,
   fetchMembers,
@@ -317,6 +318,12 @@ export default function CampaignDetail() {
   const [nudgeSaving, setNudgeSaving] = useState(false);
   const [nudgeError, setNudgeError]   = useState(null);
 
+  // ── Stat conversion wizard (#145) — step 2, after linking a system ─────────
+  const [convertQueue, setConvertQueue]           = useState(null); // null until first load
+  const [convertQueueLoading, setConvertQueueLoading] = useState(false);
+  const [convertQueueError, setConvertQueueError] = useState(null);
+  const [convertStartingId, setConvertStartingId] = useState(null); // entry id being started
+
   // ── Member / character ─────────────────────────────────────────────────────
   const [editingCharName, setEditingCharName]       = useState(false);
   const [charNameInput, setCharNameInput]           = useState("");
@@ -489,6 +496,30 @@ export default function CampaignDetail() {
     return () => controller.abort();
   }, [isGm]);
 
+  // Stat-conversion queue (#145) — GM-only, and only meaningful once the
+  // campaign links a registry system (the wizard's "step 1"). The endpoint
+  // returns [] when unlinked/schema-less, but we also gate the section render
+  // on game_system_ref so players and unlinked campaigns never fetch it.
+  useEffect(() => {
+    if (!isGm || !campaign?.game_system_ref) {
+      setConvertQueue(null);
+      return;
+    }
+    const controller = new AbortController();
+    setConvertQueueLoading(true);
+    setConvertQueueError(null);
+    fetchConvertStatsQueue(id, { signal: controller.signal })
+      .then((items) => setConvertQueue(items ?? []))
+      .catch((e) => {
+        if (e.name !== "AbortError") {
+          setConvertQueue([]);
+          setConvertQueueError(e.message);
+        }
+      })
+      .finally(() => setConvertQueueLoading(false));
+    return () => controller.abort();
+  }, [id, isGm, campaign?.game_system_ref?.id]);
+
   // Availability conflict hints for the new-session proposed times (#104,
   // lighter-weight sibling of the VotingGrid overlay).
   useEffect(() => {
@@ -623,6 +654,20 @@ export default function CampaignDetail() {
       // nudge just reappears on reload in that case, not worth surfacing.
     }
     setNudgeDismissed(true);
+  };
+
+  // Start a convert_stats draft for an eligible entry and jump to the draft
+  // review page, where the GM approves/discards the proposed stat block (#145).
+  const handleConvertEntry = async (entryId) => {
+    setConvertStartingId(entryId);
+    setConvertQueueError(null);
+    try {
+      await startLoreDraft(id, entryId, { mode: "convert_stats" });
+      navigate(`/campaigns/${id}/wiki/${entryId}/draft`);
+    } catch (e) {
+      setConvertQueueError(e.message);
+      setConvertStartingId(null);
+    }
   };
 
   const handleSaveCharName = async (e) => {
@@ -2160,6 +2205,51 @@ export default function CampaignDetail() {
                 <p className="text-xs text-gray-500">No matching sessions.</p>
               )}
             </section>
+
+            {/* ── Stat conversion wizard (#145) — GM-only, linked systems ────── */}
+            {isGm && campaign.game_system_ref && (
+              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
+                <div>
+                  <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">
+                    Stat conversion
+                  </h3>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Step 1 — link a game system (done: <strong>{campaign.game_system_ref.short_name}</strong>).
+                    Step 2 — convert an NPC or creature below to map its existing text into a{" "}
+                    {campaign.game_system_ref.short_name} stat block. You review the proposed
+                    stats before anything is saved; the article's prose is left unchanged.
+                  </p>
+                </div>
+                {convertQueueError && <p className="text-xs text-red-400">{convertQueueError}</p>}
+                {convertQueueLoading || convertQueue === null ? (
+                  <p className="text-xs text-gray-500">Loading…</p>
+                ) : convertQueue.length === 0 ? (
+                  <p className="text-xs text-gray-500">No entries need conversion.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {convertQueue.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 px-3 py-2"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <LoreTypeBadge type={item.entry_type} />
+                          <span className="truncate text-sm font-medium">{item.title}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleConvertEntry(item.id)}
+                          disabled={convertStartingId === item.id}
+                          className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                        >
+                          {convertStartingId === item.id ? "Starting…" : "Convert"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
           </div>
           {/* ══ END LEFT RAIL ════════════════════════════════════════════════ */}
