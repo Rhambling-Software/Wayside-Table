@@ -386,6 +386,8 @@ export default function CampaignDetail() {
           journal_entry_enabled: c.journal_entry_enabled ?? false,
           narrative_style: c.narrative_style ?? "",
           players_can_add_loot: c.players_can_add_loot ?? false,
+          highlights_max_quotes: c.highlights_max_quotes ?? 5,
+          highlights_in_discord: c.highlights_in_discord ?? true,
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
@@ -471,6 +473,7 @@ export default function CampaignDetail() {
       const minutesList = remindersToMinutes(editForm.reminders);
       const autoCloseHours = parseInt(editForm.vote_auto_close_hours, 10);
       const quorumMinPlayers = parseInt(editForm.quorum_min_players, 10);
+      const highlightsMaxQuotes = parseInt(editForm.highlights_max_quotes, 10);
       const updated = await updateCampaign(id, {
         name: editForm.name,
         game_system: editForm.game_system || null,
@@ -487,6 +490,10 @@ export default function CampaignDetail() {
         journal_entry_enabled: editForm.journal_entry_enabled,
         narrative_style: editForm.narrative_style || null,
         players_can_add_loot: editForm.players_can_add_loot,
+        // Column is NOT NULL (default 5) — never send null; fall back to the
+        // default if the input was cleared to empty.
+        highlights_max_quotes: Math.min(20, Math.max(0, Number.isFinite(highlightsMaxQuotes) ? highlightsMaxQuotes : 5)),
+        highlights_in_discord: editForm.highlights_in_discord,
       });
       setCampaign(updated);
       setEditing(false);
@@ -1755,6 +1762,30 @@ export default function CampaignDetail() {
                     </div>
                   </div>
                   <div>
+                    <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Max quotes kept per session</label>
+                    <input
+                      type="number" min="0" max="20"
+                      value={editForm.highlights_max_quotes}
+                      onChange={(e) => setEditForm((f) => ({ ...f, highlights_max_quotes: e.target.value }))}
+                      className="w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    <p className="mt-1 text-xs text-gray-500">
+                      Caps how many quotes are proposed per session on the campaign quote board (0–20).
+                    </p>
+                  </div>
+                  <div className="flex items-start gap-3 pt-1">
+                    <input
+                      id="highlights_in_discord" type="checkbox"
+                      checked={editForm.highlights_in_discord}
+                      onChange={(e) => setEditForm((f) => ({ ...f, highlights_in_discord: e.target.checked }))}
+                      className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                    />
+                    <div>
+                      <label htmlFor="highlights_in_discord" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Include a quote in the Discord recap</label>
+                      <p className="text-xs text-gray-500 mt-0.5">Echoes the top approved quote from a session to Discord alongside the recap.</p>
+                    </div>
+                  </div>
+                  <div>
                     <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Campaign story narrative style</label>
                     <input
                       type="text"
@@ -2213,6 +2244,12 @@ export default function CampaignDetail() {
                   </TabLink>
                 </div>
                 <div className="flex items-center gap-2 my-2">
+                  <Link
+                    to={`/campaigns/${id}/highlights`}
+                    className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                  >
+                    Quote Board
+                  </Link>
                   {isGm && (
                     <Link
                       to={`/campaigns/${id}/planning`}

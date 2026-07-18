@@ -5,6 +5,7 @@ import SessionDetail from "./SessionDetail.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as sessionsApi from "../api/sessions.js";
 import * as lootApi from "../api/loot.js";
+import * as highlightsApi from "../api/highlights.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", display_name: "GM", is_admin: false };
@@ -49,6 +50,13 @@ vi.mock("../api/loot.js", () => ({
   fetchSessionLoot: vi.fn(),
   fetchSessionXp: vi.fn(),
   fetchSessionGold: vi.fn(),
+}));
+
+vi.mock("../api/highlights.js", () => ({
+  fetchSessionHighlights: vi.fn(),
+  createHighlight: vi.fn(),
+  updateHighlight: vi.fn(),
+  deleteHighlight: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -111,6 +119,11 @@ async function renderPage(status, overrides = {}) {
   // plain `undefined` fine, and the component falls back to `?? []`); tests
   // that care about the section set lootApi mocks explicitly before calling
   // renderPage.
+
+  // SessionHighlights calls `.then` directly on the return value (no
+  // Promise.all wrapper), so it needs an actual resolved promise by default;
+  // tests that care about highlights override this before calling renderPage.
+  highlightsApi.fetchSessionHighlights.mockResolvedValue([]);
 
   await act(async () => {
     render(
