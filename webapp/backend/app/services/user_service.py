@@ -20,18 +20,25 @@ async def update_user(
 
 
 async def get_user_count(db: AsyncSession) -> int:
-    """Return the total number of registered users."""
+    """Return the total number of registered (non-system) users."""
     from sqlalchemy import func, select
 
-    result = await db.scalar(select(func.count()).select_from(User))
+    result = await db.scalar(
+        select(func.count()).select_from(User).where(User.is_system.is_(False))
+    )
     return result or 0
 
 
 async def get_all_users(db: AsyncSession) -> list[User]:
-    """Return all users ordered by creation date (admin view)."""
+    """Return all real users ordered by creation date (admin view).
+
+    The reserved "Deleted user" tombstone (``is_system``) is never listed.
+    """
     from sqlalchemy import select
 
-    result = await db.execute(select(User).order_by(User.created_at))
+    result = await db.execute(
+        select(User).where(User.is_system.is_(False)).order_by(User.created_at)
+    )
     return list(result.scalars().all())
 
 

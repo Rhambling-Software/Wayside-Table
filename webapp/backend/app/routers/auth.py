@@ -184,10 +184,19 @@ async def callback(
                     "A valid invite code is required to register. "
                     "Please ask your GM for an invite code and try again."
                 )
-            # First user ever becomes admin automatically
+            # First user ever becomes admin automatically. Exclude the reserved
+            # "Deleted user" tombstone (is_system) so a fresh install whose only
+            # row is the seeded tombstone still auto-admins its first real user.
             from sqlalchemy import func
 
-            user_count = await db.scalar(select(func.count()).select_from(User)) or 0
+            user_count = (
+                await db.scalar(
+                    select(func.count())
+                    .select_from(User)
+                    .where(User.is_system.is_(False))
+                )
+                or 0
+            )
             user = User(
                 id=uuid.uuid4(),
                 oidc_sub=sub,
