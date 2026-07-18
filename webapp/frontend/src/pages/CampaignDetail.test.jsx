@@ -47,6 +47,21 @@ vi.mock("../api/sessions.js", () => ({
   upsertMyNote: vi.fn(),
 }));
 
+vi.mock("../api/loot.js", () => ({
+  fetchLoot: vi.fn(),
+  createLoot: vi.fn(),
+  updateLoot: vi.fn(),
+  transferLoot: vi.fn(),
+  deleteLoot: vi.fn(),
+  fetchXp: vi.fn(),
+  createXp: vi.fn(),
+  deleteXp: vi.fn(),
+  fetchGold: vi.fn(),
+  createGold: vi.fn(),
+  deleteGold: vi.fn(),
+  fetchLedgerTotals: vi.fn(),
+}));
+
 vi.mock("../api/campaigns.js", () => ({
   addMember: vi.fn(),
   assignUnlinkedMember: vi.fn(),
@@ -97,6 +112,7 @@ function buildCampaign(overrides = {}) {
     vote_notification_mode: null,
     vote_auto_close_hours: null,
     recap_email_enabled: false,
+    players_can_add_loot: false,
     analytics_share_token: null,
     is_archived: false,
     archived_at: null,
@@ -118,6 +134,15 @@ async function renderPage(campaignOverrides = {}, members = [], loreEntries = []
 
   const { fetchSessionsPage } = await import("../api/sessions.js");
   fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
+
+  const lootApi = await import("../api/loot.js");
+  lootApi.fetchLoot.mockResolvedValue([]);
+  lootApi.fetchGold.mockResolvedValue([]);
+  lootApi.fetchLedgerTotals.mockResolvedValue({
+    xp: { party_xp: 0, per_member: {} },
+    loot: { party_pool: { count: 0, qty: 0 }, per_holder: {} },
+    gold: { total: "0", party_fund: "0", per_member: {} },
+  });
 
   render(
     <MemoryRouter>

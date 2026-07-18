@@ -41,6 +41,7 @@ import {
   upsertMyNote,
 } from "../api/sessions.js";
 import { detachSeriesFromSession } from "../api/series.js";
+import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import NavBar from "../components/NavBar.jsx";
@@ -434,6 +435,12 @@ export default function SessionDetail() {
   const [attendance, setAttendance] = useState([]);
   const [attendanceBusy, setAttendanceBusy] = useState(null); // user_id being updated
 
+  // Loot / XP / gold recorded for this session (#112) — read-only here; the
+  // campaign-level ledger (LootLedger, on CampaignDetail) owns editing.
+  const [sessionLoot, setSessionLoot] = useState([]);
+  const [sessionXp, setSessionXp] = useState([]);
+  const [sessionGold, setSessionGold] = useState([]);
+
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
 
   useEffect(() => {
@@ -467,6 +474,27 @@ export default function SessionDetail() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+  }, [id]);
+
+  // Loot / XP / gold recorded for this session (#112), read-only.
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    Promise.all([
+      fetchSessionLoot(id, { signal }),
+      fetchSessionXp(id, { signal }),
+      fetchSessionGold(id, { signal }),
+    ])
+      .then(([loot, xp, gold]) => {
+        setSessionLoot(loot ?? []);
+        setSessionXp(xp ?? []);
+        setSessionGold(gold ?? []);
+      })
+      .catch(() => {
+        // Best-effort supplementary panel — leave it empty on failure rather
+        // than surfacing an actionError over the primary session content.
+      });
+    return () => controller.abort();
   }, [id]);
 
   // Auto-refresh session every 5 s while the audio pipeline is processing
@@ -978,6 +1006,68 @@ export default function SessionDetail() {
                 <p className="text-sm text-gray-500 dark:text-gray-600">No notes yet.</p>
               )}
             </section>
+
+            {/* Loot & XP this session (#112) — read-only summary; editing lives
+                on the campaign's Loot & XP ledger. */}
+            {(sessionLoot.length > 0 || sessionXp.length > 0 || sessionGold.length > 0) && (
+              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-3">
+                <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Loot & XP this session</h3>
+                {sessionLoot.length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-1">Loot</p>
+                    <ul className="space-y-1 text-sm">
+                      {sessionLoot.map((entry) => (
+                        <li key={entry.id} className="flex items-center justify-between gap-2">
+                          <span>{entry.name}{entry.qty > 1 ? ` ×${entry.qty}` : ""}</span>
+                          <span className="text-xs text-gray-500">
+                            {entry.est_value ? `${entry.est_value}${entry.currency ? ` ${entry.currency}` : ""} — ` : ""}
+                            {entry.holder_user_id
+                              ? members.find((m) => m.user_id === entry.holder_user_id)?.display_name ?? "Unknown"
+                              : "Party pool"}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {sessionXp.length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-1">XP</p>
+                    <ul className="space-y-1 text-sm">
+                      {sessionXp.map((award) => (
+                        <li key={award.id} className="flex items-center justify-between gap-2">
+                          <span>
+                            {award.scope === "party"
+                              ? "Party"
+                              : members.find((m) => m.user_id === award.member_user_id)?.display_name ?? "Unknown"}
+                          </span>
+                          <span className="font-medium">{award.amount} XP</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {sessionGold.length > 0 && (
+                  <div>
+                    <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-1">Gold</p>
+                    <ul className="space-y-1 text-sm">
+                      {sessionGold.map((entry) => {
+                        const isNegative = String(entry.amount).trim().startsWith("-");
+                        return (
+                          <li key={entry.id} className="flex items-center justify-between gap-2">
+                            <span>{entry.description || "—"}</span>
+                            <span className={isNegative ? "text-red-400" : "text-green-400"}>
+                              {isNegative ? entry.amount : `+${entry.amount}`}
+                              {entry.currency ? ` ${entry.currency}` : ""}
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                )}
+              </section>
+            )}
 
             {/* Per-user notes — private panel (all users) */}
             {(() => {
