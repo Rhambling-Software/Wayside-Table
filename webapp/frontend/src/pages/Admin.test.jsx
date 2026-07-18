@@ -40,12 +40,14 @@ vi.mock("../api/sessions.js", () => ({
   fetchBackupLogs: vi.fn(),
   fetchLorePipelineMode: vi.fn(),
   fetchNotificationSettings: vi.fn(),
+  fetchRetentionPolicy: vi.fn(),
   saveBackupConfig: vi.fn(),
   saveNotificationSettings: vi.fn(),
   sendTestEmail: vi.fn(),
   setAudioRetention: vi.fn(),
   setLorePipelineMode: vi.fn(),
   triggerBackup: vi.fn(),
+  updateRetentionPolicy: vi.fn(),
 }));
 
 vi.mock("../api/users.js", () => ({
@@ -191,6 +193,107 @@ describe("Admin", () => {
     await user.click(await screen.findByRole("button", { name: /single.pass/i }));
 
     expect(await screen.findByText("Server error")).toBeInTheDocument();
+  });
+
+  // ── Data retention tab (#119) ─────────────────────────────────────────────
+
+  it("shows the Data retention tab button", async () => {
+    await renderPage();
+
+    expect(await screen.findByRole("button", { name: "Data retention" })).toBeInTheDocument();
+  });
+
+  it("loads and displays the current retention policy on the Data retention tab", async () => {
+    sessionsApi.fetchRetentionPolicy.mockResolvedValue({
+      audio_mode: "retain_days",
+      audio_days: 14,
+      transcript_mode: "retain_months",
+      transcript_months: 3,
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Data retention" }));
+
+    const modeSelects = await screen.findAllByLabelText("Mode");
+    expect(modeSelects[0]).toHaveValue("retain_days");
+    expect(modeSelects[1]).toHaveValue("retain_months");
+    expect(screen.getByLabelText("Days")).toHaveValue(14);
+    expect(screen.getByLabelText("Months")).toHaveValue(3);
+  });
+
+  it("hides the days/months inputs when modes don't need a count, and warns for delete_after_processing", async () => {
+    sessionsApi.fetchRetentionPolicy.mockResolvedValue({
+      audio_mode: "delete_after_processing",
+      audio_days: 30,
+      transcript_mode: "retain_indefinitely",
+      transcript_months: 6,
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Data retention" }));
+    await screen.findAllByLabelText("Mode");
+
+    expect(screen.queryByLabelText("Days")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Months")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Raw audio is deleted right after transcription/)
+    ).toBeInTheDocument();
+  });
+
+  it("saves the retention policy via PUT with the right body", async () => {
+    sessionsApi.fetchRetentionPolicy.mockResolvedValue({
+      audio_mode: "delete_after_processing",
+      audio_days: 30,
+      transcript_mode: "retain_indefinitely",
+      transcript_months: 6,
+    });
+    sessionsApi.updateRetentionPolicy.mockResolvedValue({
+      audio_mode: "retain_days",
+      audio_days: 14,
+      transcript_mode: "retain_indefinitely",
+      transcript_months: 6,
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Data retention" }));
+
+    const modeSelects = await screen.findAllByLabelText("Mode");
+    await user.selectOptions(modeSelects[0], "retain_days");
+    const daysInput = await screen.findByLabelText("Days");
+    await user.clear(daysInput);
+    await user.type(daysInput, "14");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    await waitFor(() => {
+      expect(sessionsApi.updateRetentionPolicy).toHaveBeenCalledWith({
+        audio_mode: "retain_days",
+        audio_days: 14,
+        transcript_mode: "retain_indefinitely",
+        transcript_months: 6,
+      });
+    });
+    expect(await screen.findByText("Retention policy saved.")).toBeInTheDocument();
+  });
+
+  it("shows a 422 error message inline when saving the retention policy fails", async () => {
+    sessionsApi.fetchRetentionPolicy.mockResolvedValue({
+      audio_mode: "delete_after_processing",
+      audio_days: 30,
+      transcript_mode: "retain_indefinitely",
+      transcript_months: 6,
+    });
+    sessionsApi.updateRetentionPolicy.mockRejectedValue(new Error("audio_days must be >= 1"));
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Data retention" }));
+    await screen.findAllByLabelText("Mode");
+    await user.click(screen.getByRole("button", { name: "Save Settings" }));
+
+    expect(await screen.findByText("audio_days must be >= 1")).toBeInTheDocument();
   });
 
   // ── Audit log tab (#120) ──────────────────────────────────────────────────

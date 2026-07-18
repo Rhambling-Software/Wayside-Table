@@ -253,6 +253,66 @@ async def set_audio_retention(
     return {"days": days}
 
 
+# ── Data retention policy (#119) ───────────────────────────────────────────────
+
+
+class RetentionPolicyRequest(BaseModel):
+    audio_mode: str
+    audio_days: int
+    transcript_mode: str
+    transcript_months: int
+
+
+@router.get("/admin/settings/retention", status_code=status.HTTP_200_OK)
+async def get_retention_policy(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return the instance-default audio & transcript retention policy."""
+    from app.services.settings_service import get_retention_defaults
+
+    policy = await get_retention_defaults(db)
+    return {
+        "audio_mode": policy.audio_mode,
+        "audio_days": policy.audio_days,
+        "transcript_mode": policy.transcript_mode,
+        "transcript_months": policy.transcript_months,
+    }
+
+
+@router.put("/admin/settings/retention", status_code=status.HTTP_200_OK)
+async def set_retention_policy(
+    data: RetentionPolicyRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Update the instance-default audio & transcript retention policy."""
+    from app.services.settings_service import (
+        set_audio_retention_policy,
+        set_transcript_retention_policy,
+    )
+
+    try:
+        await set_audio_retention_policy(db, data.audio_mode, data.audio_days)
+        await set_transcript_retention_policy(
+            db, data.transcript_mode, data.transcript_months
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+
+    from app.services.settings_service import get_retention_defaults
+
+    policy = await get_retention_defaults(db)
+    return {
+        "audio_mode": policy.audio_mode,
+        "audio_days": policy.audio_days,
+        "transcript_mode": policy.transcript_mode,
+        "transcript_months": policy.transcript_months,
+    }
+
+
 # ── Database backup ────────────────────────────────────────────────────────────
 
 

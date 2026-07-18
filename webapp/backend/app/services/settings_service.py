@@ -35,6 +35,31 @@ KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
 KEY_VAD = "vad_config"
 KEY_AUDIT_LOG_RETENTION_YEARS = "audit_log_retention_years"
+KEY_AUDIO_RETENTION_POLICY = "audio_retention_policy"
+KEY_TRANSCRIPT_RETENTION_POLICY = "transcript_retention_policy"
+
+# ── Retention policy modes (issue #119) ────────────────────────────────────────
+# Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
+AUDIO_RETENTION_DELETE_AFTER_PROCESSING = "delete_after_processing"
+AUDIO_RETENTION_RETAIN_DAYS = "retain_days"
+AUDIO_RETENTION_RETAIN_INDEFINITELY = "retain_indefinitely"
+AUDIO_RETENTION_MODES = frozenset(
+    {
+        AUDIO_RETENTION_DELETE_AFTER_PROCESSING,
+        AUDIO_RETENTION_RETAIN_DAYS,
+        AUDIO_RETENTION_RETAIN_INDEFINITELY,
+    }
+)
+
+# Transcript (Session.transcript text) retention modes.
+TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY = "retain_indefinitely"
+TRANSCRIPT_RETENTION_RETAIN_MONTHS = "retain_months"
+TRANSCRIPT_RETENTION_MODES = frozenset(
+    {
+        TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY,
+        TRANSCRIPT_RETENTION_RETAIN_MONTHS,
+    }
+)
 
 LORE_PIPELINE_MULTI_PASS = "multi_pass"
 LORE_PIPELINE_SINGLE_PASS = "single_pass"
@@ -52,6 +77,12 @@ _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 _DEFAULT_AUDIT_LOG_RETENTION_YEARS = 2
+
+# Recommended posture: keep transcripts, delete raw audio after processing.
+_DEFAULT_AUDIO_RETENTION_MODE = AUDIO_RETENTION_DELETE_AFTER_PROCESSING
+_DEFAULT_AUDIO_RETENTION_DAYS = 7
+_DEFAULT_TRANSCRIPT_RETENTION_MODE = TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY
+_DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
 
 # VAD (voice-activity-detection) silence trimming defaults.  Disabled by default
 # so the transcribe path is byte-identical to the untrimmed behaviour until an
@@ -275,6 +306,124 @@ async def get_audit_log_retention_years(db: AsyncSession) -> int:
     if value and isinstance(value.get("years"), int):
         return min(max(1, value["years"]), 2)
     return _DEFAULT_AUDIT_LOG_RETENTION_YEARS
+
+
+# ── Data retention policy (issue #119) ─────────────────────────────────────────
+
+
+@dataclass
+class RetentionPolicy:
+    """Resolved instance-default retention posture for audio and transcripts."""
+
+    audio_mode: str
+    audio_days: int
+    transcript_mode: str
+    transcript_months: int
+
+
+async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
+    """Return the instance-level default retention policy.
+
+    Any stored value with an unrecognised mode or non-int quantity falls back to
+    the built-in default, so a malformed row can never widen/disable retention
+    unexpectedly. ``audio_days`` / ``transcript_months`` are clamped to >= 1.
+    """
+    audio = await get_setting(db, KEY_AUDIO_RETENTION_POLICY) or {}
+    transcript = await get_setting(db, KEY_TRANSCRIPT_RETENTION_POLICY) or {}
+
+    audio_mode = audio.get("mode")
+    if audio_mode not in AUDIO_RETENTION_MODES:
+        audio_mode = _DEFAULT_AUDIO_RETENTION_MODE
+    raw_days = audio.get("days")
+    audio_days = (
+        max(1, raw_days) if isinstance(raw_days, int) else _DEFAULT_AUDIO_RETENTION_DAYS
+    )
+
+    transcript_mode = transcript.get("mode")
+    if transcript_mode not in TRANSCRIPT_RETENTION_MODES:
+        transcript_mode = _DEFAULT_TRANSCRIPT_RETENTION_MODE
+    raw_months = transcript.get("months")
+    transcript_months = (
+        max(1, raw_months)
+        if isinstance(raw_months, int)
+        else _DEFAULT_TRANSCRIPT_RETENTION_MONTHS
+    )
+
+    return RetentionPolicy(
+        audio_mode=audio_mode,
+        audio_days=audio_days,
+        transcript_mode=transcript_mode,
+        transcript_months=transcript_months,
+    )
+
+
+async def set_audio_retention_policy(db: AsyncSession, mode: str, days: int) -> None:
+    """Persist the instance-default audio retention policy."""
+    if mode not in AUDIO_RETENTION_MODES:
+        raise ValueError(f"Invalid audio_retention_mode: {mode!r}")
+    await set_setting(
+        db, KEY_AUDIO_RETENTION_POLICY, {"mode": mode, "days": max(1, int(days))}
+    )
+
+
+async def set_transcript_retention_policy(
+    db: AsyncSession, mode: str, months: int
+) -> None:
+    """Persist the instance-default transcript retention policy."""
+    if mode not in TRANSCRIPT_RETENTION_MODES:
+        raise ValueError(f"Invalid transcript_retention_mode: {mode!r}")
+    await set_setting(
+        db,
+        KEY_TRANSCRIPT_RETENTION_POLICY,
+        {"mode": mode, "months": max(1, int(months))},
+    )
+
+
+async def get_effective_retention(db: AsyncSession, campaign) -> dict:
+    """Resolve the effective retention policy for a campaign.
+
+    A non-null per-campaign override wins on a per-field basis; a null field
+    inherits the instance default. ``campaign`` may be ``None`` (e.g. an
+    orphaned session), in which case the instance defaults apply verbatim.
+
+    Returns a dict with keys ``audio_mode``, ``audio_days``,
+    ``transcript_mode``, ``transcript_months``.
+    """
+    defaults = await get_retention_defaults(db)
+    if campaign is None:
+        return {
+            "audio_mode": defaults.audio_mode,
+            "audio_days": defaults.audio_days,
+            "transcript_mode": defaults.transcript_mode,
+            "transcript_months": defaults.transcript_months,
+        }
+
+    audio_mode = campaign.audio_retention_mode
+    if audio_mode not in AUDIO_RETENTION_MODES:
+        audio_mode = defaults.audio_mode
+    audio_days_override = campaign.audio_retention_days
+    audio_days = (
+        max(1, audio_days_override)
+        if isinstance(audio_days_override, int)
+        else defaults.audio_days
+    )
+
+    transcript_mode = campaign.transcript_retention_mode
+    if transcript_mode not in TRANSCRIPT_RETENTION_MODES:
+        transcript_mode = defaults.transcript_mode
+    transcript_months_override = campaign.transcript_retention_months
+    transcript_months = (
+        max(1, transcript_months_override)
+        if isinstance(transcript_months_override, int)
+        else defaults.transcript_months
+    )
+
+    return {
+        "audio_mode": audio_mode,
+        "audio_days": audio_days,
+        "transcript_mode": transcript_mode,
+        "transcript_months": transcript_months,
+    }
 
 
 @dataclass

@@ -121,6 +121,18 @@ class Campaign(Base):
     recap_in_reminder: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # ── Data retention overrides (#119) ────────────────────────────────────────
+    # Per-campaign retention policy overrides. Null on any field inherits the
+    # instance-level default (see settings_service.get_effective_retention).
+    #   audio_retention_mode: delete_after_processing | retain_days |
+    #                         retain_indefinitely
+    #   transcript_retention_mode: retain_indefinitely | retain_months
+    audio_retention_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
+    audio_retention_days: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    transcript_retention_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
+    transcript_retention_months: Mapped[int | None] = mapped_column(
+        Integer, nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

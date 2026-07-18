@@ -188,6 +188,17 @@ export const setAudioRetention = (days) =>
     body: JSON.stringify({ days }),
   });
 
+// ── Admin retention policy (#119) ───────────────────────────────────────────
+
+export const fetchRetentionPolicy = () =>
+  request("/api/admin/settings/retention");
+
+export const updateRetentionPolicy = (data) =>
+  request("/api/admin/settings/retention", {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+
 // ── Admin backup ─────────────────────────────────────────────────────────────
 
 export const fetchBackupConfig = () =>

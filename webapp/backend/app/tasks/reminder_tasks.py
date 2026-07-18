@@ -2180,6 +2180,15 @@ def process_audio(
                         type(att_exc).__name__,
                     )
 
+                # ── Retention: delete raw audio after processing (#119) ───────
+                # In delete_after_processing mode the raw per-speaker WAVs are
+                # removed as soon as the transcript+summary are saved. Only runs
+                # on the SUCCESS path: a failed run keeps its audio for debugging
+                # and is swept later by the enforce_retention Beat task.
+                await apply_post_processing_audio_retention(
+                    db, session, campaign, session_dir
+                )
+
                 await db.commit()
 
                 # Fire recap email for opted-in attendees.
@@ -2347,6 +2356,293 @@ async def _cleanup_trashed_audio_async() -> None:
                 "cleanup_trashed_audio: permanently deleted %d audio files",
                 len(sessions),
             )
+
+
+# ── Configurable retention enforcement (#119) ─────────────────────────────────
+
+
+async def apply_post_processing_audio_retention(
+    db, session, campaign, session_dir
+) -> bool:
+    """Delete raw audio inline when the effective policy is
+    ``delete_after_processing``.
+
+    Called on the success path of ``process_audio`` once the transcript and
+    summary are saved. In delete_after_processing mode the raw per-speaker WAV
+    directory is removed immediately and the session jumps straight to the
+    terminal ``approved`` state (there is nothing left to approve or reprocess),
+    skipping the GM trash/grace flow. Other modes leave the audio in place for
+    the normal approval flow.
+
+    Defensive: never raises — a delete error is logged and returns ``False`` so
+    an unlink failure can never fail the pipeline (the Beat task sweeps it up).
+    Returns ``True`` iff the audio was deleted here.
+    """
+    from app.models.session import AudioProcessingStatus
+    from app.services.settings_service import (
+        AUDIO_RETENTION_DELETE_AFTER_PROCESSING,
+        get_effective_retention,
+    )
+
+    try:
+        effective = await get_effective_retention(db, campaign)
+        if effective["audio_mode"] != AUDIO_RETENTION_DELETE_AFTER_PROCESSING:
+            return False
+
+        import shutil
+
+        shutil.rmtree(session_dir, ignore_errors=True)
+        session.audio_file_path = None
+        session.audio_processing_status = AudioProcessingStatus.approved
+        logger.info(
+            "process_audio: audio deleted after processing (session=%s)",
+            session.id,
+        )
+        return True
+    except Exception as exc:
+        logger.warning(
+            "process_audio: retention cleanup failed (session=%s): %s",
+            session.id,
+            type(exc).__name__,
+        )
+        return False
+
+
+def _delete_session_audio_dir(session, logger) -> bool:
+    """Delete a session's on-disk audio and reset it to the 'approved' state.
+
+    Returns True iff a delete actually occurred. On a quarantined (out-of-root)
+    path the session is marked 'failed' and its audio metadata cleared, matching
+    the legacy cleanup_trashed_audio behaviour; that is not counted as a delete.
+    A filesystem error is logged and leaves the row untouched so a later run can
+    retry.
+    """
+    import shutil
+
+    from app.models.session import AudioProcessingStatus
+    from app.services.audio_path_service import validate_audio_path
+
+    if not session.audio_file_path:
+        return False
+
+    try:
+        audio_path = validate_audio_path(session.audio_file_path)
+    except ValueError as exc:
+        logger.error(
+            "Quarantined invalid audio path for session %s: %s", session.id, exc
+        )
+        session.audio_processing_status = AudioProcessingStatus.failed
+        session.audio_processing_error = f"Invalid audio path quarantined: {exc}"
+        session.audio_file_path = None
+        session.audio_trashed_at = None
+        session.audio_trashed_by_id = None
+        return False
+
+    try:
+        if audio_path.is_dir():
+            shutil.rmtree(audio_path, ignore_errors=False)
+        else:
+            audio_path.unlink(missing_ok=True)
+    except Exception as exc:
+        logger.error("Failed to delete audio for session %s: %s", session.id, exc)
+        return False
+
+    session.audio_processing_status = AudioProcessingStatus.approved
+    session.audio_file_path = None
+    session.audio_trashed_at = None
+    session.audio_trashed_by_id = None
+    logger.info("Retention: deleted audio for session=%s", session.id)
+    return True
+
+
+def _subtract_months(dt: datetime, months: int) -> datetime:
+    """Return ``dt`` shifted back ``months`` calendar months (clamped day)."""
+    import calendar
+
+    month_index = dt.month - 1 - months
+    year = dt.year + month_index // 12
+    month = month_index % 12 + 1
+    day = min(dt.day, calendar.monthrange(year, month)[1])
+    return dt.replace(year=year, month=month, day=day)
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.enforce_retention",
+)
+def enforce_retention() -> None:
+    """Enforce configured audio & transcript retention policies.
+
+    Runs daily via Celery Beat. Idempotent and state-driven: rows already at
+    their terminal state are skipped, so a re-run deletes nothing further and
+    writes no duplicate audit entry. Subsumes the legacy cleanup_trashed_audio
+    grace-period sweep.
+    """
+    import asyncio
+
+    asyncio.run(_enforce_retention_async())
+
+
+async def _enforce_retention_async() -> None:
+    import logging
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import delete, select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.lore_extract_cache import LoreExtractCache
+    from app.models.session import AudioProcessingStatus, Session
+    from app.services import audit_service
+    from app.services.settings_service import (
+        AUDIO_RETENTION_RETAIN_INDEFINITELY,
+        TRANSCRIPT_RETENTION_RETAIN_MONTHS,
+        get_audio_trash_retention_days,
+        get_effective_retention,
+    )
+
+    logger = logging.getLogger(__name__)
+    now = datetime.now(timezone.utc)
+
+    audio_dirs = 0
+    transcripts_cleared = 0
+    cache_rows = 0
+
+    async with task_session() as db:
+        # Per-campaign effective policy, resolved once and cached.
+        campaigns = {
+            c.id: c for c in (await db.execute(select(Campaign))).scalars().all()
+        }
+        _policy_cache: dict = {}
+
+        async def effective_for(campaign_id):
+            if campaign_id not in _policy_cache:
+                _policy_cache[campaign_id] = await get_effective_retention(
+                    db, campaigns.get(campaign_id)
+                )
+            return _policy_cache[campaign_id]
+
+        # ── 1. Audio: grace-period sweep for GM-trashed recordings ────────────
+        # (legacy cleanup_trashed_audio behaviour, kept for the approval flow).
+        trash_days = await get_audio_trash_retention_days(db)
+        trash_cutoff = now - timedelta(days=trash_days)
+        trashed = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.audio_processing_status
+                        == AudioProcessingStatus.trashed,
+                        Session.audio_trashed_at < trash_cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for session in trashed:
+            if _delete_session_audio_dir(session, logger):
+                audio_dirs += 1
+
+        # ── 2. Audio: policy-driven deletion, anchored on processing-complete ─
+        # Any session that still has audio on disk. retain_days deletes N days
+        # after processing REGARDLESS of approval state (fixes never-approved
+        # hoarding). delete_after_processing only reaches here for failed runs
+        # (successful ones were deleted inline), swept after the same window as
+        # a debug grace. retain_indefinitely never deletes.
+        on_disk = (
+            (
+                await db.execute(
+                    select(Session).where(Session.audio_file_path.isnot(None))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for session in on_disk:
+            if not session.audio_file_path:  # already handled in pass 1
+                continue
+            policy = await effective_for(session.campaign_id)
+            mode = policy["audio_mode"]
+            if mode == AUDIO_RETENTION_RETAIN_INDEFINITELY:
+                continue
+            window_days = policy["audio_days"]
+            cutoff = now - timedelta(days=window_days)
+
+            # Anchor on processing-complete for processed sessions; fall back to
+            # the last-update time for failed-processing leftovers (which never
+            # set transcript_updated_at). Sessions that are neither processed
+            # nor failed (e.g. still uploading) are left alone.
+            if session.transcript_updated_at is not None:
+                anchor = session.transcript_updated_at
+            elif (
+                session.audio_processing_status == AudioProcessingStatus.failed
+                and session.updated_at is not None
+            ):
+                anchor = session.updated_at
+            else:
+                continue
+
+            if anchor < cutoff and _delete_session_audio_dir(session, logger):
+                audio_dirs += 1
+
+        # ── 3. Transcript: retain_months expiry ───────────────────────────────
+        # NULL the transcript (FTS tsvector auto-clears) and purge the session's
+        # LoreExtractCache rows. Summaries and wiki/lore entries are untouched.
+        with_transcript = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.transcript.isnot(None),
+                        Session.transcript_updated_at.isnot(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for session in with_transcript:
+            policy = await effective_for(session.campaign_id)
+            if policy["transcript_mode"] != TRANSCRIPT_RETENTION_RETAIN_MONTHS:
+                continue
+            cutoff = _subtract_months(now, policy["transcript_months"])
+            if session.transcript_updated_at >= cutoff:
+                continue
+            session.transcript = None
+            transcripts_cleared += 1
+            result = await db.execute(
+                delete(LoreExtractCache).where(
+                    LoreExtractCache.session_id == session.id
+                )
+            )
+            cache_rows += result.rowcount or 0
+
+        changed = bool(audio_dirs or transcripts_cleared or cache_rows)
+        if changed:
+            # Single audit entry per run that deleted anything — counts only,
+            # never any transcript text.
+            await audit_service.log_event(
+                db,
+                event="retention.enforced",
+                description=(
+                    f"Retention sweep deleted {audio_dirs} audio dir(s), cleared "
+                    f"{transcripts_cleared} transcript(s), purged {cache_rows} "
+                    f"lore-extract cache row(s)"
+                ),
+                context={
+                    "audio_dirs": audio_dirs,
+                    "transcripts_cleared": transcripts_cleared,
+                    "cache_rows": cache_rows,
+                },
+            )
+            await db.commit()
+            logger.info(
+                "enforce_retention: audio_dirs=%d transcripts_cleared=%d "
+                "cache_rows=%d",
+                audio_dirs,
+                transcripts_cleared,
+                cache_rows,
+            )
+        else:
+            logger.info("enforce_retention: nothing to delete")
 
 
 # ── Audit log pruning ────────────────────────────────────────────────────────

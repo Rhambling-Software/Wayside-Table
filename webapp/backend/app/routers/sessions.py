@@ -586,7 +586,7 @@ async def approve_audio(
     """GM approves the transcript — moves audio to trash for the grace period.
 
     The MP3 is NOT deleted immediately.  It stays on disk until the
-    cleanup_trashed_audio Celery Beat task removes it after the configured
+    enforce_retention Celery Beat task removes it after the configured
     retention period (default 7 days, configurable in Admin → Settings).
     """
     from datetime import datetime, timezone
