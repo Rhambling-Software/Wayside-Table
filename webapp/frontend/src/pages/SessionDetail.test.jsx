@@ -104,6 +104,7 @@ function buildSession(status, overrides = {}) {
     audio_processing_status: null,
     audio_processing_error: null,
     transcript_feedback_counts: null,
+    erasure_notes: null,
     ...overrides,
   };
 }
@@ -440,6 +441,47 @@ describe("SessionDetail", () => {
 
     expect(sessionsApi.dismissAttendanceProposals).toHaveBeenCalledWith("session-1");
     await waitFor(() => expect(screen.queryByText("Attendance auto-fill")).not.toBeInTheDocument());
+  });
+
+  // ── Erasure notices (#118) ──────────────────────────────────────────────────
+
+  it("renders nothing when erasure_notes is null", async () => {
+    await renderPage("completed");
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByText("Recordings erased")).not.toBeInTheDocument();
+  });
+
+  it("renders nothing when erasure_notes is an empty array", async () => {
+    await renderPage("completed", { erasure_notes: [] });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByText("Recordings erased")).not.toBeInTheDocument();
+  });
+
+  it("shows a notice with each erasure note and its date, visible to all members", async () => {
+    mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "player-2", role: "player", display_name: "Player" },
+    ]);
+    sessionsApi.fetchSession.mockResolvedValue(
+      buildSession("completed", {
+        erasure_notes: [
+          { note: "Recordings for Departed Player were erased by the GM.", member_user_id: "user-3", erased_at: "2026-05-01T12:00:00Z" },
+        ],
+      })
+    );
+    sessionsApi.fetchVotes.mockResolvedValue([]);
+    sessionsApi.fetchMyNotes.mockResolvedValue([]);
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+
+    await act(async () => {
+      render(<MemoryRouter><SessionDetail /></MemoryRouter>);
+    });
+
+    expect(await screen.findByText("Recordings erased")).toBeInTheDocument();
+    expect(screen.getByText(/Recordings for Departed Player were erased by the GM\./)).toBeInTheDocument();
   });
 
 });

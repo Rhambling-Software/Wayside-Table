@@ -86,6 +86,17 @@ export const removeMember = (campaignId, userId) =>
 export const leaveCampaign = (campaignId) =>
   request(`${BASE}/${campaignId}/members/me`, { method: "DELETE" });
 
+/**
+ * Erase a member's transcript lines, voice recordings, and attributed quotes
+ * across the campaign (#118). GM-of-campaign or instance-admin only. Runs
+ * async in the background — the 202 response just confirms it was queued.
+ */
+export const eraseMemberRecordings = (campaignId, memberUserId, { regenerate_summaries = false } = {}) =>
+  request(`${BASE}/${campaignId}/members/${memberUserId}/erase-recordings`, {
+    method: "POST",
+    body: JSON.stringify({ regenerate_summaries }),
+  });
+
 export const fetchNextSession = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/next-session`, options);
 

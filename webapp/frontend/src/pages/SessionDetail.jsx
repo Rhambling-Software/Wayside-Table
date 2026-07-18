@@ -63,6 +63,14 @@ function fmt(iso, timeZone) {
   return formatSessionTime(iso, timeZone);
 }
 
+/** Format an ISO erasure timestamp for display (#118). */
+function fmtErasedAt(iso) {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString(undefined, {
+    year: "numeric", month: "short", day: "numeric",
+  });
+}
+
 /** Format a Date as YYYYMMDDTHHMMSSZ for Google Calendar URLs. */
 function fmtGcal(date) {
   return date.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
@@ -954,6 +962,23 @@ export default function SessionDetail() {
 
           {/* ── MIDDLE COLUMN ─────────────────────────────────────────────── */}
           <div className="min-w-0 space-y-6">
+            {/* Erasure notices (#118) — transparency notice for all members. */}
+            {Array.isArray(session.erasure_notes) && session.erasure_notes.length > 0 && (
+              <section className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 space-y-2">
+                <h3 className="text-sm font-medium text-amber-300">Recordings erased</h3>
+                <ul className="space-y-1">
+                  {session.erasure_notes.map((note, idx) => (
+                    <li key={idx} className="text-sm text-amber-100/80">
+                      {note.note}
+                      {note.erased_at && (
+                        <span className="text-xs text-amber-200/60"> — {fmtErasedAt(note.erased_at)}</span>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+
             <AudioStatusSection
               session={session}
               isGm={isGm}
