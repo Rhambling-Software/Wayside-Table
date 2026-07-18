@@ -307,6 +307,47 @@ async def test_bot_session_timeslots_not_found(bot_client: AsyncClient):
     assert resp.status_code == 404
 
 
+async def test_bot_session_timeslots_game_system_free_text(
+    bot_client: AsyncClient, vote_session: Session
+):
+    """The `campaign` fixture has a free-text game_system and no linked system
+    (#133) — the bot response falls back to the free text unchanged."""
+    resp = await bot_client.get(f"/api/bot/sessions/{vote_session.id}/timeslots")
+    assert resp.status_code == 200
+    assert resp.json()["game_system"] == "D&D 5e"
+
+
+async def test_bot_session_timeslots_game_system_resolved_from_link(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    gm_user: User,
+    game_systems: dict,
+):
+    """A linked campaign's resolved game_system is the registry short_name,
+    even when its free-text column disagrees (#133)."""
+    c = Campaign(
+        name="Linked Campaign",
+        game_system="some old freeform text",
+        game_system_id=game_systems["pf2e"].id,
+    )
+    db.add(c)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
+    s = Session(
+        campaign_id=c.id,
+        title="Linked Session",
+        scheduling_mode=SchedulingMode.vote,
+        status=SessionStatus.proposed,
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get(f"/api/bot/sessions/{s.id}/timeslots")
+    assert resp.status_code == 200
+    assert resp.json()["game_system"] == "PF2e"
+
+
 async def test_bot_session_timeslots_vote_aggregation(
     bot_client: AsyncClient, vote_session: Session, db: AsyncSession
 ):
@@ -398,6 +439,65 @@ async def test_bot_guild_next_session_found(
 async def test_bot_guild_next_session_not_found(bot_client: AsyncClient):
     resp = await bot_client.get("/api/bot/guilds/nonexistent-guild/next-session")
     assert resp.status_code == 404
+
+
+async def test_bot_guild_next_session_game_system_free_text(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """No free text and no link resolves to null, not an error (#133)."""
+    c = Campaign(name="Guild Campaign 2", guild_id="guild-freetext-1")
+    db.add(c)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
+    s = Session(
+        campaign_id=c.id,
+        title="Next",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-freetext-1/next-session")
+    assert resp.status_code == 200
+    assert resp.json()["game_system"] is None
+
+
+async def test_bot_guild_next_session_game_system_resolved_from_link(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    gm_user: User,
+    game_systems: dict,
+):
+    """The resolved effective name (registry short_name) is sent to the bot,
+    overriding a stale free-text value (#133)."""
+    c = Campaign(
+        name="Guild Linked Campaign",
+        guild_id="guild-linked-1",
+        game_system="freeform",
+        game_system_id=game_systems["dnd5e"].id,
+    )
+    db.add(c)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
+    s = Session(
+        campaign_id=c.id,
+        title="Next Linked",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=gm_user.id,
+    )
+    db.add(s)
+    await db.flush()
+
+    resp = await bot_client.get("/api/bot/guilds/guild-linked-1/next-session")
+    assert resp.status_code == 200
+    assert resp.json()["game_system"] == "D&D 5e"
 
 
 async def test_bot_guild_session_history(

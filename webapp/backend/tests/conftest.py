@@ -300,6 +300,23 @@ async def anon_client(db: AsyncSession):
     app.dependency_overrides.clear()
 
 
+# ── Game system registry fixture (#133) ────────────────────────────────────────
+
+
+@pytest_asyncio.fixture
+async def game_systems(db: AsyncSession) -> dict:
+    """Seed the three built-in game systems and return them keyed by `key`.
+
+    Production seeds these via migration; the test harness builds tables with
+    `create_all` (no migrations), so tests that need a known GameSystem row
+    call this fixture to self-heal them via the same idempotent service
+    helper the registry endpoint uses.
+    """
+    from app.services import game_system_service
+
+    return await game_system_service.ensure_builtin_systems(db)
+
+
 # ── Campaign / session fixtures ────────────────────────────────────────────────
 
 

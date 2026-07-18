@@ -63,6 +63,7 @@ def _validate_transcript_retention_mode(v: str | None) -> str | None:
 class CampaignCreate(BaseModel):
     name: str = Field(max_length=200)
     game_system: str | None = Field(default=None, max_length=100)
+    game_system_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=5000)
     discord_webhook_url: str | None = Field(default=None, max_length=500)
     guild_id: str | None = Field(default=None, max_length=30)
@@ -101,6 +102,7 @@ class CampaignCreate(BaseModel):
 class CampaignUpdate(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     game_system: str | None = Field(default=None, max_length=100)
+    game_system_id: uuid.UUID | None = None
     description: str | None = Field(default=None, max_length=5000)
     discord_webhook_url: str | None = Field(default=None, max_length=500)
     guild_id: str | None = Field(default=None, max_length=30)
@@ -180,12 +182,26 @@ class EraseRecordingsRequest(BaseModel):
 # ── Output schemas ────────────────────────────────────────────────────────────
 
 
+class GameSystemRef(BaseModel):
+    """Minimal reference to a campaign's linked registry GameSystem (#133)."""
+
+    id: uuid.UUID
+    key: str
+    name: str
+    short_name: str
+
+    model_config = {"from_attributes": True}
+
+
 class CampaignSummary(BaseModel):
     """Returned in list views; includes the calling user's role."""
 
     id: uuid.UUID
     name: str
+    # Resolved effective display name — the linked system's short_name if
+    # game_system_id is set, else the free-text game_system column.
     game_system: str | None
+    game_system_ref: GameSystemRef | None = None
     description: str | None
     is_archived: bool = False
     archived_at: datetime | None = None
@@ -198,7 +214,9 @@ class CampaignResponse(BaseModel):
 
     id: uuid.UUID
     name: str
+    # Resolved effective display name — see CampaignSummary.game_system.
     game_system: str | None
+    game_system_ref: GameSystemRef | None = None
     description: str | None
     discord_webhook_url: str | None
     guild_id: str | None

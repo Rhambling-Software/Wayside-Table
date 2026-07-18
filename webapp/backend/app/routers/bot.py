@@ -24,7 +24,7 @@ from app.models.plot_thread import PlotThread, QuestStatus
 from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
-from app.services import attendance_service
+from app.services import attendance_service, game_system_service
 from app.version import APP_VERSION, BOT_CONTRACT_VERSION
 
 logger = logging.getLogger(__name__)
@@ -307,6 +307,8 @@ async def bot_session_timeslots(
     db: AsyncSession = Depends(get_db),
 ) -> SessionTimeslotsResponse:
     """Return time slots with per-slot vote counts and campaign metadata."""
+    from sqlalchemy.orm import selectinload
+
     from app.models.vote import Availability, Vote
 
     session = await db.get(Session, session_id)
@@ -315,7 +317,11 @@ async def bot_session_timeslots(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
 
-    campaign = await db.get(Campaign, session.campaign_id)
+    campaign = await db.get(
+        Campaign,
+        session.campaign_id,
+        options=[selectinload(Campaign.game_system_ref)],
+    )
 
     slots_result = await db.execute(
         select(TimeSlot)
@@ -354,7 +360,9 @@ async def bot_session_timeslots(
     return SessionTimeslotsResponse(
         session_id=session.id,
         campaign_name=campaign.name if campaign else "",
-        game_system=campaign.game_system if campaign else None,
+        game_system=game_system_service.resolve_effective_system_name(campaign)
+        if campaign
+        else None,
         title=session.title,
         description=session.description,
         reminder_offsets_minutes=campaign.reminder_offsets_minutes
@@ -510,9 +518,12 @@ async def bot_guild_next_session(
     db: AsyncSession = Depends(get_db),
 ) -> NextSessionResponse:
     """Return the next confirmed session for the Discord guild, or 404."""
+    from sqlalchemy.orm import selectinload
+
     now = datetime.now(timezone.utc)
     row = await db.execute(
         select(Session, Campaign)
+        .options(selectinload(Campaign.game_system_ref))
         .join(Campaign, Campaign.id == Session.campaign_id)
         .where(
             Campaign.guild_id == guild_id,
@@ -533,7 +544,7 @@ async def bot_guild_next_session(
         session_id=session.id,
         campaign_id=campaign.id,
         campaign_name=campaign.name,
-        game_system=campaign.game_system,
+        game_system=game_system_service.resolve_effective_system_name(campaign),
         title=session.title,
         confirmed_time=session.confirmed_time,
     )
