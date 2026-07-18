@@ -2808,6 +2808,9 @@ class LoreDraftResponse(BaseModel):
     # Proposed structured stat-block rows staged for review (generate_statblock
     # only; null for other modes). Each row carries its own per-row visibility.
     current_sidebar_fields: list[dict] | None = None
+    # Proposed structured stat envelope staged for review (#142) — the
+    # schema-targeted generate_statblock path; null for free-form / other modes.
+    current_stats: dict | None = None
     iteration_count: int
     last_directive: str | None = None
     last_error: str | None = None
@@ -2832,6 +2835,7 @@ def _draft_response(draft) -> LoreDraftResponse:
         current_body=draft.current_body or "",
         current_linked_session_id=draft.current_linked_session_id,
         current_sidebar_fields=draft.current_sidebar_fields,
+        current_stats=draft.current_stats,
         iteration_count=draft.iteration_count or 0,
         last_directive=draft.last_directive,
         last_error=draft.last_error,
