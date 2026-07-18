@@ -391,6 +391,10 @@ export default function CampaignDetail() {
           highlights_in_discord: c.highlights_in_discord ?? true,
           attendance_autofill: c.attendance_autofill ?? "propose",
           recap_in_reminder: c.recap_in_reminder ?? true,
+          audio_retention_mode: c.audio_retention_mode ?? null,
+          audio_retention_days: c.audio_retention_days ?? null,
+          transcript_retention_mode: c.transcript_retention_mode ?? null,
+          transcript_retention_months: c.transcript_retention_months ?? null,
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
@@ -499,6 +503,14 @@ export default function CampaignDetail() {
         highlights_in_discord: editForm.highlights_in_discord,
         attendance_autofill: editForm.attendance_autofill,
         recap_in_reminder: editForm.recap_in_reminder,
+        audio_retention_mode: editForm.audio_retention_mode || null,
+        audio_retention_days: editForm.audio_retention_mode === "retain_days"
+          ? (parseInt(editForm.audio_retention_days, 10) || null)
+          : null,
+        transcript_retention_mode: editForm.transcript_retention_mode || null,
+        transcript_retention_months: editForm.transcript_retention_mode === "retain_months"
+          ? (parseInt(editForm.transcript_retention_months, 10) || null)
+          : null,
       });
       setCampaign(updated);
       setEditing(false);
@@ -1834,6 +1846,53 @@ export default function CampaignDetail() {
                       ))}
                     </datalist>
                     <p className="text-xs text-gray-500 mt-0.5">Sets the tone used when auto-generating the campaign story. Leave blank for the default (epic fantasy prose).</p>
+                  </div>
+                  <div className="space-y-3 pt-1">
+                    <p className="text-xs font-medium text-gray-600 dark:text-gray-400">Data retention overrides</p>
+                    <p className="text-xs text-gray-500">Leave as default to use the instance-wide policy.</p>
+                    <div>
+                      <label htmlFor="audio_retention_mode" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Audio retention</label>
+                      <select
+                        id="audio_retention_mode"
+                        value={editForm.audio_retention_mode ?? ""}
+                        onChange={(e) => setEditForm((f) => ({ ...f, audio_retention_mode: e.target.value || null }))}
+                        className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">Use instance default</option>
+                        <option value="delete_after_processing">Delete after processing</option>
+                        <option value="retain_days">Keep for N days</option>
+                        <option value="retain_indefinitely">Keep indefinitely</option>
+                      </select>
+                      {editForm.audio_retention_mode === "retain_days" && (
+                        <input
+                          type="number" min="1" placeholder="Days"
+                          value={editForm.audio_retention_days ?? ""}
+                          onChange={(e) => setEditForm((f) => ({ ...f, audio_retention_days: e.target.value }))}
+                          className="mt-2 w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
+                    </div>
+                    <div>
+                      <label htmlFor="transcript_retention_mode" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Transcript retention</label>
+                      <select
+                        id="transcript_retention_mode"
+                        value={editForm.transcript_retention_mode ?? ""}
+                        onChange={(e) => setEditForm((f) => ({ ...f, transcript_retention_mode: e.target.value || null }))}
+                        className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">Use instance default</option>
+                        <option value="retain_indefinitely">Keep indefinitely</option>
+                        <option value="retain_months">Keep for N months</option>
+                      </select>
+                      {editForm.transcript_retention_mode === "retain_months" && (
+                        <input
+                          type="number" min="1" placeholder="Months"
+                          value={editForm.transcript_retention_months ?? ""}
+                          onChange={(e) => setEditForm((f) => ({ ...f, transcript_retention_months: e.target.value }))}
+                          className="mt-2 w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                      )}
+                    </div>
                   </div>
                   {editError && <p className="text-sm text-red-400">{editError}</p>}
                   <div className="flex gap-2 justify-end">

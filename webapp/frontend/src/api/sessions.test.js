@@ -12,6 +12,8 @@ import {
   dismissAttendanceProposals,
   fetchAttendanceProposals,
   fetchAuditLog,
+  fetchRetentionPolicy,
+  updateRetentionPolicy,
 } from "./sessions.js";
 
 vi.mock("./client.js", () => ({
@@ -130,6 +132,32 @@ describe("sessions API client — audit log (#120)", () => {
     await expect(fetchAuditLog({ limit: 50 })).resolves.toEqual({
       entries: [{ id: "audit-1" }],
       total: 42,
+    });
+  });
+});
+
+describe("sessions API client — retention policy (#119)", () => {
+  it("fetches the instance retention policy with a GET", () => {
+    fetchRetentionPolicy();
+    expect(request).toHaveBeenCalledWith("/api/admin/settings/retention");
+  });
+
+  it("saves the instance retention policy with a PUT", () => {
+    updateRetentionPolicy({
+      audio_mode: "retain_days",
+      audio_days: 14,
+      transcript_mode: "retain_months",
+      transcript_months: 6,
+    });
+
+    expect(request).toHaveBeenCalledWith("/api/admin/settings/retention", {
+      method: "PUT",
+      body: JSON.stringify({
+        audio_mode: "retain_days",
+        audio_days: 14,
+        transcript_mode: "retain_months",
+        transcript_months: 6,
+      }),
     });
   });
 });

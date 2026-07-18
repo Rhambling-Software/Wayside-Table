@@ -120,6 +120,10 @@ function buildCampaign(overrides = {}) {
     recap_email_enabled: false,
     players_can_add_loot: false,
     recap_in_reminder: true,
+    audio_retention_mode: null,
+    audio_retention_days: null,
+    transcript_retention_mode: null,
+    transcript_retention_months: null,
     analytics_share_token: null,
     is_archived: false,
     archived_at: null,
@@ -301,6 +305,84 @@ describe("CampaignDetail", () => {
     expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
       "campaign-1",
       expect.objectContaining({ recap_in_reminder: false })
+    );
+  });
+
+  // ── Data retention overrides (#119) ────────────────────────────────────────
+
+  it("saves a per-campaign audio retention override with its day count", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateCampaign.mockResolvedValue(
+      buildCampaign({ audio_retention_mode: "retain_days", audio_retention_days: 45 })
+    );
+    await renderPage(
+      { audio_retention_mode: null, audio_retention_days: null },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const select = screen.getByLabelText("Audio retention");
+    expect(select).toHaveValue("");
+    expect(screen.queryByPlaceholderText("Days")).not.toBeInTheDocument();
+    await user.selectOptions(select, "retain_days");
+    const daysInput = screen.getByPlaceholderText("Days");
+    await user.type(daysInput, "45");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.objectContaining({ audio_retention_mode: "retain_days", audio_retention_days: 45 })
+    );
+  });
+
+  it("reverts a per-campaign audio retention override back to the instance default (null)", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateCampaign.mockResolvedValue(
+      buildCampaign({ audio_retention_mode: null, audio_retention_days: null })
+    );
+    await renderPage(
+      { audio_retention_mode: "retain_days", audio_retention_days: 10 },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const select = screen.getByLabelText("Audio retention");
+    expect(select).toHaveValue("retain_days");
+    expect(screen.getByPlaceholderText("Days")).toHaveValue(10);
+    await user.selectOptions(select, "");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.objectContaining({ audio_retention_mode: null, audio_retention_days: null })
+    );
+  });
+
+  it("saves a per-campaign transcript retention override with its month count", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateCampaign.mockResolvedValue(
+      buildCampaign({ transcript_retention_mode: "retain_months", transcript_retention_months: 9 })
+    );
+    await renderPage(
+      { transcript_retention_mode: null, transcript_retention_months: null },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const select = screen.getByLabelText("Transcript retention");
+    expect(select).toHaveValue("");
+    expect(screen.queryByPlaceholderText("Months")).not.toBeInTheDocument();
+    await user.selectOptions(select, "retain_months");
+    const monthsInput = screen.getByPlaceholderText("Months");
+    await user.type(monthsInput, "9");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.objectContaining({ transcript_retention_mode: "retain_months", transcript_retention_months: 9 })
     );
   });
 });

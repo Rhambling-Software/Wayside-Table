@@ -24,6 +24,7 @@ import {
   fetchBackupConfig,
   fetchBackupLogs,
   fetchNotificationSettings,
+  fetchRetentionPolicy,
   saveBackupConfig,
   saveNotificationSettings,
   sendTestEmail,
@@ -31,6 +32,7 @@ import {
   triggerBackup,
   fetchLorePipelineMode,
   setLorePipelineMode,
+  updateRetentionPolicy,
 } from "../api/sessions.js";
 import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
 
@@ -743,6 +745,179 @@ function BotSettings() {
                 <span className="text-xs text-red-400">✗ {testLlmStatus.error}</span>
               )
             )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={saving}
+          className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+        >
+          {saving ? "Saving…" : "Save Settings"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+
+// ── Data retention section (#119) ──────────────────────────────────────────────
+
+const AUDIO_RETENTION_MODES = [
+  { value: "delete_after_processing", label: "Delete after processing (recommended)" },
+  { value: "retain_days", label: "Keep for N days" },
+  { value: "retain_indefinitely", label: "Keep indefinitely" },
+];
+
+const TRANSCRIPT_RETENTION_MODES = [
+  { value: "retain_indefinitely", label: "Keep indefinitely" },
+  { value: "retain_months", label: "Keep for N months" },
+];
+
+function RetentionSection() {
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [success, setSuccess] = useState(null);
+  const [form, setForm] = useState({
+    audio_mode: "delete_after_processing",
+    audio_days: 30,
+    transcript_mode: "retain_indefinitely",
+    transcript_months: 6,
+  });
+
+  useEffect(() => {
+    fetchRetentionPolicy()
+      .then((data) => {
+        setForm({
+          audio_mode: data.audio_mode,
+          audio_days: data.audio_days ?? 30,
+          transcript_mode: data.transcript_mode,
+          transcript_months: data.transcript_months ?? 6,
+        });
+      })
+      .catch((e) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, []);
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const audioDays = Math.max(1, parseInt(form.audio_days, 10) || 1);
+      const transcriptMonths = Math.max(1, parseInt(form.transcript_months, 10) || 1);
+      const updated = await updateRetentionPolicy({
+        audio_mode: form.audio_mode,
+        audio_days: audioDays,
+        transcript_mode: form.transcript_mode,
+        transcript_months: transcriptMonths,
+      });
+      setForm({
+        audio_mode: updated.audio_mode,
+        audio_days: updated.audio_days ?? audioDays,
+        transcript_mode: updated.transcript_mode,
+        transcript_months: updated.transcript_months ?? transcriptMonths,
+      });
+      setSuccess("Retention policy saved.");
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) return <p className="text-sm text-gray-500">Loading settings…</p>;
+
+  return (
+    <form onSubmit={handleSave} className="space-y-6">
+      {error && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+      {success && (
+        <p className="rounded-lg bg-green-900/30 border border-green-800 px-4 py-2 text-sm text-green-300">
+          {success}
+        </p>
+      )}
+
+      {/* Audio retention */}
+      <div className="space-y-3">
+        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
+          Audio Retention
+        </p>
+        <p className="text-xs text-gray-500 dark:text-gray-500">
+          Controls what happens to a session's raw recording after transcription completes.
+        </p>
+        <div>
+          <label htmlFor="audio_mode" className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Mode</label>
+          <select
+            id="audio_mode"
+            value={form.audio_mode}
+            onChange={(e) => setForm((f) => ({ ...f, audio_mode: e.target.value }))}
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {AUDIO_RETENTION_MODES.map((m) => (
+              <option key={m.value} value={m.value}>{m.label}</option>
+            ))}
+          </select>
+        </div>
+        {form.audio_mode === "retain_days" && (
+          <div>
+            <label htmlFor="audio_days" className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Days</label>
+            <input
+              id="audio_days"
+              type="number"
+              min="1"
+              value={form.audio_days}
+              onChange={(e) => setForm((f) => ({ ...f, audio_days: e.target.value }))}
+              className="w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+          </div>
+        )}
+        {form.audio_mode === "delete_after_processing" && (
+          <p className="rounded-lg bg-yellow-900/30 border border-yellow-700 px-3 py-2 text-xs text-yellow-300">
+            Raw audio is deleted right after transcription — you won't be able to re-process the recording.
+          </p>
+        )}
+      </div>
+
+      {/* Transcript retention */}
+      <div className="space-y-3">
+        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
+          Transcript Retention
+        </p>
+        <p className="text-xs text-gray-500 dark:text-gray-500">
+          Controls how long session transcripts and summaries are kept.
+        </p>
+        <div>
+          <label htmlFor="transcript_mode" className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Mode</label>
+          <select
+            id="transcript_mode"
+            value={form.transcript_mode}
+            onChange={(e) => setForm((f) => ({ ...f, transcript_mode: e.target.value }))}
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {TRANSCRIPT_RETENTION_MODES.map((m) => (
+              <option key={m.value} value={m.value}>{m.label}</option>
+            ))}
+          </select>
+        </div>
+        {form.transcript_mode === "retain_months" && (
+          <div>
+            <label htmlFor="transcript_months" className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Months</label>
+            <input
+              id="transcript_months"
+              type="number"
+              min="1"
+              value={form.transcript_months}
+              onChange={(e) => setForm((f) => ({ ...f, transcript_months: e.target.value }))}
+              className="w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
           </div>
         )}
       </div>
@@ -1557,7 +1732,7 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup" | "lore" | "import" | "auditlog"
+  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "retention" | "recordings" | "backup" | "lore" | "import" | "auditlog"
 
   // Redirect non-admins
   useEffect(() => {
@@ -1604,7 +1779,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -1717,6 +1892,13 @@ export default function Admin() {
         {activeTab === "bot" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <BotSettings />
+          </div>
+        )}
+
+        {/* Data retention tab */}
+        {activeTab === "retention" && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <RetentionSection />
           </div>
         )}
 
