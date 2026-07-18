@@ -45,6 +45,7 @@ import { createSeries } from "../api/series.js";
 import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import SeriesManager from "../components/SeriesManager.jsx";
+import LootLedger from "../components/LootLedger.jsx";
 import {
   formatSessionTime,
   formatZoned,
@@ -383,6 +384,7 @@ export default function CampaignDetail() {
           recap_email_enabled: c.recap_email_enabled ?? false,
           journal_entry_enabled: c.journal_entry_enabled ?? false,
           narrative_style: c.narrative_style ?? "",
+          players_can_add_loot: c.players_can_add_loot ?? false,
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
@@ -483,6 +485,7 @@ export default function CampaignDetail() {
         recap_email_enabled: editForm.recap_email_enabled,
         journal_entry_enabled: editForm.journal_entry_enabled,
         narrative_style: editForm.narrative_style || null,
+        players_can_add_loot: editForm.players_can_add_loot,
       });
       setCampaign(updated);
       setEditing(false);
@@ -1738,6 +1741,18 @@ export default function CampaignDetail() {
                       <p className="text-xs text-gray-500 mt-0.5">Adds a short paragraph to the campaign journal after each session is approved (requires bot and LLM to be configured).</p>
                     </div>
                   </div>
+                  <div className="flex items-start gap-3 pt-1">
+                    <input
+                      id="players_can_add_loot" type="checkbox"
+                      checked={editForm.players_can_add_loot}
+                      onChange={(e) => setEditForm((f) => ({ ...f, players_can_add_loot: e.target.checked }))}
+                      className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                    />
+                    <div>
+                      <label htmlFor="players_can_add_loot" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Players can add loot/XP entries</label>
+                      <p className="text-xs text-gray-500 mt-0.5">Lets any player record new loot, XP awards, and gold entries in the campaign ledger — GMs can always add and can edit or delete anything; players may only edit or delete entries they created.</p>
+                    </div>
+                  </div>
                   <div>
                     <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Campaign story narrative style</label>
                     <input
@@ -2164,6 +2179,14 @@ export default function CampaignDetail() {
 
             {/* ── Recurring series (GM only) ────────────────────────────────── */}
             {isGm && <SeriesManager campaignId={id} isGm={isGm} timezone={campaign?.timezone} />}
+
+            {/* ── Loot ledger + XP / gold tracking (#112) ───────────────────── */}
+            <LootLedger
+              campaignId={id}
+              members={members}
+              isGm={isGm}
+              playersCanAddLoot={campaign.players_can_add_loot}
+            />
 
             {/* ── Panel 3: Journal | Wiki (tabbed) ──────────────────────────── */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">

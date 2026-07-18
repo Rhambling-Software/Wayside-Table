@@ -21,6 +21,7 @@ import json
 import uuid
 import zipfile
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -34,6 +35,7 @@ from app.models.lore_entry import (
     LoreSessionAppearance,
     LoreType,
 )
+from app.models.loot import GoldLedgerEntry, LootEntry, XpAward, XpAwardScope
 from app.models.milestone import Milestone
 from app.models.npc import NPC, NPCAppearance
 from app.models.session import SchedulingMode, Session, SessionStatus
@@ -44,7 +46,7 @@ from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.services.image_service import ImageError, restore_exported_image
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8"}
 
 
 class ImportError(Exception):
@@ -528,6 +530,78 @@ async def import_campaign(
                 campaign_id=campaign.id,
                 body=storyline_data["body"],
                 generated_at=_parse_dt(storyline_data.get("generated_at")),
+            )
+        )
+
+    # ── Loot ledger, XP, gold (#112, schema v8) ───────────────────────────────
+    # Members import as stubs with no real user_id, so holder / member / creator
+    # references cannot be resolved to a user account. Following the same
+    # placeholder policy as attendance and session-note authorship, holder and
+    # member references are dropped (NULL = party pool / party fund) and the
+    # creator is set to the importing user. session_id is remapped via the
+    # session key. v7-and-earlier zips simply omit these keys → empty ledgers.
+    for loot in data.get("loot_entries", []):
+        name = loot.get("name")
+        if not name:
+            continue
+        linked_session = session_by_key.get(str(loot.get("session_key")))
+        try:
+            qty = int(loot.get("qty", 1))
+        except (TypeError, ValueError):
+            qty = 1
+        db.add(
+            LootEntry(
+                id=uuid.uuid4(),
+                campaign_id=campaign.id,
+                session_id=linked_session.id if linked_session else None,
+                name=str(name),
+                qty=qty if qty >= 1 else 1,
+                est_value=loot.get("est_value"),
+                currency=loot.get("currency"),
+                holder_user_id=None,
+                notes=loot.get("notes"),
+                created_by_id=importing_user.id,
+            )
+        )
+
+    for award in data.get("xp_awards", []):
+        try:
+            amount = int(award.get("amount"))
+        except (TypeError, ValueError):
+            continue
+        linked_session = session_by_key.get(str(award.get("session_key")))
+        db.add(
+            XpAward(
+                id=uuid.uuid4(),
+                campaign_id=campaign.id,
+                session_id=linked_session.id if linked_session else None,
+                amount=amount,
+                # A member-scoped award's recipient (member_user_id) can't be
+                # resolved to a real user (members import as stubs), so every
+                # imported award collapses to party scope.
+                scope=XpAwardScope.party,
+                member_user_id=None,
+                note=award.get("note"),
+                created_by_id=importing_user.id,
+            )
+        )
+
+    for gold in data.get("gold_entries", []):
+        try:
+            amount = Decimal(str(gold.get("amount")))
+        except (TypeError, ValueError, InvalidOperation):
+            continue
+        linked_session = session_by_key.get(str(gold.get("session_key")))
+        db.add(
+            GoldLedgerEntry(
+                id=uuid.uuid4(),
+                campaign_id=campaign.id,
+                session_id=linked_session.id if linked_session else None,
+                amount=amount,
+                currency=gold.get("currency"),
+                description=gold.get("description"),
+                member_user_id=None,
+                created_by_id=importing_user.id,
             )
         )
 

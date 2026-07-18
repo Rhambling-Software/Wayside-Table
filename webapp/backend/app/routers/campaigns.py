@@ -57,11 +57,23 @@ from app.services import (
     availability_service,
     campaign_service,
     lore_service,
+    loot_service,
     milestone_service,
     npc_service,
     relationship_service,
     session_note_service,
     session_service,
+)
+from app.schemas.loot import (
+    GoldCreate,
+    GoldResponse,
+    LedgerTotals,
+    LootCreate,
+    LootResponse,
+    LootTransfer,
+    LootUpdate,
+    XpCreate,
+    XpResponse,
 )
 from app.schemas.availability import AvailabilityGridResponse, MemberAvailability
 
@@ -3045,7 +3057,7 @@ async def append_storyline_chapter(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "7"
+EXPORT_SCHEMA_VERSION = "8"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -3092,6 +3104,7 @@ async def export_campaign(
     )
     from app.models.npc import NPC, NPCAppearance
     from app.models.campaign_storyline import CampaignStoryline
+    from app.models.loot import GoldLedgerEntry, LootEntry, XpAward
     from app.models.user import User as UserModel
     from app.services.image_service import get_entry_image_path
 
@@ -3278,6 +3291,44 @@ async def export_campaign(
 
     storyline = await db.scalar(
         sel(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+    )
+
+    # ── Loot ledger, XP, gold (#112) ──────────────────────────────────────────
+    loot_entries_data = list(
+        (
+            await db.execute(
+                sel(LootEntry)
+                .where(
+                    LootEntry.campaign_id == campaign_id,
+                    LootEntry.deleted_at.is_(None),
+                )
+                .order_by(LootEntry.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    xp_awards_data = list(
+        (
+            await db.execute(
+                sel(XpAward)
+                .where(XpAward.campaign_id == campaign_id)
+                .order_by(XpAward.created_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    gold_entries_data = list(
+        (
+            await db.execute(
+                sel(GoldLedgerEntry)
+                .where(GoldLedgerEntry.campaign_id == campaign_id)
+                .order_by(GoldLedgerEntry.created_at)
+            )
+        )
+        .scalars()
+        .all()
     )
 
     members_rows = list(
@@ -3497,6 +3548,53 @@ async def export_campaign(
         }
         if storyline and storyline.body
         else None,
+        "loot_entries": [
+            {
+                "name": entry.name,
+                "qty": entry.qty,
+                "est_value": entry.est_value,
+                "currency": entry.currency,
+                "notes": entry.notes,
+                "session_key": session_key.get(entry.session_id)
+                if entry.session_id
+                else None,
+                "holder_member_key": member_key.get(entry.holder_user_id)
+                if entry.holder_user_id
+                else None,
+                "created_at": _iso(entry.created_at),
+            }
+            for entry in loot_entries_data
+        ],
+        "xp_awards": [
+            {
+                "amount": award.amount,
+                "scope": award.scope.value,
+                "note": award.note,
+                "session_key": session_key.get(award.session_id)
+                if award.session_id
+                else None,
+                "member_key": member_key.get(award.member_user_id)
+                if award.member_user_id
+                else None,
+                "created_at": _iso(award.created_at),
+            }
+            for award in xp_awards_data
+        ],
+        "gold_entries": [
+            {
+                "amount": str(entry.amount),
+                "currency": entry.currency,
+                "description": entry.description,
+                "session_key": session_key.get(entry.session_id)
+                if entry.session_id
+                else None,
+                "member_key": member_key.get(entry.member_user_id)
+                if entry.member_user_id
+                else None,
+                "created_at": _iso(entry.created_at),
+            }
+            for entry in gold_entries_data
+        ],
     }
 
     # ── Build zip in memory ───────────────────────────────────────────────────
@@ -4124,3 +4222,279 @@ async def delete_thread(
         )
     await db.delete(thread)
     await db.commit()
+
+
+# ── Party loot ledger, XP, and gold (#112) ─────────────────────────────────────
+#
+# Campaign-scoped CRUD, inline per the issue. Permission matrix:
+#   * GM (member.role == gm): unrestricted create / update / delete.
+#   * Player: read-only by default. Create is allowed only when the campaign's
+#     ``players_can_add_loot`` flag is on. A player may only update / delete
+#     (and transfer) entries they created themselves — never a GM's or another
+#     player's entries.
+
+
+async def _member_role(
+    db: AsyncSession, campaign_id: uuid.UUID, user_id: uuid.UUID
+) -> MemberRole | None:
+    """Return the caller's role in the campaign, or None if not a member."""
+    return await db.scalar(
+        sel(CampaignMember.role).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == user_id,
+        )
+    )
+
+
+async def _require_can_add_ledger(
+    db: AsyncSession, campaign_id: uuid.UUID, user: User
+) -> bool:
+    """Authorise a ledger create. Returns True if the caller is the GM.
+
+    GMs may always add. Players may add only when ``players_can_add_loot`` is on.
+    Raises 403 otherwise.
+    """
+    role = await _member_role(db, campaign_id, user.id)
+    if role == MemberRole.gm:
+        return True
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or not campaign.players_can_add_loot:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Players are not permitted to add ledger entries in this campaign.",
+        )
+    return False
+
+
+async def _require_can_modify_ledger(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user: User,
+    created_by_id: uuid.UUID | None,
+) -> None:
+    """Authorise an update/delete/transfer. GM always; otherwise creator only."""
+    role = await _member_role(db, campaign_id, user.id)
+    if role == MemberRole.gm:
+        return
+    if created_by_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You may only modify ledger entries you created.",
+        )
+
+
+async def _validate_session_in_campaign(
+    db: AsyncSession, campaign_id: uuid.UUID, session_id: uuid.UUID | None
+) -> None:
+    if session_id is None:
+        return
+    exists = await db.scalar(
+        sel(Session.id).where(
+            Session.id == session_id, Session.campaign_id == campaign_id
+        )
+    )
+    if exists is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="session_id does not belong to this campaign.",
+        )
+
+
+# ── Loot ──
+
+
+@router.get("/{campaign_id}/loot", response_model=list[LootResponse])
+async def list_loot(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[LootResponse]:
+    entries = await loot_service.list_loot(db, campaign_id)
+    return [LootResponse.model_validate(e) for e in entries]
+
+
+@router.post(
+    "/{campaign_id}/loot",
+    response_model=LootResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_loot(
+    campaign_id: uuid.UUID,
+    data: LootCreate,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> LootResponse:
+    await _require_can_add_ledger(db, campaign_id, current_user)
+    await _validate_session_in_campaign(db, campaign_id, data.session_id)
+    entry = await loot_service.create_loot(db, campaign_id, current_user, data)
+    return LootResponse.model_validate(entry)
+
+
+@router.patch("/{campaign_id}/loot/{loot_id}", response_model=LootResponse)
+async def update_loot(
+    campaign_id: uuid.UUID,
+    loot_id: uuid.UUID,
+    data: LootUpdate,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> LootResponse:
+    entry = await loot_service.get_loot(db, loot_id)
+    if (
+        entry is None
+        or entry.campaign_id != campaign_id
+        or entry.deleted_at is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
+        )
+    await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
+    await _validate_session_in_campaign(db, campaign_id, data.session_id)
+    updated = await loot_service.update_loot(db, entry, data)
+    return LootResponse.model_validate(updated)
+
+
+@router.post("/{campaign_id}/loot/{loot_id}/transfer", response_model=LootResponse)
+async def transfer_loot(
+    campaign_id: uuid.UUID,
+    loot_id: uuid.UUID,
+    data: LootTransfer,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> LootResponse:
+    entry = await loot_service.get_loot(db, loot_id)
+    if (
+        entry is None
+        or entry.campaign_id != campaign_id
+        or entry.deleted_at is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
+        )
+    await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
+    updated = await loot_service.transfer_loot(db, entry, data.holder_user_id)
+    return LootResponse.model_validate(updated)
+
+
+@router.delete("/{campaign_id}/loot/{loot_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_loot(
+    campaign_id: uuid.UUID,
+    loot_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    entry = await loot_service.get_loot(db, loot_id)
+    if (
+        entry is None
+        or entry.campaign_id != campaign_id
+        or entry.deleted_at is not None
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Loot entry not found."
+        )
+    await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
+    await loot_service.soft_delete_loot(db, entry)
+
+
+# ── XP ──
+
+
+@router.get("/{campaign_id}/xp", response_model=list[XpResponse])
+async def list_xp(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[XpResponse]:
+    awards = await loot_service.list_xp(db, campaign_id)
+    return [XpResponse.model_validate(a) for a in awards]
+
+
+@router.post(
+    "/{campaign_id}/xp",
+    response_model=XpResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_xp(
+    campaign_id: uuid.UUID,
+    data: XpCreate,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> XpResponse:
+    await _require_can_add_ledger(db, campaign_id, current_user)
+    await _validate_session_in_campaign(db, campaign_id, data.session_id)
+    award = await loot_service.create_xp(db, campaign_id, current_user, data)
+    return XpResponse.model_validate(award)
+
+
+@router.delete("/{campaign_id}/xp/{xp_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_xp(
+    campaign_id: uuid.UUID,
+    xp_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    award = await loot_service.get_xp(db, xp_id)
+    if award is None or award.campaign_id != campaign_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="XP award not found."
+        )
+    await _require_can_modify_ledger(db, campaign_id, current_user, award.created_by_id)
+    await loot_service.delete_xp(db, award)
+
+
+# ── Gold ──
+
+
+@router.get("/{campaign_id}/gold", response_model=list[GoldResponse])
+async def list_gold(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[GoldResponse]:
+    entries = await loot_service.list_gold(db, campaign_id)
+    return [GoldResponse.model_validate(e) for e in entries]
+
+
+@router.post(
+    "/{campaign_id}/gold",
+    response_model=GoldResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_gold(
+    campaign_id: uuid.UUID,
+    data: GoldCreate,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> GoldResponse:
+    await _require_can_add_ledger(db, campaign_id, current_user)
+    await _validate_session_in_campaign(db, campaign_id, data.session_id)
+    entry = await loot_service.create_gold(db, campaign_id, current_user, data)
+    return GoldResponse.model_validate(entry)
+
+
+@router.delete("/{campaign_id}/gold/{gold_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_gold(
+    campaign_id: uuid.UUID,
+    gold_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    entry = await loot_service.get_gold(db, gold_id)
+    if entry is None or entry.campaign_id != campaign_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Gold entry not found."
+        )
+    await _require_can_modify_ledger(db, campaign_id, current_user, entry.created_by_id)
+    await loot_service.delete_gold(db, entry)
+
+
+# ── Combined totals ──
+
+
+@router.get("/{campaign_id}/loot-totals", response_model=LedgerTotals)
+async def get_ledger_totals(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> LedgerTotals:
+    totals = await loot_service.compute_totals(db, campaign_id)
+    return LedgerTotals.model_validate(totals)

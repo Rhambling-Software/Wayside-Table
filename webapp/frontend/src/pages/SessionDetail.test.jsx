@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import SessionDetail from "./SessionDetail.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as sessionsApi from "../api/sessions.js";
+import * as lootApi from "../api/loot.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", display_name: "GM", is_admin: false };
@@ -42,6 +43,12 @@ vi.mock("../components/VotingGrid.jsx", () => ({
 vi.mock("../api/campaigns.js", () => ({
   fetchMembers: vi.fn(),
   fetchCampaign: vi.fn(),
+}));
+
+vi.mock("../api/loot.js", () => ({
+  fetchSessionLoot: vi.fn(),
+  fetchSessionXp: vi.fn(),
+  fetchSessionGold: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -100,6 +107,10 @@ async function renderPage(status, overrides = {}) {
   sessionsApi.fetchVotes.mockResolvedValue([]);
   sessionsApi.fetchMyNotes.mockResolvedValue([]);
   sessionsApi.fetchAttendance.mockResolvedValue([]);
+  // Loot/XP/gold default to unresolved-but-tolerated (Promise.all wraps a
+  // plain `undefined` fine, and the component falls back to `?? []`); tests
+  // that care about the section set lootApi mocks explicitly before calling
+  // renderPage.
 
   await act(async () => {
     render(
@@ -301,6 +312,39 @@ describe("SessionDetail", () => {
 
     await screen.findByRole("heading", { level: 2, name: "Session One" });
     expect(screen.queryByRole("button", { name: /generate lore|re-run lore/i })).not.toBeInTheDocument();
+  });
+
+  // ── Loot & XP this session (#112) ──────────────────────────────────────────
+
+  it("hides the loot & XP section when nothing was recorded this session", async () => {
+    lootApi.fetchSessionLoot.mockResolvedValue([]);
+    lootApi.fetchSessionXp.mockResolvedValue([]);
+    lootApi.fetchSessionGold.mockResolvedValue([]);
+    await renderPage("completed");
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByText("Loot & XP this session")).not.toBeInTheDocument();
+  });
+
+  it("shows loot, XP, and gold recorded for this session, read-only", async () => {
+    lootApi.fetchSessionLoot.mockResolvedValue([
+      { id: "loot-1", name: "Gem of Testing", qty: 1, est_value: "50", currency: "gp", holder_user_id: null, notes: null },
+    ]);
+    lootApi.fetchSessionXp.mockResolvedValue([
+      { id: "xp-1", amount: 300, scope: "party", member_user_id: null, note: null },
+    ]);
+    lootApi.fetchSessionGold.mockResolvedValue([
+      { id: "gold-1", amount: "-25", currency: "gp", description: "Bought rope", member_user_id: null },
+    ]);
+    await renderPage("completed");
+
+    expect(await screen.findByText("Loot & XP this session")).toBeInTheDocument();
+    expect(screen.getByText("Gem of Testing")).toBeInTheDocument();
+    expect(screen.getByText(/50 gp/)).toBeInTheDocument();
+    expect(screen.getByText("Party")).toBeInTheDocument();
+    expect(screen.getByText("300 XP")).toBeInTheDocument();
+    expect(screen.getByText("Bought rope")).toBeInTheDocument();
+    expect(screen.getByText(/-25 gp/)).toBeInTheDocument();
   });
 
 });

@@ -64,6 +64,11 @@ class Campaign(Base):
     journal_entry_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # When true, players (not just the GM) may add loot / XP / gold ledger
+    # entries. They can still only edit or delete entries they created (#112).
+    players_can_add_loot: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
     analytics_share_token: Mapped[str | None] = mapped_column(
         Text, unique=True, nullable=True
