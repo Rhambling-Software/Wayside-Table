@@ -22,6 +22,7 @@ import {
   deleteCampaign,
   deleteLoreEntry,
   deleteMilestone,
+  eraseMemberRecordings,
   exportCampaign,
   fetchCampaign,
   fetchCampaignNotes,
@@ -298,6 +299,14 @@ export default function CampaignDetail() {
   const [gmCharLoreEntryIdInput, setGmCharLoreEntryIdInput] = useState("");
   const [gmSavingCharName, setGmSavingCharName]         = useState(false);
   const [copied, setCopied] = useState(false);
+
+  // ── Erase member recordings (#118) ─────────────────────────────────────────
+  const [eraseTarget, setEraseTarget]               = useState(null); // member obj or null
+  const [eraseConfirmText, setEraseConfirmText]     = useState("");
+  const [eraseRegenerate, setEraseRegenerate]       = useState(false);
+  const [eraseSaving, setEraseSaving]               = useState(false);
+  const [eraseError, setEraseError]                 = useState(null);
+  const [eraseSuccess, setEraseSuccess]             = useState(null);
 
   // ── Merge cancelled session notes ──────────────────────────────────────────
   const [mergeSource, setMergeSource]       = useState(null);  // cancelled session obj
@@ -676,6 +685,38 @@ export default function CampaignDetail() {
       setMembers((prev) => prev.filter((m) => m.user_id !== memberId));
     } catch (e) {
       setActionError(e.message);
+    }
+  };
+
+  const startEraseMember = (member) => {
+    setEraseTarget(member);
+    setEraseConfirmText("");
+    setEraseRegenerate(false);
+    setEraseError(null);
+    setEraseSuccess(null);
+  };
+
+  const cancelEraseMember = () => {
+    setEraseTarget(null);
+    setEraseConfirmText("");
+    setEraseRegenerate(false);
+    setEraseError(null);
+  };
+
+  const handleEraseMember = async () => {
+    if (!eraseTarget) return;
+    setEraseSaving(true);
+    setEraseError(null);
+    try {
+      await eraseMemberRecordings(id, eraseTarget.user_id, { regenerate_summaries: eraseRegenerate });
+      setEraseTarget(null);
+      setEraseConfirmText("");
+      setEraseRegenerate(false);
+      setEraseSuccess("Erasure queued — it runs in the background and may take a few minutes.");
+    } catch (e) {
+      setEraseError(e.message);
+    } finally {
+      setEraseSaving(false);
     }
   };
 
@@ -1091,6 +1132,12 @@ export default function CampaignDetail() {
           </p>
         )}
 
+        {eraseSuccess && (
+          <p className="mb-4 rounded-lg bg-green-900/40 border border-green-800 px-4 py-2 text-sm text-green-300">
+            {eraseSuccess}
+          </p>
+        )}
+
         {campaign.is_archived && (
           <section className="mb-4 rounded-xl border border-amber-900/50 bg-amber-950/30 px-5 py-4">
             <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -1390,6 +1437,12 @@ export default function CampaignDetail() {
                                     className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
                                   >
                                     {m.character_name ? "Edit character" : "Set character"}
+                                  </button>
+                                  <button
+                                    onClick={() => startEraseMember(m)}
+                                    className="text-xs text-red-500/80 dark:text-red-500/70 hover:text-red-400 transition"
+                                  >
+                                    Erase recordings
                                   </button>
                                   <button
                                     onClick={() => handleRemoveMember(m.user_id, m.display_name)}
@@ -2832,6 +2885,72 @@ export default function CampaignDetail() {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Erase member recordings modal (#118) ─────────────────────────────── */}
+      {eraseTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-semibold mb-1 text-red-400">
+                Erase {eraseTarget.display_name}'s recordings
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-gray-500">
+                Replaces this member's transcript lines with [removed], deletes their voice recordings and attributed quotes across this campaign. This cannot be undone.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                Type <span className="font-semibold text-gray-700 dark:text-gray-300">{eraseTarget.display_name}</span> to confirm
+              </label>
+              <input
+                autoFocus
+                type="text"
+                aria-label="Type member name to confirm erasure"
+                value={eraseConfirmText}
+                onChange={(e) => setEraseConfirmText(e.target.value)}
+                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+            </div>
+
+            <label className="flex items-start gap-2 text-xs text-gray-500 dark:text-gray-500">
+              <input
+                type="checkbox"
+                checked={eraseRegenerate}
+                onChange={(e) => setEraseRegenerate(e.target.checked)}
+                className="mt-0.5"
+              />
+              <span>
+                Regenerate session summaries
+                <br />
+                Re-runs the LLM on affected sessions and may change approved summaries.
+              </span>
+            </label>
+
+            {eraseError && (
+              <p className="text-sm text-red-400">{eraseError}</p>
+            )}
+
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={cancelEraseMember}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleEraseMember}
+                disabled={eraseSaving || eraseConfirmText.trim() !== eraseTarget.display_name}
+                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium hover:bg-red-600 disabled:opacity-50 transition"
+              >
+                {eraseSaving ? "Erasing…" : "Confirm erasure"}
+              </button>
+            </div>
           </div>
         </div>
       )}

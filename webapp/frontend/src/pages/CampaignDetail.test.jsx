@@ -79,6 +79,7 @@ vi.mock("../api/campaigns.js", () => ({
   deleteLoreEntry: vi.fn(),
   deleteMilestone: vi.fn(),
   deleteNpc: vi.fn(),
+  eraseMemberRecordings: vi.fn(),
   exportCampaign: vi.fn(),
   fetchCampaign: vi.fn(),
   fetchCampaignNotes: vi.fn(),
@@ -384,5 +385,88 @@ describe("CampaignDetail", () => {
       "campaign-1",
       expect.objectContaining({ transcript_retention_mode: "retain_months", transcript_retention_months: 9 })
     );
+  });
+
+  // ── Erase member recordings (#118) ─────────────────────────────────────────
+
+  it("shows an Erase recordings action to the GM on player rows", async () => {
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two" },
+    ]);
+
+    await screen.findByText("Player Two");
+    expect(screen.getByRole("button", { name: "Erase recordings" })).toBeInTheDocument();
+  });
+
+  it("hides the Erase recordings action for players", async () => {
+    mockUser = { id: "user-2", is_admin: false, display_name: "Player Two" };
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two" },
+    ]);
+
+    await screen.findByText("Player Two");
+    expect(screen.queryByRole("button", { name: "Erase recordings" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the confirm button disabled until the exact display name is typed", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two" },
+    ]);
+
+    await user.click(await screen.findByRole("button", { name: "Erase recordings" }));
+
+    const confirmBtn = screen.getByRole("button", { name: "Confirm erasure" });
+    expect(confirmBtn).toBeDisabled();
+
+    const input = screen.getByLabelText("Type member name to confirm erasure");
+    await user.type(input, "wrong name");
+    expect(confirmBtn).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, "Player Two");
+    expect(confirmBtn).toBeEnabled();
+  });
+
+  it("calls eraseMemberRecordings with the regenerate flag on confirm and shows a queued message", async () => {
+    const user = userEvent.setup();
+    campaignsApi.eraseMemberRecordings.mockResolvedValue({ detail: "Erasure queued" });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two" },
+    ]);
+
+    await user.click(await screen.findByRole("button", { name: "Erase recordings" }));
+    await user.type(screen.getByLabelText("Type member name to confirm erasure"), "Player Two");
+    await user.click(screen.getByRole("checkbox", { name: /Regenerate session summaries/ }));
+
+    const confirmBtn = screen.getByRole("button", { name: "Confirm erasure" });
+    await user.click(confirmBtn);
+
+    expect(campaignsApi.eraseMemberRecordings).toHaveBeenCalledWith(
+      "campaign-1",
+      "user-2",
+      { regenerate_summaries: true }
+    );
+    expect(await screen.findByText(/Erasure queued — it runs in the background/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Regenerate session summaries/ })).not.toBeInTheDocument();
+  });
+
+  it("surfaces the error message when erasure fails", async () => {
+    const user = userEvent.setup();
+    campaignsApi.eraseMemberRecordings.mockRejectedValue(new Error("Only the GM can do this"));
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two" },
+    ]);
+
+    await user.click(await screen.findByRole("button", { name: "Erase recordings" }));
+    await user.type(screen.getByLabelText("Type member name to confirm erasure"), "Player Two");
+    await user.click(screen.getByRole("button", { name: "Confirm erasure" }));
+
+    expect(await screen.findByText("Only the GM can do this")).toBeInTheDocument();
   });
 });

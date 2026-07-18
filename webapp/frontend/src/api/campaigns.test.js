@@ -8,6 +8,7 @@
 
 import { request } from "./client.js";
 import {
+  eraseMemberRecordings,
   fetchSessionTitleSuggestions,
   regenerateSessionTitleSuggestions,
   startLoreDraft,
@@ -112,6 +113,32 @@ describe("campaigns API client — wiki draft mode and sidebar fields (#130)", (
       {
         method: "PATCH",
         body: JSON.stringify({ current_sidebar_fields: sidebarFields }),
+      }
+    );
+  });
+});
+
+// ── Erase member recordings (#118) ──────────────────────────────────────────
+
+describe("campaigns API client — erase member recordings (#118)", () => {
+  it("defaults regenerate_summaries to false", () => {
+    eraseMemberRecordings("campaign-1", "user-2");
+    expect(request).toHaveBeenCalledWith(
+      "/api/campaigns/campaign-1/members/user-2/erase-recordings",
+      {
+        method: "POST",
+        body: JSON.stringify({ regenerate_summaries: false }),
+      }
+    );
+  });
+
+  it("passes regenerate_summaries through when set", () => {
+    eraseMemberRecordings("campaign-1", "user-2", { regenerate_summaries: true });
+    expect(request).toHaveBeenCalledWith(
+      "/api/campaigns/campaign-1/members/user-2/erase-recordings",
+      {
+        method: "POST",
+        body: JSON.stringify({ regenerate_summaries: true }),
       }
     );
   });

@@ -216,6 +216,13 @@ class Session(Base):
         JSONB, nullable=True
     )
 
+    # ── Per-member erasure notes (#118) ────────────────────────────────────────
+    # Accumulating list of notes recorded whenever a member's contributions are
+    # scrubbed from this session's transcript/recording. Each entry is
+    # {note, member_user_id, erased_at}. Read-only on the API; never contains
+    # transcript or quote text. Null until the first erasure touches the session.
+    erasure_notes: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+
     # ── Recurring session series (#98) ─────────────────────────────────────────
     # Set when this session was materialized from a SessionSeries. SET NULL on
     # series delete (and on explicit detach) so the session survives on its own.
