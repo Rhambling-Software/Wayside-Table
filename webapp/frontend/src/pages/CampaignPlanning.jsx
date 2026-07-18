@@ -52,6 +52,19 @@ const ARC_STATUS_OPTIONS = [
   { value: "concluded", label: "Concluded", color: "text-gray-400" },
 ];
 
+const QUEST_STATUS_OPTIONS = [
+  { value: "rumored",   label: "Rumored",   color: "text-purple-400" },
+  { value: "active",    label: "Active",    color: "text-green-400" },
+  { value: "completed", label: "Completed", color: "text-blue-400" },
+  { value: "failed",    label: "Failed",    color: "text-red-400" },
+  { value: "abandoned", label: "Abandoned", color: "text-gray-400" },
+];
+
+// Statuses that count as "closed" for the ThreadTracker's open/closed filter,
+// counts, and dimmed/line-through styling (the old boolean `resolved` field
+// is gone — see #115).
+const CLOSED_QUEST_STATUSES = new Set(["completed", "failed", "abandoned"]);
+
 // ── Shared helpers ────────────────────────────────────────────────────────────
 
 function SectionCard({ title, description, children }) {
@@ -314,9 +327,12 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
 function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
   const [threads, setThreads] = useState([]);
   const [error, setError] = useState(null);
-  const [showResolved, setShowResolved] = useState(false);
+  const [showClosed, setShowClosed] = useState(false);
   const [newTitle, setNewTitle] = useState("");
   const [newIntroSession, setNewIntroSession] = useState("");
+  const [newStatus, setNewStatus] = useState("active");
+  const [newPlayerVisible, setNewPlayerVisible] = useState(false);
+  const [newPlayerSummary, setNewPlayerSummary] = useState("");
   const [adding, setAdding] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [editDraft, setEditDraft] = useState({});
@@ -334,18 +350,24 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
       const thread = await createThread(campaignId, {
         title: newTitle.trim(),
         introduced_session_id: newIntroSession || null,
+        status: newStatus,
+        player_visible: newPlayerVisible,
+        player_summary: newPlayerSummary.trim() || null,
       });
       setThreads((prev) => [thread, ...prev]);
       setNewTitle("");
       setNewIntroSession("");
+      setNewStatus("active");
+      setNewPlayerVisible(false);
+      setNewPlayerSummary("");
     } catch (e) { setError(e.message); }
     finally { setAdding(false); }
   };
 
-  const handleToggleResolved = async (thread) => {
+  const handleToggleVisible = async (thread) => {
     setError(null);
     try {
-      const updated = await updateThread(campaignId, thread.id, { resolved: !thread.resolved });
+      const updated = await updateThread(campaignId, thread.id, { player_visible: !thread.player_visible });
       setThreads((prev) => prev.map((t) => (t.id === thread.id ? updated : t)));
     } catch (e) { setError(e.message); }
   };
@@ -368,7 +390,8 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
     } catch (e) { setError(e.message); }
   };
 
-  const visible = showResolved ? threads : threads.filter((t) => !t.resolved);
+  const isClosed = (thread) => CLOSED_QUEST_STATUSES.has(thread.status);
+  const visible = showClosed ? threads : threads.filter((t) => !isClosed(t));
   const sessionLabel = (id) => {
     const s = sessions.find((s) => s.id === id);
     if (!s) return id?.slice(0, 8);
@@ -384,50 +407,63 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
 
       <div className="flex items-center justify-between">
         <span className="text-xs text-gray-500 dark:text-gray-500">
-          {threads.filter((t) => !t.resolved).length} open · {threads.filter((t) => t.resolved).length} resolved
+          {threads.filter((t) => !isClosed(t)).length} open · {threads.filter((t) => isClosed(t)).length} closed
         </span>
         <button
-          onClick={() => setShowResolved((v) => !v)}
+          onClick={() => setShowClosed((v) => !v)}
           className="text-xs text-indigo-400 hover:text-indigo-300 transition"
         >
-          {showResolved ? "Hide resolved" : "Show resolved"}
+          {showClosed ? "Hide closed" : "Show closed"}
         </button>
       </div>
 
       {visible.length === 0 && (
         <p className="text-xs text-gray-500 dark:text-gray-600">
-          {showResolved ? "No threads yet." : "No open threads."}
+          {showClosed ? "No threads yet." : "No open threads."}
         </p>
       )}
 
       <div className="space-y-2">
         {visible.map((thread) => {
           const isExpanded = expandedId === thread.id;
+          const closed = isClosed(thread);
+          const statusOpt = QUEST_STATUS_OPTIONS.find((o) => o.value === thread.status) ?? QUEST_STATUS_OPTIONS[0];
           return (
             <div
               key={thread.id}
               className={`rounded-lg border px-3 py-2.5 space-y-2 ${
-                thread.resolved
+                closed
                   ? "border-gray-200 dark:border-gray-800 opacity-60"
                   : "border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60"
               }`}
             >
               <div className="flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={thread.resolved}
-                  onChange={() => handleToggleResolved(thread)}
-                  className="mt-0.5 accent-indigo-500 shrink-0"
-                  title={thread.resolved ? "Mark open" : "Mark resolved"}
-                />
+                <label
+                  className="mt-0.5 flex flex-col items-center gap-0.5 shrink-0"
+                  title={thread.player_visible ? "Visible to players — click to hide" : "Hidden from players — click to show"}
+                >
+                  <input
+                    type="checkbox"
+                    checked={thread.player_visible}
+                    onChange={() => handleToggleVisible(thread)}
+                    className="accent-indigo-500"
+                  />
+                  <span className="text-[10px] leading-none text-gray-500 dark:text-gray-500">Players</span>
+                </label>
                 <div className="flex-1 min-w-0">
-                  <p className={`text-sm font-medium ${thread.resolved ? "line-through text-gray-500" : "text-gray-900 dark:text-white"}`}>
-                    {thread.title}
-                  </p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <p className={`text-sm font-medium ${closed ? "line-through text-gray-500" : "text-gray-900 dark:text-white"}`}>
+                      {thread.title}
+                    </p>
+                    <span className={`text-xs ${statusOpt.color}`}>{statusOpt.label}</span>
+                  </div>
                   {thread.introduced_session_id && (
                     <p className="text-xs text-gray-500 dark:text-gray-500">
                       Introduced: {sessionLabel(thread.introduced_session_id)}
                     </p>
+                  )}
+                  {thread.player_summary && !isExpanded && (
+                    <p className="text-xs text-emerald-400 mt-0.5 line-clamp-2">Player summary: {thread.player_summary}</p>
                   )}
                   {thread.notes && !isExpanded && (
                     <p className="text-xs text-gray-500 dark:text-gray-400 mt-0.5 line-clamp-2">{thread.notes}</p>
@@ -438,7 +474,13 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
                     onClick={() => {
                       if (isExpanded) { setExpandedId(null); return; }
                       setExpandedId(thread.id);
-                      setEditDraft({ title: thread.title, notes: thread.notes || "", introduced_session_id: thread.introduced_session_id });
+                      setEditDraft({
+                        title: thread.title,
+                        notes: thread.notes || "",
+                        introduced_session_id: thread.introduced_session_id,
+                        status: thread.status,
+                        player_summary: thread.player_summary || "",
+                      });
                     }}
                     className="text-xs text-indigo-400 hover:text-indigo-300 transition"
                   >
@@ -456,13 +498,33 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
                     onChange={(e) => setEditDraft((d) => ({ ...d, title: e.target.value }))}
                     placeholder="Thread title"
                   />
-                  <textarea
-                    rows={3}
-                    value={editDraft.notes}
-                    onChange={(e) => setEditDraft((d) => ({ ...d, notes: e.target.value }))}
-                    placeholder="Notes…"
-                    className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
-                  />
+                  <select
+                    value={editDraft.status}
+                    onChange={(e) => setEditDraft((d) => ({ ...d, status: e.target.value }))}
+                    className="rounded bg-gray-100 dark:bg-gray-900 px-2 py-1 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                  >
+                    {QUEST_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                  </select>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-500">GM notes (private)</p>
+                    <textarea
+                      rows={3}
+                      value={editDraft.notes}
+                      onChange={(e) => setEditDraft((d) => ({ ...d, notes: e.target.value }))}
+                      placeholder="Notes only the GM can see…"
+                      className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                    />
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-gray-500">Player summary (shown in the quest log)</p>
+                    <textarea
+                      rows={2}
+                      value={editDraft.player_summary}
+                      onChange={(e) => setEditDraft((d) => ({ ...d, player_summary: e.target.value }))}
+                      placeholder="What players see when this thread is visible to them…"
+                      className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                    />
+                  </div>
                   <select
                     value={editDraft.introduced_session_id || ""}
                     onChange={(e) => setEditDraft((d) => ({ ...d, introduced_session_id: e.target.value || null }))}
@@ -491,6 +553,13 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
             placeholder="New thread title…"
             className="flex-1 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
           />
+          <select
+            value={newStatus}
+            onChange={(e) => setNewStatus(e.target.value)}
+            className="rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-2 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {QUEST_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+          </select>
           <button type="submit" disabled={adding || !newTitle.trim()} className="rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition">
             {adding ? "Adding…" : "Add"}
           </button>
@@ -507,6 +576,22 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
             </option>
           ))}
         </select>
+        <textarea
+          rows={2}
+          value={newPlayerSummary}
+          onChange={(e) => setNewPlayerSummary(e.target.value)}
+          placeholder="Player summary (optional) — shown in the quest log if visible to players"
+          className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-xs placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
+        />
+        <label className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-500">
+          <input
+            type="checkbox"
+            checked={newPlayerVisible}
+            onChange={(e) => setNewPlayerVisible(e.target.checked)}
+            className="accent-indigo-500"
+          />
+          Visible to players (GM notes stay private either way — only the player summary is shown)
+        </label>
       </form>
     </SectionCard>
   );

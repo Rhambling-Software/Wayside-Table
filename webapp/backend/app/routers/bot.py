@@ -20,6 +20,7 @@ from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.platform_link import PlatformLink, PlatformType
+from app.models.plot_thread import PlotThread, QuestStatus
 from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
@@ -536,6 +537,45 @@ async def bot_guild_next_session(
         title=session.title,
         confirmed_time=session.confirmed_time,
     )
+
+
+class GuildQuestItem(BaseModel):
+    """One active, player-visible quest returned to the bot for /quests (#115)."""
+
+    title: str
+    status: QuestStatus
+    player_summary: str | None
+
+
+@router.get(
+    "/bot/guilds/{guild_id}/quests",
+    response_model=list[GuildQuestItem],
+)
+async def bot_guild_quests(
+    guild_id: str,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> list[GuildQuestItem]:
+    """Return active, player-visible quests for the guild's campaign(s).
+
+    Purely additive endpoint — no contract bump. Only ``active`` quests that are
+    flagged ``player_visible`` are returned; GM-only fields (e.g. ``notes``) are
+    never included.
+    """
+    rows = await db.execute(
+        select(PlotThread.title, PlotThread.status, PlotThread.player_summary)
+        .join(Campaign, Campaign.id == PlotThread.campaign_id)
+        .where(
+            Campaign.guild_id == guild_id,
+            PlotThread.player_visible.is_(True),
+            PlotThread.status == QuestStatus.active,
+        )
+        .order_by(PlotThread.created_at.asc(), PlotThread.id.asc())
+    )
+    return [
+        GuildQuestItem(title=title, status=status_, player_summary=summary)
+        for title, status_, summary in rows
+    ]
 
 
 @router.get("/bot/guilds/{guild_id}/gms", response_model=list[LinkedUserItem])

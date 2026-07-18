@@ -94,6 +94,14 @@ class NextSessionResponse(BaseModel):
     confirmed_time: datetime
 
 
+class GuildQuestItem(BaseModel):
+    """One active, player-visible quest from GET /api/bot/guilds/{guild_id}/quests."""
+
+    title: str
+    status: str
+    player_summary: str | None = None
+
+
 class FeedbackCounts(BaseModel):
     accurate: int = 0
     issues: int = 0
@@ -379,6 +387,16 @@ class QuestBoardClient:
             return None
         resp.raise_for_status()
         return NextSessionResponse.model_validate(resp.json())
+
+    async def get_guild_quests(self, guild_id: str) -> list[GuildQuestItem]:
+        """Return active, player-visible quests for the guild's campaign(s).
+
+        A guild with no linked campaign, or no visible active quests, yields an
+        empty list — the caller shows a friendly "no active quests" message.
+        """
+        resp = await self._http.get(f"/api/bot/guilds/{guild_id}/quests")
+        resp.raise_for_status()
+        return [GuildQuestItem.model_validate(q) for q in resp.json()]
 
     async def get_guild_gms(self, guild_id: str) -> list[LinkedUser] | None:
         """Return the GMs of this guild's campaign(s) who have a verified Discord link.
