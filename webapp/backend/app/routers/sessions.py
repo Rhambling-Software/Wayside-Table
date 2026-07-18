@@ -674,9 +674,13 @@ async def approve_audio(
                 exc,
             )
 
-    from app.tasks.reminder_tasks import generate_journal_entry
+    from app.tasks.reminder_tasks import (
+        generate_journal_entry,
+        generate_session_title_suggestions,
+    )
 
     generate_journal_entry.delay(str(session_id))
+    generate_session_title_suggestions.delay(str(campaign_id))
 
     return {"detail": "Audio approved and moved to trash."}
 

@@ -3091,6 +3091,152 @@ async def _generate_journal_entry_async(session_id: str) -> None:
         )
 
 
+# ── Next-session title suggestions (#23) ──────────────────────────────────────
+
+_SESSION_TITLE_SUGGESTION_COUNT = 3
+# How many recent completed sessions' summaries feed the "campaign so far"
+# context, and how much of each summary to keep — bounds prompt size.
+_SESSION_TITLE_RECENT_SESSIONS = 3
+_SESSION_TITLE_SUMMARY_WORD_CAP = 400
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.generate_session_title_suggestions",
+    bind=True,
+    max_retries=2,
+    default_retry_delay=60,
+)
+def generate_session_title_suggestions(self, campaign_id: str) -> None:
+    """Pre-generate thematic next-session title suggestions for a campaign.
+
+    Triggered automatically after a GM approves a session transcript
+    (approve_audio), and can also be triggered manually via
+    POST /campaigns/{id}/session-title-suggestions/generate. Stores the
+    result on the campaign so the session-create form can read it instantly
+    (GET /campaigns/{id}/session-title-suggestions) with no LLM wait.
+
+    No-ops silently if the LLM is not configured. Safe to call at any time —
+    idempotent in the sense that it always replaces the stored suggestion set
+    with the latest generation attempt.
+    """
+    import asyncio
+
+    asyncio.run(_generate_session_title_suggestions_async(campaign_id))
+
+
+async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
+    import uuid as _uuid
+    from datetime import datetime, timezone
+
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.campaign_storyline import CampaignStoryline
+    from app.models.session import Session, SessionStatus
+    from app.services import settings_service
+
+    try:
+        cid = _uuid.UUID(campaign_id)
+    except ValueError:
+        logger.error(
+            "generate_session_title_suggestions: invalid campaign_id %s", campaign_id
+        )
+        return
+
+    async with task_session() as db:
+        campaign = await db.get(Campaign, cid)
+        if campaign is None:
+            logger.warning(
+                "generate_session_title_suggestions: campaign %s not found",
+                campaign_id,
+            )
+            return
+
+        llm_cfg = await settings_service.get_llm_config(db)
+        if llm_cfg is None:
+            logger.info(
+                "generate_session_title_suggestions: LLM not configured, "
+                "skipping campaign %s",
+                campaign_id,
+            )
+            return
+
+        # Bounded "campaign so far" context: identity, the living storyline
+        # (if any), and the last few completed sessions' summaries — each
+        # truncated so the prompt stays well within context limits.
+        context_parts = [f"Campaign: {campaign.name}"]
+        if campaign.game_system:
+            context_parts.append(f"System: {campaign.game_system}")
+        if campaign.description:
+            context_parts.append(f"Description: {campaign.description}")
+
+        storyline = await db.scalar(
+            select(CampaignStoryline).where(CampaignStoryline.campaign_id == cid)
+        )
+        if storyline is not None and storyline.body:
+            context_parts.append(f"Campaign storyline so far:\n{storyline.body}")
+
+        recent_sessions = list(
+            (
+                await db.execute(
+                    select(Session)
+                    .where(
+                        Session.campaign_id == cid,
+                        Session.status == SessionStatus.completed,
+                        Session.summary.isnot(None),
+                    )
+                    .order_by(
+                        Session.confirmed_time.desc().nulls_last(),
+                        Session.created_at.desc(),
+                    )
+                    .limit(_SESSION_TITLE_RECENT_SESSIONS)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for s in recent_sessions:
+            words = (s.summary or "").split()
+            excerpt = " ".join(words[:_SESSION_TITLE_SUMMARY_WORD_CAP])
+            title = s.title or "Untitled Session"
+            context_parts.append(f"Recent session — {title}:\n{excerpt}")
+
+        context = "\n\n".join(context_parts)
+
+        suggestions: list[dict] = []
+        try:
+            from app.services.audio_service import generate_session_titles
+
+            suggestions = await generate_session_titles(
+                context,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key,
+                llm_cfg.model,
+                count=_SESSION_TITLE_SUGGESTION_COUNT,
+            )
+        except Exception as exc:
+            logger.error(
+                "generate_session_title_suggestions: generation failed for "
+                "campaign %s: %s",
+                campaign_id,
+                type(exc).__name__,
+            )
+            suggestions = []
+
+        campaign.next_session_title_suggestions = suggestions
+        campaign.next_session_title_suggestions_generated_at = datetime.now(
+            timezone.utc
+        )
+        await db.commit()
+        logger.info(
+            "generate_session_title_suggestions: campaign %s — %d suggestions "
+            "generated",
+            campaign_id,
+            len(suggestions),
+        )
+
+
 # ── Startup backfill ──────────────────────────────────────────────────────────
 
 
