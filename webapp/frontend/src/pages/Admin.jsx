@@ -20,6 +20,7 @@ import {
   fetchAdminRecordings,
   fetchAdminUserDetail,
   fetchAudioRetention,
+  fetchAuditLog,
   fetchBackupConfig,
   fetchBackupLogs,
   fetchNotificationSettings,
@@ -1330,6 +1331,221 @@ function AdminImportSection() {
 }
 
 
+// ── Audit log section (#120) ────────────────────────────────────────────────────
+
+const AUDIT_PAGE_SIZE = 50;
+
+const EMPTY_AUDIT_FILTERS = { event: "", actorId: "", campaignId: "", since: "", until: "" };
+
+function AuditLogSection() {
+  const [draftFilters, setDraftFilters] = useState(EMPTY_AUDIT_FILTERS);
+  const [queryParams, setQueryParams] = useState({ ...EMPTY_AUDIT_FILTERS, offset: 0 });
+  const [entries, setEntries] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [expandedId, setExpandedId] = useState(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetchAuditLog(
+      {
+        limit: AUDIT_PAGE_SIZE,
+        offset: queryParams.offset,
+        event: queryParams.event || undefined,
+        actorId: queryParams.actorId || undefined,
+        campaignId: queryParams.campaignId || undefined,
+        since: queryParams.since || undefined,
+        until: queryParams.until || undefined,
+      },
+      { signal: controller.signal },
+    )
+      .then(({ entries: rows, total: count }) => {
+        setEntries(rows ?? []);
+        setTotal(count ?? 0);
+      })
+      .catch((e) => {
+        if (e.name !== "AbortError") setError(e.message);
+      })
+      .finally(() => setLoading(false));
+    return () => controller.abort();
+  }, [queryParams]);
+
+  const handleApply = (e) => {
+    e.preventDefault();
+    setExpandedId(null);
+    setQueryParams({ ...draftFilters, offset: 0 });
+  };
+
+  const handlePrev = () => {
+    setExpandedId(null);
+    setQueryParams((p) => ({ ...p, offset: Math.max(0, p.offset - AUDIT_PAGE_SIZE) }));
+  };
+
+  const handleNext = () => {
+    setExpandedId(null);
+    setQueryParams((p) => ({ ...p, offset: p.offset + AUDIT_PAGE_SIZE }));
+  };
+
+  const rangeStart = total === 0 ? 0 : queryParams.offset + 1;
+  const rangeEnd = Math.min(queryParams.offset + AUDIT_PAGE_SIZE, total);
+
+  return (
+    <div className="space-y-6">
+      <form onSubmit={handleApply} className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        <div>
+          <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Event prefix</label>
+          <input
+            type="text"
+            value={draftFilters.event}
+            onChange={(e) => setDraftFilters((f) => ({ ...f, event: e.target.value }))}
+            placeholder="campaign."
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Actor ID</label>
+          <input
+            type="text"
+            value={draftFilters.actorId}
+            onChange={(e) => setDraftFilters((f) => ({ ...f, actorId: e.target.value }))}
+            placeholder="UUID"
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Campaign ID</label>
+          <input
+            type="text"
+            value={draftFilters.campaignId}
+            onChange={(e) => setDraftFilters((f) => ({ ...f, campaignId: e.target.value }))}
+            placeholder="UUID"
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Since</label>
+          <input
+            type="datetime-local"
+            value={draftFilters.since}
+            onChange={(e) => setDraftFilters((f) => ({ ...f, since: e.target.value }))}
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div>
+          <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Until</label>
+          <input
+            type="datetime-local"
+            value={draftFilters.until}
+            onChange={(e) => setDraftFilters((f) => ({ ...f, until: e.target.value }))}
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          />
+        </div>
+        <div className="flex items-end">
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-indigo-600 px-3 py-2 text-sm font-medium hover:bg-indigo-500 transition"
+          >
+            Filter
+          </button>
+        </div>
+      </form>
+
+      {error && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
+          {error}
+        </p>
+      )}
+
+      {loading ? (
+        <p className="text-sm text-gray-500">Loading audit log…</p>
+      ) : entries.length === 0 ? (
+        <p className="text-sm text-gray-500 dark:text-gray-600">No audit log entries match these filters.</p>
+      ) : (
+        <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 overflow-hidden">
+          <table className="w-full text-xs">
+            <thead>
+              <tr className="border-b border-gray-200 dark:border-gray-800 text-left text-gray-600 dark:text-gray-400">
+                <th className="px-4 py-3 font-medium">Time</th>
+                <th className="px-4 py-3 font-medium">Actor</th>
+                <th className="px-4 py-3 font-medium">Event</th>
+                <th className="px-4 py-3 font-medium">Target</th>
+                <th className="px-4 py-3 font-medium">Campaign</th>
+                <th className="px-4 py-3 font-medium">Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <>
+                  <tr
+                    key={entry.id}
+                    className="border-b border-gray-200/50 dark:border-gray-800/50 hover:bg-gray-200/30 dark:hover:bg-gray-800/30 cursor-pointer"
+                    onClick={() => entry.context != null && setExpandedId((prev) => (prev === entry.id ? null : entry.id))}
+                  >
+                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400 whitespace-nowrap">
+                      {entry.context != null && (
+                        <span className="text-gray-500 dark:text-gray-500 select-none mr-1">
+                          {expandedId === entry.id ? "▾" : "▸"}
+                        </span>
+                      )}
+                      {fmt(entry.created_at)}
+                    </td>
+                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400 font-mono">
+                      {entry.actor_id ?? "system"}
+                    </td>
+                    <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{entry.event}</td>
+                    <td className="px-4 py-3 text-gray-500">
+                      {entry.target_type ? `${entry.target_type}:${entry.target_id}` : "—"}
+                    </td>
+                    <td className="px-4 py-3 text-gray-500 font-mono">{entry.campaign_id ?? "—"}</td>
+                    <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{entry.description}</td>
+                  </tr>
+                  {expandedId === entry.id && entry.context != null && (
+                    <tr key={`${entry.id}-context`} className="border-b border-gray-200/50 dark:border-gray-800/50">
+                      <td colSpan={6} className="px-4 py-3 bg-gray-100 dark:bg-gray-950">
+                        <pre className="text-xs whitespace-pre-wrap break-all text-gray-600 dark:text-gray-400">
+                          {JSON.stringify(entry.context, null, 2)}
+                        </pre>
+                      </td>
+                    </tr>
+                  )}
+                </>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <div className="flex items-center justify-between text-xs text-gray-500 dark:text-gray-500">
+        <span>
+          {total === 0 ? "0 of 0" : `${rangeStart}–${rangeEnd} of ${total}`}
+        </span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={handlePrev}
+            disabled={loading || queryParams.offset === 0}
+            className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 transition"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            onClick={handleNext}
+            disabled={loading || queryParams.offset + AUDIT_PAGE_SIZE >= total}
+            className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50 transition"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+
 // ── Main Admin page ────────────────────────────────────────────────────────────
 
 export default function Admin() {
@@ -1341,7 +1557,7 @@ export default function Admin() {
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [expandedUser, setExpandedUser] = useState(null);
-  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup" | "lore" | "import"
+  const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "recordings" | "backup" | "lore" | "import" | "auditlog"
 
   // Redirect non-admins
   useEffect(() => {
@@ -1388,7 +1604,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"], ["import", "Import Campaign"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -1529,6 +1745,13 @@ export default function Admin() {
         {activeTab === "import" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <AdminImportSection />
+          </div>
+        )}
+
+        {/* Audit log tab */}
+        {activeTab === "auditlog" && (
+          <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
+            <AuditLogSection />
           </div>
         )}
       </main>
