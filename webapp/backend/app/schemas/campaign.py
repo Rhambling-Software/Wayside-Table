@@ -91,6 +91,8 @@ class CampaignUpdate(BaseModel):
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
     players_can_add_loot: bool | None = None
+    highlights_max_quotes: int | None = Field(default=None, ge=0, le=20)
+    highlights_in_discord: bool | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
 
     @field_validator("discord_webhook_url")
@@ -163,6 +165,8 @@ class CampaignResponse(BaseModel):
     recap_email_enabled: bool
     journal_entry_enabled: bool
     players_can_add_loot: bool = False
+    highlights_max_quotes: int = 5
+    highlights_in_discord: bool = True
     narrative_style: str | None
     analytics_share_token: str | None
     is_archived: bool = False
