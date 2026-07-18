@@ -45,6 +45,7 @@ import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import NavBar from "../components/NavBar.jsx";
+import SessionHighlights from "../components/SessionHighlights.jsx";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
@@ -894,6 +895,9 @@ export default function SessionDetail() {
               isGm={isGm}
               onAction={() => fetchSession(id).then(setSession).catch(() => {})}
             />
+
+            {/* Quotes & memorable moments (#116) */}
+            <SessionHighlights sessionId={id} isGm={isGm} />
 
             {/* Time slots */}
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">

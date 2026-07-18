@@ -54,6 +54,11 @@ from app.services import (
     settings_service,
 )
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
+from app.schemas.highlight import (
+    HighlightCreate,
+    HighlightResponse,
+    HighlightUpdate,
+)
 
 router = APIRouter()
 
@@ -492,6 +497,17 @@ async def approve_audio(
     session.audio_trashed_at = datetime.now(timezone.utc)
     session.audio_trashed_by_id = current_user.id
 
+    # Approval gate for session highlights (#116): approving the audio publishes
+    # the session's extracted quotes/moments to players in a single UPDATE.
+    from sqlalchemy import update as _update
+    from app.models.session_highlight import SessionHighlight
+
+    await db.execute(
+        _update(SessionHighlight)
+        .where(SessionHighlight.session_id == session_id)
+        .values(approved=True)
+    )
+
     # Snapshot fields needed for the bot notify before commit clears lazy state.
     summary_msg_id = session.summary_discord_message_id
     session_title = session.title
@@ -506,6 +522,25 @@ async def approve_audio(
 
     campaign = await db.get(Campaign, campaign_id)
     if campaign and campaign.guild_id and campaign.notification_channel_id:
+        # Additive: when highlights_in_discord is on, include the top approved
+        # quote so the bot can add a "Quote of the session" field. Absent/null
+        # otherwise, so the embed is unchanged for campaigns with the flag off.
+        top_quote = None
+        if campaign.highlights_in_discord:
+            from app.models.session_highlight import HighlightKind, SessionHighlight
+
+            quote_row = await db.scalar(
+                select(SessionHighlight)
+                .where(
+                    SessionHighlight.session_id == session_id,
+                    SessionHighlight.kind == HighlightKind.quote,
+                    SessionHighlight.approved.is_(True),
+                )
+                .order_by(SessionHighlight.created_at, SessionHighlight.id)
+                .limit(1)
+            )
+            if quote_row is not None:
+                top_quote = {"speaker": quote_row.speaker, "text": quote_row.text}
         try:
             await publish_bot_event_async(
                 {
@@ -518,6 +553,7 @@ async def approve_audio(
                         "campaign_name": campaign.name,
                         "summary": session_summary or "",
                         "summary_discord_message_id": summary_msg_id,
+                        "top_quote": top_quote,
                     },
                 },
             )
@@ -535,6 +571,141 @@ async def approve_audio(
     generate_journal_entry.delay(str(session_id))
 
     return {"detail": "Audio approved and moved to trash."}
+
+
+# ── Session highlights / quote board (#116) ───────────────────────────────────
+
+
+@router.get(
+    "/sessions/{session_id}/highlights",
+    response_model=list[HighlightResponse],
+)
+async def list_session_highlights(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_member),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[HighlightResponse]:
+    """List a session's highlights.
+
+    Visibility gate: the GM sees every row (including unapproved drafts); any
+    other campaign member sees only ``approved=True`` rows.
+    """
+    from app.models.session_highlight import SessionHighlight
+
+    role = await db.scalar(
+        select(CampaignMember.role).where(
+            CampaignMember.campaign_id == session.campaign_id,
+            CampaignMember.user_id == current_user.id,
+        )
+    )
+    is_gm = role == MemberRole.gm
+
+    query = select(SessionHighlight).where(SessionHighlight.session_id == session_id)
+    if not is_gm:
+        query = query.where(SessionHighlight.approved.is_(True))
+    query = query.order_by(
+        SessionHighlight.kind, SessionHighlight.created_at, SessionHighlight.id
+    )
+    rows = await db.scalars(query)
+    return [HighlightResponse.model_validate(r) for r in rows]
+
+
+@router.post(
+    "/sessions/{session_id}/highlights",
+    response_model=HighlightResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_session_highlight(
+    session_id: uuid.UUID,
+    data: HighlightCreate,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> HighlightResponse:
+    """GM manually adds a highlight to a session."""
+    from app.models.session_highlight import SessionHighlight
+
+    highlight = SessionHighlight(
+        session_id=session.id,
+        campaign_id=session.campaign_id,
+        kind=data.kind,
+        speaker=data.speaker,
+        text=data.text,
+        timestamp_ref=data.timestamp_ref,
+        approved=False,
+        edited_by_id=current_user.id,
+    )
+    db.add(highlight)
+    await db.commit()
+    await db.refresh(highlight)
+    return HighlightResponse.model_validate(highlight)
+
+
+@router.patch(
+    "/sessions/{session_id}/highlights/{highlight_id}",
+    response_model=HighlightResponse,
+)
+async def update_session_highlight(
+    session_id: uuid.UUID,
+    highlight_id: uuid.UUID,
+    data: HighlightUpdate,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> HighlightResponse:
+    """GM edits an existing highlight's text/speaker/kind/timestamp_ref."""
+    from app.models.session_highlight import SessionHighlight
+
+    highlight = await db.scalar(
+        select(SessionHighlight).where(
+            SessionHighlight.id == highlight_id,
+            SessionHighlight.session_id == session_id,
+        )
+    )
+    if highlight is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found."
+        )
+    if data.kind is not None:
+        highlight.kind = data.kind
+    if data.speaker is not None:
+        highlight.speaker = data.speaker
+    if data.text is not None:
+        highlight.text = data.text
+    if data.timestamp_ref is not None:
+        highlight.timestamp_ref = data.timestamp_ref
+    highlight.edited_by_id = current_user.id
+    await db.commit()
+    await db.refresh(highlight)
+    return HighlightResponse.model_validate(highlight)
+
+
+@router.delete(
+    "/sessions/{session_id}/highlights/{highlight_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_session_highlight(
+    session_id: uuid.UUID,
+    highlight_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """GM deletes a highlight."""
+    from app.models.session_highlight import SessionHighlight
+
+    highlight = await db.scalar(
+        select(SessionHighlight).where(
+            SessionHighlight.id == highlight_id,
+            SessionHighlight.session_id == session_id,
+        )
+    )
+    if highlight is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Highlight not found."
+        )
+    await db.delete(highlight)
+    await db.commit()
 
 
 @router.post("/sessions/{session_id}/audio/retry", status_code=status.HTTP_202_ACCEPTED)

@@ -673,6 +673,17 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             description=summary or "No summary was generated.",
             color=_COLOR_SUMMARISED,
         )
+        # Quote board (#116): optional top approved quote. Absent/null when the
+        # campaign has highlights_in_discord off or has no quotes — additive, so
+        # the embed is unchanged in that case.
+        top_quote = extra.get("top_quote")
+        if isinstance(top_quote, dict) and top_quote.get("text"):
+            quote_speaker = top_quote.get("speaker") or "Unknown"
+            embed.add_field(
+                name="💬 Quote of the session",
+                value=f'"{top_quote["text"]}" — {quote_speaker}',
+                inline=False,
+            )
         embed.set_footer(text=f"{campaign_name} • Approved by the GM")
         fit_embed(embed)
 

@@ -1816,6 +1816,7 @@ def process_audio(
         from app.models.session import AudioProcessingStatus, Session
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
+            extract_highlights,
             merge_attributed_transcript,
             summarise,
             transcribe_with_optional_vad,
@@ -1979,6 +1980,63 @@ def process_audio(
 
                 session.lore_generation_status = LoreGenerationStatus.pending
                 session.lore_generation_error = None
+
+                # ── Quote board / session highlights (#116) ───────────────────
+                # Best-effort: a highlight failure must never fail audio
+                # processing or change audio_processing_status. Idempotent on
+                # reprocessing via delete-then-reinsert (so a retry never
+                # duplicates rows). Never log quote/transcript text — counts only.
+                try:
+                    from sqlalchemy import delete as _delete
+
+                    from app.models.session_highlight import (
+                        HighlightKind,
+                        SessionHighlight,
+                    )
+
+                    max_quotes = (
+                        campaign.highlights_max_quotes if campaign is not None else 5
+                    )
+                    highlights = await extract_highlights(
+                        transcript,
+                        campaign_name,
+                        game_system,
+                        llm_cfg.endpoint_url,
+                        llm_cfg.api_key,
+                        llm_cfg.model,
+                        max_quotes=max_quotes,
+                    )
+                    # Delete-then-reinsert: clear any highlights from a prior run
+                    # of this session before writing the fresh set.
+                    await db.execute(
+                        _delete(SessionHighlight).where(
+                            SessionHighlight.session_id == session.id
+                        )
+                    )
+                    for h in highlights:
+                        db.add(
+                            SessionHighlight(
+                                session_id=session.id,
+                                campaign_id=session.campaign_id,
+                                kind=HighlightKind(h["kind"]),
+                                speaker=h.get("speaker"),
+                                text=h["text"],
+                                timestamp_ref=h.get("timestamp_ref"),
+                                approved=False,
+                            )
+                        )
+                    logger.info(
+                        "process_audio: extracted %d highlights (session=%s)",
+                        len(highlights),
+                        session_id_str,
+                    )
+                except Exception as hl_exc:
+                    logger.warning(
+                        "process_audio: highlight extraction failed (session=%s): %s",
+                        session_id_str,
+                        type(hl_exc).__name__,
+                    )
+
                 await db.commit()
 
                 # Fire recap email for opted-in attendees.

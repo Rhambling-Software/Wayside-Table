@@ -77,6 +77,7 @@ from app.schemas.loot import (
     XpResponse,
 )
 from app.schemas.availability import AvailabilityGridResponse, MemberAvailability
+from app.schemas.highlight import CampaignQuoteResponse
 
 
 # ── Analytics schemas (inline) ─────────────────────────────────────────────────
@@ -4316,6 +4317,63 @@ async def list_quests(
             created_at=r.created_at,
         )
         for r in rows
+    ]
+
+
+# ── Campaign quote board (#116) ────────────────────────────────────────────────
+#
+# The quote board is a campaign-wide, member-readable surface showing every
+# APPROVED quote across all sessions, newest first. Moments are intentionally
+# excluded — this is the quote board. Optional ?speaker= filter narrows to one
+# speaker's lines.
+
+
+@router.get("/{campaign_id}/highlights", response_model=list[CampaignQuoteResponse])
+async def list_campaign_quotes(
+    campaign_id: uuid.UUID,
+    response: Response,
+    speaker: str | None = Query(default=None, max_length=200),
+    page: Pagination = Depends(pagination),
+    _user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[CampaignQuoteResponse]:
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+
+    conditions = [
+        SessionHighlight.campaign_id == campaign_id,
+        SessionHighlight.kind == HighlightKind.quote,
+        SessionHighlight.approved.is_(True),
+    ]
+    if speaker is not None:
+        conditions.append(SessionHighlight.speaker == speaker)
+
+    total = int(
+        await db.scalar(
+            sel(func.count()).select_from(SessionHighlight).where(*conditions)
+        )
+        or 0
+    )
+    response.headers["X-Total-Count"] = str(total)
+
+    rows = await db.execute(
+        sel(SessionHighlight, Session.title)
+        .join(Session, Session.id == SessionHighlight.session_id)
+        .where(*conditions)
+        .order_by(SessionHighlight.created_at.desc(), SessionHighlight.id.desc())
+        .limit(page.limit)
+        .offset(page.offset)
+    )
+    return [
+        CampaignQuoteResponse(
+            id=h.id,
+            session_id=h.session_id,
+            session_title=title,
+            speaker=h.speaker,
+            text=h.text,
+            timestamp_ref=h.timestamp_ref,
+            created_at=h.created_at,
+        )
+        for h, title in rows.all()
     ]
 
 

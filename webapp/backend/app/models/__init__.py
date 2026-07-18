@@ -56,3 +56,7 @@ from app.models.loot import (
     XpAwardScope as XpAwardScope,
     GoldLedgerEntry as GoldLedgerEntry,
 )  # noqa: F401
+from app.models.session_highlight import (
+    SessionHighlight as SessionHighlight,
+    HighlightKind as HighlightKind,
+)  # noqa: F401

@@ -794,6 +794,171 @@ def _format_character_map_context(character_map: dict[str, str] | None) -> str:
     )
 
 
+# ── Highlights / quote board extraction (#116) ────────────────────────────────
+
+_HIGHLIGHTS_SYSTEM_PROMPT = (
+    "You extract memorable quotes and key moments from a tabletop RPG session "
+    "transcript. The transcript is a list of lines in the exact format "
+    "'[HH:MM:SS] Speaker: text'. Respond with JSON ONLY (no prose, no markdown "
+    "fences), matching this schema:\n"
+    '{"quotes": [{"speaker": "<name>", "quote": "<verbatim line text>", '
+    '"timestamp_ref": "[HH:MM:SS]"}], "moments": ["<one-line description>"]}\n'
+    "Rules:\n"
+    "- Each quote MUST be lifted VERBATIM from a single transcript line: copy the "
+    "spoken text exactly, character for character, with no paraphrasing, "
+    "rewording, or added punctuation. If you cannot copy it exactly, omit it.\n"
+    "- 'speaker' is the attributed name shown before the colon on that line.\n"
+    "- 'timestamp_ref' is that line's leading [HH:MM:SS] marker.\n"
+    "- Pick the funniest, most dramatic, or most memorable lines.\n"
+    "- Return at most the requested number of quotes and 2-3 short 'moments'.\n"
+    "- 'moments' are your own brief descriptions of key events (these need not be "
+    "verbatim).\n"
+    "- If nothing is memorable, return empty lists."
+)
+
+
+def _normalize_for_match(s: str) -> str:
+    """Lowercase and collapse all runs of whitespace to a single space.
+
+    Used to compare an LLM-returned quote against the transcript so trivial
+    whitespace/case differences don't cause a real quote to be dropped, while a
+    hallucinated line still fails the substring check.
+    """
+    return " ".join(s.split()).lower()
+
+
+def _parse_highlights_json(raw: str) -> dict:
+    """Parse the model's highlights response defensively.
+
+    The model may wrap the JSON in prose or ```json fences. Strip those and
+    json.loads. Returns ``{}`` on any parse failure — never raises.
+    """
+    if not raw:
+        return {}
+    text = raw.strip()
+    # Strip a leading/trailing markdown code fence if present.
+    if text.startswith("```"):
+        text = text.split("```", 2)
+        text = text[1] if len(text) > 1 else ""
+        if text.startswith("json"):
+            text = text[4:]
+        text = text.strip()
+    # Fall back to slicing the outermost JSON object if there is surrounding prose.
+    if not text.startswith("{"):
+        start = text.find("{")
+        end = text.rfind("}")
+        if start == -1 or end == -1 or end <= start:
+            return {}
+        text = text[start : end + 1]
+    try:
+        parsed = json.loads(text)
+    except (ValueError, TypeError):
+        return {}
+    return parsed if isinstance(parsed, dict) else {}
+
+
+async def extract_highlights(
+    transcript: str,
+    campaign_name: str,
+    game_system: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+    *,
+    max_quotes: int = 5,
+) -> list[dict]:
+    """Extract validated quotes + key moments from a diarized *transcript*.
+
+    Returns a list of dicts::
+
+        {"kind": "quote"|"moment", "speaker": str|None,
+         "text": str, "timestamp_ref": str|None}
+
+    Quotes are validated against the transcript: a quote is dropped unless its
+    text (whitespace-normalised, lowercased) is a substring of the transcript
+    (whitespace-normalised, lowercased) — this filters LLM hallucinations.
+    Moments are free-form and are not substring-checked.
+
+    Never raises: on any LLM or JSON-parse error, returns whatever was validated
+    so far (possibly ``[]``). The transcript itself is never logged.
+    """
+    if max_quotes < 0:
+        max_quotes = 0
+    context = campaign_name + (f" ({game_system})" if game_system else "")
+    prompt = (
+        f"Campaign: {context}\n"
+        f"Return at most {max_quotes} quotes.\n\n"
+        f"Transcript:\n{transcript}\n\n"
+        "Extract the quotes and moments now as JSON."
+    )
+
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
+            json_mode=True,
+        )
+    except Exception as exc:
+        log.warning("extract_highlights: LLM call failed: %s", type(exc).__name__)
+        return []
+
+    data = _parse_highlights_json(raw)
+    if not data:
+        return []
+
+    normalized_transcript = _normalize_for_match(transcript)
+    results: list[dict] = []
+
+    raw_quotes = data.get("quotes")
+    if isinstance(raw_quotes, list):
+        for item in raw_quotes:
+            if len(results) >= max_quotes:
+                break
+            if not isinstance(item, dict):
+                continue
+            quote_text = item.get("quote")
+            if not isinstance(quote_text, str) or not quote_text.strip():
+                continue
+            # Hallucination filter: the quote must appear verbatim (modulo
+            # whitespace/case) in the transcript.
+            if _normalize_for_match(quote_text) not in normalized_transcript:
+                continue
+            speaker = item.get("speaker")
+            timestamp_ref = item.get("timestamp_ref")
+            results.append(
+                {
+                    "kind": "quote",
+                    "speaker": speaker
+                    if isinstance(speaker, str) and speaker
+                    else None,
+                    "text": quote_text.strip(),
+                    "timestamp_ref": (
+                        timestamp_ref
+                        if isinstance(timestamp_ref, str) and timestamp_ref
+                        else None
+                    ),
+                }
+            )
+
+    raw_moments = data.get("moments")
+    if isinstance(raw_moments, list):
+        for moment in raw_moments:
+            if isinstance(moment, str) and moment.strip():
+                results.append(
+                    {
+                        "kind": "moment",
+                        "speaker": None,
+                        "text": moment.strip(),
+                        "timestamp_ref": None,
+                    }
+                )
+
+    return results
+
+
 def _format_gm_context(gm_names: list[str] | None) -> str:
     """Return GM speaker guidance for the summary prompt."""
     if not gm_names:

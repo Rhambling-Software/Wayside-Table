@@ -1,0 +1,324 @@
+"""Unit tests for the quote board extraction validator (#116).
+
+These exercise ``audio_service.extract_highlights`` in isolation: the LLM call
+(``generate_structured_text``) is monkeypatched, so no network or DB is needed.
+The property under test is the hallucination filter — a quote survives only if
+its text appears verbatim (modulo whitespace/case) in the transcript.
+"""
+
+import json
+from unittest.mock import patch
+
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign
+from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.session_highlight import HighlightKind, SessionHighlight
+from app.services import audio_service
+
+_TRANSCRIPT = (
+    "[00:00:05] Alice: I rolled a natural twenty on the door.\n"
+    "[00:00:11] Bob: Then the whole tavern goes quiet.\n"
+    "[00:00:19] Alice: We should not have opened that chest."
+)
+
+
+async def _run(fake_response: str, **kwargs):
+    async def _fake_generate(*args, **_kw):
+        return fake_response
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _fake_generate
+    try:
+        return await audio_service.extract_highlights(
+            _TRANSCRIPT,
+            "Test Campaign",
+            "D&D 5e",
+            "http://llm.local",
+            "",
+            "model",
+            **kwargs,
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+
+
+async def test_hallucinated_quote_is_dropped_real_one_survives():
+    response = json.dumps(
+        {
+            "quotes": [
+                {
+                    "speaker": "Alice",
+                    "quote": "I rolled a natural twenty on the door.",
+                    "timestamp_ref": "[00:00:05]",
+                },
+                {
+                    # Not present anywhere in the transcript — must be filtered.
+                    "speaker": "Bob",
+                    "quote": "I cast fireball at the darkness.",
+                    "timestamp_ref": "[00:01:00]",
+                },
+            ],
+            "moments": ["The party opens the cursed chest."],
+        }
+    )
+    results = await _run(response)
+
+    quotes = [r for r in results if r["kind"] == "quote"]
+    moments = [r for r in results if r["kind"] == "moment"]
+
+    assert len(quotes) == 1
+    assert quotes[0]["speaker"] == "Alice"
+    assert quotes[0]["text"] == "I rolled a natural twenty on the door."
+    assert quotes[0]["timestamp_ref"] == "[00:00:05]"
+    # Moments are free-form and are not substring-checked.
+    assert len(moments) == 1
+    assert moments[0]["speaker"] is None
+
+
+async def test_quote_match_is_whitespace_and_case_insensitive():
+    response = json.dumps(
+        {
+            "quotes": [
+                {
+                    "speaker": "bob",
+                    # Different case + collapsed/extra whitespace vs transcript.
+                    "quote": "THEN the   whole tavern goes quiet.",
+                    "timestamp_ref": "[00:00:11]",
+                }
+            ],
+            "moments": [],
+        }
+    )
+    results = await _run(response)
+    assert len(results) == 1
+    assert results[0]["kind"] == "quote"
+
+
+async def test_malformed_json_returns_empty_list():
+    assert await _run("this is not json at all") == []
+    assert await _run("") == []
+    # Prose-wrapped garbage with no JSON object.
+    assert await _run("Sorry, I could not comply.") == []
+
+
+async def test_json_fenced_response_is_parsed():
+    inner = json.dumps(
+        {
+            "quotes": [
+                {
+                    "speaker": "Alice",
+                    "quote": "We should not have opened that chest.",
+                    "timestamp_ref": "[00:00:19]",
+                }
+            ],
+            "moments": [],
+        }
+    )
+    fenced = f"Here you go:\n```json\n{inner}\n```"
+    results = await _run(fenced)
+    assert len(results) == 1
+    assert results[0]["text"] == "We should not have opened that chest."
+
+
+async def test_max_quotes_cap_is_enforced():
+    response = json.dumps(
+        {
+            "quotes": [
+                {"speaker": "Alice", "quote": "I rolled a natural twenty on the door."},
+                {"speaker": "Bob", "quote": "Then the whole tavern goes quiet."},
+                {"speaker": "Alice", "quote": "We should not have opened that chest."},
+            ],
+            "moments": [],
+        }
+    )
+    results = await _run(response, max_quotes=1)
+    quotes = [r for r in results if r["kind"] == "quote"]
+    assert len(quotes) == 1
+
+
+async def test_llm_exception_returns_empty_list():
+    async def _boom(*args, **kwargs):
+        raise RuntimeError("endpoint down")
+
+    orig = audio_service.generate_structured_text
+    audio_service.generate_structured_text = _boom
+    try:
+        results = await audio_service.extract_highlights(
+            _TRANSCRIPT, "C", None, "http://llm.local", "", "m"
+        )
+    finally:
+        audio_service.generate_structured_text = orig
+    assert results == []
+
+
+# ── API: endpoints, visibility gate, approval flip, quote board ──────────────────
+#
+# Follows the test_loot.py convention: one client per test, seed rows the "other"
+# actor would own directly via `db` (gm_client and player_client share
+# app.dependency_overrides, so they can't co-exist in one test).
+
+
+def _mk_highlight(
+    session: Session,
+    *,
+    kind: HighlightKind = HighlightKind.quote,
+    speaker: str | None = "Alice",
+    text: str = "A memorable line.",
+    approved: bool = False,
+    timestamp_ref: str | None = None,
+) -> SessionHighlight:
+    return SessionHighlight(
+        session_id=session.id,
+        campaign_id=session.campaign_id,
+        kind=kind,
+        speaker=speaker,
+        text=text,
+        approved=approved,
+        timestamp_ref=timestamp_ref,
+    )
+
+
+async def _mk_session(
+    db: AsyncSession, campaign: Campaign, gm_id, title: str
+) -> Session:
+    s = Session(
+        campaign_id=campaign.id,
+        title=title,
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_id,
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
+async def test_gm_sees_all_highlights_including_unapproved(
+    gm_client: AsyncClient, ready_audio_session: Session, db: AsyncSession
+):
+    db.add(_mk_highlight(ready_audio_session, text="Approved quote.", approved=True))
+    db.add(_mk_highlight(ready_audio_session, text="Draft quote.", approved=False))
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}/highlights")
+    assert resp.status_code == 200
+    texts = {h["text"] for h in resp.json()}
+    assert texts == {"Approved quote.", "Draft quote."}
+
+
+async def test_player_sees_only_approved_highlights(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user,
+    db: AsyncSession,
+):
+    session = await _mk_session(db, campaign_with_player, gm_user.id, "Player-visible")
+    db.add(_mk_highlight(session, text="Approved quote.", approved=True))
+    db.add(_mk_highlight(session, text="GM-only draft.", approved=False))
+    await db.flush()
+
+    resp = await player_client.get(f"/api/sessions/{session.id}/highlights")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert [h["text"] for h in body] == ["Approved quote."]
+    # The unapproved draft must not leak to a player.
+    assert all(h["approved"] for h in body)
+
+
+async def test_non_member_cannot_read_highlights(
+    player_client: AsyncClient, ready_audio_session: Session
+):
+    # ready_audio_session belongs to the GM-only `campaign`; player is not a member.
+    resp = await player_client.get(f"/api/sessions/{ready_audio_session.id}/highlights")
+    assert resp.status_code == 403
+
+
+async def test_gm_highlight_crud(gm_client: AsyncClient, ready_audio_session: Session):
+    sid = ready_audio_session.id
+    created = await gm_client.post(
+        f"/api/sessions/{sid}/highlights",
+        json={
+            "kind": "quote",
+            "speaker": "Bob",
+            "text": "You can't kill me, I'm the GM.",
+            "timestamp_ref": "[00:12:00]",
+        },
+    )
+    assert created.status_code == 201
+    hid = created.json()["id"]
+    assert created.json()["approved"] is False
+
+    listed = (await gm_client.get(f"/api/sessions/{sid}/highlights")).json()
+    assert any(h["id"] == hid for h in listed)
+
+    patched = await gm_client.patch(
+        f"/api/sessions/{sid}/highlights/{hid}", json={"text": "Edited line."}
+    )
+    assert patched.status_code == 200
+    assert patched.json()["text"] == "Edited line."
+
+    deleted = await gm_client.delete(f"/api/sessions/{sid}/highlights/{hid}")
+    assert deleted.status_code == 204
+    listed = (await gm_client.get(f"/api/sessions/{sid}/highlights")).json()
+    assert not any(h["id"] == hid for h in listed)
+
+
+@patch("app.tasks.reminder_tasks.generate_journal_entry")
+async def test_approve_audio_flips_highlights_to_approved(
+    _mock_journal,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    h = _mk_highlight(ready_audio_session, text="Approved quote.", approved=False)
+    db.add(h)
+    await db.flush()
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/audio/approve")
+    assert resp.status_code == 200
+
+    refreshed = await db.scalar(
+        select(SessionHighlight).where(SessionHighlight.id == h.id)
+    )
+    await db.refresh(refreshed)
+    assert refreshed.approved is True
+
+
+async def test_campaign_quote_board_lists_approved_quotes_with_speaker_filter(
+    gm_client: AsyncClient, campaign: Campaign, gm_user, db: AsyncSession
+):
+    s1 = await _mk_session(db, campaign, gm_user.id, "Session One")
+    s2 = await _mk_session(db, campaign, gm_user.id, "Session Two")
+    db.add(
+        _mk_highlight(s1, speaker="Alice", text="Alice approved quote.", approved=True)
+    )
+    db.add(_mk_highlight(s2, speaker="Bob", text="Bob approved quote.", approved=True))
+    # Excluded: unapproved quote, and an approved *moment* (board is quotes only).
+    db.add(_mk_highlight(s1, speaker="Carol", text="Unapproved quote.", approved=False))
+    db.add(
+        _mk_highlight(
+            s2,
+            kind=HighlightKind.moment,
+            speaker=None,
+            text="The keep fell.",
+            approved=True,
+        )
+    )
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/highlights")
+    assert resp.status_code == 200
+    board = resp.json()
+    texts = {q["text"] for q in board}
+    assert texts == {"Alice approved quote.", "Bob approved quote."}
+    # Session linkage is present for the UI.
+    assert all("session_id" in q and "session_title" in q for q in board)
+
+    filtered = (
+        await gm_client.get(f"/api/campaigns/{campaign.id}/highlights?speaker=Alice")
+    ).json()
+    assert [q["text"] for q in filtered] == ["Alice approved quote."]

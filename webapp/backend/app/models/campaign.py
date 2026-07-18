@@ -70,6 +70,14 @@ class Campaign(Base):
         Boolean, nullable=False, default=False, server_default="false"
     )
     narrative_style: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Quote board / session highlights (#116). Max quotes the extraction LLM may
+    # keep per session, and whether the approved top quote is echoed to Discord.
+    highlights_max_quotes: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=5, server_default="5"
+    )
+    highlights_in_discord: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     analytics_share_token: Mapped[str | None] = mapped_column(
         Text, unique=True, nullable=True
     )
