@@ -92,9 +92,7 @@ def upgrade() -> None:
             server_default=sa.text("now()"),
             nullable=False,
         ),
-        sa.ForeignKeyConstraint(
-            ["system_id"], ["game_systems.id"], ondelete="CASCADE"
-        ),
+        sa.ForeignKeyConstraint(["system_id"], ["game_systems.id"], ondelete="CASCADE"),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint(
             "system_id", "version", name="uq_game_system_schema_version"
@@ -115,15 +113,11 @@ def upgrade() -> None:
 
     op.add_column(
         "lore_entries",
-        sa.Column(
-            "stats", postgresql.JSONB(astext_type=sa.Text()), nullable=True
-        ),
+        sa.Column("stats", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     )
     op.add_column(
         "lore_entry_versions",
-        sa.Column(
-            "stats", postgresql.JSONB(astext_type=sa.Text()), nullable=True
-        ),
+        sa.Column("stats", postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     )
 
 

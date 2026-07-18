@@ -360,9 +360,7 @@ def _validate_field_value(field: dict, value) -> None:
     elif ftype == "enum":
         choices = field.get("choices") or []
         if not isinstance(value, str) or value not in choices:
-            raise ValueError(
-                f"'{label}' must be one of: {', '.join(choices)}"
-            )
+            raise ValueError(f"'{label}' must be one of: {', '.join(choices)}")
     elif ftype in ("list[str]", "list[text]"):
         if not isinstance(value, list) or not all(
             isinstance(item, str) for item in value
@@ -372,9 +370,7 @@ def _validate_field_value(field: dict, value) -> None:
         raise ValueError(f"'{label}' has an unsupported field type")
 
 
-def validate_stats_values(
-    definition: dict, entry_type: str, values: dict
-) -> None:
+def validate_stats_values(definition: dict, entry_type: str, values: dict) -> None:
     """Validate a stat *values* payload against *definition* for *entry_type*.
 
     Raises ValueError on: entry_type with no section, unknown field key, type
@@ -451,9 +447,7 @@ async def validate_entry_stats(
 
     visibility = stats.get("visibility") or "gm"
     if visibility not in _STATS_VISIBILITIES:
-        raise ValueError(
-            "stats visibility must be public, gm, or player_private"
-        )
+        raise ValueError("stats visibility must be public, gm, or player_private")
 
     return {
         "system": system_key,

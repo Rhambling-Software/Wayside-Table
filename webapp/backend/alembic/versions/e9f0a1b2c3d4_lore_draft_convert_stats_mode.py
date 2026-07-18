@@ -33,9 +33,7 @@ depends_on = None
 def upgrade() -> None:
     # Postgres forbids ADD VALUE inside a transaction; Alembic is transactional.
     with op.get_context().autocommit_block():
-        op.execute(
-            "ALTER TYPE loredraftmode ADD VALUE IF NOT EXISTS 'convert_stats'"
-        )
+        op.execute("ALTER TYPE loredraftmode ADD VALUE IF NOT EXISTS 'convert_stats'")
 
     op.add_column(
         "lore_entry_drafts",

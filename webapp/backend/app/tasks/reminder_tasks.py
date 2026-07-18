@@ -3357,7 +3357,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         db, campaign.game_system_id
                     )
                 definition = schema.definition if schema is not None else None
-                schema_covers = isinstance(definition, dict) and entry_type in definition
+                schema_covers = (
+                    isinstance(definition, dict) and entry_type in definition
+                )
 
                 if schema_covers:
                     from app.services.audio_service import (

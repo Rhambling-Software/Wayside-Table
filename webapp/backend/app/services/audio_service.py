@@ -1655,9 +1655,7 @@ async def generate_lore_entry_statblock_targeted(
             if not isinstance(candidate, dict) or not candidate:
                 raise ValueError("Response must contain a non-empty 'values' object")
             # Raises ValueError on any type/constraint/unknown-field violation.
-            game_system_service.validate_stats_values(
-                definition, entry_type, candidate
-            )
+            game_system_service.validate_stats_values(definition, entry_type, candidate)
         except ValueError as exc:
             # Bad shape / failed validation / unparseable JSON — retry once with
             # the error as guidance, then fall through to the free-form fallback.
@@ -1778,9 +1776,7 @@ async def convert_lore_entry_stats(
     ]
     if directives and directives.strip():
         base_lines.append(f"GM mapping hints:\n{directives.strip()}")
-    base_lines.append(
-        f"Existing free-form description:\n{current_body or '(empty)'}"
-    )
+    base_lines.append(f"Existing free-form description:\n{current_body or '(empty)'}")
     base_lines.append(
         "Existing sidebar facts (label: value):\n"
         + (_describe_existing_sidebar_fields(sidebar_fields) or "(none)")
@@ -1821,9 +1817,7 @@ async def convert_lore_entry_stats(
             if not isinstance(candidate, dict):
                 raise ValueError("Response must contain a 'values' object")
             # Raises ValueError on any type/constraint/unknown-field violation.
-            game_system_service.validate_stats_values(
-                definition, entry_type, candidate
-            )
+            game_system_service.validate_stats_values(definition, entry_type, candidate)
         except ValueError as exc:
             guidance = str(exc)
             values = None

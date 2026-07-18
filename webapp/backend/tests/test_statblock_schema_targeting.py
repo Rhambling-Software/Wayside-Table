@@ -203,9 +203,7 @@ async def test_approve_writes_stats_envelope_and_sidebar_and_body(
     assert "## Stat Block" in updated.body
 
     # Draft row consumed.
-    gone = await db.scalar(
-        select(LoreEntryDraft).where(LoreEntryDraft.id == draft.id)
-    )
+    gone = await db.scalar(select(LoreEntryDraft).where(LoreEntryDraft.id == draft.id))
     assert gone is None
 
     # The version snapshot exists (body/sidebar/stats changed).
@@ -342,13 +340,14 @@ async def test_linked_creature_entry_also_targets_schema(
 ):
     """The v1 dnd5e schema also covers `creature`, so creature entries target it."""
     entry = await _make_npc(
-        db, dnd5e_campaign, title="Dire Wolf", body="A big wolf.",
+        db,
+        dnd5e_campaign,
+        title="Dire Wolf",
+        body="A big wolf.",
         entry_type=LoreType.creature,
     )
     llm = AsyncMock(return_value=_VALID_LLM_JSON)
-    draft = await _run_statblock_draft(
-        db, dnd5e_campaign, gm_user, llm, entry=entry
-    )
+    draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm, entry=entry)
 
     assert draft.current_stats == {
         "system": "dnd5e",

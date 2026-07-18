@@ -62,12 +62,8 @@ def upgrade() -> None:
         ),
         sa.Column("prompt_hint", sa.Text(), nullable=True),
         sa.Column("foundry_system_id", sa.Text(), nullable=True),
-        sa.Column(
-            "is_builtin", sa.Boolean(), nullable=False, server_default="true"
-        ),
-        sa.Column(
-            "is_active", sa.Boolean(), nullable=False, server_default="true"
-        ),
+        sa.Column("is_builtin", sa.Boolean(), nullable=False, server_default="true"),
+        sa.Column("is_active", sa.Boolean(), nullable=False, server_default="true"),
         sa.Column("created_by", UUID(as_uuid=True), nullable=True),
         sa.Column(
             "created_at",
@@ -161,8 +157,6 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.drop_constraint(
-        "fk_campaigns_game_system_id", "campaigns", type_="foreignkey"
-    )
+    op.drop_constraint("fk_campaigns_game_system_id", "campaigns", type_="foreignkey")
     op.drop_column("campaigns", "game_system_id")
     op.drop_table("game_systems")

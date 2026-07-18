@@ -2982,9 +2982,7 @@ async def create_lore_draft(
                     else None
                 )
                 definition = schema.definition if schema is not None else None
-                if not (
-                    isinstance(definition, dict) and entry_type_str in definition
-                ):
+                if not (isinstance(definition, dict) and entry_type_str in definition):
                     raise HTTPException(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail=(

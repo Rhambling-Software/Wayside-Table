@@ -43,8 +43,7 @@ async def test_ensure_builtin_schemas_is_idempotent(db: AsyncSession):
         (
             await db.execute(
                 select(GameSystemSchema).where(
-                    GameSystemSchema.system_id
-                    == game_system_service.DND5E_SYSTEM_ID
+                    GameSystemSchema.system_id == game_system_service.DND5E_SYSTEM_ID
                 )
             )
         )
@@ -64,9 +63,7 @@ async def test_get_active_schema_returns_none_for_generic(db: AsyncSession):
 # ── stats columns are nullable ──────────────────────────────────────────────
 
 
-async def test_lore_entry_stats_defaults_to_none(
-    db: AsyncSession, campaign: Campaign
-):
+async def test_lore_entry_stats_defaults_to_none(db: AsyncSession, campaign: Campaign):
     entry = LoreEntry(
         campaign_id=campaign.id,
         entry_type=LoreType.npc,
@@ -326,12 +323,16 @@ async def test_edit_snapshots_stats_into_version(
     assert edit.status_code == 200
 
     versions = (
-        await db.execute(
-            select(LoreEntryVersion).where(
-                LoreEntryVersion.lore_entry_id == entry_id
+        (
+            await db.execute(
+                select(LoreEntryVersion).where(
+                    LoreEntryVersion.lore_entry_id == entry_id
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(versions) == 1
     assert versions[0].stats == {
         "system": "dnd5e",

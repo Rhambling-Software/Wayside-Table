@@ -48,9 +48,7 @@ async def list_game_systems(
     return await game_system_service.list_active_systems(db)
 
 
-@router.get(
-    "/game-systems/{system_id}/schema", response_model=GameSystemSchemaResponse
-)
+@router.get("/game-systems/{system_id}/schema", response_model=GameSystemSchemaResponse)
 async def get_game_system_schema(
     system_id: uuid.UUID,
     _: User = Depends(get_current_user),

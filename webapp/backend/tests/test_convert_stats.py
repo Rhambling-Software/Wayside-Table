@@ -384,13 +384,9 @@ async def test_convert_stats_queue_lists_only_eligible_unconverted(
         },
     )
     # Not eligible: schema does not cover 'settlement'.
-    await _make_npc(
-        db, dnd5e_campaign, title="Town", entry_type=LoreType.settlement
-    )
+    await _make_npc(db, dnd5e_campaign, title="Town", entry_type=LoreType.settlement)
     # Not eligible: pending bot proposal.
-    await _make_npc(
-        db, dnd5e_campaign, title="Proposal", proposed_by_bot=True
-    )
+    await _make_npc(db, dnd5e_campaign, title="Proposal", proposed_by_bot=True)
 
     resp = await gm_client.get(
         f"/api/campaigns/{dnd5e_campaign.id}/wiki/convert-stats/queue"
@@ -406,8 +402,6 @@ async def test_convert_stats_queue_empty_for_unlinked_campaign(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
     await _make_npc(db, campaign, title="Nobody")
-    resp = await gm_client.get(
-        f"/api/campaigns/{campaign.id}/wiki/convert-stats/queue"
-    )
+    resp = await gm_client.get(f"/api/campaigns/{campaign.id}/wiki/convert-stats/queue")
     assert resp.status_code == 200
     assert resp.json() == []

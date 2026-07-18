@@ -52,17 +52,13 @@ class GameSystemSchema(Base):
     status: Mapped[str] = mapped_column(
         Text, nullable=False, default="active", server_default=text("'active'")
     )
-    definition: Mapped[dict] = mapped_column(
-        JSONB(astext_type=Text()), nullable=False
-    )
+    definition: Mapped[dict] = mapped_column(JSONB(astext_type=Text()), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
 
     __table_args__ = (
-        UniqueConstraint(
-            "system_id", "version", name="uq_game_system_schema_version"
-        ),
+        UniqueConstraint("system_id", "version", name="uq_game_system_schema_version"),
         CheckConstraint(
             "status IN ('draft', 'active', 'deprecated')",
             name="ck_game_system_schema_status",
