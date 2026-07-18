@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import (
     get_current_user,
@@ -50,6 +51,7 @@ from app.services import (
     audio_service,
     availability_service,
     calendar_service,
+    game_system_service,
     lore_service,
     loot_service,
     session_note_service,
@@ -269,7 +271,12 @@ async def generate_name_options(
     db: AsyncSession = Depends(get_db),
 ) -> NameGenerationResponse:
     """Generate candidate names for a session-scoped concept (GM only)."""
-    campaign = await db.get(Campaign, session.campaign_id)
+    campaign_result = await db.execute(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == session.campaign_id)
+    )
+    campaign = campaign_result.scalar_one_or_none()
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         raise HTTPException(
@@ -282,11 +289,20 @@ async def generate_name_options(
             category=data.category,
             prompt=data.prompt,
             campaign_name=campaign.name if campaign else "Quest Board",
-            game_system=campaign.game_system if campaign else None,
+            game_system=(
+                await game_system_service.resolve_system_prompt_context(db, campaign)
+                if campaign
+                else None
+            ),
             endpoint_url=llm_cfg.endpoint_url,
             api_key=llm_cfg.api_key,
             model=llm_cfg.model,
             count=data.count,
+            system_key=(
+                campaign.game_system_ref.key
+                if campaign and campaign.game_system_ref is not None
+                else None
+            ),
         )
     except RuntimeError as exc:
         raise HTTPException(
@@ -335,7 +351,13 @@ async def select_canonical_name(
                 session.summary = await audio_service.summarise(
                     session.transcript,
                     campaign.name if campaign else "Quest Board",
-                    campaign.game_system if campaign else None,
+                    (
+                        await game_system_service.resolve_system_prompt_context(
+                            db, campaign
+                        )
+                        if campaign
+                        else None
+                    ),
                     llm_cfg.endpoint_url,
                     llm_cfg.api_key,
                     llm_cfg.model,

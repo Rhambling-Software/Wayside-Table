@@ -1920,6 +1920,7 @@ def process_audio(
             summarise,
             transcribe_with_optional_vad,
         )
+        from app.services.game_system_service import resolve_system_prompt_context
         from app.services.settings_service import (
             get_llm_config,
             get_vad_config,
@@ -1957,7 +1958,9 @@ def process_audio(
 
             campaign = await db.get(Campaign, session.campaign_id)
             campaign_name = campaign.name if campaign else "Quest Board"
-            game_system = campaign.game_system if campaign else None
+            game_system = (
+                await resolve_system_prompt_context(db, campaign) if campaign else None
+            )
 
             # ── Resolve character names and GM status from linked accounts ────
             # Build display_name → character_name and collect GM display names.

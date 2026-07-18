@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 from sqlalchemy import select
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
@@ -187,6 +188,43 @@ def resolve_effective_system_name(campaign: Campaign) -> str | None:
     if linked is not None:
         return linked.short_name
     return campaign.game_system
+
+
+async def resolve_system_prompt_context(
+    db: AsyncSession, campaign: Campaign
+) -> str | None:
+    """Return the game-system context string to interpolate into LLM prompts.
+
+    Unlinked (free-form) campaigns get EXACTLY today's behaviour: the raw
+    free-text `campaign.game_system` column, unchanged, so their prompts stay
+    byte-identical. Linked campaigns get the registry system's `prompt_hint`
+    (rich system-specific context for the LLM) when set, else its
+    `short_name`. Prefers the eager-loaded `game_system_ref` relationship;
+    falls back to a DB fetch (`get_active_system`, then a raw `db.get` for an
+    inactive-but-still-linked system) when it is not loaded.
+
+    Uses `sqlalchemy.inspect` to check whether `game_system_ref` is already
+    loaded *before* touching the attribute — a plain `getattr`/lazy access on
+    an unloaded relationship raises `MissingGreenlet` in async SQLAlchemy
+    (see `resolve_effective_system_name`'s docstring), so this must never
+    read the attribute directly unless it is confirmed loaded. Callers in
+    Celery tasks pass their own session.
+    """
+    if campaign.game_system_id is None:
+        return campaign.game_system
+
+    state = sa_inspect(campaign)
+    linked = (
+        campaign.game_system_ref if "game_system_ref" not in state.unloaded else None
+    )
+    if linked is None:
+        linked = await get_active_system(db, campaign.game_system_id)
+    if linked is None:
+        linked = await db.get(GameSystem, campaign.game_system_id)
+    if linked is None:
+        return campaign.game_system
+
+    return linked.prompt_hint or linked.short_name
 
 
 def build_game_system_ref(campaign: Campaign) -> dict | None:
