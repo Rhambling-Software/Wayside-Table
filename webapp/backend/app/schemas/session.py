@@ -164,6 +164,9 @@ class SessionResponse(BaseModel):
     # campaign quorum (see availability_service.evaluate_session_at_risk).
     # Always False for non-confirmed sessions or campaigns with no quorum set.
     at_risk: bool = False
+    # Accumulating per-member erasure notes (#118); read-only. Each entry is
+    # {note, member_user_id, erased_at}. Null/empty when nothing was erased.
+    erasure_notes: list[dict] | None = None
 
     model_config = {"from_attributes": True}
 

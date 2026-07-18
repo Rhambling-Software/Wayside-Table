@@ -45,6 +45,7 @@ from app.schemas.campaign import (
     AddMemberRequest,
     AssignUnlinkedMemberRequest,
     CampaignUpdate,
+    EraseRecordingsRequest,
     JoinRequest,
     MemberResponse,
     MemberUpdate,
@@ -1339,6 +1340,60 @@ async def remove_member(
         context={"campaign_id": str(campaign_id), "removed_user_id": str(user_id)},
     )
     await db.commit()
+
+
+@router.post(
+    "/{campaign_id}/members/{member_id}/erase-recordings",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def erase_member_recordings_endpoint(
+    campaign_id: uuid.UUID,
+    member_id: uuid.UUID,
+    body: EraseRecordingsRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Scrub a member's contributions from the campaign's recorded material.
+
+    Authorised for the GM of *this* campaign or an instance admin. Validates the
+    target member exists in the campaign, then enqueues the erasure task and
+    returns 202. ``member_id`` is the member's ``user_id`` (CampaignMember PK).
+    """
+    is_gm = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+    )
+    if not current_user.is_admin and is_gm is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="GM role or admin required for this campaign",
+        )
+
+    target = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == member_id,
+        )
+    )
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Member not found in this campaign",
+        )
+
+    regenerate = body.regenerate_summaries if body is not None else False
+    from app.tasks.reminder_tasks import erase_member_recordings
+
+    erase_member_recordings.delay(
+        str(campaign_id),
+        str(member_id),
+        regenerate,
+        actor_id=str(current_user.id),
+    )
+    return {"detail": "Recording erasure has been queued."}
 
 
 @router.get("/{campaign_id}/next-session", response_model=SessionListItem | None)

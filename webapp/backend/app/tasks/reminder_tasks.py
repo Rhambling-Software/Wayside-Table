@@ -2645,6 +2645,283 @@ async def _enforce_retention_async() -> None:
             logger.info("enforce_retention: nothing to delete")
 
 
+# ── Per-member erasure (#118) ─────────────────────────────────────────────────
+
+import re as _re  # noqa: E402
+
+# A merged-transcript line is "[HH:MM:SS] <speaker>: <text>" (see
+# audio_service.merge_attributed_transcript). We anchor the timestamp skeleton
+# and then require the remainder to start with "<label>: " so only whole
+# speaker labels match (never a substring of a longer name or of the text).
+_TRANSCRIPT_LINE_RE = _re.compile(r"^(\[\d{2}:\d{2}:\d{2}\]) (.*)$")
+_ERASURE_MARKER = "[removed]"
+
+
+def _scrub_transcript_for_labels(
+    transcript: str | None, labels: set[str]
+) -> tuple[str | None, bool]:
+    """Redact every transcript line spoken by one of *labels*.
+
+    For each line matching ``[HH:MM:SS] <label>: <text>`` where ``<label>`` is in
+    *labels*, the ``<text>`` is replaced with ``[removed]`` while the
+    ``[HH:MM:SS] <label>:`` prefix is preserved so the timeline stays readable.
+    Lines for other speakers, and lines already redacted, are left byte-for-byte
+    unchanged. Returns ``(new_transcript, changed)``.
+    """
+    if not transcript or not labels:
+        return transcript, False
+
+    changed = False
+    out_lines: list[str] = []
+    for line in transcript.split("\n"):
+        new_line = line
+        m = _TRANSCRIPT_LINE_RE.match(line)
+        if m:
+            ts, rest = m.group(1), m.group(2)
+            for label in labels:
+                if rest.startswith(f"{label}: "):
+                    candidate = f"{ts} {label}: {_ERASURE_MARKER}"
+                    if candidate != line:
+                        new_line = candidate
+                        changed = True
+                    break
+        out_lines.append(new_line)
+
+    return "\n".join(out_lines), changed
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.erase_member_recordings",
+)
+def erase_member_recordings(
+    campaign_id: str,
+    member_user_id: str,
+    regenerate_summaries: bool = False,
+    actor_id: str | None = None,
+) -> None:
+    """Scrub a member's contributions from a campaign's recorded material.
+
+    Enqueued by ``POST /campaigns/{id}/members/{member_id}/erase-recordings``.
+    Opens its own session and delegates to :func:`run_member_erasure`, the
+    testable core.
+    """
+    import asyncio
+    import uuid as _uuid
+
+    from app.database import task_session
+
+    async def _run() -> None:
+        async with task_session() as db:
+            await run_member_erasure(
+                db,
+                _uuid.UUID(campaign_id),
+                _uuid.UUID(member_user_id),
+                regenerate_summaries=regenerate_summaries,
+                actor_id=_uuid.UUID(actor_id) if actor_id else None,
+            )
+
+    asyncio.run(_run())
+
+
+async def run_member_erasure(
+    db,
+    campaign_id,
+    member_user_id,
+    regenerate_summaries: bool = False,
+    actor_id=None,
+) -> dict:
+    """Erase a member's contributions from a campaign's sessions.
+
+    Split out from the Celery wrapper so tests can drive it against the per-test
+    transactional session. Idempotent: a repeat run finds already-redacted lines,
+    already-deleted WAVs/quotes/cache and makes no further change — and, when
+    nothing changed, writes **no** audit entry. Never raises on a missing
+    file/dir and never logs transcript or quote text.
+
+    Returns a counts dict:
+    ``{sessions_scrubbed, wavs_deleted, cache_rows, quotes_deleted, changed}``.
+    """
+    import logging
+    from datetime import datetime as _dt, timezone as _tz
+
+    from sqlalchemy import delete as _delete, select as _select
+
+    from app.models.campaign import Campaign, CampaignMember
+    from app.models.lore_extract_cache import LoreExtractCache
+    from app.models.platform_link import PlatformLink, PlatformType
+    from app.models.session import Session
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+    from app.models.user import User
+    from app.services import audit_service
+    from app.services.audio_path_service import validate_audio_path
+
+    logger = logging.getLogger(__name__)
+
+    # ── 1. Resolve the speaker labels this member appears under ────────────────
+    member = await db.scalar(
+        _select(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == member_user_id,
+        )
+    )
+    user = await db.get(User, member_user_id)
+
+    labels: set[str] = set()
+    if member is not None and member.character_name:
+        labels.add(member.character_name)
+    if user is not None and user.display_name:
+        labels.add(user.display_name)
+
+    # The member's verified Discord id → the per-speaker WAV filename. May be
+    # absent (no verified link): audio is skipped, transcript/highlights still run.
+    discord_user_id = await db.scalar(
+        _select(PlatformLink.platform_user_id).where(
+            PlatformLink.user_id == member_user_id,
+            PlatformLink.platform == PlatformType.discord,
+            PlatformLink.verified_at.is_not(None),
+        )
+    )
+
+    sessions = list(
+        (await db.execute(_select(Session).where(Session.campaign_id == campaign_id)))
+        .scalars()
+        .all()
+    )
+
+    scrubbed_ids: set = set()
+    affected_ids: set = set()
+    wavs_deleted = 0
+
+    # ── 2. Transcript scrub (line by line) ────────────────────────────────────
+    for session in sessions:
+        new_transcript, changed = _scrub_transcript_for_labels(
+            session.transcript, labels
+        )
+        if changed:
+            session.transcript = new_transcript
+            session.transcript_updated_at = _dt.now(_tz.utc)
+            scrubbed_ids.add(session.id)
+            affected_ids.add(session.id)
+
+    # ── 3. Audio: delete the member's per-speaker WAV from any session dir ─────
+    if discord_user_id:
+        for session in sessions:
+            if not session.audio_file_path:
+                continue
+            try:
+                audio_dir = validate_audio_path(session.audio_file_path)
+            except ValueError:
+                continue
+            if not audio_dir.is_dir():
+                continue
+            wav = audio_dir / f"{discord_user_id}.wav"
+            try:
+                if wav.is_file():
+                    wav.unlink()
+                    wavs_deleted += 1
+                    affected_ids.add(session.id)
+            except OSError as exc:  # pragma: no cover - defensive
+                logger.warning(
+                    "erase_member_recordings: could not delete WAV for session %s: %s",
+                    session.id,
+                    exc,
+                )
+
+    # ── 4. Pipeline cache purge for scrubbed sessions ─────────────────────────
+    cache_rows = 0
+    if scrubbed_ids:
+        res = await db.execute(
+            _delete(LoreExtractCache).where(
+                LoreExtractCache.session_id.in_(scrubbed_ids)
+            )
+        )
+        cache_rows = res.rowcount or 0
+
+    # ── 5. Delete the member's attributed quote highlights ────────────────────
+    quotes_deleted = 0
+    if labels:
+        res = await db.execute(
+            _delete(SessionHighlight).where(
+                SessionHighlight.campaign_id == campaign_id,
+                SessionHighlight.kind == HighlightKind.quote,
+                SessionHighlight.speaker.in_(list(labels)),
+            )
+        )
+        quotes_deleted = res.rowcount or 0
+
+    changed_anything = bool(affected_ids) or quotes_deleted > 0 or cache_rows > 0
+
+    # ── 7. Append the erasure note to each affected session ───────────────────
+    if affected_ids:
+        erased_at = _dt.now(_tz.utc)
+        note = {
+            "note": (
+                "Contributions from a former member were removed on "
+                f"{erased_at.date().isoformat()}"
+            ),
+            "member_user_id": str(member_user_id),
+            "erased_at": erased_at.isoformat(),
+        }
+        for session in sessions:
+            if session.id in affected_ids:
+                # Reassign a new list so SQLAlchemy marks the JSONB column dirty.
+                session.erasure_notes = list(session.erasure_notes or []) + [note]
+
+    # ── 6. Optional summary regeneration (best-effort) ────────────────────────
+    if regenerate_summaries and scrubbed_ids:
+        campaign = await db.get(Campaign, campaign_id)
+        guild_id = (campaign.guild_id or "") if campaign else ""
+        channel_id = (campaign.notification_channel_id or "") if campaign else ""
+        for session in sessions:
+            if session.id not in scrubbed_ids or not session.audio_file_path:
+                continue
+            try:
+                audio_dir = validate_audio_path(
+                    session.audio_file_path, require_exists=True, require_directory=True
+                )
+            except ValueError:
+                continue
+            process_audio.delay(
+                str(session.id), str(audio_dir), guild_id, channel_id, 0
+            )
+
+    # ── 8. One audit entry — only when something actually changed ─────────────
+    if changed_anything:
+        await audit_service.log_event(
+            db,
+            event="member.recordings_erased",
+            description=(
+                f"Recordings scrubbed for member {member_user_id} in "
+                f"campaign {campaign_id}"
+            ),
+            actor_id=actor_id,
+            campaign_id=campaign_id,
+            target_type="user",
+            target_id=str(member_user_id),
+            context={
+                "sessions_scrubbed": len(scrubbed_ids),
+                "wavs_deleted": wavs_deleted,
+                "cache_rows": cache_rows,
+                "quotes_deleted": quotes_deleted,
+            },
+        )
+        await db.commit()
+    else:
+        logger.info(
+            "erase_member_recordings: nothing to erase for member %s in campaign %s",
+            member_user_id,
+            campaign_id,
+        )
+
+    return {
+        "sessions_scrubbed": len(scrubbed_ids),
+        "wavs_deleted": wavs_deleted,
+        "cache_rows": cache_rows,
+        "quotes_deleted": quotes_deleted,
+        "changed": changed_anything,
+    }
+
+
 # ── Audit log pruning ────────────────────────────────────────────────────────
 
 
