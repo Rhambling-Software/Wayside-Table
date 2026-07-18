@@ -239,6 +239,41 @@ _STATBLOCK_SCHEMA_SYSTEM_PROMPT = (
     "- Return ONLY the JSON object with a single top-level 'values' key."
 )
 
+# Conversion wizard (#145): MAP existing free-form data into structured stats —
+# emphatically map-not-invent, with per-field provenance for GM review.
+_CONVERT_STATS_SYSTEM_PROMPT = (
+    "You are a game master's assistant that CONVERTS an NPC or creature's EXISTING, "
+    "free-form notes into a STRUCTURED stat block for a tabletop RPG. "
+    "You are given the character's prose description, the loose label/value facts "
+    "already recorded in their sidebar, and a fixed list of target stat FIELDS — each "
+    "with a key, a human label, a type, and any constraints. "
+    "Your ONE job is to TRANSLATE what is ALREADY in the source material into those "
+    "target fields. You are NOT writing a new character. "
+    "Respond with JSON ONLY (no prose, no markdown fences), matching this schema:\n"
+    '{"values": {"<field_key>": <value>, ...}, '
+    '"notes": [{"key": "<field_key>", "confidence": "high|medium|low", '
+    '"source": "<short note on where this came from>"}, ...]}\n'
+    "Rules:\n"
+    "- MAP, DO NOT INVENT. Emit a value for a field ONLY when the source material (the "
+    "prose or the sidebar facts) actually states it or clearly and directly implies "
+    "it. If the source is silent on a field, OMIT that field — never guess, never fill "
+    "it with a system-typical default, never invent numbers.\n"
+    "- Use ONLY the field keys listed below. Never invent new keys or nest objects.\n"
+    "- Each value MUST match its field's type: 'int' -> a bare JSON number within any "
+    "stated min/max (never a quoted string); 'str'/'text' -> a JSON string; 'bool' -> "
+    "true or false; 'enum' -> exactly one of the listed choices, verbatim; "
+    "'list[str]'/'list[text]' -> a JSON array of strings.\n"
+    "- For EVERY field you emit a value for, add one matching entry to 'notes' with a "
+    "'confidence' of 'high', 'medium', or 'low' (how directly the source supported it) "
+    "and a short 'source' quoting or naming where in the source material it came from.\n"
+    "- Omit a field rather than emit a value that breaks its type or constraints — "
+    "partial data is expected and completely fine.\n"
+    "- Return ONLY the JSON object with the 'values' and 'notes' keys."
+)
+
+# Allowed per-field confidence levels for the conversion wizard's review notes.
+_STAT_CONFIDENCE_LEVELS = {"high", "medium", "low"}
+
 # Per-category description instructions for the name generator.
 _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     "npc": (
@@ -1659,6 +1694,157 @@ async def generate_lore_entry_statblock_targeted(
         "sidebar_fields": _sidebar_rows_from_values(section, values),
         "markdown": _markdown_statblock_from_values(section, values),
     }
+
+
+def _describe_existing_sidebar_fields(rows: list[dict] | None) -> str:
+    """Render an entry's loose sidebar rows into ``label: value`` lines for a prompt."""
+    lines: list[str] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        label = row.get("label")
+        if not isinstance(label, str) or not label.strip():
+            continue
+        value = row.get("value")
+        lines.append(f"- {label.strip()}: {'' if value is None else value}")
+    return "\n".join(lines)
+
+
+def _clean_stat_notes(raw_notes, values: dict) -> list[dict]:
+    """Normalise the LLM's per-field provenance into ``{key, confidence, source}``.
+
+    Review-only metadata: kept only for keys that are actually present in the
+    validated *values* (so it can never reference an invented field), deduped by
+    key, with confidence clamped to the allowed set (else None) and source coerced
+    to a trimmed string (else None).
+    """
+    cleaned: list[dict] = []
+    seen: set[str] = set()
+    for note in raw_notes or []:
+        if not isinstance(note, dict):
+            continue
+        key = note.get("key")
+        if not isinstance(key, str) or key not in values or key in seen:
+            continue
+        confidence = note.get("confidence")
+        if confidence not in _STAT_CONFIDENCE_LEVELS:
+            confidence = None
+        source = note.get("source")
+        source = str(source).strip() if source not in (None, "") else None
+        cleaned.append({"key": key, "confidence": confidence, "source": source})
+        seen.add(key)
+    return cleaned
+
+
+async def convert_lore_entry_stats(
+    current_body: str,
+    sidebar_fields: list[dict] | None,
+    title: str,
+    entry_type: str,
+    definition: dict,
+    system_context: str | None,
+    directives: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> dict:
+    """MAP an entry's existing free-form data into schema-valid stat ``values`` (#145).
+
+    Unlike :func:`generate_lore_entry_statblock_targeted`, this never invents a
+    character and never falls back to free-form generation — it translates only
+    what is already present in *current_body* + *sidebar_fields* into the target
+    schema's fields, validates against the schema, and retries ONCE with the
+    validation error as guidance. On a persistent bad shape / validation failure
+    it raises ``ValueError`` (the caller fails the draft); transport errors from
+    the LLM propagate unchanged (also failing the draft).
+
+    Returns ``{"values": {...}, "notes": [{"key", "confidence", "source"}, ...]}``
+    where ``notes`` is review-only per-field provenance. Raises ``ValueError`` if
+    *definition* does not cover *entry_type* or nothing in the source maps to any
+    schema field.
+    """
+    from app.services import game_system_service
+
+    section = definition.get(entry_type) if isinstance(definition, dict) else None
+    if section is None:
+        raise ValueError(
+            f"The linked stat schema has no fields for '{entry_type}' entries"
+        )
+
+    base_lines = [
+        f"Entry title: {title}",
+        f"Type: {entry_type}",
+        f"Game system context: {system_context or 'unspecified'}",
+    ]
+    if directives and directives.strip():
+        base_lines.append(f"GM mapping hints:\n{directives.strip()}")
+    base_lines.append(
+        f"Existing free-form description:\n{current_body or '(empty)'}"
+    )
+    base_lines.append(
+        "Existing sidebar facts (label: value):\n"
+        + (_describe_existing_sidebar_fields(sidebar_fields) or "(none)")
+    )
+    base_lines.append(
+        "Target stat fields — fill these ONLY from the source above (use these keys "
+        "exactly):\n" + _describe_schema_fields(section)
+    )
+    base_prompt = "\n\n".join(base_lines)
+
+    values: dict | None = None
+    notes: list[dict] = []
+    guidance = ""
+    for _attempt in range(2):
+        prompt = base_prompt
+        if guidance:
+            prompt += (
+                "\n\nYour previous response was rejected: "
+                + guidance
+                + "\nReturn corrected JSON that fixes this, still mapping ONLY from "
+                "the source material."
+            )
+        prompt += "\n\nProduce the JSON object now."
+        # Transport errors propagate — there is no free-form fallback for a
+        # map-only conversion, so a failed call must fail the draft.
+        raw = await generate_structured_text(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=_CONVERT_STATS_SYSTEM_PROMPT,
+            json_mode=True,
+            max_tokens=None,
+        )
+        try:
+            data = extract_json_object(raw)
+            candidate = data.get("values")
+            if not isinstance(candidate, dict):
+                raise ValueError("Response must contain a 'values' object")
+            # Raises ValueError on any type/constraint/unknown-field violation.
+            game_system_service.validate_stats_values(
+                definition, entry_type, candidate
+            )
+        except ValueError as exc:
+            guidance = str(exc)
+            values = None
+            continue
+        values = candidate
+        notes = _clean_stat_notes(data.get("notes"), candidate)
+        break
+
+    if values is None:
+        raise ValueError(
+            "Could not map this entry into valid "
+            f"{entry_type} stats: {guidance or 'no valid JSON returned'}"
+        )
+    if not values:
+        # A well-formed but empty mapping means the source had nothing to convert.
+        # Do NOT retry (that would invite invention) — surface it as a failure.
+        raise ValueError(
+            "The source material did not contain any stats that map to this game "
+            "system's schema."
+        )
+    return {"values": values, "notes": notes}
 
 
 async def generate_name_options(

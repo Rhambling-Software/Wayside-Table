@@ -171,6 +171,54 @@ async def start_generate_statblock_draft(
     return draft
 
 
+async def start_convert_stats_draft(
+    db: AsyncSession,
+    entry: LoreEntry,
+    *,
+    directives: str | None = None,
+    requested_by: uuid.UUID | None = None,
+) -> LoreEntryDraft:
+    """Create a ``convert_stats`` draft for an NPC/creature entry (#145).
+
+    Unlike the other flesh-out flows, this mode does NOT rewrite prose or append
+    rows: it maps the entry's EXISTING free-form data (body + loose
+    ``sidebar_fields``) into a schema-validated ``stats`` envelope for review.
+    So the draft is seeded with the entry's current title / pronouns / body
+    UNCHANGED, and ``current_sidebar_fields`` stays None (the worker leaves it
+    None too). On approve this writes ONLY ``stats`` — the original body and
+    sidebar_fields are left untouched (append-only). The npc/creature gate and
+    the "campaign must have a schema covering this type" gate live in the router.
+    """
+    if await get_draft_for_entry(db, entry.id) is not None:
+        raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
+
+    draft = LoreEntryDraft(
+        lore_entry_id=entry.id,
+        source_proposal_id=None,
+        status=LoreDraftStatus.generating,
+        mode=LoreDraftMode.convert_stats,
+        current_title=entry.title,
+        current_pronouns=entry.pronouns,
+        # Prose is NOT rewritten by this mode — seed the body unchanged so approve
+        # re-writes the identical value (append-only: stats only).
+        current_body=entry.body or "",
+        current_linked_session_id=entry.linked_session_id,
+        # This mode never proposes loose sidebar rows; it targets the structured
+        # `stats` envelope only.
+        current_sidebar_fields=None,
+        last_directive=(directives or None)
+        if (directives and directives.strip())
+        else None,
+        requested_by=requested_by,
+    )
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+
+    _enqueue_llm_task(draft.id)
+    return draft
+
+
 async def start_merge_draft(
     db: AsyncSession,
     target: LoreEntry,

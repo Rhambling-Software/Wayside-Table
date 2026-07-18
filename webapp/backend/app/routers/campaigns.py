@@ -2764,16 +2764,22 @@ class LoreDraftCreate(BaseModel):
     ``source_proposal_id`` is set by the proposal-merge flow only — when present,
     the draft seeds the LLM with the target's body + the proposal's body and
     runs the merge prompt instead of the rephrase prompt.
-    ``mode`` selects the generation flow. ``expand_backstory`` and
-    ``generate_statblock`` are the one-click NPC/creature actions and are only
-    valid on ``npc``/``creature`` entries.
+    ``mode`` selects the generation flow. ``expand_backstory``,
+    ``generate_statblock`` and ``convert_stats`` are the one-click NPC/creature
+    actions and are only valid on ``npc``/``creature`` entries. ``convert_stats``
+    (#145) additionally requires the campaign to link a game system whose active
+    schema covers the entry type.
     """
 
     directives: str | None = Field(default=None, max_length=2000)
     source_proposal_id: uuid.UUID | None = None
-    mode: Literal["rephrase", "merge", "expand_backstory", "generate_statblock"] = (
-        "rephrase"
-    )
+    mode: Literal[
+        "rephrase",
+        "merge",
+        "expand_backstory",
+        "generate_statblock",
+        "convert_stats",
+    ] = "rephrase"
 
 
 class LoreDraftPatch(BaseModel):
@@ -2811,6 +2817,10 @@ class LoreDraftResponse(BaseModel):
     # Proposed structured stat envelope staged for review (#142) — the
     # schema-targeted generate_statblock path; null for free-form / other modes.
     current_stats: dict | None = None
+    # Review-only per-field provenance for the convert_stats flow (#145): a list
+    # of {key, confidence, source}. Null for every other mode; NEVER persisted to
+    # LoreEntry.stats.
+    current_stats_notes: list[dict] | None = None
     iteration_count: int
     last_directive: str | None = None
     last_error: str | None = None
@@ -2836,6 +2846,7 @@ def _draft_response(draft) -> LoreDraftResponse:
         current_linked_session_id=draft.current_linked_session_id,
         current_sidebar_fields=draft.current_sidebar_fields,
         current_stats=draft.current_stats,
+        current_stats_notes=draft.current_stats_notes,
         iteration_count=draft.iteration_count or 0,
         last_directive=draft.last_directive,
         last_error=draft.last_error,
@@ -2843,6 +2854,68 @@ def _draft_response(draft) -> LoreDraftResponse:
         requested_at=draft.requested_at,
         updated_at=draft.updated_at,
     )
+
+
+class ConvertStatsQueueItem(BaseModel):
+    """A lore entry eligible for the stat-conversion wizard (#145)."""
+
+    id: uuid.UUID
+    title: str
+    entry_type: str
+
+
+@router.get(
+    "/{campaign_id}/wiki/convert-stats/queue",
+    response_model=list[ConvertStatsQueueItem],
+)
+async def list_convert_stats_queue(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[ConvertStatsQueueItem]:
+    """List NPC/creature entries eligible for LLM stat conversion (GM only, #145).
+
+    An entry is eligible when: the campaign links a game system whose active
+    schema covers the entry type, and the entry has no ``stats`` yet (not already
+    converted). Pending bot proposals are excluded. Returns a light list
+    (id, title, entry_type) ordered by title. Returns [] when the campaign has no
+    linked system / schema (nothing is eligible).
+    """
+    from app.models.lore_entry import LoreEntry, LoreType
+
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or campaign.game_system_id is None:
+        return []
+    schema = await game_system_service.get_active_schema(db, campaign.game_system_id)
+    definition = schema.definition if schema is not None else None
+    if not isinstance(definition, dict):
+        return []
+    covered = [t for t in ("npc", "creature") if t in definition]
+    if not covered:
+        return []
+
+    result = await db.execute(
+        sel(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.entry_type.in_([LoreType(t) for t in covered]),
+            LoreEntry.stats.is_(None),
+            LoreEntry.proposed_by_bot.is_(False),
+        )
+        .order_by(LoreEntry.title)
+    )
+    return [
+        ConvertStatsQueueItem(
+            id=e.id,
+            title=e.title,
+            entry_type=(
+                e.entry_type.value
+                if hasattr(e.entry_type, "value")
+                else str(e.entry_type)
+            ),
+        )
+        for e in result.scalars().all()
+    ]
 
 
 @router.post(
@@ -2875,7 +2948,7 @@ async def create_lore_draft(
         )
 
     try:
-        if payload.mode in ("expand_backstory", "generate_statblock"):
+        if payload.mode in ("expand_backstory", "generate_statblock", "convert_stats"):
             # One-click NPC/creature flesh-out flows are gated to those types.
             entry_type_str = (
                 entry.entry_type.value
@@ -2886,12 +2959,41 @@ async def create_lore_draft(
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=(
-                        "Backstory and stat block generation are only available "
-                        "for NPC and creature entries."
+                        "Backstory, stat block, and stat conversion are only "
+                        "available for NPC and creature entries."
                     ),
                 )
             if payload.mode == "expand_backstory":
                 draft = await draft_service.start_expand_backstory_draft(
+                    db,
+                    entry,
+                    directives=payload.directives,
+                    requested_by=current_user.id,
+                )
+            elif payload.mode == "convert_stats":
+                # The conversion wizard maps INTO a schema, so the campaign must
+                # link a system whose active schema covers this entry type.
+                campaign = await db.get(Campaign, campaign_id)
+                schema = (
+                    await game_system_service.get_active_schema(
+                        db, campaign.game_system_id
+                    )
+                    if campaign is not None and campaign.game_system_id is not None
+                    else None
+                )
+                definition = schema.definition if schema is not None else None
+                if not (
+                    isinstance(definition, dict) and entry_type_str in definition
+                ):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            "Stat conversion requires this campaign to be linked "
+                            "to a game system whose stat schema covers "
+                            f"'{entry_type_str}' entries."
+                        ),
+                    )
+                draft = await draft_service.start_convert_stats_draft(
                     db,
                     entry,
                     directives=payload.directives,

@@ -3434,6 +3434,75 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         draft.current_stats = None
                 else:
                     draft.current_stats = None
+        elif mode_value == "convert_stats":
+            # Conversion wizard (#145): MAP the entry's EXISTING free-form data
+            # (body + loose sidebar_fields) into a schema-validated stats
+            # envelope. Requires a linked system whose active schema covers this
+            # entry type — this mode maps INTO a schema, so with no schema there
+            # is nothing to map to; fail the draft with a clear error.
+            entry = await db.scalar(
+                select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id)
+            )
+            if entry is None:
+                raise RuntimeError("Draft references a missing lore entry")
+            from app.models.campaign import Campaign
+            from app.services import game_system_service
+            from sqlalchemy.orm import selectinload
+
+            campaign = await db.scalar(
+                select(Campaign)
+                .options(selectinload(Campaign.game_system_ref))
+                .where(Campaign.id == entry.campaign_id)
+            )
+            entry_type = (
+                entry.entry_type.value
+                if hasattr(entry.entry_type, "value")
+                else str(entry.entry_type)
+            )
+            schema = None
+            if campaign is not None and campaign.game_system_id is not None:
+                schema = await game_system_service.get_active_schema(
+                    db, campaign.game_system_id
+                )
+            definition = schema.definition if schema is not None else None
+            if not (isinstance(definition, dict) and entry_type in definition):
+                raise RuntimeError(
+                    "Converting stats requires this campaign to be linked to a "
+                    "game system whose stat schema covers "
+                    f"'{entry_type}' entries."
+                )
+
+            system_context = (
+                await game_system_service.resolve_system_prompt_context(db, campaign)
+                if campaign is not None
+                else None
+            )
+            from app.services.audio_service import convert_lore_entry_stats
+
+            result = await convert_lore_entry_stats(
+                entry.body or "",
+                entry.sidebar_fields or [],
+                draft.current_title,
+                entry_type,
+                definition,
+                system_context,
+                draft.last_directive,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key or "",
+                llm_cfg.model or "",
+            )
+            # Stage the server-stamped envelope (system/schema_version stamped by
+            # validate_entry_stats; extra keys like the review notes never reach
+            # it). The prose and loose sidebar_fields are left UNCHANGED — approve
+            # writes ONLY stats (append-only).
+            draft.current_stats = await game_system_service.validate_entry_stats(
+                db,
+                campaign,
+                entry_type,
+                {"values": result["values"], "visibility": "gm"},
+            )
+            # Review-only per-field provenance (not persisted to entry.stats).
+            draft.current_stats_notes = result.get("notes") or []
         elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
             # (source_proposal_id fallback keeps pre-#130 in-flight merge drafts

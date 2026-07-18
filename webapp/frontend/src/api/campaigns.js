@@ -222,9 +222,21 @@ export const regenerateLoreSummary = (campaignId, entryId) =>
 
 // ── Wiki LLM drafts (rephrase / merge review pipeline) ────────────────────────
 
+/**
+ * List npc/creature entries eligible for the stat-conversion wizard (#145).
+ * GM-only. Returns `[{id, title, entry_type}]` — entries whose campaign links a
+ * schema-bearing system covering their type and that have no `stats` yet. The
+ * backend returns `[]` when the campaign has no linked system/schema.
+ */
+export const fetchConvertStatsQueue = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/wiki/convert-stats/queue`, options);
+
 // `mode` selects which LLM pipeline to run: "rephrase" (default), "merge",
-// "expand_backstory", or "generate_statblock". The latter two are only valid
-// for npc/creature entries — the backend 400s otherwise.
+// "expand_backstory", "generate_statblock", or "convert_stats". The last three
+// are only valid for npc/creature entries — the backend 400s otherwise.
+// "convert_stats" (#145) additionally requires the campaign to link a system
+// whose active schema covers the entry type; it maps existing prose into a
+// stat block for review and never rewrites the body.
 export const startLoreDraft = (
   campaignId,
   entryId,
