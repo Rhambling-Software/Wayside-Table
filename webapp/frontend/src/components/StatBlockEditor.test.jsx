@@ -99,6 +99,7 @@ describe("StatBlockEditor (#140)", () => {
     await user.type(screen.getByRole("spinbutton", { name: "Armor Class" }), "99");
     await user.click(screen.getByRole("button", { name: "Save stat block" }));
 
+    await waitFor(() => expect(campaignsApi.updateLoreEntry).toHaveBeenCalled());
     expect(await screen.findByText("'Armor Class' must be at most 40")).toBeInTheDocument();
   });
 

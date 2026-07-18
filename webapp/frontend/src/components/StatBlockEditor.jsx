@@ -366,8 +366,13 @@ export default function StatBlockEditor({
   }
 
   // Editable form (create, edit, or GM-confirmed migration).
+  // `noValidate`: the schema's min/max/choices are rendered as input hints for
+  // UX, but the server is authoritative on validation (#139). Native form
+  // validation would otherwise block submit on an out-of-range value before it
+  // ever reaches the server, so a stored value the server would accept (or a
+  // clear server error) could never surface.
   return (
-    <form onSubmit={handleSave} className={CARD}>
+    <form onSubmit={handleSave} noValidate className={CARD}>
       <div className="flex items-baseline justify-between gap-3">
         <div>
           <p className="text-sm font-medium">Stat block</p>
