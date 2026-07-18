@@ -1153,9 +1153,34 @@ function RelationshipManager({
   );
 }
 
-// ── LLM rephrase modal ────────────────────────────────────────────────────────
+// ── LLM draft modal (rephrase / expand backstory / generate stat block) ───────
 
-function RephraseModal({ directives, onChangeDirectives, onSubmit, onCancel, submitting, error }) {
+const DRAFT_MODE_META = {
+  rephrase: {
+    heading: "Rephrase this article with the LLM",
+    description:
+      "The LLM will produce a rewritten draft of the article body. You'll get to review, " +
+      "edit, or send it back with feedback before anything replaces the current article.",
+    placeholder: "e.g. Tighten the prose. Expand the section on the temple. Use a more formal tone.",
+  },
+  expand_backstory: {
+    heading: "Flesh out this backstory with the LLM",
+    description:
+      "The LLM will draft an expanded backstory to append to this article's body. You'll get " +
+      "to review, edit, or send it back with feedback before anything is added.",
+    placeholder: "e.g. Level 3 rogue, orphaned in the city, secretly loyal to the thieves' guild.",
+  },
+  generate_statblock: {
+    heading: "Generate a stat block with the LLM",
+    description:
+      "The LLM will propose a stat block as sidebar fields. Generated rows default to GM-only " +
+      "visibility — you'll be able to review and toggle visibility for each row before approving.",
+    placeholder: "e.g. Level 3 thief, CR 2, favors stealth and poison.",
+  },
+};
+
+function DraftStartModal({ mode, directives, onChangeDirectives, onSubmit, onCancel, submitting, error }) {
+  const meta = DRAFT_MODE_META[mode] ?? DRAFT_MODE_META.rephrase;
   return (
     <div
       className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 px-4"
@@ -1165,11 +1190,8 @@ function RephraseModal({ directives, onChangeDirectives, onSubmit, onCancel, sub
         className="w-full max-w-lg rounded-lg border border-gray-700 bg-gray-900 p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <h3 className="text-lg font-semibold text-gray-100">Rephrase this article with the LLM</h3>
-        <p className="mt-1 text-sm text-gray-400">
-          The LLM will produce a rewritten draft of the article body. You'll get to review,
-          edit, or send it back with feedback before anything replaces the current article.
-        </p>
+        <h3 className="text-lg font-semibold text-gray-100">{meta.heading}</h3>
+        <p className="mt-1 text-sm text-gray-400">{meta.description}</p>
         <label className="mt-4 block text-xs font-medium uppercase tracking-wide text-gray-500">
           Directives (optional)
         </label>
@@ -1177,7 +1199,7 @@ function RephraseModal({ directives, onChangeDirectives, onSubmit, onCancel, sub
           value={directives}
           onChange={(e) => onChangeDirectives(e.target.value)}
           rows={4}
-          placeholder="e.g. Tighten the prose. Expand the section on the temple. Use a more formal tone."
+          placeholder={meta.placeholder}
           className="mt-1 w-full rounded-lg border border-gray-700 bg-gray-800 px-3 py-2 text-sm"
         />
         {error && (
@@ -1230,10 +1252,11 @@ export default function WikiArticle({ mode = "read" }) {
   const [versions, setVersions] = useState([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
   const [currentDraft, setCurrentDraft] = useState(null);
-  const [rephraseOpen, setRephraseOpen] = useState(false);
-  const [rephraseDirectives, setRephraseDirectives] = useState("");
-  const [rephraseSubmitting, setRephraseSubmitting] = useState(false);
-  const [rephraseError, setRephraseError] = useState(null);
+  // null | "rephrase" | "expand_backstory" | "generate_statblock"
+  const [draftModalMode, setDraftModalMode] = useState(null);
+  const [draftDirectives, setDraftDirectives] = useState("");
+  const [draftSubmitting, setDraftSubmitting] = useState(false);
+  const [draftError, setDraftError] = useState(null);
   const [articleEditForm, setArticleEditForm] = useState({
     entry_type: "npc",
     title: "",
@@ -1348,21 +1371,22 @@ export default function WikiArticle({ mode = "read" }) {
     return () => controller.abort();
   }, [isGm, article?.entry?.id, campaignId, entryId]);
 
-  async function handleStartRephrase() {
-    if (rephraseSubmitting) return;
-    setRephraseSubmitting(true);
-    setRephraseError(null);
+  async function handleStartDraft() {
+    if (!draftModalMode || draftSubmitting) return;
+    setDraftSubmitting(true);
+    setDraftError(null);
     try {
       await startLoreDraft(campaignId, entryId, {
-        directives: rephraseDirectives.trim() || null,
+        mode: draftModalMode,
+        directives: draftDirectives.trim() || null,
       });
-      setRephraseOpen(false);
-      setRephraseDirectives("");
+      setDraftModalMode(null);
+      setDraftDirectives("");
       navigate(`/campaigns/${campaignId}/wiki/${entryId}/draft`);
     } catch (e) {
-      setRephraseError(e.message);
+      setDraftError(e.message);
     } finally {
-      setRephraseSubmitting(false);
+      setDraftSubmitting(false);
     }
   }
 
@@ -1608,6 +1632,7 @@ export default function WikiArticle({ mode = "read" }) {
   }
 
   const { entry, relationships, sessions } = article;
+  const isFleshOutEligible = entry.entry_type === "npc" || entry.entry_type === "creature";
 
   // ── Render ───────────────────────────────────────────────────────────────────
 
@@ -1675,11 +1700,29 @@ export default function WikiArticle({ mode = "read" }) {
           )}
           {!isEditMode && isGm && !currentDraft && (
             <button
-              onClick={() => { setRephraseError(null); setRephraseOpen(true); }}
+              onClick={() => { setDraftError(null); setDraftModalMode("rephrase"); }}
               className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
               title="Send this article through the LLM for a rephrasing pass"
             >
               Rephrase with LLM
+            </button>
+          )}
+          {!isEditMode && isGm && !currentDraft && isFleshOutEligible && (
+            <button
+              onClick={() => { setDraftError(null); setDraftModalMode("expand_backstory"); }}
+              className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
+              title="Draft an expanded backstory with the LLM"
+            >
+              Generate backstory
+            </button>
+          )}
+          {!isEditMode && isGm && !currentDraft && isFleshOutEligible && (
+            <button
+              onClick={() => { setDraftError(null); setDraftModalMode("generate_statblock"); }}
+              className="rounded-lg border border-indigo-700 text-indigo-300 hover:bg-indigo-950 px-3 py-1.5 text-xs transition"
+              title="Draft a stat block with the LLM"
+            >
+              Generate stat block
             </button>
           )}
           {!isEditMode && isGm && currentDraft && (
@@ -1702,14 +1745,15 @@ export default function WikiArticle({ mode = "read" }) {
         </div>
       </header>
 
-      {rephraseOpen && (
-        <RephraseModal
-          directives={rephraseDirectives}
-          onChangeDirectives={setRephraseDirectives}
-          onSubmit={handleStartRephrase}
-          onCancel={() => { setRephraseOpen(false); setRephraseDirectives(""); setRephraseError(null); }}
-          submitting={rephraseSubmitting}
-          error={rephraseError}
+      {draftModalMode && (
+        <DraftStartModal
+          mode={draftModalMode}
+          directives={draftDirectives}
+          onChangeDirectives={setDraftDirectives}
+          onSubmit={handleStartDraft}
+          onCancel={() => { setDraftModalMode(null); setDraftDirectives(""); setDraftError(null); }}
+          submitting={draftSubmitting}
+          error={draftError}
         />
       )}
 

@@ -211,18 +211,29 @@ export const regenerateLoreSummary = (campaignId, entryId) =>
 
 // ── Wiki LLM drafts (rephrase / merge review pipeline) ────────────────────────
 
-export const startLoreDraft = (campaignId, entryId, { directives = null, sourceProposalId = null } = {}) =>
+// `mode` selects which LLM pipeline to run: "rephrase" (default), "merge",
+// "expand_backstory", or "generate_statblock". The latter two are only valid
+// for npc/creature entries — the backend 400s otherwise.
+export const startLoreDraft = (
+  campaignId,
+  entryId,
+  { directives = null, sourceProposalId = null, mode = "rephrase" } = {},
+) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/drafts`, {
     method: "POST",
     body: JSON.stringify({
       directives,
       source_proposal_id: sourceProposalId,
+      mode,
     }),
   });
 
 export const fetchLoreDraft = (campaignId, entryId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/draft`, options);
 
+// `data` is passed through verbatim, so it also accepts `current_sidebar_fields`
+// (a list of {label, value, visibility}) for generate_statblock drafts, in
+// addition to current_title/current_pronouns/current_body.
 export const patchLoreDraft = (campaignId, entryId, draftId, data) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}`, {
     method: "PATCH",

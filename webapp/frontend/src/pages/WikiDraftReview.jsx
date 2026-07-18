@@ -30,6 +30,18 @@ import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
 const POLL_INTERVAL_MS = 2000;
 const AUTOSAVE_DEBOUNCE_MS = 1000;
 
+// `current_sidebar_fields` is null for most drafts and a list of proposed
+// stat-block rows for `generate_statblock` drafts. Normalise so every row has
+// a visibility, defaulting to "gm" (hidden from players) like the backend does.
+function normalizeSidebarFields(fields) {
+  if (fields === null || fields === undefined) return null;
+  return fields.map((f) => ({
+    label: f.label ?? "",
+    value: f.value ?? "",
+    visibility: f.visibility ?? "gm",
+  }));
+}
+
 export default function WikiDraftReview() {
   const { id: campaignId, entryId } = useParams();
   const navigate = useNavigate();
@@ -43,6 +55,7 @@ export default function WikiDraftReview() {
   const [editedBody, setEditedBody] = useState("");
   const [editedTitle, setEditedTitle] = useState("");
   const [editedPronouns, setEditedPronouns] = useState("");
+  const [editedSidebarFields, setEditedSidebarFields] = useState(null); // null | [{label,value,visibility}]
   const [comments, setComments] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -51,7 +64,7 @@ export default function WikiDraftReview() {
   const [saveState, setSaveState] = useState("idle"); // idle | saving | saved | dirty
   const [submitting, setSubmitting] = useState(false);
 
-  const lastSyncedRef = useRef({ body: "", title: "", pronouns: "" });
+  const lastSyncedRef = useRef({ body: "", title: "", pronouns: "", sidebarFields: null });
 
   // ── Initial load ───────────────────────────────────────────────────────────
   useEffect(() => {
@@ -73,14 +86,17 @@ export default function WikiDraftReview() {
         setAllEntries(entries);
         setMembers(m);
         if (d) {
+          const sidebarFields = normalizeSidebarFields(d.current_sidebar_fields);
           setDraft(d);
           setEditedBody(d.current_body ?? "");
           setEditedTitle(d.current_title ?? "");
           setEditedPronouns(d.current_pronouns ?? "");
+          setEditedSidebarFields(sidebarFields);
           lastSyncedRef.current = {
             body: d.current_body ?? "",
             title: d.current_title ?? "",
             pronouns: d.current_pronouns ?? "",
+            sidebarFields,
           };
         }
       })
@@ -89,6 +105,34 @@ export default function WikiDraftReview() {
   }, [campaignId, entryId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  // Whether local edits differ from what's persisted on the draft.
+  function isDirtyAgainst(local) {
+    return (
+      editedBody !== local.body ||
+      editedTitle !== local.title ||
+      editedPronouns !== local.pronouns ||
+      JSON.stringify(editedSidebarFields) !== JSON.stringify(local.sidebarFields)
+    );
+  }
+
+  // Shared PATCH payload builder — includes current_sidebar_fields only for
+  // drafts that have a stat block staged (generate_statblock).
+  function buildPatchPayload() {
+    const payload = {
+      current_body: editedBody,
+      current_title: editedTitle,
+      current_pronouns: editedPronouns || null,
+    };
+    if (editedSidebarFields !== null) {
+      payload.current_sidebar_fields = editedSidebarFields;
+    }
+    return payload;
+  }
+
+  function updateSidebarField(index, patch) {
+    setEditedSidebarFields((prev) => (prev ?? []).map((f, i) => (i === index ? { ...f, ...patch } : f)));
+  }
 
   // ── Poll while generating ──────────────────────────────────────────────────
   useEffect(() => {
@@ -103,15 +147,19 @@ export default function WikiDraftReview() {
           if (
             local.body === editedBody &&
             local.title === editedTitle &&
-            local.pronouns === editedPronouns
+            local.pronouns === editedPronouns &&
+            JSON.stringify(local.sidebarFields) === JSON.stringify(editedSidebarFields)
           ) {
+            const sidebarFields = normalizeSidebarFields(fresh.current_sidebar_fields);
             setEditedBody(fresh.current_body ?? "");
             setEditedTitle(fresh.current_title ?? "");
             setEditedPronouns(fresh.current_pronouns ?? "");
+            setEditedSidebarFields(sidebarFields);
             lastSyncedRef.current = {
               body: fresh.current_body ?? "",
               title: fresh.current_title ?? "",
               pronouns: fresh.current_pronouns ?? "",
+              sidebarFields,
             };
           }
         }
@@ -133,7 +181,8 @@ export default function WikiDraftReview() {
     const dirty =
       editedBody !== local.body ||
       editedTitle !== local.title ||
-      editedPronouns !== local.pronouns;
+      editedPronouns !== local.pronouns ||
+      JSON.stringify(editedSidebarFields) !== JSON.stringify(local.sidebarFields);
     if (!dirty) {
       setSaveState((s) => (s === "saving" ? s : "idle"));
       return;
@@ -143,16 +192,19 @@ export default function WikiDraftReview() {
       try {
         setSaving(true);
         setSaveState("saving");
-        const updated = await patchLoreDraft(campaignId, entryId, draft.id, {
+        const payload = {
           current_body: editedBody,
           current_title: editedTitle,
           current_pronouns: editedPronouns || null,
-        });
+        };
+        if (editedSidebarFields !== null) payload.current_sidebar_fields = editedSidebarFields;
+        const updated = await patchLoreDraft(campaignId, entryId, draft.id, payload);
         setDraft(updated);
         lastSyncedRef.current = {
           body: updated.current_body ?? "",
           title: updated.current_title ?? "",
           pronouns: updated.current_pronouns ?? "",
+          sidebarFields: normalizeSidebarFields(updated.current_sidebar_fields),
         };
         setSaveState("saved");
       } catch (e) {
@@ -163,7 +215,7 @@ export default function WikiDraftReview() {
       }
     }, AUTOSAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
-  }, [editedBody, editedTitle, editedPronouns, draft, campaignId, entryId]);
+  }, [editedBody, editedTitle, editedPronouns, editedSidebarFields, draft, campaignId, entryId]);
 
   // ── Handlers ───────────────────────────────────────────────────────────────
   async function handleApprove() {
@@ -173,16 +225,8 @@ export default function WikiDraftReview() {
     try {
       // Flush any pending edits first so approve picks up the latest body.
       const local = lastSyncedRef.current;
-      if (
-        editedBody !== local.body ||
-        editedTitle !== local.title ||
-        editedPronouns !== local.pronouns
-      ) {
-        await patchLoreDraft(campaignId, entryId, draft.id, {
-          current_body: editedBody,
-          current_title: editedTitle,
-          current_pronouns: editedPronouns || null,
-        });
+      if (isDirtyAgainst(local)) {
+        await patchLoreDraft(campaignId, entryId, draft.id, buildPatchPayload());
       }
       await approveLoreDraft(campaignId, entryId, draft.id);
       navigate(`/campaigns/${campaignId}/wiki/${entryId}`);
@@ -199,16 +243,8 @@ export default function WikiDraftReview() {
     try {
       // Flush edits so the LLM sees the latest body when iterating.
       const local = lastSyncedRef.current;
-      if (
-        editedBody !== local.body ||
-        editedTitle !== local.title ||
-        editedPronouns !== local.pronouns
-      ) {
-        await patchLoreDraft(campaignId, entryId, draft.id, {
-          current_body: editedBody,
-          current_title: editedTitle,
-          current_pronouns: editedPronouns || null,
-        });
+      if (isDirtyAgainst(local)) {
+        await patchLoreDraft(campaignId, entryId, draft.id, buildPatchPayload());
       }
       const updated = await iterateLoreDraft(
         campaignId,
@@ -385,6 +421,65 @@ export default function WikiDraftReview() {
             )}
           </section>
         </div>
+
+        {/* Proposed stat block (generate_statblock drafts only) */}
+        {editedSidebarFields !== null && (isReady || isFailed) && (
+          <section className="mt-8 rounded-lg border border-amber-700 bg-amber-950/20 p-4">
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+                Proposed stat block
+              </h2>
+              <SaveIndicator state={saveState} />
+            </div>
+            <p className="mt-1 text-xs text-amber-300/80">
+              These rows will be appended to the article's sidebar on approval. Generated stats
+              are <strong>hidden from players by default</strong> — toggle visibility per row
+              below if you want players to see them.
+            </p>
+            {editedSidebarFields.length === 0 ? (
+              <p className="mt-3 text-xs text-gray-500">No stat block rows were generated.</p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {editedSidebarFields.map((field, index) => (
+                  <div
+                    key={index}
+                    className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] items-center rounded-lg border border-gray-200 dark:border-gray-800 px-3 py-2"
+                  >
+                    <input
+                      type="text"
+                      value={field.label}
+                      onChange={(e) => updateSidebarField(index, { label: e.target.value })}
+                      disabled={isFailed}
+                      placeholder="Label"
+                      aria-label={`Stat block row ${index + 1} label`}
+                      className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm disabled:opacity-50"
+                    />
+                    <input
+                      type="text"
+                      value={field.value}
+                      onChange={(e) => updateSidebarField(index, { value: e.target.value })}
+                      disabled={isFailed}
+                      placeholder="Value"
+                      aria-label={`Stat block row ${index + 1} value`}
+                      className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm disabled:opacity-50"
+                    />
+                    <select
+                      value={field.visibility ?? "gm"}
+                      onChange={(e) => updateSidebarField(index, { visibility: e.target.value })}
+                      disabled={isFailed}
+                      aria-label={`Stat block row ${index + 1} visibility`}
+                      className="rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm disabled:opacity-50"
+                    >
+                      <option value="public">Public</option>
+                      <option value="gm">GM only</option>
+                      <option value="player_private">Player private</option>
+                    </select>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {/* Iteration form */}
         {isReady && (
