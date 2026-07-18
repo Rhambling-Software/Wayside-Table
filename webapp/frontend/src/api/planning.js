@@ -61,3 +61,8 @@ export const updateThread = (campaignId, threadId, data) =>
 
 export const deleteThread = (campaignId, threadId) =>
   request(`/api/campaigns/${campaignId}/planning/threads/${threadId}`, { method: "DELETE" });
+
+// ── Player-visible quest log ─────────────────────────────────────────────────
+
+export const fetchQuests = (campaignId) =>
+  request(`/api/campaigns/${campaignId}/quests`);

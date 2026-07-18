@@ -46,6 +46,7 @@ import { sendTestNotify } from "../api/users.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import SeriesManager from "../components/SeriesManager.jsx";
 import LootLedger from "../components/LootLedger.jsx";
+import QuestLog from "../components/QuestLog.jsx";
 import {
   formatSessionTime,
   formatZoned,
@@ -2179,6 +2180,9 @@ export default function CampaignDetail() {
 
             {/* ── Recurring series (GM only) ────────────────────────────────── */}
             {isGm && <SeriesManager campaignId={id} isGm={isGm} timezone={campaign?.timezone} />}
+
+            {/* ── Quest log (#115) — player-visible view of GM's plot threads ── */}
+            <QuestLog campaignId={id} />
 
             {/* ── Loot ledger + XP / gold tracking (#112) ───────────────────── */}
             <LootLedger

@@ -62,6 +62,10 @@ vi.mock("../api/loot.js", () => ({
   fetchLedgerTotals: vi.fn(),
 }));
 
+vi.mock("../api/planning.js", () => ({
+  fetchQuests: vi.fn(),
+}));
+
 vi.mock("../api/campaigns.js", () => ({
   addMember: vi.fn(),
   assignUnlinkedMember: vi.fn(),
@@ -143,6 +147,9 @@ async function renderPage(campaignOverrides = {}, members = [], loreEntries = []
     loot: { party_pool: { count: 0, qty: 0 }, per_holder: {} },
     gold: { total: "0", party_fund: "0", per_member: {} },
   });
+
+  const planningApi = await import("../api/planning.js");
+  planningApi.fetchQuests.mockResolvedValue([]);
 
   render(
     <MemoryRouter>
