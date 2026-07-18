@@ -50,6 +50,15 @@ class Campaign(Base):
     )
     name: Mapped[str] = mapped_column(Text, nullable=False)
     game_system: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Optional link into the game system registry (#133). Never overwritten by
+    # linking — the free-text `game_system` column above is left untouched;
+    # see app.services.game_system_service.resolve_effective_system_name for
+    # how the two are reconciled for display.
+    game_system_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("game_systems.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     discord_webhook_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     guild_id: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -166,6 +175,12 @@ class Campaign(Base):
     )
     plot_threads: Mapped[list["PlotThread"]] = relationship(  # noqa: F821
         back_populates="campaign", cascade="all, delete-orphan"
+    )
+    # Linked game system registry row (#133) — not cascade-deleted with the
+    # campaign; the FK is ON DELETE SET NULL on the game_systems side and
+    # this relationship is intentionally not a delete-orphan owner.
+    game_system_ref: Mapped["GameSystem | None"] = relationship(  # noqa: F821
+        back_populates="campaigns"
     )
 
 

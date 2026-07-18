@@ -756,7 +756,11 @@ async def create_campaign(
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
     """Create a new campaign.  The creator is automatically assigned the GM role."""
-    return await campaign_service.create_campaign(db, current_user, data)
+    try:
+        campaign = await campaign_service.create_campaign(db, current_user, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return campaign_service.to_campaign_response(campaign)
 
 
 # ── Import (literal path — must precede /{campaign_id}) ───────────────────────
@@ -839,9 +843,12 @@ async def join_campaign(
 ) -> CampaignResponse:
     """Join a campaign using its invite code.  Joining user becomes a player."""
     try:
-        return await campaign_service.join_campaign(db, current_user, body.invite_code)
+        campaign = await campaign_service.join_campaign(
+            db, current_user, body.invite_code
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return campaign_service.to_campaign_response(campaign)
 
 
 # ── Single-campaign endpoints ──────────────────────────────────────────────────
@@ -858,7 +865,7 @@ async def get_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return campaign
+    return campaign_service.to_campaign_response(campaign)
 
 
 @router.patch("/{campaign_id}", response_model=CampaignResponse)
@@ -873,7 +880,11 @@ async def update_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return await campaign_service.update_campaign(db, campaign, data)
+    try:
+        campaign = await campaign_service.update_campaign(db, campaign, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return campaign_service.to_campaign_response(campaign)
 
 
 @router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -928,7 +939,7 @@ async def archive_campaign(
         context={"campaign_id": str(campaign_id)},
     )
     await db.commit()
-    return archived
+    return campaign_service.to_campaign_response(archived)
 
 
 @router.post("/{campaign_id}/restore", response_model=CampaignResponse)
@@ -957,7 +968,7 @@ async def restore_campaign(
         context={"campaign_id": str(campaign_id)},
     )
     await db.commit()
-    return restored
+    return campaign_service.to_campaign_response(restored)
 
 
 # ── Invite code ────────────────────────────────────────────────────────────────
@@ -975,7 +986,8 @@ async def regenerate_invite_code(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return await campaign_service.regenerate_invite_code(db, campaign)
+    campaign = await campaign_service.regenerate_invite_code(db, campaign)
+    return campaign_service.to_campaign_response(campaign)
 
 
 # ── Members ────────────────────────────────────────────────────────────────────

@@ -49,6 +49,20 @@ async def test_list_campaigns_requires_auth(anon_client: AsyncClient):
     assert resp.status_code == 401
 
 
+async def test_list_campaigns_shows_resolved_game_system(
+    gm_client: AsyncClient, campaign: Campaign, game_systems: dict, db: AsyncSession
+):
+    """CampaignSummary resolves the linked system's short_name (#133)."""
+    campaign.game_system_id = game_systems["pf2e"].id
+    await db.flush()
+
+    resp = await gm_client.get("/api/campaigns")
+    assert resp.status_code == 200
+    data = resp.json()[0]
+    assert data["game_system"] == "PF2e"
+    assert data["game_system_ref"]["key"] == "pf2e"
+
+
 # ── Create campaign ────────────────────────────────────────────────────────────
 
 
@@ -110,6 +124,70 @@ async def test_create_campaign_rejects_more_than_four_reminder_offsets(
     assert resp.status_code == 422
 
 
+# ── Game system linkage (#133) ──────────────────────────────────────────────────
+
+
+async def test_create_campaign_with_linked_game_system(
+    gm_client: AsyncClient, game_systems: dict
+):
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={
+            "name": "Linked Campaign",
+            "game_system_id": str(game_systems["dnd5e"].id),
+        },
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["game_system"] == "D&D 5e"
+    assert data["game_system_ref"] == {
+        "id": str(game_systems["dnd5e"].id),
+        "key": "dnd5e",
+        "name": "Dungeons & Dragons 5th Edition",
+        "short_name": "D&D 5e",
+    }
+
+
+async def test_create_campaign_with_invalid_game_system_id_rejected(
+    gm_client: AsyncClient,
+):
+    import uuid
+
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={"name": "Bad Link", "game_system_id": str(uuid.uuid4())},
+    )
+    assert resp.status_code == 400
+
+
+async def test_create_campaign_with_inactive_game_system_id_rejected(
+    gm_client: AsyncClient, game_systems: dict, db: AsyncSession
+):
+    game_systems["pf2e"].is_active = False
+    await db.flush()
+
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={
+            "name": "Inactive Link",
+            "game_system_id": str(game_systems["pf2e"].id),
+        },
+    )
+    assert resp.status_code == 400
+
+
+async def test_create_campaign_free_text_only_has_null_ref(gm_client: AsyncClient):
+    """A campaign with only the legacy free-text field is unaffected by #133."""
+    resp = await gm_client.post(
+        "/api/campaigns",
+        json={"name": "Free Text Campaign", "game_system": "Homebrew"},
+    )
+    assert resp.status_code == 201
+    data = resp.json()
+    assert data["game_system"] == "Homebrew"
+    assert data["game_system_ref"] is None
+
+
 # ── Get campaign ───────────────────────────────────────────────────────────────
 
 
@@ -156,6 +234,95 @@ async def test_update_campaign_player_forbidden(
         json={"name": "Hacked"},
     )
     assert resp.status_code == 403
+
+
+# ── Update campaign — game system linkage (#133) ────────────────────────────────
+
+
+async def test_update_campaign_links_game_system(
+    gm_client: AsyncClient, campaign: Campaign, game_systems: dict
+):
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"game_system_id": str(game_systems["pf2e"].id)},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["game_system"] == "PF2e"
+    assert data["game_system_ref"]["key"] == "pf2e"
+
+
+async def test_update_campaign_with_invalid_game_system_id_rejected(
+    gm_client: AsyncClient, campaign: Campaign
+):
+    import uuid
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"game_system_id": str(uuid.uuid4())},
+    )
+    assert resp.status_code == 400
+    # The campaign's free-text game_system (set by the `campaign` fixture) is
+    # unchanged by the rejected update.
+    get_resp = await gm_client.get(f"/api/campaigns/{campaign.id}")
+    assert get_resp.json()["game_system"] == "D&D 5e"
+
+
+async def test_update_campaign_with_inactive_game_system_id_rejected(
+    gm_client: AsyncClient, campaign: Campaign, game_systems: dict, db: AsyncSession
+):
+    game_systems["generic"].is_active = False
+    await db.flush()
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"game_system_id": str(game_systems["generic"].id)},
+    )
+    assert resp.status_code == 400
+
+
+async def test_update_campaign_unlink_restores_free_text(
+    gm_client: AsyncClient, campaign: Campaign, game_systems: dict
+):
+    """Linking then unlinking (game_system_id: null) never touches the
+    free-text `game_system` column, so the display reverts to it (#133)."""
+    link_resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"game_system_id": str(game_systems["pf2e"].id)},
+    )
+    assert link_resp.status_code == 200
+    assert link_resp.json()["game_system"] == "PF2e"
+
+    unlink_resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"game_system_id": None},
+    )
+    assert unlink_resp.status_code == 200
+    data = unlink_resp.json()
+    assert data["game_system_ref"] is None
+    # The `campaign` fixture's free-text game_system is "D&D 5e".
+    assert data["game_system"] == "D&D 5e"
+
+
+async def test_update_campaign_without_touching_game_system_id_preserves_link(
+    gm_client: AsyncClient, campaign: Campaign, game_systems: dict
+):
+    """A PATCH that omits game_system_id must not silently unlink (#133)."""
+    link_resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"game_system_id": str(game_systems["dnd5e"].id)},
+    )
+    assert link_resp.status_code == 200
+
+    rename_resp = await gm_client.patch(
+        f"/api/campaigns/{campaign.id}",
+        json={"name": "Renamed, Still Linked"},
+    )
+    assert rename_resp.status_code == 200
+    data = rename_resp.json()
+    assert data["name"] == "Renamed, Still Linked"
+    assert data["game_system_ref"]["key"] == "dnd5e"
+    assert data["game_system"] == "D&D 5e"
 
 
 async def test_archive_campaign_marks_campaign_archived(

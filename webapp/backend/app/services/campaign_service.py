@@ -10,16 +10,75 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.user import User
 from app.schemas.campaign import (
     CampaignCreate,
+    CampaignResponse,
     CampaignSummary,
     CampaignUpdate,
     MemberResponse,
     MemberUpdate,
 )
+from app.services import game_system_service
+
+
+def to_campaign_response(campaign: Campaign) -> CampaignResponse:
+    """Build a CampaignResponse, resolving the effective game-system display name.
+
+    Requires `campaign.game_system_ref` to already be loaded (see
+    `get_campaign` / `_reload_with_game_system`) — a lazy load here would
+    fail in async context.
+    """
+    return CampaignResponse(
+        id=campaign.id,
+        name=campaign.name,
+        game_system=game_system_service.resolve_effective_system_name(campaign),
+        game_system_ref=game_system_service.build_game_system_ref(campaign),
+        description=campaign.description,
+        discord_webhook_url=campaign.discord_webhook_url,
+        guild_id=campaign.guild_id,
+        notification_channel_id=campaign.notification_channel_id,
+        invite_code=campaign.invite_code,
+        timezone=campaign.timezone,
+        reminder_offsets_minutes=campaign.reminder_offsets_minutes,
+        vote_notification_mode=campaign.vote_notification_mode,
+        vote_auto_close_hours=campaign.vote_auto_close_hours,
+        quorum_min_players=campaign.quorum_min_players,
+        recap_email_enabled=campaign.recap_email_enabled,
+        journal_entry_enabled=campaign.journal_entry_enabled,
+        players_can_add_loot=campaign.players_can_add_loot,
+        highlights_max_quotes=campaign.highlights_max_quotes,
+        highlights_in_discord=campaign.highlights_in_discord,
+        attendance_autofill=campaign.attendance_autofill,
+        narrative_style=campaign.narrative_style,
+        recap_in_reminder=campaign.recap_in_reminder,
+        audio_retention_mode=campaign.audio_retention_mode,
+        audio_retention_days=campaign.audio_retention_days,
+        transcript_retention_mode=campaign.transcript_retention_mode,
+        transcript_retention_months=campaign.transcript_retention_months,
+        analytics_share_token=campaign.analytics_share_token,
+        is_archived=campaign.is_archived,
+        archived_at=campaign.archived_at,
+        created_at=campaign.created_at,
+    )
+
+
+async def _reload_with_game_system(db: AsyncSession, campaign: Campaign) -> Campaign:
+    """Re-fetch *campaign* with `game_system_ref` eagerly loaded.
+
+    `db.commit()` + `db.refresh()` expires relationship attributes, and a
+    subsequent lazy load would fail in async context — call this at the end
+    of any mutating service function right before returning.
+    """
+    result = await db.execute(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == campaign.id)
+    )
+    return result.scalar_one()
 
 
 async def create_campaign(
@@ -27,10 +86,16 @@ async def create_campaign(
     creator: User,
     data: CampaignCreate,
 ) -> Campaign:
-    """Create a campaign and add the creator as its first GM."""
+    """Create a campaign and add the creator as its first GM.
+
+    Raises ValueError if `data.game_system_id` is set but does not resolve to
+    a known, active game system.
+    """
+    await game_system_service.validate_game_system_id(db, data.game_system_id)
     campaign = Campaign(
         name=data.name,
         game_system=data.game_system,
+        game_system_id=data.game_system_id,
         description=data.description,
         discord_webhook_url=data.discord_webhook_url,
         timezone=data.timezone,
@@ -49,15 +114,23 @@ async def create_campaign(
     )
     await db.commit()
     await db.refresh(campaign)
-    return campaign
+    return await _reload_with_game_system(db, campaign)
 
 
 async def get_campaign(
     db: AsyncSession,
     campaign_id: uuid.UUID,
 ) -> Campaign | None:
-    """Return a Campaign by its primary key, or None if not found."""
-    result = await db.execute(select(Campaign).where(Campaign.id == campaign_id))
+    """Return a Campaign by its primary key, or None if not found.
+
+    Eager-loads `game_system_ref` so callers can safely resolve the effective
+    game-system display name without triggering a lazy load in async context.
+    """
+    result = await db.execute(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == campaign_id)
+    )
     return result.scalar_one_or_none()
 
 
@@ -68,6 +141,7 @@ async def list_user_campaigns(
     """Return all campaigns the user belongs to, with their role in each."""
     result = await db.execute(
         select(Campaign, CampaignMember.role)
+        .options(selectinload(Campaign.game_system_ref))
         .join(CampaignMember, Campaign.id == CampaignMember.campaign_id)
         .where(CampaignMember.user_id == user_id)
         .order_by(Campaign.created_at.desc())
@@ -76,7 +150,8 @@ async def list_user_campaigns(
         CampaignSummary(
             id=campaign.id,
             name=campaign.name,
-            game_system=campaign.game_system,
+            game_system=game_system_service.resolve_effective_system_name(campaign),
+            game_system_ref=game_system_service.build_game_system_ref(campaign),
             description=campaign.description,
             is_archived=campaign.is_archived,
             archived_at=campaign.archived_at,
@@ -92,12 +167,24 @@ async def update_campaign(
     campaign: Campaign,
     data: CampaignUpdate,
 ) -> Campaign:
-    """Apply only the fields present in the PATCH body (partial update)."""
-    for field, value in data.model_dump(exclude_unset=True).items():
+    """Apply only the fields present in the PATCH body (partial update).
+
+    Raises ValueError if `game_system_id` is present in the patch body but
+    does not resolve to a known, active system. Setting it to null unlinks
+    the campaign (the free-text `game_system` column is left untouched).
+    """
+    fields = data.model_dump(exclude_unset=True)
+
+    if "game_system_id" in fields:
+        new_game_system_id = fields.pop("game_system_id")
+        await game_system_service.validate_game_system_id(db, new_game_system_id)
+        campaign.game_system_id = new_game_system_id
+
+    for field, value in fields.items():
         setattr(campaign, field, value)
     await db.commit()
     await db.refresh(campaign)
-    return campaign
+    return await _reload_with_game_system(db, campaign)
 
 
 async def delete_campaign(db: AsyncSession, campaign: Campaign) -> None:
@@ -117,7 +204,7 @@ async def archive_campaign(
     campaign.archived_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(campaign)
-    return campaign
+    return await _reload_with_game_system(db, campaign)
 
 
 async def restore_campaign(
@@ -131,7 +218,7 @@ async def restore_campaign(
     campaign.archived_at = None
     await db.commit()
     await db.refresh(campaign)
-    return campaign
+    return await _reload_with_game_system(db, campaign)
 
 
 async def join_campaign(
@@ -167,7 +254,7 @@ async def join_campaign(
     )
     await db.commit()
     await db.refresh(campaign)
-    return campaign
+    return await _reload_with_game_system(db, campaign)
 
 
 async def regenerate_invite_code(
@@ -178,7 +265,7 @@ async def regenerate_invite_code(
     campaign.invite_code = secrets.token_urlsafe(8)
     await db.commit()
     await db.refresh(campaign)
-    return campaign
+    return await _reload_with_game_system(db, campaign)
 
 
 async def add_member(

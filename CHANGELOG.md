@@ -10,6 +10,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Game-Aware Systems (v3.9.0, in progress): a first-class registry of TTRPG
+systems that campaigns can link to, replacing bare free-text._
+
+**Added**
+
+- **[webapp] Game system registry (foundation)** — campaigns can link to a
+  curated registry of TTRPG systems (D&D 5e, Pathfinder 2e, or a
+  system-agnostic "Generic") instead of only free text. Linking never discards
+  the existing free-text value; the effective system name resolves from the
+  registry when a campaign is linked and falls back to the free text otherwise.
+  Backend groundwork for the Game-Aware Systems pillar — no UI yet. No API
+  contract change; `BOT_CONTRACT_VERSION` stays 1. (#133)
+
 ## [3.8.0] — 2026-07-18
 
 _Privacy & data lifecycle: you control what's kept, and for how long._

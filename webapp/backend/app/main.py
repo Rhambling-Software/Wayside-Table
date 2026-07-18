@@ -34,6 +34,7 @@ from app.routers import (
     bot,
     calendar,
     campaigns,
+    game_systems,
     public,
     series,
     sessions,
@@ -115,6 +116,7 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api", tags=["users"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"])
+app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
 app.include_router(sessions.router, prefix="/api", tags=["sessions"])
 app.include_router(series.router, prefix="/api", tags=["series"])
 app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
