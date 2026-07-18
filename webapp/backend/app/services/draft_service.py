@@ -298,6 +298,51 @@ async def approve_draft(
     if staged_rows:
         updates["sidebar_fields"] = list(target.sidebar_fields or []) + staged_rows
 
+    # Schema-targeted stat-block drafts (#142) also stage a structured stats
+    # envelope. Re-validate the staged values against the campaign's CURRENT
+    # active schema — it may have changed since generation — before writing them
+    # to the entry. If they no longer validate (schema changed, system unlinked,
+    # entry type no longer covered) skip the stats write and log, but still apply
+    # the sidebar rows / body exactly as #130 does. update_lore_entry snapshots
+    # the previous stats into the version history.
+    if draft.current_stats:
+        from sqlalchemy.orm import selectinload
+
+        from app.models.campaign import Campaign
+        from app.services import game_system_service
+
+        campaign = await db.scalar(
+            select(Campaign)
+            .options(selectinload(Campaign.game_system_ref))
+            .where(Campaign.id == target.campaign_id)
+        )
+        staged_stats = draft.current_stats or {}
+        if campaign is None:
+            log.warning(
+                "approve_draft: campaign missing for entry %s; skipping stats write",
+                target.id,
+            )
+        else:
+            try:
+                envelope = await game_system_service.validate_entry_stats(
+                    db,
+                    campaign,
+                    target.entry_type,
+                    {
+                        "values": staged_stats.get("values") or {},
+                        "visibility": staged_stats.get("visibility") or "gm",
+                    },
+                )
+                if envelope is not None:
+                    updates["stats"] = envelope
+            except ValueError as exc:
+                log.warning(
+                    "approve_draft: staged stats for entry %s no longer validate, "
+                    "skipping stats write: %s",
+                    target.id,
+                    exc,
+                )
+
     updated = await lore_service.update_lore_entry(
         db, target, updates, editor_id=editor_id
     )

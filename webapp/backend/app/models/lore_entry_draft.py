@@ -102,6 +102,15 @@ class LoreEntryDraft(Base):
         JSONB(astext_type=Text()),
         nullable=True,
     )
+    # Proposed structured stat envelope staged for review (#142). Only populated
+    # by the ``generate_statblock`` mode when the campaign's linked system has an
+    # active schema covering the entry type — the schema-targeted path. Null for
+    # every other flow and for the #130 free-form fallback. Shape mirrors
+    # ``LoreEntry.stats``: {system, schema_version, values, visibility}.
+    current_stats: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=True,
+    )
     iteration_count: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
