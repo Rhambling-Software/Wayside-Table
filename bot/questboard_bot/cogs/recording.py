@@ -602,6 +602,19 @@ class RecordingCog(commands.Cog, name="Recording"):
 
         duration_s = int(time.monotonic() - rec.started_at)
 
+        # Snapshot the in-channel-but-silent members (#114) BEFORE we disconnect,
+        # while the voice channel membership is still known. These are members
+        # present in voice with no captured audio; the backend proposes them as
+        # attendance source=in_channel_silent.
+        try:
+            status = build_recording_status(self.bot, rec)
+            uncaptured_member_ids = [
+                m["user_id"] for m in status.get("uncaptured_members", [])
+            ]
+        except Exception as exc:
+            log.warning("Could not compute uncaptured members for guild %s: %s", guild_id, exc)
+            uncaptured_member_ids = []
+
         try:
             rec.voice_client.stop_listening()
         except Exception as exc:
@@ -617,7 +630,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         )
 
         asyncio.create_task(
-            self._process(rec, channel, duration_s),
+            self._process(rec, channel, duration_s, uncaptured_member_ids),
             name=f"process-{rec.session_id}",
         )
 
@@ -655,6 +668,7 @@ class RecordingCog(commands.Cog, name="Recording"):
         rec: "_RecordingSession",
         channel: discord.abc.Messageable,
         duration_s: int,
+        uncaptured_member_ids: list[str] | None = None,
     ) -> None:
         """Resample the streamed per-user WAVs → 16 kHz WAVs → notify backend."""
         # Ensure every WAV writer is closed and its header finalised before we
@@ -729,6 +743,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                     guild_id=rec.guild_id,
                     channel_id=rec.channel_id,
                     duration_seconds=duration_s,
+                    uncaptured_member_ids=uncaptured_member_ids or [],
                 )
                 log.info("Audio tracks submitted for session %s.", rec.session_id)
                 # Mark the dir as backend-owned so the bot's startup sweep never

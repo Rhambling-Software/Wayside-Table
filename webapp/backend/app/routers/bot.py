@@ -847,6 +847,10 @@ class AudioUploadRequest(BaseModel):
     guild_id: str
     channel_id: str
     duration_seconds: int = 0
+    # Discord user IDs of members who were in the voice channel but produced no
+    # captured audio (#114). Additive: an older bot omits this and the backend
+    # simply proposes attendance from captured speakers only.
+    uncaptured_member_ids: list[str] = Field(default_factory=list)
 
 
 @router.post("/bot/sessions/{session_id}/audio", status_code=status.HTTP_202_ACCEPTED)
@@ -888,6 +892,20 @@ async def bot_upload_audio(
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_error = None
     await db.commit()
+
+    # Persist the silent (in-channel but uncaptured) member IDs next to
+    # speakers.json on the shared volume so the async — and re-runnable —
+    # process_audio task reads them from disk like it reads speakers.json. This
+    # keeps a manual reprocess correct (it wouldn't carry a Celery arg). #114.
+    # Best-effort: a write failure here must not fail the audio hand-off.
+    try:
+        import json as _json
+
+        (session_dir / "presence.json").write_text(
+            _json.dumps(list(data.uncaptured_member_ids))
+        )
+    except Exception:
+        pass
 
     from app.tasks.reminder_tasks import process_audio
 

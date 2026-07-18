@@ -229,6 +229,25 @@ class AttendanceUpsert(BaseModel):
     attended: bool
 
 
+# ── Attendance proposals (#114) ────────────────────────────────────────────────
+
+
+class AttendanceProposalEntry(BaseModel):
+    user_id: uuid.UUID
+    display_name: str
+    source: str  # "spoke" | "in_channel_silent"
+
+
+class AttendanceProposalsResponse(BaseModel):
+    proposals: list[AttendanceProposalEntry]
+    unmatched_speakers: list[str]
+
+
+class ApplyAttendanceProposalsResponse(BaseModel):
+    applied: int
+    skipped_existing: int
+
+
 # ── Campaign notes (aggregated journal) ────────────────────────────────────────
 
 

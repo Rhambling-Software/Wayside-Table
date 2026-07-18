@@ -60,3 +60,7 @@ from app.models.session_highlight import (
     SessionHighlight as SessionHighlight,
     HighlightKind as HighlightKind,
 )  # noqa: F401
+from app.models.attendance_proposal import (
+    AttendanceProposal as AttendanceProposal,
+    AttendanceProposalSource as AttendanceProposalSource,
+)  # noqa: F401

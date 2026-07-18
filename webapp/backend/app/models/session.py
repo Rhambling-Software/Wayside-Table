@@ -207,6 +207,15 @@ class Session(Base):
     # GM-only pre-session planning notes (intended outcome, planned encounters, hooks).
     beat_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # ── Attendance auto-fill (#114) ────────────────────────────────────────────
+    # Display names of captured speakers whose Discord account resolved to no
+    # verified campaign member. Surfaced in the GM attendance banner so they can
+    # be linked/added manually; never auto-applied. Self-contained on the session
+    # so it survives session_dir cleanup and keeps the API off the audio volume.
+    attendance_unmatched_speakers: Mapped[list | None] = mapped_column(
+        JSONB, nullable=True
+    )
+
     # ── Recurring session series (#98) ─────────────────────────────────────────
     # Set when this session was materialized from a SessionSeries. SET NULL on
     # series delete (and on explicit detach) so the session survives on its own.

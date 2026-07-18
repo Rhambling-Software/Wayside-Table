@@ -263,12 +263,18 @@ class QuestBoardClient:
         guild_id: str,
         channel_id: str,
         duration_seconds: int = 0,
+        uncaptured_member_ids: list[str] | None = None,
     ) -> dict:
         """Notify the backend that per-speaker WAVs have been written to the shared volume.
 
         *session_dir* is the path to the per-session directory on the shared
         audio_temp volume.  It contains one 16 kHz mono WAV per Discord user
         and a speakers.json mapping user IDs to display names.
+
+        *uncaptured_member_ids* are Discord user IDs of members who were in the
+        voice channel but produced no captured audio (#114); the backend uses
+        them to propose attendance for silent-but-present members. Additive —
+        omitting it leaves attendance proposals to captured speakers only.
 
         The backend Celery task reads the WAVs, transcribes each speaker in
         parallel, merges an attributed transcript, and summarises.
@@ -280,6 +286,7 @@ class QuestBoardClient:
                 "guild_id": guild_id,
                 "channel_id": channel_id,
                 "duration_seconds": duration_seconds,
+                "uncaptured_member_ids": list(uncaptured_member_ids or []),
             },
         )
         resp.raise_for_status()

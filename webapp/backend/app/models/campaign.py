@@ -17,6 +17,7 @@ from sqlalchemy import (
     Integer,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -29,6 +30,14 @@ class MemberRole(str, enum.Enum):
 
     gm = "gm"  # Game Master — full administrative access
     player = "player"  # Regular player — read/vote access only
+
+
+class AttendanceAutofillMode(str, enum.Enum):
+    """How the recording pipeline treats auto-generated attendance (#114)."""
+
+    propose = "propose"  # generate proposals for GM review (default)
+    auto_apply = "auto_apply"  # also insert attendance for matched members
+    off = "off"  # never generate proposals
 
 
 class Campaign(Base):
@@ -77,6 +86,14 @@ class Campaign(Base):
     )
     highlights_in_discord: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
+    )
+    # Attendance auto-fill from recording speakers (#114). Controls whether the
+    # audio pipeline proposes attendance and whether matched members are
+    # auto-applied. Existing manual attendance rows are never overwritten.
+    attendance_autofill: Mapped[AttendanceAutofillMode] = mapped_column(
+        SAEnum(AttendanceAutofillMode, name="attendanceautofillmode"),
+        nullable=False,
+        server_default=text("'propose'"),
     )
     analytics_share_token: Mapped[str | None] = mapped_column(
         Text, unique=True, nullable=True
