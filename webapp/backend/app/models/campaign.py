@@ -114,6 +114,13 @@ class Campaign(Base):
     next_session_title_suggestions_generated_at: Mapped[datetime | None] = (
         mapped_column(DateTime(timezone=True), nullable=True)
     )
+    # When true (default), the FINAL pre-session reminder includes a
+    # "Previously on..." recap block — the last approved session summary plus
+    # a few open (player-visible) quests (#110). Harmless when on with no
+    # approved summary yet: the recap block is simply skipped.
+    recap_in_reminder: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

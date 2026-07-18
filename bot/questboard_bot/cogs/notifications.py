@@ -31,7 +31,9 @@ extra fields by event_type:
     session_proposed    — slot_ids: list[str], title: str, campaign_name: str
     session_confirmed   — confirmed_time: ISO-8601 str, title: str, campaign_name: str
     session_reminder    — confirmed_time: ISO-8601 str, hours_until: float,
-                          title: str, campaign_name: str
+                          title: str, campaign_name: str,
+                          recap_excerpt: str (optional, final reminder only),
+                          open_threads: list[str] (optional, final reminder only)
     session_cancelled   — title: str, campaign_name: str
     session_completed   — title: str, campaign_name: str,
                           attended: list[str], absent: list[str]
@@ -408,7 +410,15 @@ class NotificationsCog(commands.Cog, name="Notifications"):
     async def _handle_reminder(
         self, channel: discord.TextChannel, session_id: str, extra: dict
     ) -> None:
-        """Post a session_reminder embed."""
+        """Post a session_reminder embed.
+
+        On the FINAL pre-session reminder only, the backend may attach a
+        "Previously on..." recap (#110): ``recap_excerpt`` (the last approved
+        session summary, already truncated server-side) and/or
+        ``open_threads`` (a short list of player-visible open quest titles).
+        Both are optional — when neither key is present the embed is exactly
+        as before.
+        """
         hours_until = extra.get("hours_until") or 0
         label = _reminder_label(hours_until)
         title = extra.get("title") or "Untitled Session"
@@ -419,7 +429,26 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             color=_COLOR_REMINDER,
         )
         _add_time_field(embed, extra.get("confirmed_time"), "When")
+
+        recap_excerpt = extra.get("recap_excerpt")
+        if recap_excerpt:
+            embed.add_field(
+                name="📖 Previously on…",
+                value=str(recap_excerpt)[:1024],
+                inline=False,
+            )
+
+        open_threads = extra.get("open_threads")
+        if open_threads:
+            value = "\n".join(f"• {t}" for t in open_threads)
+            embed.add_field(
+                name="🧵 Open threads",
+                value=value[:1024],
+                inline=False,
+            )
+
         embed.set_footer(text=campaign_name)
+        fit_embed(embed)
 
         await channel.send(embed=embed)
         log.info(
