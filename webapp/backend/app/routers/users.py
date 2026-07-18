@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,6 +22,7 @@ from app.services.url_policy_service import (
     validate_discord_webhook_url as _validate_discord_webhook,
 )
 from app.services import (
+    account_deletion_service,
     admin_service,
     audit_service,
     availability_service,
@@ -149,6 +151,45 @@ router = APIRouter()
 async def get_me(current_user: User = Depends(get_current_user)) -> User:
     """Return the currently authenticated user's profile."""
     return current_user
+
+
+def _sole_gm_conflict_response(
+    exc: account_deletion_service.SoleGMError,
+) -> JSONResponse:
+    """Build the 409 body listing the campaigns blocking deletion."""
+    return JSONResponse(
+        status_code=status.HTTP_409_CONFLICT,
+        content={
+            "detail": (
+                "You are the only GM of one or more campaigns. Transfer GM to "
+                "another member or delete the campaign first."
+            ),
+            "campaigns": [
+                {"id": str(cid), "name": name} for cid, name in exc.campaigns
+            ],
+        },
+    )
+
+
+@router.delete("/me")
+async def delete_my_account(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Delete the caller's own account (self-service).
+
+    Personal data is removed and authored/historical contributions are
+    anonymized to the reserved "Deleted user". Refused with 409 while the caller
+    is the sole GM of any campaign. On success returns 204 — the session cookie
+    is now invalid because the user no longer exists.
+    """
+    try:
+        await account_deletion_service.delete_user_account(
+            db, current_user, actor_id=current_user.id
+        )
+    except account_deletion_service.SoleGMError as exc:
+        return _sole_gm_conflict_response(exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ── Platform links ────────────────────────────────────────────────────────────
@@ -402,6 +443,39 @@ async def admin_set_admin(
     )
     await db.commit()
     return updated
+
+
+@router.delete("/admin/users/{user_id}")
+async def admin_delete_user(
+    user_id: uuid.UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Delete a user account (admin only), same cascade as self-service.
+
+    404 if unknown, 400 for the reserved system/tombstone user, 409 if the user
+    is the sole GM of any campaign (the admin must transfer/resolve first).
+    """
+    from sqlalchemy import select
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    target = result.scalar_one_or_none()
+    if target is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="User not found"
+        )
+    if target.is_system:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="The reserved system user cannot be deleted",
+        )
+    try:
+        await account_deletion_service.delete_user_account(
+            db, target, actor_id=current_user.id
+        )
+    except account_deletion_service.SoleGMError as exc:
+        return _sole_gm_conflict_response(exc)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/admin/users/{user_id}/details", response_model=UserDetailResponse)

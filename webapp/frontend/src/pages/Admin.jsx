@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
-import { fetchAdminUsers, setAdminStatus } from "../api/auth.js";
+import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../api/auth.js";
 import { importCampaign } from "../api/campaigns.js";
 import {
   adminRestoreAudio,
@@ -1734,6 +1734,13 @@ export default function Admin() {
   const [expandedUser, setExpandedUser] = useState(null);
   const [activeTab, setActiveTab] = useState("users"); // "users" | "settings" | "bot" | "retention" | "recordings" | "backup" | "lore" | "import" | "auditlog"
 
+  // Delete user (#117)
+  const [deleteTarget, setDeleteTarget] = useState(null); // user obj or null
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
+  const [blockingCampaigns, setBlockingCampaigns] = useState(null);
+
   // Redirect non-admins
   useEffect(() => {
     if (user && !user.is_admin) navigate("/dashboard", { replace: true });
@@ -1761,6 +1768,41 @@ export default function Admin() {
 
   const toggleExpand = (userId) => {
     setExpandedUser((prev) => (prev === userId ? null : userId));
+  };
+
+  const openDeleteModal = (target) => {
+    setDeleteTarget(target);
+    setDeleteConfirmText("");
+    setDeleteError(null);
+    setBlockingCampaigns(null);
+  };
+
+  const closeDeleteModal = () => {
+    setDeleteTarget(null);
+    setDeleteConfirmText("");
+    setDeleteError(null);
+    setBlockingCampaigns(null);
+  };
+
+  const handleDeleteUser = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setDeleteError(null);
+    setBlockingCampaigns(null);
+    try {
+      await adminDeleteUser(deleteTarget.id);
+      setUsers((prev) => prev.filter((u) => u.id !== deleteTarget.id));
+      closeDeleteModal();
+    } catch (e) {
+      if (e.status === 409 && e.body?.campaigns) {
+        setBlockingCampaigns(e.body.campaigns);
+        setDeleteError(e.message);
+      } else {
+        setDeleteError(e.message);
+      }
+    } finally {
+      setDeleting(false);
+    }
   };
 
   return (
@@ -1852,16 +1894,24 @@ export default function Admin() {
                           </td>
                           <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                             {u.id !== user?.id && (
-                              <button
-                                onClick={() => handleToggleAdmin(u)}
-                                className={`text-xs transition ${
-                                  u.is_admin
-                                    ? "text-red-400 hover:text-red-300"
-                                    : "text-indigo-400 hover:text-indigo-300"
-                                }`}
-                              >
-                                {u.is_admin ? "Revoke admin" : "Make admin"}
-                              </button>
+                              <div className="flex items-center justify-end gap-3">
+                                <button
+                                  onClick={() => handleToggleAdmin(u)}
+                                  className={`text-xs transition ${
+                                    u.is_admin
+                                      ? "text-red-400 hover:text-red-300"
+                                      : "text-indigo-400 hover:text-indigo-300"
+                                  }`}
+                                >
+                                  {u.is_admin ? "Revoke admin" : "Make admin"}
+                                </button>
+                                <button
+                                  onClick={() => openDeleteModal(u)}
+                                  className="text-xs text-red-500 hover:text-red-400 transition"
+                                >
+                                  Delete
+                                </button>
+                              </div>
                             )}
                           </td>
                         </tr>
@@ -1937,6 +1987,64 @@ export default function Admin() {
           </div>
         )}
       </main>
+
+      {/* ── Delete user modal (#117) ────────────────────────────────────────── */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-semibold mb-1 text-red-400">
+                Delete {deleteTarget.effective_display_name}'s account
+              </h2>
+              <p className="text-xs text-gray-500 dark:text-gray-500">
+                Permanently deletes this account and removes them from all campaigns. Their
+                recorded contributions are anonymized to "Deleted user". This cannot be undone.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                Type <span className="font-semibold text-gray-700 dark:text-gray-300">{deleteTarget.effective_display_name}</span> to confirm
+              </label>
+              <input
+                autoFocus
+                type="text"
+                aria-label="Type user name to confirm deletion"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+            </div>
+
+            {blockingCampaigns && blockingCampaigns.length > 0 ? (
+              <p className="text-sm text-red-400">
+                They're the sole GM of: {blockingCampaigns.map((c) => c.name).join(", ")} —
+                transfer GM or delete those campaigns first.
+              </p>
+            ) : (
+              deleteError && <p className="text-sm text-red-400">{deleteError}</p>
+            )}
+
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={closeDeleteModal}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteUser}
+                disabled={deleting || deleteConfirmText.trim() !== deleteTarget.effective_display_name}
+                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium hover:bg-red-600 disabled:opacity-50 transition"
+              >
+                {deleting ? "Deleting…" : "Delete permanently"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -27,6 +27,7 @@ vi.mock("../components/NavBar.jsx", () => ({
 vi.mock("../api/auth.js", () => ({
   fetchAdminUsers: vi.fn(),
   setAdminStatus: vi.fn(),
+  adminDeleteUser: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -132,6 +133,71 @@ describe("Admin", () => {
     const usersTab = await screen.findByRole("button", { name: "Users" });
     expect(usersTab).toBeInTheDocument();
     expect(await screen.findByText("Alice")).toBeInTheDocument();
+  });
+
+  // ── Delete user (#117) ────────────────────────────────────────────────────
+
+  it("shows a Delete action on each user row", async () => {
+    await renderPage();
+
+    await screen.findByText("Alice");
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+  });
+
+  it("gates the Delete permanently button behind typing the target's exact name", async () => {
+    const user = userEvent.setup();
+
+    await renderPage();
+    await screen.findByText("Alice");
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+
+    const confirmButton = screen.getByRole("button", { name: "Delete permanently" });
+    expect(confirmButton).toBeDisabled();
+
+    const input = screen.getByLabelText("Type user name to confirm deletion");
+    await user.type(input, "Alic");
+    expect(confirmButton).toBeDisabled();
+
+    await user.type(input, "e");
+    expect(confirmButton).toBeEnabled();
+  });
+
+  it("calls adminDeleteUser and removes the row on success", async () => {
+    authApi.adminDeleteUser.mockResolvedValue(null);
+    const user = userEvent.setup();
+
+    await renderPage();
+    await screen.findByText("Alice");
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.type(screen.getByLabelText("Type user name to confirm deletion"), "Alice");
+    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+
+    await waitFor(() => {
+      expect(authApi.adminDeleteUser).toHaveBeenCalledWith("user-2");
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("Alice")).not.toBeInTheDocument();
+    });
+  });
+
+  it("shows the sole-GM blocking message on a 409 and keeps the row", async () => {
+    const err = new Error("You are the only GM of one or more campaigns.");
+    err.status = 409;
+    err.body = { campaigns: [{ id: "camp-1", name: "Lost Mines" }] };
+    authApi.adminDeleteUser.mockRejectedValue(err);
+    const user = userEvent.setup();
+
+    await renderPage();
+    await screen.findByText("Alice");
+
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    await user.type(screen.getByLabelText("Type user name to confirm deletion"), "Alice");
+    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+
+    expect(await screen.findByText(/sole GM of: Lost Mines/)).toBeInTheDocument();
+    expect(screen.getByText("alice@example.com")).toBeInTheDocument();
   });
 
   // ── Lore Pipeline tab ──────────────────────────────────────────────────────

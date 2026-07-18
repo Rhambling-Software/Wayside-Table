@@ -14,6 +14,18 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
 
+# ── Deleted-user tombstone (issue #117) ────────────────────────────────────────
+# A single reserved row that anonymized foreign keys from deleted accounts
+# repoint to, so historical voting grids, attendance and authorship stay intact
+# while resolving to "Deleted user". Seeded by the account-deletion migration
+# with this fixed id so dev / prod / test all agree, and lazily ensured by
+# account_deletion_service (the test harness builds tables via create_all, not
+# migrations, so the row must be self-healing).
+TOMBSTONE_USER_ID = uuid.UUID("de1e7ed0-0000-0000-0000-000000000000")
+TOMBSTONE_OIDC_SUB = "__deleted__"
+TOMBSTONE_OIDC_ISSUER = "__system__"
+TOMBSTONE_DISPLAY_NAME = "Deleted user"
+
 
 class User(Base):
     """An authenticated user, keyed on (oidc_issuer, oidc_sub)."""
@@ -33,6 +45,11 @@ class User(Base):
     email: Mapped[str | None] = mapped_column(Text, nullable=True)
     timezone: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_admin: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # True only for the reserved "Deleted user" tombstone row (issue #117).
+    # Excluded from admin user listings and the first-user-admin bootstrap count.
+    is_system: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
     recap_email_opt_in: Mapped[bool] = mapped_column(

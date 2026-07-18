@@ -1,0 +1,468 @@
+"""Tests for self-service and admin account deletion (#117).
+
+Covers the deletion cascade (``account_deletion_service.delete_user_account``),
+the sole-GM 409 gate, tombstone anonymization, the DELETE endpoints and their
+authz, audit logging, and local-only OIDC re-login behaviour.
+
+All operations run in the per-test transactional ``db`` session (``commit`` is
+patched to ``flush`` by conftest), so service mutations and endpoint reads share
+one connection and no orphaned FK can hide behind a separate transaction.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from sqlalchemy import func, select
+
+from app.models.audit_log import AuditLog
+from app.models.campaign import CampaignMember, MemberRole
+from app.models.lore_entry import (
+    LoreEntry,
+    LoreEntryOwner,
+    LoreEntryOwnerRole,
+    LoreType,
+)
+from app.models.loot import LootEntry
+from app.models.milestone import Milestone
+from app.models.platform_link import PlatformLink, PlatformType
+from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.session_attendance import SessionAttendance
+from app.models.session_note import NoteVisibility, SessionNote
+from app.models.timeslot import TimeSlot
+from app.models.transcript_feedback import TranscriptFeedback, TranscriptRating
+from app.models.user import TOMBSTONE_USER_ID, User
+from app.models.user_availability import UserAbsence, UserWeeklyAvailability
+from app.models.vote import Availability, Vote
+from app.schemas.user import UserResponse
+from app.services import account_deletion_service
+
+
+# ── Seed helpers ────────────────────────────────────────────────────────────────
+
+
+async def _add_second_gm(db, campaign):
+    other = User(
+        oidc_sub=f"cogm-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Co GM",
+    )
+    db.add(other)
+    await db.flush()
+    db.add(
+        CampaignMember(campaign_id=campaign.id, user_id=other.id, role=MemberRole.gm)
+    )
+    await db.flush()
+    return other
+
+
+async def _seed_member_contributions(db, campaign, gm_user, member):
+    """Give ``member`` a rich set of rows spanning delete + anonymize buckets."""
+    # Vote-mode session with two slots; member votes on one.
+    vote_sess = Session(
+        campaign_id=campaign.id,
+        title="Vote Session",
+        scheduling_mode=SchedulingMode.vote,
+        status=SessionStatus.proposed,
+        created_by=gm_user.id,
+    )
+    db.add(vote_sess)
+    await db.flush()
+    slot = TimeSlot(
+        session_id=vote_sess.id,
+        proposed_time=datetime.now(timezone.utc) + timedelta(days=7),
+    )
+    db.add(slot)
+    await db.flush()
+    vote = Vote(time_slot_id=slot.id, user_id=member.id, availability=Availability.yes)
+
+    # A completed session AUTHORED BY the member (created_by anonymizes).
+    authored = Session(
+        campaign_id=campaign.id,
+        title="Authored Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=member.id,
+    )
+    db.add(authored)
+    await db.flush()
+
+    attendance = SessionAttendance(
+        session_id=authored.id, user_id=member.id, attended=True
+    )
+    private_note = SessionNote(
+        session_id=authored.id,
+        user_id=member.id,
+        content="my secret note",
+        visibility=NoteVisibility.private,
+    )
+    shared_note = SessionNote(
+        session_id=authored.id,
+        user_id=member.id,
+        content="party-visible note",
+        visibility=NoteVisibility.public,
+    )
+    link = PlatformLink(
+        user_id=member.id,
+        platform=PlatformType.discord,
+        platform_user_id=f"discord-{uuid.uuid4()}",
+        verified_at=datetime.now(timezone.utc),
+    )
+    feedback = TranscriptFeedback(
+        session_id=authored.id, user_id=member.id, rating=TranscriptRating.accurate
+    )
+    weekly = UserWeeklyAvailability(
+        user_id=member.id,
+        weekday=2,
+        start_time=datetime.now(timezone.utc).time(),
+        end_time=datetime.now(timezone.utc).time(),
+    )
+    absence = UserAbsence(
+        user_id=member.id,
+        start_date=datetime.now(timezone.utc).date(),
+        end_date=datetime.now(timezone.utc).date(),
+    )
+    milestone = Milestone(
+        campaign_id=campaign.id, title="Slew the dragon", created_by=member.id
+    )
+    loot = LootEntry(
+        campaign_id=campaign.id,
+        name="Sword of Testing",
+        holder_user_id=member.id,
+        created_by_id=member.id,
+    )
+    # Wiki ownership of a PC entry (anonymizes to tombstone owner).
+    lore = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.player_character,
+        title="Thoradin",
+        body="A dwarf.",
+        created_by=member.id,
+    )
+    db.add_all(
+        [
+            vote,
+            attendance,
+            private_note,
+            shared_note,
+            link,
+            feedback,
+            weekly,
+            absence,
+            milestone,
+            loot,
+            lore,
+        ]
+    )
+    await db.flush()
+    db.add(
+        LoreEntryOwner(
+            lore_entry_id=lore.id,
+            user_id=member.id,
+            owner_role=LoreEntryOwnerRole.primary,
+        )
+    )
+    await db.flush()
+    return {
+        "vote_sess": vote_sess,
+        "slot": slot,
+        "authored": authored,
+        "lore": lore,
+    }
+
+
+# ── 1. Sole-GM gate ─────────────────────────────────────────────────────────────
+
+
+async def test_sole_gm_block_service_no_mutation(db, campaign, gm_user):
+    """gm_user is the only GM of `campaign` → SoleGMError, and nothing mutates."""
+    with pytest.raises(account_deletion_service.SoleGMError) as exc_info:
+        await account_deletion_service.delete_user_account(
+            db, gm_user, actor_id=gm_user.id
+        )
+    blocking = exc_info.value.campaigns
+    assert [cid for cid, _ in blocking] == [campaign.id]
+
+    # User and their membership are untouched.
+    assert await db.get(User, gm_user.id) is not None
+    membership = await db.scalar(
+        select(CampaignMember).where(CampaignMember.user_id == gm_user.id)
+    )
+    assert membership is not None
+    # No tombstone was created either (gate ran before any mutation).
+    assert await db.get(User, TOMBSTONE_USER_ID) is None
+
+
+async def test_deletion_proceeds_after_second_gm_added(db, campaign, gm_user):
+    """Once a co-GM exists, gm_user is no longer sole → deletion succeeds."""
+    await _add_second_gm(db, campaign)
+    counts = await account_deletion_service.delete_user_account(
+        db, gm_user, actor_id=gm_user.id
+    )
+    assert counts["campaign_memberships"] == 1
+    assert await db.get(User, gm_user.id) is None
+
+
+async def test_sole_gm_block_endpoint_409(gm_client, db, campaign, gm_user):
+    resp = await gm_client.delete("/api/me")
+    assert resp.status_code == 409
+    body = resp.json()
+    assert "detail" in body
+    assert body["campaigns"] == [{"id": str(campaign.id), "name": campaign.name}]
+    # Still there.
+    assert await db.get(User, gm_user.id) is not None
+
+
+# ── 2. Cascade correctness / no orphans ─────────────────────────────────────────
+
+
+async def test_cascade_repoints_and_deletes(
+    db, campaign_with_player, gm_user, player_user
+):
+    campaign = campaign_with_player
+    seeded = await _seed_member_contributions(db, campaign, gm_user, player_user)
+
+    counts = await account_deletion_service.delete_user_account(
+        db, player_user, actor_id=player_user.id
+    )
+
+    # User row gone.
+    assert await db.get(User, player_user.id) is None
+    tombstone = await db.get(User, TOMBSTONE_USER_ID)
+    assert tombstone is not None and tombstone.is_system is True
+
+    # Personal rows deleted.
+    for model, col in [
+        (PlatformLink, PlatformLink.user_id),
+        (TranscriptFeedback, TranscriptFeedback.user_id),
+        (UserWeeklyAvailability, UserWeeklyAvailability.user_id),
+        (UserAbsence, UserAbsence.user_id),
+    ]:
+        assert (
+            await db.scalar(
+                select(func.count()).select_from(model).where(col == player_user.id)
+            )
+        ) == 0
+    # Membership gone.
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(CampaignMember)
+            .where(CampaignMember.user_id == player_user.id)
+        )
+    ) == 0
+    # Private note deleted; shared note repointed.
+    assert (
+        await db.scalar(
+            select(func.count())
+            .select_from(SessionNote)
+            .where(SessionNote.visibility == NoteVisibility.private)
+            .where(SessionNote.user_id == player_user.id)
+        )
+    ) == 0
+    shared = await db.scalar(
+        select(SessionNote).where(SessionNote.visibility == NoteVisibility.public)
+    )
+    assert shared is not None and shared.user_id == TOMBSTONE_USER_ID
+
+    # Historical rows repointed to the tombstone (still present).
+    vote = await db.scalar(select(Vote).where(Vote.time_slot_id == seeded["slot"].id))
+    assert vote is not None and vote.user_id == TOMBSTONE_USER_ID
+    att = await db.scalar(select(SessionAttendance))
+    assert att is not None and att.user_id == TOMBSTONE_USER_ID
+    await db.refresh(seeded["authored"])
+    assert seeded["authored"].created_by == TOMBSTONE_USER_ID
+    owner = await db.scalar(select(LoreEntryOwner))
+    assert owner is not None and owner.user_id == TOMBSTONE_USER_ID
+    loot = await db.scalar(select(LootEntry))
+    assert loot.holder_user_id == TOMBSTONE_USER_ID
+    assert loot.created_by_id == TOMBSTONE_USER_ID
+    milestone = await db.scalar(select(Milestone))
+    assert milestone.created_by == TOMBSTONE_USER_ID
+
+    assert counts["votes"] == 1
+    assert counts["attendance"] == 1
+    assert counts["shared_notes"] == 1
+    assert counts["private_notes_deleted"] == 1
+    assert counts["authored_sessions"] == 1
+
+
+async def test_remaining_member_reads_after_deletion(
+    gm_client, db, campaign_with_player, gm_user, player_user
+):
+    """A remaining GM can read votes/attendance/session/members with no orphan FK."""
+    campaign = campaign_with_player
+    seeded = await _seed_member_contributions(db, campaign, gm_user, player_user)
+    # Capture ids as plain strings BEFORE the delete + detach, so the assertions
+    # never touch (and lazily reload) ORM objects.
+    vote_sess_id = str(seeded["vote_sess"].id)
+    authored_id = str(seeded["authored"].id)
+
+    await account_deletion_service.delete_user_account(
+        db, player_user, actor_id=player_user.id
+    )
+    # The cascade uses bulk UPDATEs (synchronize_session=False) and this test
+    # shares one session with the HTTP client. Detach the identity map so the
+    # client's queries re-fetch the repointed rows from the DB (a real request
+    # runs its own session and reads fresh anyway).
+    db.expunge_all()
+
+    # Votes list (surfaces the repointed voter by id — no join to a missing row).
+    votes_resp = await gm_client.get(f"/api/sessions/{vote_sess_id}/votes")
+    assert votes_resp.status_code == 200
+    assert any(v["user_id"] == str(TOMBSTONE_USER_ID) for v in votes_resp.json())
+
+    # Attendance grid (iterates members — deleted user simply absent, no error).
+    att_resp = await gm_client.get(f"/api/sessions/{authored_id}/attendance")
+    assert att_resp.status_code == 200
+
+    # Session detail: created_by resolves to the tombstone id, not a dangling FK.
+    sess_resp = await gm_client.get(f"/api/sessions/{authored_id}")
+    assert sess_resp.status_code == 200
+    assert sess_resp.json()["created_by"] == str(TOMBSTONE_USER_ID)
+
+
+# ── 3. Tombstone rendering resolves to "Deleted user" via the schema path ───────
+
+
+async def test_tombstone_resolves_to_deleted_user(
+    db, campaign_with_player, gm_user, player_user
+):
+    seeded = await _seed_member_contributions(
+        db, campaign_with_player, gm_user, player_user
+    )
+    await account_deletion_service.delete_user_account(
+        db, player_user, actor_id=player_user.id
+    )
+
+    tombstone = await db.get(User, TOMBSTONE_USER_ID)
+    # Same computed property every user-display endpoint serializes through.
+    rendered = UserResponse.model_validate(tombstone)
+    assert rendered.effective_display_name == "Deleted user"
+
+    # The repointed vote/attendance/author all point at that tombstone row.
+    vote = await db.scalar(select(Vote).where(Vote.time_slot_id == seeded["slot"].id))
+    assert vote.user_id == tombstone.id
+    await db.refresh(seeded["authored"])
+    assert seeded["authored"].created_by == tombstone.id
+
+
+# ── 4. Local-only OIDC re-login yields a NEW empty user ─────────────────────────
+
+
+async def test_oidc_relogin_creates_new_empty_user(db, campaign, gm_user):
+    """Deleting is local only: re-login with the same (sub, issuer) is a new user."""
+    await _add_second_gm(db, campaign)  # unblock sole-GM
+    sub, issuer = gm_user.oidc_sub, gm_user.oidc_issuer
+    old_id = gm_user.id
+
+    await account_deletion_service.delete_user_account(db, gm_user, actor_id=gm_user.id)
+
+    # The get-or-create path the callback runs: select by (sub, issuer) → None.
+    existing = await db.scalar(
+        select(User).where(User.oidc_sub == sub, User.oidc_issuer == issuer)
+    )
+    assert existing is None
+
+    new_user = User(oidc_sub=sub, oidc_issuer=issuer, display_name="Returning Player")
+    db.add(new_user)
+    await db.flush()
+
+    assert new_user.id != old_id
+    memberships = await db.scalar(
+        select(func.count())
+        .select_from(CampaignMember)
+        .where(CampaignMember.user_id == new_user.id)
+    )
+    assert memberships == 0
+
+
+# ── 5. Audit: exactly one user.deleted with actor + counts ──────────────────────
+
+
+async def test_audit_self_service(db, campaign, gm_user):
+    await _add_second_gm(db, campaign)
+    await account_deletion_service.delete_user_account(db, gm_user, actor_id=gm_user.id)
+    entries = (
+        (
+            await db.execute(
+                select(AuditLog).where(
+                    AuditLog.event == "user.deleted",
+                    AuditLog.target_id == str(gm_user.id),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(entries) == 1
+    entry = entries[0]
+    assert entry.target_type == "user"
+    assert entry.actor_id == gm_user.id  # self-service actor
+    assert "campaign_memberships" in entry.context
+
+
+async def test_audit_admin_actor(db, campaign_with_player, admin_user, player_user):
+    await account_deletion_service.delete_user_account(
+        db, player_user, actor_id=admin_user.id
+    )
+    entry = await db.scalar(
+        select(AuditLog).where(
+            AuditLog.event == "user.deleted",
+            AuditLog.target_id == str(player_user.id),
+        )
+    )
+    assert entry is not None
+    assert entry.actor_id == admin_user.id  # admin actor, not self
+
+
+# ── 6. Admin route authz ────────────────────────────────────────────────────────
+
+
+async def test_admin_delete_success(
+    admin_client, db, campaign_with_player, player_user
+):
+    resp = await admin_client.delete(f"/api/admin/users/{player_user.id}")
+    assert resp.status_code == 204
+    assert await db.get(User, player_user.id) is None
+
+
+async def test_admin_delete_non_admin_forbidden(player_client, db, player_user):
+    other = User(
+        oidc_sub=f"victim-{uuid.uuid4()}",
+        oidc_issuer="http://test-issuer",
+        display_name="Victim",
+    )
+    db.add(other)
+    await db.flush()
+    resp = await player_client.delete(f"/api/admin/users/{other.id}")
+    assert resp.status_code == 403
+    assert await db.get(User, other.id) is not None
+
+
+async def test_admin_delete_unknown_404(admin_client):
+    resp = await admin_client.delete(f"/api/admin/users/{uuid.uuid4()}")
+    assert resp.status_code == 404
+
+
+async def test_admin_delete_system_user_400(admin_client, db):
+    # Force the tombstone row to exist so the 400 guard has something to hit.
+    tombstone = User(
+        id=TOMBSTONE_USER_ID,
+        oidc_sub="__deleted__",
+        oidc_issuer="__system__",
+        display_name="Deleted user",
+        is_system=True,
+    )
+    db.add(tombstone)
+    await db.flush()
+    resp = await admin_client.delete(f"/api/admin/users/{TOMBSTONE_USER_ID}")
+    assert resp.status_code == 400
+    assert await db.get(User, TOMBSTONE_USER_ID) is not None
+
+
+async def test_admin_delete_sole_gm_409(admin_client, db, campaign, gm_user):
+    resp = await admin_client.delete(f"/api/admin/users/{gm_user.id}")
+    assert resp.status_code == 409
+    assert resp.json()["campaigns"] == [{"id": str(campaign.id), "name": campaign.name}]
+    assert await db.get(User, gm_user.id) is not None

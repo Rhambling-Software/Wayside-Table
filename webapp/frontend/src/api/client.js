@@ -29,10 +29,14 @@ const DEFAULT_CACHE_TTL_MS = 15_000;
 
 /** Error carrying the HTTP status alongside the backend's `detail` message. */
 export class ApiError extends Error {
-  constructor(message, status) {
+  constructor(message, status, body) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    // The full parsed error body (e.g. `{ detail, campaigns }` on a 409
+    // sole-GM block — see DELETE /api/users/me, #117) so callers that need
+    // more than the message can read it without a second request.
+    this.body = body;
   }
 }
 
@@ -156,7 +160,7 @@ async function toError(response, fallbackMessage) {
   const body = await response.json().catch(() => ({}));
   const message =
     body.detail ?? fallbackMessage ?? `Request failed: ${response.status}`;
-  return new ApiError(message, response.status);
+  return new ApiError(message, response.status, body);
 }
 
 /**

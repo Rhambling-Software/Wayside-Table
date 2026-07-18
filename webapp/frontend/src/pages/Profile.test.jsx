@@ -6,6 +6,7 @@ import * as authApi from "../api/auth.js";
 import * as usersApi from "../api/users.js";
 import * as availabilityApi from "../api/availability.js";
 import * as calendarApi from "../api/calendar.js";
+import * as campaignsApi from "../api/campaigns.js";
 
 let mockUser = {
   id: "user-1",
@@ -27,6 +28,7 @@ vi.mock("../components/NavBar.jsx", () => ({
 
 vi.mock("../api/auth.js", () => ({
   updateMe: vi.fn(),
+  deleteMe: vi.fn(),
 }));
 
 vi.mock("../api/users.js", () => ({
@@ -47,6 +49,11 @@ vi.mock("../api/calendar.js", () => ({
   fetchMyCalendarFeed: vi.fn(),
   generateMyCalendarFeed: vi.fn(),
   revokeMyCalendarFeed: vi.fn(),
+}));
+
+vi.mock("../api/campaigns.js", () => ({
+  fetchCampaigns: vi.fn(),
+  exportCampaign: vi.fn(),
 }));
 
 async function renderPage() {
@@ -76,6 +83,7 @@ describe("Profile", () => {
     availabilityApi.fetchMyAvailability.mockResolvedValue({ windows: [] });
     availabilityApi.fetchMyAbsences.mockResolvedValue([]);
     calendarApi.fetchMyCalendarFeed.mockResolvedValue({ token: null, feed_url: null });
+    campaignsApi.fetchCampaigns.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -432,5 +440,92 @@ describe("Profile", () => {
     expect(calendarApi.revokeMyCalendarFeed).not.toHaveBeenCalled();
 
     vi.unstubAllGlobals();
+  });
+
+  // ── Account deletion (#117) ────────────────────────────────────────────────
+
+  it("shows the Danger zone section with a Delete account button", async () => {
+    await renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Danger zone" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete account" })).toBeInTheDocument();
+  });
+
+  it("shows GM campaign export links in the danger zone", async () => {
+    campaignsApi.fetchCampaigns.mockResolvedValue([
+      { id: "camp-1", name: "Lost Mines", my_role: "gm" },
+      { id: "camp-2", name: "Player Only", my_role: "player" },
+    ]);
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    expect(await screen.findByText("Lost Mines")).toBeInTheDocument();
+    expect(screen.queryByText("Player Only")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Export" }));
+    expect(campaignsApi.exportCampaign).toHaveBeenCalledWith("camp-1", "Lost Mines");
+  });
+
+  it("gates the Delete permanently button behind typing the exact display name", async () => {
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Delete account" }));
+
+    const confirmButton = screen.getByRole("button", { name: "Delete permanently" });
+    expect(confirmButton).toBeDisabled();
+
+    const input = screen.getByLabelText("Type your display name to confirm account deletion");
+    await user.type(input, "Ali");
+    expect(confirmButton).toBeDisabled();
+
+    await user.type(input, "ce");
+    expect(confirmButton).toBeEnabled();
+  });
+
+  it("calls deleteMe and redirects to /auth/logout on success", async () => {
+    authApi.deleteMe.mockResolvedValue(null);
+    const originalLocation = window.location;
+    delete window.location;
+    window.location = { ...originalLocation, href: "" };
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Delete account" }));
+    await user.type(
+      screen.getByLabelText("Type your display name to confirm account deletion"),
+      "Alice"
+    );
+    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+
+    await waitFor(() => {
+      expect(authApi.deleteMe).toHaveBeenCalledOnce();
+      expect(window.location.href).toBe("/auth/logout");
+    });
+
+    window.location = originalLocation;
+  });
+
+  it("shows the sole-GM blocking message on a 409 and keeps the account", async () => {
+    const err = new Error("You are the only GM of one or more campaigns.");
+    err.status = 409;
+    err.body = { campaigns: [{ id: "camp-1", name: "Lost Mines" }] };
+    authApi.deleteMe.mockRejectedValue(err);
+    const user = userEvent.setup();
+
+    await renderPage();
+
+    await user.click(await screen.findByRole("button", { name: "Delete account" }));
+    await user.type(
+      screen.getByLabelText("Type your display name to confirm account deletion"),
+      "Alice"
+    );
+    await user.click(screen.getByRole("button", { name: "Delete permanently" }));
+
+    expect(await screen.findByText(/sole GM of: Lost Mines/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete permanently" })).toBeInTheDocument();
   });
 });

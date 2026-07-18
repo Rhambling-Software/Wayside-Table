@@ -223,6 +223,8 @@ async def search_non_members(
                 User.display_name_override.ilike(pattern),
                 User.display_name.ilike(pattern),
             ),
+            # Never surface the reserved "Deleted user" tombstone (#117).
+            User.is_system.is_(False),
             not_(
                 User.id.in_(
                     select(CampaignMember.user_id).where(
