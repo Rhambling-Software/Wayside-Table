@@ -41,12 +41,16 @@ class LoreDraftMode(str, Enum):
     ``rephrase`` and ``merge`` are the original two flows (previously told apart
     implicitly by ``source_proposal_id``). ``expand_backstory`` and
     ``generate_statblock`` are the one-click NPC/creature actions (#130).
+    ``convert_stats`` (#145) MAPS an entry's existing free-form data (body +
+    loose ``sidebar_fields``) into a schema-validated ``stats`` envelope for GM
+    review — it never rewrites the prose or the loose sidebar rows.
     """
 
     rephrase = "rephrase"
     merge = "merge"
     expand_backstory = "expand_backstory"
     generate_statblock = "generate_statblock"
+    convert_stats = "convert_stats"
 
 
 class LoreEntryDraft(Base):
@@ -108,6 +112,16 @@ class LoreEntryDraft(Base):
     # every other flow and for the #130 free-form fallback. Shape mirrors
     # ``LoreEntry.stats``: {system, schema_version, values, visibility}.
     current_stats: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=True,
+    )
+    # Review-only per-field provenance for the ``convert_stats`` flow (#145): a
+    # list of {key, confidence, source} dicts explaining, for each mapped stat,
+    # how confident the LLM was and where in the source material it came from.
+    # Populated ONLY by the convert_stats mode; exposed on the draft response for
+    # the review UI but NEVER persisted to ``LoreEntry.stats`` (which only carries
+    # values/visibility). Deleted with the draft on approve/discard.
+    current_stats_notes: Mapped[list[dict] | None] = mapped_column(
         JSONB(astext_type=Text()),
         nullable=True,
     )
