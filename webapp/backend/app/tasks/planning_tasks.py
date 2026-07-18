@@ -44,11 +44,13 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
         import json
 
         import redis.asyncio as aioredis
+        from sqlalchemy import select
+        from sqlalchemy.orm import selectinload
 
         from app.config import settings
         from app.database import task_session
         from app.models.campaign import Campaign
-        from app.services import audio_service, settings_service
+        from app.services import audio_service, game_system_service, settings_service
 
         lock_key = f"name_prefetch_lock:{campaign_id}"
         results: dict[str, str] = {}
@@ -64,8 +66,27 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
 
             try:
                 async with task_session() as db:
-                    campaign = await db.get(Campaign, uuid.UUID(campaign_id))
+                    campaign_result = await db.execute(
+                        select(Campaign)
+                        .options(selectinload(Campaign.game_system_ref))
+                        .where(Campaign.id == uuid.UUID(campaign_id))
+                    )
+                    campaign = campaign_result.scalar_one_or_none()
                     llm_cfg = await settings_service.get_llm_config(db)
+
+                    campaign_name = campaign.name if campaign else "Quest Board"
+                    game_system = (
+                        await game_system_service.resolve_system_prompt_context(
+                            db, campaign
+                        )
+                        if campaign
+                        else None
+                    )
+                    system_key = (
+                        campaign.game_system_ref.key
+                        if campaign and campaign.game_system_ref is not None
+                        else None
+                    )
 
                 if llm_cfg is None:
                     logger.warning(
@@ -73,9 +94,6 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                         campaign_id,
                     )
                     return {"skipped": True, "reason": "llm_not_configured"}
-
-                campaign_name = campaign.name if campaign else "Quest Board"
-                game_system = campaign.game_system if campaign else None
 
                 for category in _ALL_CATEGORIES:
                     try:
@@ -87,6 +105,7 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                             endpoint_url=llm_cfg.endpoint_url,
                             api_key=llm_cfg.api_key,
                             model=llm_cfg.model,
+                            system_key=system_key,
                         )
                         key = _cache_key(campaign_id, category)
                         await r.set(

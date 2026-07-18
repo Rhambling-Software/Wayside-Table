@@ -4098,6 +4098,7 @@ async def get_cached_name_options(
     import json
 
     import redis.asyncio as aioredis
+    from sqlalchemy.orm import selectinload
 
     from app.config import settings
     from app.services import audio_service, settings_service
@@ -4117,7 +4118,12 @@ async def get_cached_name_options(
         return {"options": json.loads(cached), "cached": True}
 
     # Cache miss — generate synchronously as fallback.
-    campaign = await db.get(Campaign, campaign_id)
+    campaign_result = await db.execute(
+        sel(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == campaign_id)
+    )
+    campaign = campaign_result.scalar_one_or_none()
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         raise HTTPException(
@@ -4130,10 +4136,19 @@ async def get_cached_name_options(
             category=category,
             prompt=None,
             campaign_name=campaign.name if campaign else "Quest Board",
-            game_system=campaign.game_system if campaign else None,
+            game_system=(
+                await game_system_service.resolve_system_prompt_context(db, campaign)
+                if campaign
+                else None
+            ),
             endpoint_url=llm_cfg.endpoint_url,
             api_key=llm_cfg.api_key,
             model=llm_cfg.model,
+            system_key=(
+                campaign.game_system_ref.key
+                if campaign and campaign.game_system_ref is not None
+                else None
+            ),
         )
     except RuntimeError as exc:
         raise HTTPException(

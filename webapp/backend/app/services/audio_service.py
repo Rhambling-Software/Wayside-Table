@@ -269,6 +269,27 @@ _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     ),
 }
 
+# Per-system overrides of the generic category hints above, keyed by the
+# linked GameSystem's `key` (see game_system_service.BUILTIN_SYSTEMS). Only
+# categories that benefit from system-specific terminology need an entry —
+# any category/system combination not listed here falls back to the generic
+# hint in `_NAME_CATEGORY_DESCRIPTION_HINTS`. Unlinked (free-form) campaigns
+# never consult this map (`system_key` is None), so their prompts are
+# unaffected.
+_NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM: dict[str, dict[str, str]] = {
+    "pf2e": {
+        "player_character": (
+            "Include: pronouns (use a diverse mix), ancestry and heritage, background, "
+            "class, and one sentence of physical characteristics and backstory hint."
+        ),
+        "npc": (
+            "Include: pronouns (use a diverse mix — he/him, she/her, they/them, etc.), "
+            "ancestry (if notable), occupation, and one sentence of physical "
+            "characteristics and personality."
+        ),
+    },
+}
+
 _NAME_GENERATOR_SYSTEM_PROMPT = (
     "You generate evocative tabletop RPG names with brief descriptions. "
     "Return only JSON shaped like "
@@ -1401,14 +1422,25 @@ async def generate_name_options(
     api_key: str = "",
     model: str = "",
     count: int = 6,
+    system_key: str | None = None,
 ) -> list[dict]:
     """Generate candidate names with descriptions for a session-scoped concept.
 
     Returns a list of dicts with 'name' and 'description' keys.
     If prompt is empty/None, the LLM generates random appropriate names.
+
+    *system_key* is the linked GameSystem's `key` (e.g. "pf2e") when the
+    campaign is linked to a registry system, else None. When set and an
+    override exists in `_NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM` for the
+    requested category, that system-specific hint is used instead of the
+    generic one. Defaults to None, preserving today's generic behaviour for
+    free-form campaigns.
     """
     category_key = category.strip().lower()
-    description_hint = _NAME_CATEGORY_DESCRIPTION_HINTS.get(
+    system_hints = _NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM.get(system_key or "", {})
+    description_hint = system_hints.get(
+        category_key
+    ) or _NAME_CATEGORY_DESCRIPTION_HINTS.get(
         category_key,
         "Include a 1-2 sentence flavour description appropriate to the category.",
     )

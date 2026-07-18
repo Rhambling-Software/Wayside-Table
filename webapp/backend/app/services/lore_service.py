@@ -778,7 +778,7 @@ async def generate_session_lore_proposals(
     session: Session,
 ) -> dict:
     """Generate reviewable lore proposals from a session transcript and/or summary."""
-    from app.services import audio_service, settings_service
+    from app.services import audio_service, game_system_service, settings_service
 
     if not (session.summary or session.transcript):
         raise ValueError(
@@ -809,9 +809,12 @@ async def generate_session_lore_proposals(
             )
         )
 
+    system_context = await game_system_service.resolve_system_prompt_context(
+        db, campaign
+    )
     prompt_parts = [
         f"Campaign: {campaign.name}",
-        f"Game system: {campaign.game_system or 'Unknown'}",
+        f"Game system: {system_context or 'Unknown'}",
         f"Session ID: {session.id}",
         f"Session title: {session.title or 'Untitled Session'}",
         f"Session status: {session.status.value if hasattr(session.status, 'value') else session.status}",
