@@ -294,10 +294,11 @@ async def get_backup_config_endpoint(
 @router.put("/admin/backup/config", status_code=status.HTTP_200_OK)
 async def set_backup_config_endpoint(
     data: BackupConfigRequest,
-    _: User = Depends(require_admin),
+    current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Update the database backup configuration."""
+    from app.services import audit_service
     from app.services.settings_service import KEY_BACKUP_CONFIG, set_setting
 
     try:
@@ -305,19 +306,33 @@ async def set_backup_config_endpoint(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
+    retention_count = max(1, data.retention_count)
     await set_setting(
         db,
         KEY_BACKUP_CONFIG,
         {
             "enabled": data.enabled,
             "destination_path": normalized_destination,
-            "retention_count": max(1, data.retention_count),
+            "retention_count": retention_count,
         },
     )
+    # No secrets in backup config — destination/retention are safe to log as-is.
+    await audit_service.log_event(
+        db,
+        event="admin.settings.backup.updated",
+        description="Database backup settings updated",
+        actor_id=current_user.id,
+        context={
+            "enabled": data.enabled,
+            "destination_path": normalized_destination,
+            "retention_count": retention_count,
+        },
+    )
+    await db.commit()
     return {
         "enabled": data.enabled,
         "destination_path": normalized_destination,
-        "retention_count": max(1, data.retention_count),
+        "retention_count": retention_count,
         "backup_root": get_backup_root_display(),
     }
 

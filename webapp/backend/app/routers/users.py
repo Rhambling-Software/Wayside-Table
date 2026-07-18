@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -442,28 +442,51 @@ class AuditLogEntryResponse(BaseModel):
     event: str
     description: str
     context: dict | None
+    campaign_id: uuid.UUID | None
+    target_type: str | None
+    target_id: str | None
 
     model_config = {"from_attributes": True}
 
 
 @router.get("/admin/audit-log", response_model=list[AuditLogEntryResponse])
 async def admin_get_audit_log(
+    response: Response,
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     limit: int = 200,
+    offset: int = 0,
     event: str | None = None,
     actor_id: uuid.UUID | None = None,
+    campaign_id: uuid.UUID | None = None,
+    since: datetime | None = None,
+    until: datetime | None = None,
 ) -> list[AuditLogEntryResponse]:
-    """Return recent audit log entries (admin only), newest first.
+    """Return audit log entries (admin only), newest first, paginated.
 
     Optional filters:
     - event: prefix-match on the event name (e.g. "admin.role")
     - actor_id: filter by the user who performed the action
-    - limit: max entries to return (default 200, max 1000)
+    - campaign_id: filter by the scoped campaign
+    - since / until: inclusive ISO-datetime bounds on created_at
+    - limit: max entries to return per page (default 200, max 1000)
+    - offset: number of entries to skip before returning results
+
+    Reports the total matching count (ignoring limit/offset) in the
+    ``X-Total-Count`` response header.
     """
     limit = min(limit, 1000)
+    filters: dict[str, Any] = {
+        "event_filter": event,
+        "actor_id": actor_id,
+        "campaign_id": campaign_id,
+        "since": since,
+        "until": until,
+    }
+    total = await audit_service.count_events(db, **filters)
+    response.headers["X-Total-Count"] = str(total)
     entries = await audit_service.get_recent_events(
-        db, limit=limit, event_filter=event, actor_id=actor_id
+        db, limit=limit, offset=offset, **filters
     )
     return [AuditLogEntryResponse.model_validate(e) for e in entries]
 

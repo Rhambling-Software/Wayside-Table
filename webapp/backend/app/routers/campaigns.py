@@ -878,7 +878,7 @@ async def update_campaign(
 @router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_campaign(
     campaign_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     campaign = await campaign_service.get_campaign(db, campaign_id)
@@ -886,7 +886,19 @@ async def delete_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
+    campaign_name = campaign.name
     await campaign_service.delete_campaign(db, campaign)
+    await audit_service.log_event(
+        db,
+        event="campaign.deleted",
+        description=f"Campaign {campaign_name!r} ({campaign_id}) permanently deleted",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
+        context={"campaign_name": campaign_name},
+    )
+    await db.commit()
 
 
 @router.post("/{campaign_id}/archive", response_model=CampaignResponse)
@@ -909,6 +921,9 @@ async def archive_campaign(
         event="campaign.archived",
         description=f"Campaign {campaign_id} archived",
         actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
         context={"campaign_id": str(campaign_id)},
     )
     await db.commit()
@@ -935,6 +950,9 @@ async def restore_campaign(
         event="campaign.restored",
         description=f"Campaign {campaign_id} restored",
         actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
         context={"campaign_id": str(campaign_id)},
     )
     await db.commit()
@@ -1315,6 +1333,9 @@ async def remove_member(
         event="campaign.member.removed",
         description=f"Member {user_id} removed from campaign {campaign_id}",
         actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="member",
+        target_id=str(user_id),
         context={"campaign_id": str(campaign_id), "removed_user_id": str(user_id)},
     )
     await db.commit()
