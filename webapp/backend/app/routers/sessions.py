@@ -10,7 +10,7 @@ import uuid
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -27,7 +27,10 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.session import (
+    ApplyAttendanceProposalsResponse,
     AttendanceEntry,
+    AttendanceProposalEntry,
+    AttendanceProposalsResponse,
     AttendanceUpsert,
     CanonicalNameSelectRequest,
     ConfirmRequest,
@@ -463,6 +466,111 @@ async def set_attendance(
         display_name=u.effective_display_name if u else str(user_id),
         attended=record.attended,
     )
+
+
+# ── Attendance proposals (auto-fill review, #114) ──────────────────────────────
+
+
+@router.get(
+    "/sessions/{session_id}/attendance-proposals",
+    response_model=AttendanceProposalsResponse,
+)
+async def get_attendance_proposals(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> AttendanceProposalsResponse:
+    """Return the current auto-generated attendance proposals (GM only).
+
+    ``proposals`` are draft attendance rows the pipeline inferred from the
+    recording; ``unmatched_speakers`` are captured speaker display names whose
+    Discord account resolved to no verified member (surfaced for manual action,
+    never auto-applied). Empty lists when nothing was proposed.
+    """
+    from app.models.attendance_proposal import AttendanceProposal
+
+    rows = await db.execute(
+        select(AttendanceProposal).where(AttendanceProposal.session_id == session_id)
+    )
+    proposals = list(rows.scalars().all())
+
+    name_map: dict[uuid.UUID, str] = {}
+    if proposals:
+        user_ids = [p.user_id for p in proposals]
+        users_rows = await db.execute(select(User).where(User.id.in_(user_ids)))
+        name_map = {u.id: u.effective_display_name for u in users_rows.scalars().all()}
+
+    entries = [
+        AttendanceProposalEntry(
+            user_id=p.user_id,
+            display_name=name_map.get(p.user_id, str(p.user_id)),
+            source=p.source.value,
+        )
+        for p in proposals
+    ]
+    return AttendanceProposalsResponse(
+        proposals=entries,
+        unmatched_speakers=session.attendance_unmatched_speakers or [],
+    )
+
+
+@router.post(
+    "/sessions/{session_id}/attendance-proposals/apply",
+    response_model=ApplyAttendanceProposalsResponse,
+)
+async def apply_attendance_proposals(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> ApplyAttendanceProposalsResponse:
+    """Apply all current proposals as attendance rows (GM only).
+
+    Only inserts attendance for members with NO existing SessionAttendance row —
+    a manually-set row always wins (THE INVARIANT), enforced by
+    ``bulk_insert_attendance_absent``. After applying, the session's proposals
+    are deleted because they have been actioned; the ``unmatched_speakers`` list
+    is left intact for separate manual handling.
+    """
+    from app.models.attendance_proposal import AttendanceProposal
+
+    rows = await db.execute(
+        select(AttendanceProposal.user_id).where(
+            AttendanceProposal.session_id == session_id
+        )
+    )
+    user_ids = list(rows.scalars().all())
+
+    applied, skipped = await attendance_service.bulk_insert_attendance_absent(
+        db, session_id, user_ids, attended=True
+    )
+
+    # Proposals have been actioned — remove them so a re-open of the review UI
+    # shows a clean slate.
+    await db.execute(
+        delete(AttendanceProposal).where(AttendanceProposal.session_id == session_id)
+    )
+    await db.commit()
+    return ApplyAttendanceProposalsResponse(applied=applied, skipped_existing=skipped)
+
+
+@router.delete(
+    "/sessions/{session_id}/attendance-proposals",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def dismiss_attendance_proposals(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Discard all proposals and the unmatched-speaker banner (GM only)."""
+    from app.models.attendance_proposal import AttendanceProposal
+
+    await db.execute(
+        delete(AttendanceProposal).where(AttendanceProposal.session_id == session_id)
+    )
+    session.attendance_unmatched_speakers = None
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # ── Audio pipeline — GM actions ───────────────────────────────────────────────

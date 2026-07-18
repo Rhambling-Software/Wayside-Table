@@ -25,11 +25,14 @@ import {
   zonedNaiveToUtcIso,
 } from "../utils/datetime.js";
 import {
+  applyAttendanceProposals,
   approveAudio,
   cancelSession,
   completeSession,
   confirmSession,
+  dismissAttendanceProposals,
   fetchAttendance,
+  fetchAttendanceProposals,
   fetchMyNotes,
   fetchSession,
   fetchVotes,
@@ -436,6 +439,16 @@ export default function SessionDetail() {
   const [attendance, setAttendance] = useState([]);
   const [attendanceBusy, setAttendanceBusy] = useState(null); // user_id being updated
 
+  // Attendance auto-fill proposals (completed sessions, GM only) — #114
+  const [attendanceProposals, setAttendanceProposals] = useState({
+    proposals: [],
+    unmatched_speakers: [],
+  });
+  const [applyingProposals, setApplyingProposals] = useState(false);
+  const [dismissingProposals, setDismissingProposals] = useState(false);
+  const [proposalsResult, setProposalsResult] = useState(null);
+  const [proposalsError, setProposalsError] = useState(null);
+
   // Loot / XP / gold recorded for this session (#112) — read-only here; the
   // campaign-level ledger (LootLedger, on CampaignDetail) owns editing.
   const [sessionLoot, setSessionLoot] = useState([]);
@@ -476,6 +489,25 @@ export default function SessionDetail() {
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
   }, [id]);
+
+  // Attendance auto-fill proposals (completed sessions, GM only) — GM-only
+  // endpoint (#114), so only fetch when both conditions the attendance
+  // section itself gates on are true.
+  useEffect(() => {
+    if (!isGm || session?.status !== "completed") return undefined;
+    const controller = new AbortController();
+    fetchAttendanceProposals(id, { signal: controller.signal })
+      .then((data) => {
+        setAttendanceProposals(data ?? { proposals: [], unmatched_speakers: [] });
+        setProposalsResult(null);
+        setProposalsError(null);
+      })
+      .catch((e) => {
+        if (e.name === "AbortError") return;
+        // Best-effort supplementary panel — leave it empty on failure.
+      });
+    return () => controller.abort();
+  }, [id, isGm, session?.status]);
 
   // Loot / XP / gold recorded for this session (#112), read-only.
   useEffect(() => {
@@ -670,6 +702,38 @@ export default function SessionDetail() {
       setActionError(e.message);
     } finally {
       setAttendanceBusy(null);
+    }
+  };
+
+  const handleApplyProposals = async () => {
+    setApplyingProposals(true);
+    setProposalsError(null);
+    try {
+      const result = await applyAttendanceProposals(id);
+      setProposalsResult(
+        `Applied ${result.applied}, skipped ${result.skipped_existing} already-set`
+      );
+      setAttendanceProposals({ proposals: [], unmatched_speakers: [] });
+      const att = await fetchAttendance(id).catch(() => []);
+      setAttendance(att ?? []);
+    } catch (e) {
+      setProposalsError(e.message);
+    } finally {
+      setApplyingProposals(false);
+    }
+  };
+
+  const handleDismissProposals = async () => {
+    setDismissingProposals(true);
+    setProposalsError(null);
+    try {
+      await dismissAttendanceProposals(id);
+      setAttendanceProposals({ proposals: [], unmatched_speakers: [] });
+      setProposalsResult(null);
+    } catch (e) {
+      setProposalsError(e.message);
+    } finally {
+      setDismissingProposals(false);
     }
   };
 
@@ -1190,6 +1254,72 @@ export default function SessionDetail() {
 
           {/* ── RIGHT RAIL ────────────────────────────────────────────────── */}
           <div className="space-y-6 xl:sticky xl:top-6">
+            {/* Attendance auto-fill banner — GM only, completed sessions (#114) */}
+            {isGm &&
+              session.status === "completed" &&
+              (attendanceProposals.proposals.length > 0 ||
+                attendanceProposals.unmatched_speakers.length > 0 ||
+                proposalsResult) && (
+                <section className="rounded-xl border border-indigo-800 bg-indigo-950/30 p-5">
+                  <h3 className="text-sm font-medium text-indigo-300 mb-3">Attendance auto-fill</h3>
+                  {proposalsError && (
+                    <p className="mb-3 rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+                      {proposalsError}
+                    </p>
+                  )}
+                  {proposalsResult ? (
+                    <p className="text-sm text-gray-300">{proposalsResult}</p>
+                  ) : (
+                    <>
+                      <p className="text-sm text-gray-300 mb-3">
+                        Recording detected {attendanceProposals.proposals.length} attendee
+                        {attendanceProposals.proposals.length === 1 ? "" : "s"} — apply?
+                      </p>
+                      {attendanceProposals.proposals.length > 0 && (
+                        <ul className="space-y-1.5 mb-3">
+                          {attendanceProposals.proposals.map((p) => (
+                            <li key={p.user_id} className="flex items-center justify-between gap-2 text-sm">
+                              <span className="truncate">{p.display_name}</span>
+                              <span className="shrink-0 rounded-full bg-gray-800 text-gray-400 px-2 py-0.5 text-xs">
+                                {p.source === "spoke" ? "spoke" : "in channel, silent"}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                      {attendanceProposals.unmatched_speakers.length > 0 && (
+                        <p className="text-xs text-gray-500 dark:text-gray-600 mb-3">
+                          Unmatched speakers (no linked account):{" "}
+                          {attendanceProposals.unmatched_speakers.join(", ")}
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={handleApplyProposals}
+                          disabled={
+                            applyingProposals ||
+                            dismissingProposals ||
+                            attendanceProposals.proposals.length === 0
+                          }
+                          className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                        >
+                          {applyingProposals ? "Applying…" : "Apply"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDismissProposals}
+                          disabled={applyingProposals || dismissingProposals}
+                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
+                        >
+                          {dismissingProposals ? "…" : "Dismiss"}
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </section>
+              )}
+
             {/* Attendance — GM only, completed sessions */}
             {isGm && session.status === "completed" && (
               <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">

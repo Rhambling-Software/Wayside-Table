@@ -2037,6 +2037,50 @@ def process_audio(
                         type(hl_exc).__name__,
                     )
 
+                # ── Attendance auto-fill from recording speakers (#114) ───────
+                # Best-effort and mode-aware: propose (default) / auto_apply /
+                # off, per campaign.attendance_autofill. Reads presence.json
+                # (silent in-channel member IDs) from the session dir so a manual
+                # reprocess still has it. Non-fatal — wrapped in a savepoint so a
+                # failure never rolls back the transcript nor changes
+                # audio_processing_status. Idempotent (delete-then-reinsert).
+                # Never logs names/text — counts only.
+                try:
+                    from app.services.attendance_service import (
+                        generate_attendance_proposals,
+                    )
+
+                    presence_file = session_dir / "presence.json"
+                    if presence_file.exists():
+                        _presence = _json.loads(presence_file.read_text())
+                        uncaptured_member_ids = (
+                            [str(x) for x in _presence]
+                            if isinstance(_presence, list)
+                            else []
+                        )
+                    else:
+                        uncaptured_member_ids = []
+
+                    async with db.begin_nested():
+                        att_counts = await generate_attendance_proposals(
+                            db,
+                            session,
+                            campaign,
+                            speakers,
+                            uncaptured_member_ids,
+                        )
+                    logger.info(
+                        "process_audio: attendance autofill (session=%s) %s",
+                        session_id_str,
+                        att_counts,
+                    )
+                except Exception as att_exc:
+                    logger.warning(
+                        "process_audio: attendance autofill failed (session=%s): %s",
+                        session_id_str,
+                        type(att_exc).__name__,
+                    )
+
                 await db.commit()
 
                 # Fire recap email for opted-in attendees.

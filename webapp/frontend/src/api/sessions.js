@@ -117,6 +117,23 @@ export const setAttendance = (sessionId, userId, attended) =>
     body: JSON.stringify({ attended }),
   });
 
+// ── Attendance auto-fill proposals (#114) — GM-only ────────────────────────────
+
+export const fetchAttendanceProposals = (sessionId, options = {}) =>
+  request(`/api/sessions/${sessionId}/attendance-proposals`, options);
+
+export const applyAttendanceProposals = (sessionId, options = {}) =>
+  request(`/api/sessions/${sessionId}/attendance-proposals/apply`, {
+    ...options,
+    method: "POST",
+  });
+
+export const dismissAttendanceProposals = (sessionId, options = {}) =>
+  request(`/api/sessions/${sessionId}/attendance-proposals`, {
+    ...options,
+    method: "DELETE",
+  });
+
 // ── Audio pipeline — GM actions ────────────────────────────────────────────────
 
 export const approveAudio = (sessionId) =>

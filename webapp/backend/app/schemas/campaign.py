@@ -3,7 +3,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, field_validator
 
-from app.models.campaign import MemberRole
+from app.models.campaign import AttendanceAutofillMode, MemberRole
 from app.services.url_policy_service import validate_discord_webhook_url
 
 
@@ -93,6 +93,7 @@ class CampaignUpdate(BaseModel):
     players_can_add_loot: bool | None = None
     highlights_max_quotes: int | None = Field(default=None, ge=0, le=20)
     highlights_in_discord: bool | None = None
+    attendance_autofill: AttendanceAutofillMode | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
 
     @field_validator("discord_webhook_url")
@@ -167,6 +168,7 @@ class CampaignResponse(BaseModel):
     players_can_add_loot: bool = False
     highlights_max_quotes: int = 5
     highlights_in_discord: bool = True
+    attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
     narrative_style: str | None
     analytics_share_token: str | None
     is_archived: bool = False
