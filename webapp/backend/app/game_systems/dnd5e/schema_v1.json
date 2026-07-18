@@ -1,0 +1,80 @@
+{
+  "npc": {
+    "groups": [
+      {
+        "key": "core",
+        "label": "Core",
+        "fields": [
+          { "key": "armor_class", "label": "Armor Class", "type": "int", "min": 0, "max": 40 },
+          { "key": "hit_points", "label": "Hit Points", "type": "int", "min": 0, "max": 2000 },
+          { "key": "speed", "label": "Speed", "type": "str" },
+          { "key": "challenge_rating", "label": "Challenge Rating", "type": "str" }
+        ]
+      },
+      {
+        "key": "abilities",
+        "label": "Ability Scores",
+        "fields": [
+          { "key": "strength", "label": "Strength", "type": "int", "min": 1, "max": 30 },
+          { "key": "dexterity", "label": "Dexterity", "type": "int", "min": 1, "max": 30 },
+          { "key": "constitution", "label": "Constitution", "type": "int", "min": 1, "max": 30 },
+          { "key": "intelligence", "label": "Intelligence", "type": "int", "min": 1, "max": 30 },
+          { "key": "wisdom", "label": "Wisdom", "type": "int", "min": 1, "max": 30 },
+          { "key": "charisma", "label": "Charisma", "type": "int", "min": 1, "max": 30 }
+        ]
+      },
+      {
+        "key": "traits",
+        "label": "Traits",
+        "fields": [
+          {
+            "key": "size",
+            "label": "Size",
+            "type": "enum",
+            "choices": ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]
+          },
+          { "key": "creature_type", "label": "Creature Type", "type": "str" }
+        ]
+      }
+    ]
+  },
+  "creature": {
+    "groups": [
+      {
+        "key": "core",
+        "label": "Core",
+        "fields": [
+          { "key": "armor_class", "label": "Armor Class", "type": "int", "min": 0, "max": 40 },
+          { "key": "hit_points", "label": "Hit Points", "type": "int", "min": 0, "max": 2000 },
+          { "key": "speed", "label": "Speed", "type": "str" },
+          { "key": "challenge_rating", "label": "Challenge Rating", "type": "str" }
+        ]
+      },
+      {
+        "key": "abilities",
+        "label": "Ability Scores",
+        "fields": [
+          { "key": "strength", "label": "Strength", "type": "int", "min": 1, "max": 30 },
+          { "key": "dexterity", "label": "Dexterity", "type": "int", "min": 1, "max": 30 },
+          { "key": "constitution", "label": "Constitution", "type": "int", "min": 1, "max": 30 },
+          { "key": "intelligence", "label": "Intelligence", "type": "int", "min": 1, "max": 30 },
+          { "key": "wisdom", "label": "Wisdom", "type": "int", "min": 1, "max": 30 },
+          { "key": "charisma", "label": "Charisma", "type": "int", "min": 1, "max": 30 }
+        ]
+      },
+      {
+        "key": "traits",
+        "label": "Traits",
+        "fields": [
+          {
+            "key": "size",
+            "label": "Size",
+            "type": "enum",
+            "choices": ["Tiny", "Small", "Medium", "Large", "Huge", "Gargantuan"]
+          },
+          { "key": "creature_type", "label": "Creature Type", "type": "str" }
+        ]
+      }
+    ]
+  }
+}

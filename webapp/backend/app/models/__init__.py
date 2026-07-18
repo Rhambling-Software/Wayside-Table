@@ -65,3 +65,6 @@ from app.models.attendance_proposal import (
     AttendanceProposalSource as AttendanceProposalSource,
 )  # noqa: F401
 from app.models.game_system import GameSystem as GameSystem  # noqa: F401
+from app.models.game_system_schema import (
+    GameSystemSchema as GameSystemSchema,
+)  # noqa: F401

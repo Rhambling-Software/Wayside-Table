@@ -59,6 +59,7 @@ from app.services import (
     audit_service,
     availability_service,
     campaign_service,
+    game_system_service,
     lore_service,
     loot_service,
     milestone_service,
@@ -127,6 +128,7 @@ class LoreEntryCreate(BaseModel):
     player_private_notes: str | None = Field(default=None, max_length=100000)
     sidebar_fields: list["LoreSidebarFieldInput"] = Field(default_factory=list)
     timeline_events: list["LoreTimelineEventInput"] = Field(default_factory=list)
+    stats: "LoreStatsInput | None" = None
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
 
@@ -140,6 +142,7 @@ class LoreEntryUpdate(BaseModel):
     player_private_notes: str | None = Field(default=None, max_length=100000)
     sidebar_fields: list["LoreSidebarFieldInput"] | None = None
     timeline_events: list["LoreTimelineEventInput"] | None = None
+    stats: "LoreStatsInput | None" = None
     image_url: str | None = Field(default=None, max_length=2048)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
@@ -156,6 +159,7 @@ class LoreEntryResponse(BaseModel):
     player_private_notes: str | None = None
     sidebar_fields: list[dict] = Field(default_factory=list)
     timeline_events: list[dict] = Field(default_factory=list)
+    stats: dict | None = None
     summary: str | None = None
     image_url: str | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
@@ -275,6 +279,21 @@ class LoreTimelineEventInput(BaseModel):
         if v not in {"public", "gm", "player_private"}:
             raise ValueError("visibility must be public, gm, or player_private")
         return v
+
+
+class LoreStatsInput(BaseModel):
+    """Client-supplied stat-block envelope (#139).
+
+    ``system`` / ``schema_version`` are optional because the server stamps them
+    from the campaign's linked active schema (client values are ignored to
+    prevent spoofing). ``values`` maps field keys to values; ``visibility``
+    defaults to ``gm`` server-side when absent.
+    """
+
+    system: str | None = Field(default=None, max_length=50)
+    schema_version: int | None = None
+    values: dict = Field(default_factory=dict)
+    visibility: str | None = Field(default=None, max_length=20)
 
 
 LoreEntryCreate.model_rebuild()
@@ -463,6 +482,24 @@ def _filter_structured_items(
     ]
 
 
+def _filter_stats(
+    stats: dict | None,
+    is_gm: bool,
+    owner_role: str | None,
+) -> dict | None:
+    """Return the stat envelope only if the viewer may see it (#139).
+
+    The envelope carries its own ``visibility`` (defaulting to ``gm``); reuse
+    the structured-item visibility rules so GM-only stat blocks never leak to
+    players.
+    """
+    if not stats:
+        return None
+    if _can_view_structured_item(stats, is_gm, owner_role):
+        return stats
+    return None
+
+
 def _validate_structured_item_visibility(
     items: list[dict],
     *,
@@ -529,6 +566,7 @@ def _lore_response(
         timeline_events=_filter_structured_items(
             getattr(entry, "timeline_events", []) or [], is_gm, owner_role
         ),
+        stats=_filter_stats(getattr(entry, "stats", None), is_gm, owner_role),
         summary=entry.summary,
         image_url=entry.image_url,
         session_appearance_ids=appearance_ids,
@@ -1896,6 +1934,17 @@ async def create_lore_entry(
     timeline_events = await _normalise_timeline_events(
         db, campaign_id, data.timeline_events
     )
+    stats_envelope = None
+    if data.stats is not None:
+        campaign_obj = await campaign_service.get_campaign(db, campaign_id)
+        try:
+            stats_envelope = await game_system_service.validate_entry_stats(
+                db, campaign_obj, entry_type, data.stats.model_dump()
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            )
     entry = await lore_service.create_lore_entry(
         db,
         campaign_id=campaign_id,
@@ -1908,6 +1957,7 @@ async def create_lore_entry(
         player_private_notes=data.player_private_notes,
         sidebar_fields=sidebar_fields,
         timeline_events=timeline_events,
+        stats=stats_envelope,
         linked_session_id=data.linked_session_id,
     )
     if data.session_appearance_ids:
@@ -2485,6 +2535,23 @@ async def update_lore_entry(
             is_gm=is_gm,
             owner_role=owner_role,
         )
+    if "stats" in updates:
+        if data.stats is None:
+            # Explicit null clears the stat block.
+            updates["stats"] = None
+        else:
+            campaign_obj = await campaign_service.get_campaign(db, campaign_id)
+            # Validate against the entry's effective type — the new type if it
+            # is being changed in this same request, else the current type.
+            entry_type_for_stats = updates.get("entry_type", entry.entry_type)
+            try:
+                updates["stats"] = await game_system_service.validate_entry_stats(
+                    db, campaign_obj, entry_type_for_stats, data.stats.model_dump()
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                )
     if "entry_type" in updates:
         try:
             updates["entry_type"] = LoreType(updates["entry_type"])

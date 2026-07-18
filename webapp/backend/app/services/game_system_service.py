@@ -8,13 +8,23 @@ the linked system's name when present and falling back to the free text
 otherwise.
 """
 
+import json
 import uuid
+from pathlib import Path
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.game_system import GameSystem
+from app.models.game_system_schema import GameSystemSchema
+
+# Directory holding the built-in schema JSON files, resolved relative to this
+# module (app/services/ -> app/game_systems/) so it works regardless of cwd.
+_SCHEMA_DIR = Path(__file__).resolve().parent.parent / "game_systems"
+
+# Allowed stat-envelope visibility levels (mirror the structured-item model).
+_STATS_VISIBILITIES = {"public", "gm", "player_private"}
 
 # ── Built-in seed data ──────────────────────────────────────────────────────
 # Fixed, well-known ids for the three built-in systems. Production seeds these
@@ -91,6 +101,14 @@ BUILTIN_SYSTEMS: dict[str, dict] = {
         "is_builtin": True,
         "is_active": True,
     },
+}
+
+
+# Systems that ship a built-in stat schema (v1). Keep in sync with the seed
+# migration and the JSON files under app/game_systems/<key>/schema_v1.json.
+_SCHEMA_SYSTEM_IDS: dict[str, uuid.UUID] = {
+    "dnd5e": DND5E_SYSTEM_ID,
+    "pf2e": PF2E_SYSTEM_ID,
 }
 
 
@@ -184,4 +202,224 @@ def build_game_system_ref(campaign: Campaign) -> dict | None:
         "key": linked.key,
         "name": linked.name,
         "short_name": linked.short_name,
+    }
+
+
+# ── Versioned stat schemas (#139) ───────────────────────────────────────────
+
+
+def load_builtin_schemas() -> dict[str, dict]:
+    """Load the built-in schema JSON files, keyed by system key.
+
+    Returns ``{system_key: {"version": 1, "definition": {...}}}`` for the
+    systems that ship a schema (dnd5e, pf2e). Files are read relative to this
+    module via pathlib, so this works irrespective of the process cwd.
+    """
+    schemas: dict[str, dict] = {}
+    for key in _SCHEMA_SYSTEM_IDS:
+        path = _SCHEMA_DIR / key / "schema_v1.json"
+        with path.open(encoding="utf-8") as fh:
+            definition = json.load(fh)
+        schemas[key] = {"version": 1, "definition": definition}
+    return schemas
+
+
+async def ensure_builtin_schemas(db: AsyncSession) -> dict[str, GameSystemSchema]:
+    """Idempotently ensure the built-in v1 stat schemas exist.
+
+    Production seeds these via migration; the test harness builds tables with
+    `create_all` (no migrations), so the rows must self-heal on first use —
+    the same pattern as `ensure_builtin_systems`. Calls `ensure_builtin_systems`
+    first so the FK target rows exist before inserting schema rows. Returns the
+    ensured schemas keyed by system key.
+    """
+    await ensure_builtin_systems(db)
+    loaded = load_builtin_schemas()
+
+    result = await db.execute(
+        select(GameSystemSchema).where(
+            GameSystemSchema.system_id.in_(_SCHEMA_SYSTEM_IDS.values())
+        )
+    )
+    existing = {(s.system_id, s.version): s for s in result.scalars().all()}
+
+    schemas: dict[str, GameSystemSchema] = {}
+    missing = False
+    for key, data in loaded.items():
+        system_id = _SCHEMA_SYSTEM_IDS[key]
+        version = data["version"]
+        row = existing.get((system_id, version))
+        if row is None:
+            row = GameSystemSchema(
+                system_id=system_id,
+                version=version,
+                status="active",
+                definition=data["definition"],
+            )
+            db.add(row)
+            missing = True
+        schemas[key] = row
+    if missing:
+        await db.flush()
+    return schemas
+
+
+async def get_active_schema(
+    db: AsyncSession, system_id: uuid.UUID
+) -> GameSystemSchema | None:
+    """Return the active stat schema for *system_id* (highest active version).
+
+    Self-heals the built-in schema rows first (`ensure_builtin_schemas`), so a
+    fresh test database returns the seeded schema. Returns None for a system
+    with no active schema (e.g. the "generic" system).
+    """
+    await ensure_builtin_schemas(db)
+    result = await db.execute(
+        select(GameSystemSchema)
+        .where(
+            GameSystemSchema.system_id == system_id,
+            GameSystemSchema.status == "active",
+        )
+        .order_by(GameSystemSchema.version.desc())
+    )
+    return result.scalars().first()
+
+
+def _index_schema_fields(section: dict) -> dict[str, dict]:
+    """Flatten a schema section's groups into ``{field_key: field_def}``."""
+    field_defs: dict[str, dict] = {}
+    for group in section.get("groups", []):
+        for field in group.get("fields", []):
+            field_defs[field["key"]] = field
+    return field_defs
+
+
+def _validate_field_value(field: dict, value) -> None:
+    """Raise ValueError if *value* violates *field*'s type/constraints.
+
+    A ``None`` value is treated as "field omitted" (partial data is allowed).
+    """
+    if value is None:
+        return
+    ftype = field.get("type")
+    label = field.get("label") or field.get("key")
+    if ftype == "int":
+        # bool is a subclass of int in Python — reject it explicitly.
+        if isinstance(value, bool) or not isinstance(value, int):
+            raise ValueError(f"'{label}' must be an integer")
+        lo = field.get("min")
+        hi = field.get("max")
+        if lo is not None and value < lo:
+            raise ValueError(f"'{label}' must be at least {lo}")
+        if hi is not None and value > hi:
+            raise ValueError(f"'{label}' must be at most {hi}")
+    elif ftype in ("str", "text"):
+        if not isinstance(value, str):
+            raise ValueError(f"'{label}' must be text")
+    elif ftype == "bool":
+        if not isinstance(value, bool):
+            raise ValueError(f"'{label}' must be true or false")
+    elif ftype == "enum":
+        choices = field.get("choices") or []
+        if not isinstance(value, str) or value not in choices:
+            raise ValueError(
+                f"'{label}' must be one of: {', '.join(choices)}"
+            )
+    elif ftype in ("list[str]", "list[text]"):
+        if not isinstance(value, list) or not all(
+            isinstance(item, str) for item in value
+        ):
+            raise ValueError(f"'{label}' must be a list of text values")
+    else:
+        raise ValueError(f"'{label}' has an unsupported field type")
+
+
+def validate_stats_values(
+    definition: dict, entry_type: str, values: dict
+) -> None:
+    """Validate a stat *values* payload against *definition* for *entry_type*.
+
+    Raises ValueError on: entry_type with no section, unknown field key, type
+    mismatch, out-of-range int, or unknown enum choice. Missing fields are
+    fine (partial data is allowed). Hand-rolled — no jsonschema dependency.
+    """
+    section = definition.get(entry_type)
+    if section is None:
+        raise ValueError(
+            f"This game system has no stat fields for '{entry_type}' entries"
+        )
+    if not isinstance(values, dict):
+        raise ValueError("stats values must be an object")
+    field_defs = _index_schema_fields(section)
+    for key, value in values.items():
+        field = field_defs.get(key)
+        if field is None:
+            raise ValueError(f"Unknown stat field '{key}'")
+        _validate_field_value(field, value)
+
+
+async def validate_entry_stats(
+    db: AsyncSession,
+    campaign: Campaign,
+    entry_type,
+    stats: dict | None,
+) -> dict | None:
+    """Validate + normalize a lore entry's stat envelope for persistence.
+
+    Returns None when *stats* is None (nothing to store). Otherwise resolves the
+    campaign's linked game system and its active schema, validates the values,
+    and returns a normalized envelope with the server-stamped ``system`` and
+    ``schema_version`` (any client-supplied values are ignored to prevent
+    spoofing). Raises ValueError — which the router translates to HTTP 400 — if
+    the campaign has no linked system, the linked system has no active schema,
+    or the entry type is not covered by that schema.
+    """
+    if stats is None:
+        return None
+
+    system_id = campaign.game_system_id
+    if system_id is None:
+        raise ValueError(
+            "This campaign is not linked to a game system, so stats cannot be "
+            "validated"
+        )
+
+    schema = await get_active_schema(db, system_id)
+    if schema is None:
+        raise ValueError("The linked game system has no stat schema")
+
+    # Resolve the system key for the stamped envelope. Prefer the eager-loaded
+    # relationship; fall back to a direct fetch (the row must exist — the schema
+    # FKs it).
+    linked = getattr(campaign, "game_system_ref", None)
+    if linked is not None:
+        system_key = linked.key
+    else:
+        system = await db.get(GameSystem, system_id)
+        system_key = system.key if system is not None else None
+
+    entry_type_str = (
+        entry_type.value if hasattr(entry_type, "value") else str(entry_type)
+    )
+    definition = schema.definition or {}
+    if entry_type_str not in definition:
+        raise ValueError(
+            f"The {system_key or 'linked'} stat schema has no fields for "
+            f"'{entry_type_str}' entries"
+        )
+
+    values = stats.get("values") or {}
+    validate_stats_values(definition, entry_type_str, values)
+
+    visibility = stats.get("visibility") or "gm"
+    if visibility not in _STATS_VISIBILITIES:
+        raise ValueError(
+            "stats visibility must be public, gm, or player_private"
+        )
+
+    return {
+        "system": system_key,
+        "schema_version": schema.version,
+        "values": values,
+        "visibility": visibility,
     }

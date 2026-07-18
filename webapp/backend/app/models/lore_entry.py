@@ -228,6 +228,13 @@ class LoreEntry(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    # Versioned stat-block envelope (#139): {"system", "schema_version",
+    # "values", "visibility"}. Nullable/None means the entry carries no stats.
+    stats: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=True,
+        default=None,
+    )
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     image_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     proposed_by_bot: Mapped[bool] = mapped_column(
