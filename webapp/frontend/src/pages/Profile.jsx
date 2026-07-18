@@ -7,8 +7,9 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
-import { updateMe } from "../api/auth.js";
+import { deleteMe, updateMe } from "../api/auth.js";
 import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
+import { exportCampaign, fetchCampaigns } from "../api/campaigns.js";
 import {
   fetchMyCalendarFeed,
   generateMyCalendarFeed,
@@ -312,6 +313,59 @@ export default function Profile() {
     }
   };
 
+  // Account deletion (#117)
+  const [gmCampaigns, setGmCampaigns] = useState([]);
+  const [gmCampaignsLoading, setGmCampaignsLoading] = useState(true);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
+  const [blockingCampaigns, setBlockingCampaigns] = useState(null);
+
+  useEffect(() => {
+    fetchCampaigns()
+      .then((list) => setGmCampaigns((list ?? []).filter((c) => c.my_role === "gm")))
+      .catch(() => {})
+      .finally(() => setGmCampaignsLoading(false));
+  }, []);
+
+  const displayName = user?.effective_display_name ?? user?.display_name ?? "";
+
+  const openDeleteModal = () => {
+    setShowDeleteModal(true);
+    setDeleteConfirmText("");
+    setDeleteError(null);
+    setBlockingCampaigns(null);
+  };
+
+  const closeDeleteModal = () => {
+    setShowDeleteModal(false);
+    setDeleteConfirmText("");
+    setDeleteError(null);
+    setBlockingCampaigns(null);
+  };
+
+  const handleDeleteAccount = async () => {
+    setDeleting(true);
+    setDeleteError(null);
+    setBlockingCampaigns(null);
+    try {
+      await deleteMe();
+      // The session cookie is now invalid (the user no longer exists). Route
+      // through the existing logout endpoint to clear it server-side and
+      // land back on /login, same as a normal sign-out.
+      window.location.href = "/auth/logout";
+    } catch (e) {
+      if (e.status === 409 && e.body?.campaigns) {
+        setBlockingCampaigns(e.body.campaigns);
+        setDeleteError(e.message);
+      } else {
+        setDeleteError(e.message);
+      }
+      setDeleting(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
@@ -581,6 +635,50 @@ export default function Profile() {
               </form>
             </section>
           </div>
+
+          <div className="rounded-xl border border-red-800/50 bg-red-950/20 dark:bg-red-950/20 p-6">
+            <h2 className="text-lg font-bold mb-1 text-red-400">Danger zone</h2>
+            <p className="text-sm text-gray-600 dark:text-gray-400 mb-4">
+              Delete account — permanently deletes your Quest Board account and removes you
+              from all campaigns. Your recorded contributions (transcript lines, notes, voice
+              recordings) are anonymized to &quot;Deleted user&quot;. This cannot be undone.
+            </p>
+
+            {!gmCampaignsLoading && gmCampaigns.length > 0 && (
+              <div className="mb-4 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-3">
+                <p className="text-xs font-medium text-gray-700 dark:text-gray-300 mb-2">
+                  Download your data first — you are GM of these campaigns:
+                </p>
+                <ul className="space-y-1">
+                  {gmCampaigns.map((c) => (
+                    <li key={c.id} className="flex items-center justify-between gap-3 text-sm">
+                      <span className="truncate">{c.name}</span>
+                      <button
+                        type="button"
+                        onClick={() => exportCampaign(c.id, c.name)}
+                        className="shrink-0 text-xs text-indigo-400 hover:text-indigo-300 transition"
+                      >
+                        Export
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <p className="text-xs text-gray-500 dark:text-gray-500 mb-4">
+              This removes your Quest Board account. It does not delete your login at your
+              identity provider — signing in again creates a new, empty account.
+            </p>
+
+            <button
+              type="button"
+              onClick={openDeleteModal}
+              className="rounded-lg border border-red-700 px-4 py-2 text-sm font-medium text-red-400 hover:bg-red-900/30 transition"
+            >
+              Delete account
+            </button>
+          </div>
           </div>
 
           <div className="space-y-6 lg:sticky lg:top-6">
@@ -749,6 +847,63 @@ export default function Profile() {
           </div>
         </div>
       </main>
+
+      {/* ── Delete account modal (#117) ─────────────────────────────────────── */}
+      {showDeleteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4">
+          <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-gray-900 border border-gray-200 dark:border-gray-800 shadow-xl p-6 space-y-5">
+            <div>
+              <h2 className="text-base font-semibold mb-1 text-red-400">Delete account</h2>
+              <p className="text-xs text-gray-500 dark:text-gray-500">
+                Permanently deletes your Quest Board account and removes you from all
+                campaigns. Your recorded contributions are anonymized to "Deleted user". This
+                cannot be undone.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                Type <span className="font-semibold text-gray-700 dark:text-gray-300">{displayName}</span> to confirm
+              </label>
+              <input
+                autoFocus
+                type="text"
+                aria-label="Type your display name to confirm account deletion"
+                value={deleteConfirmText}
+                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-red-500"
+              />
+            </div>
+
+            {blockingCampaigns && blockingCampaigns.length > 0 ? (
+              <p className="text-sm text-red-400">
+                You're the sole GM of: {blockingCampaigns.map((c) => c.name).join(", ")} —
+                transfer GM or delete those campaigns first.
+              </p>
+            ) : (
+              deleteError && <p className="text-sm text-red-400">{deleteError}</p>
+            )}
+
+            <div className="flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={closeDeleteModal}
+                className="rounded-lg border border-gray-300 dark:border-gray-700 px-4 py-2 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteAccount}
+                disabled={deleting || !displayName || deleteConfirmText.trim() !== displayName}
+                className="rounded-lg bg-red-700 px-4 py-2 text-sm font-medium hover:bg-red-600 disabled:opacity-50 transition"
+              >
+                {deleting ? "Deleting…" : "Delete permanently"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

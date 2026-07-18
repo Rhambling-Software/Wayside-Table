@@ -48,3 +48,32 @@ export const setAdminStatus = (userId, isAdmin) =>
     method: "PATCH",
     errorMessage: "Failed to update admin status",
   });
+
+/**
+ * Self-service account deletion (#117). Immediate and irreversible; local
+ * only (the OIDC identity at the provider is untouched). 204 on success.
+ *
+ * 409 when the caller is the sole GM of one or more campaigns — the backend
+ * body is `{ detail, campaigns: [{id, name}] }`. The shared client attaches
+ * the full parsed body to the thrown `ApiError` as `.body`, so callers can
+ * read `err.body?.campaigns` to list the blocking campaigns instead of
+ * parsing `err.message`.
+ */
+export const deleteMe = () =>
+  request("/api/me", {
+    method: "DELETE",
+    responseType: "none",
+    errorMessage: "Failed to delete account",
+  });
+
+/**
+ * Admin: delete another user's account (#117). Same 409 sole-GM contract as
+ * `deleteMe` (see above). 404 if the user doesn't exist, 400 for the
+ * reserved system/tombstone user.
+ */
+export const adminDeleteUser = (userId) =>
+  request(`/api/admin/users/${userId}`, {
+    method: "DELETE",
+    responseType: "none",
+    errorMessage: "Failed to delete user",
+  });
