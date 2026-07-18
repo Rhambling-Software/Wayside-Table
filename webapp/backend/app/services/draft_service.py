@@ -23,7 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.lore_entry import LoreEntry
-from app.models.lore_entry_draft import LoreDraftStatus, LoreEntryDraft
+from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
 
 log = logging.getLogger(__name__)
 
@@ -75,6 +75,85 @@ async def start_rephrase_draft(
         lore_entry_id=entry.id,
         source_proposal_id=None,
         status=LoreDraftStatus.generating,
+        mode=LoreDraftMode.rephrase,
+        current_title=entry.title,
+        current_pronouns=entry.pronouns,
+        current_body=entry.body or "",
+        current_linked_session_id=entry.linked_session_id,
+        last_directive=(directives or None)
+        if (directives and directives.strip())
+        else None,
+        requested_by=requested_by,
+    )
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+
+    _enqueue_llm_task(draft.id)
+    return draft
+
+
+async def start_expand_backstory_draft(
+    db: AsyncSession,
+    entry: LoreEntry,
+    *,
+    directives: str | None,
+    requested_by: uuid.UUID | None,
+) -> LoreEntryDraft:
+    """Create an ``expand_backstory`` draft for an NPC/creature entry.
+
+    Seeds from the entry like a rephrase, but sets ``mode=expand_backstory`` so
+    the worker runs the backstory-expansion generator (append-only: the LLM
+    returns the existing body unchanged plus a clearly-delineated new section).
+    The npc/creature gate lives in the router.
+    """
+    if await get_draft_for_entry(db, entry.id) is not None:
+        raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
+
+    draft = LoreEntryDraft(
+        lore_entry_id=entry.id,
+        source_proposal_id=None,
+        status=LoreDraftStatus.generating,
+        mode=LoreDraftMode.expand_backstory,
+        current_title=entry.title,
+        current_pronouns=entry.pronouns,
+        current_body=entry.body or "",
+        current_linked_session_id=entry.linked_session_id,
+        last_directive=(directives or None)
+        if (directives and directives.strip())
+        else None,
+        requested_by=requested_by,
+    )
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+
+    _enqueue_llm_task(draft.id)
+    return draft
+
+
+async def start_generate_statblock_draft(
+    db: AsyncSession,
+    entry: LoreEntry,
+    *,
+    directives: str | None,
+    requested_by: uuid.UUID | None,
+) -> LoreEntryDraft:
+    """Create a ``generate_statblock`` draft for an NPC/creature entry.
+
+    Seeds from the entry like a rephrase, but sets ``mode=generate_statblock``.
+    The worker produces a stat block as BOTH markdown (appended to the body)
+    and structured rows (staged in ``current_sidebar_fields``, defaulted to
+    gm visibility). The npc/creature gate lives in the router.
+    """
+    if await get_draft_for_entry(db, entry.id) is not None:
+        raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
+
+    draft = LoreEntryDraft(
+        lore_entry_id=entry.id,
+        source_proposal_id=None,
+        status=LoreDraftStatus.generating,
+        mode=LoreDraftMode.generate_statblock,
         current_title=entry.title,
         current_pronouns=entry.pronouns,
         current_body=entry.body or "",
@@ -113,6 +192,7 @@ async def start_merge_draft(
         lore_entry_id=target.id,
         source_proposal_id=proposal.id,
         status=LoreDraftStatus.generating,
+        mode=LoreDraftMode.merge,
         current_title=proposal.title or target.title,
         current_pronouns=proposal.pronouns or target.pronouns,
         # Seed with target body — the worker will replace this with the merged
@@ -162,6 +242,12 @@ async def patch_draft(
     """Apply GM-side inline edits to the draft fields. No LLM call."""
     allowed = {"current_title", "current_pronouns", "current_body"}
     for key, value in updates.items():
+        if key == "current_sidebar_fields":
+            # Re-normalise edited stat-block rows: clamps each row's visibility
+            # (defaulting to 'gm') so a GM's per-row player-visibility toggle
+            # from the review UI persists safely before approval.
+            draft.current_sidebar_fields = _staged_sidebar_rows(value)
+            continue
         if key not in allowed:
             continue
         if key == "current_title" and (not value or not str(value).strip()):
@@ -204,6 +290,14 @@ async def approve_draft(
     if draft.current_linked_session_id is not None:
         updates["linked_session_id"] = draft.current_linked_session_id
 
+    # Stat-block drafts stage structured rows for the infobox. On approve we
+    # APPEND them to the entry's existing sidebar_fields (never dropping the
+    # GM's existing rows). Each row's visibility defaults to 'gm' and is clamped
+    # to the valid set. Approve is GM-only, so no player-visibility gate applies.
+    staged_rows = _staged_sidebar_rows(draft.current_sidebar_fields)
+    if staged_rows:
+        updates["sidebar_fields"] = list(target.sidebar_fields or []) + staged_rows
+
     updated = await lore_service.update_lore_entry(
         db, target, updates, editor_id=editor_id
     )
@@ -224,6 +318,36 @@ async def discard_draft(db: AsyncSession, draft: LoreEntryDraft) -> None:
     """Delete a draft without persisting any changes. The source proposal (if any) is preserved."""
     await db.delete(draft)
     await db.commit()
+
+
+_VALID_STRUCTURED_VISIBILITY = {"public", "gm", "player_private"}
+
+
+def _staged_sidebar_rows(rows: list[dict] | None) -> list[dict]:
+    """Normalise staged stat-block rows into {label, value, visibility} dicts.
+
+    Skips malformed rows. Visibility defaults to 'gm' (generated stat rows are
+    hidden from players by default) and is clamped to the valid set.
+    """
+    cleaned: list[dict] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        label = row.get("label")
+        if not isinstance(label, str) or not label.strip():
+            continue
+        value = row.get("value")
+        visibility = row.get("visibility") or "gm"
+        if visibility not in _VALID_STRUCTURED_VISIBILITY:
+            visibility = "gm"
+        cleaned.append(
+            {
+                "label": label.strip(),
+                "value": "" if value is None else str(value),
+                "visibility": visibility,
+            }
+        )
+    return cleaned
 
 
 def _enqueue_llm_task(draft_id: uuid.UUID) -> None:

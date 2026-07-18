@@ -8,6 +8,7 @@ import io
 import re
 import uuid
 import zipfile
+from typing import Literal
 
 from fastapi import (
     APIRouter,
@@ -2603,14 +2604,21 @@ async def approve_lore_entry(
 class LoreDraftCreate(BaseModel):
     """Body for ``POST /lore/{entry_id}/drafts``.
 
-    ``directives`` is the GM's optional one-shot intent for the rephrase pass.
+    ``directives`` is the GM's optional one-shot intent for the rephrase pass
+    (or, for the #130 flows, a level/role/tone cue).
     ``source_proposal_id`` is set by the proposal-merge flow only — when present,
     the draft seeds the LLM with the target's body + the proposal's body and
     runs the merge prompt instead of the rephrase prompt.
+    ``mode`` selects the generation flow. ``expand_backstory`` and
+    ``generate_statblock`` are the one-click NPC/creature actions and are only
+    valid on ``npc``/``creature`` entries.
     """
 
     directives: str | None = Field(default=None, max_length=2000)
     source_proposal_id: uuid.UUID | None = None
+    mode: Literal["rephrase", "merge", "expand_backstory", "generate_statblock"] = (
+        "rephrase"
+    )
 
 
 class LoreDraftPatch(BaseModel):
@@ -2619,6 +2627,11 @@ class LoreDraftPatch(BaseModel):
     current_title: str | None = Field(default=None, max_length=200)
     current_pronouns: str | None = Field(default=None, max_length=100)
     current_body: str | None = Field(default=None, max_length=100000)
+    # Edited staged stat-block rows (generate_statblock drafts) — lets the GM
+    # tweak values and, crucially, flip each row's player-visibility in the
+    # review UI before approving. Rows are re-normalised (visibility clamped,
+    # defaulting to 'gm') by the service.
+    current_sidebar_fields: list[dict] | None = None
 
 
 class LoreDraftIterate(BaseModel):
@@ -2632,10 +2645,14 @@ class LoreDraftResponse(BaseModel):
     lore_entry_id: uuid.UUID
     source_proposal_id: uuid.UUID | None = None
     status: str
+    mode: str
     current_title: str
     current_pronouns: str | None = None
     current_body: str
     current_linked_session_id: uuid.UUID | None = None
+    # Proposed structured stat-block rows staged for review (generate_statblock
+    # only; null for other modes). Each row carries its own per-row visibility.
+    current_sidebar_fields: list[dict] | None = None
     iteration_count: int
     last_directive: str | None = None
     last_error: str | None = None
@@ -2648,15 +2665,18 @@ def _draft_response(draft) -> LoreDraftResponse:
     status_value = (
         draft.status.value if hasattr(draft.status, "value") else str(draft.status)
     )
+    mode_value = draft.mode.value if hasattr(draft.mode, "value") else str(draft.mode)
     return LoreDraftResponse(
         id=draft.id,
         lore_entry_id=draft.lore_entry_id,
         source_proposal_id=draft.source_proposal_id,
         status=status_value,
+        mode=mode_value,
         current_title=draft.current_title,
         current_pronouns=draft.current_pronouns,
         current_body=draft.current_body or "",
         current_linked_session_id=draft.current_linked_session_id,
+        current_sidebar_fields=draft.current_sidebar_fields,
         iteration_count=draft.iteration_count or 0,
         last_directive=draft.last_directive,
         last_error=draft.last_error,
@@ -2696,7 +2716,36 @@ async def create_lore_draft(
         )
 
     try:
-        if payload.source_proposal_id is not None:
+        if payload.mode in ("expand_backstory", "generate_statblock"):
+            # One-click NPC/creature flesh-out flows are gated to those types.
+            entry_type_str = (
+                entry.entry_type.value
+                if hasattr(entry.entry_type, "value")
+                else str(entry.entry_type)
+            )
+            if entry_type_str not in ("npc", "creature"):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=(
+                        "Backstory and stat block generation are only available "
+                        "for NPC and creature entries."
+                    ),
+                )
+            if payload.mode == "expand_backstory":
+                draft = await draft_service.start_expand_backstory_draft(
+                    db,
+                    entry,
+                    directives=payload.directives,
+                    requested_by=current_user.id,
+                )
+            else:
+                draft = await draft_service.start_generate_statblock_draft(
+                    db,
+                    entry,
+                    directives=payload.directives,
+                    requested_by=current_user.id,
+                )
+        elif payload.source_proposal_id is not None:
             proposal = await lore_service.get_lore_entry(
                 db, payload.source_proposal_id, campaign_id
             )

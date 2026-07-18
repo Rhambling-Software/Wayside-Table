@@ -23,7 +23,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database import Base
@@ -33,6 +33,20 @@ class LoreDraftStatus(str, Enum):
     generating = "generating"
     ready = "ready"
     failed = "failed"
+
+
+class LoreDraftMode(str, Enum):
+    """Which generation flow a draft drives.
+
+    ``rephrase`` and ``merge`` are the original two flows (previously told apart
+    implicitly by ``source_proposal_id``). ``expand_backstory`` and
+    ``generate_statblock`` are the one-click NPC/creature actions (#130).
+    """
+
+    rephrase = "rephrase"
+    merge = "merge"
+    expand_backstory = "expand_backstory"
+    generate_statblock = "generate_statblock"
 
 
 class LoreEntryDraft(Base):
@@ -64,6 +78,13 @@ class LoreEntryDraft(Base):
         nullable=False,
         server_default=text("'generating'"),
     )
+    # Which generation flow produced this draft. Defaults to 'rephrase' so
+    # existing rows and the rephrase/merge flows keep working unchanged.
+    mode: Mapped[LoreDraftMode] = mapped_column(
+        SAEnum(LoreDraftMode, name="loredraftmode"),
+        nullable=False,
+        server_default=text("'rephrase'"),
+    )
     current_title: Mapped[str] = mapped_column(Text, nullable=False)
     current_pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
     current_body: Mapped[str] = mapped_column(
@@ -72,6 +93,13 @@ class LoreEntryDraft(Base):
     current_linked_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # Proposed structured stat-block rows staged for review. Only populated by
+    # the ``generate_statblock`` mode; null for every other flow. Shape mirrors
+    # ``LoreEntry.sidebar_fields``: a list of {label, value, visibility} dicts.
+    current_sidebar_fields: Mapped[list[dict] | None] = mapped_column(
+        JSONB(astext_type=Text()),
         nullable=True,
     )
     iteration_count: Mapped[int] = mapped_column(

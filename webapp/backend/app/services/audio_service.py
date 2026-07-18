@@ -167,6 +167,50 @@ _LORE_REPHRASE_SYSTEM_PROMPT = (
     + _WIKI_PRESERVATION_CLAUSES
 )
 
+# ── NPC / creature "flesh out" prompts (#130) ─────────────────────────────────
+
+_BACKSTORY_EXPAND_SYSTEM_PROMPT = (
+    "You are a worldbuilding assistant for a tabletop RPG wiki, fleshing out an "
+    "NPC or creature entry with a fuller backstory. "
+    "You are given the entry's current body. Your job is APPEND-ONLY: "
+    "(1) Return the ENTIRE existing body first, reproduced EXACTLY and unchanged — "
+    "never edit, reorder, summarise, or drop a single word of it. "
+    "(2) After the existing body, append a new section beginning with the markdown "
+    "heading '## Backstory' that invents a richer backstory fully consistent with "
+    "everything the existing text establishes (names, facts, tone, and any "
+    "[[wiki-links]]). Do not contradict the existing text. "
+    "(3) If the existing body already contains a '## Backstory' section, append your "
+    "additions as a new '## Backstory (expanded)' section rather than editing the "
+    "existing one. "
+    "(4) The optional 'Directives' section is the GM's intent (e.g. a tone, a hook, "
+    "or a detail to include) — follow it within the bounds of (1)-(3). "
+    "(5) Return only the full new body text, with no preamble, explanation, or metadata. "
+    + _WIKI_PRESERVATION_CLAUSES
+)
+
+_STATBLOCK_SYSTEM_PROMPT = (
+    "You are a game master's assistant that writes a combat/roleplay stat block for "
+    "an NPC or creature in a tabletop RPG, staying faithful to the game system and to "
+    "the character's established backstory. "
+    "You are given the entry's title, its game system, its current backstory/body, and "
+    "optional GM directives (e.g. a level, role, or CR). Produce a stat block that fits "
+    "that character: a level-3 thief must read as a level-3 thief, a hulking beast as a "
+    "beast. Invent reasonable, system-appropriate values where the backstory is silent, "
+    "but never contradict the backstory. "
+    "Respond with JSON ONLY (no prose, no markdown fences), matching this schema:\n"
+    '{"markdown": "<the full stat block formatted as markdown>", '
+    '"sidebar_fields": [{"label": "<short field name>", "value": "<field value>"}]}\n'
+    "Rules:\n"
+    "- 'markdown' is a human-readable stat block (headings, bold labels, lists as "
+    "appropriate) suitable for appending to a wiki article body.\n"
+    "- 'sidebar_fields' is a flat list of the KEY at-a-glance stats for an infobox "
+    "(e.g. AC, HP, Speed, CR/Level, key ability scores, saves) — short label/value "
+    "pairs, values as strings. Include 4-12 rows. Do NOT set a visibility field; the "
+    "caller stamps that.\n"
+    "- Both fields must be present and non-empty. If you truly cannot produce a stat "
+    'block, return {"markdown": "", "sidebar_fields": []}.'
+)
+
 # Per-category description instructions for the name generator.
 _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     "npc": (
@@ -1233,6 +1277,118 @@ async def rephrase_lore_entry_body(
     if not rewritten:
         raise RuntimeError("LLM returned an empty rephrase result")
     return rewritten
+
+
+async def expand_lore_entry_backstory(
+    current_body: str,
+    title: str,
+    entry_type: str,
+    game_system: str | None,
+    directives: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> str:
+    """Return a fuller backstory for an NPC/creature entry (append-only prose).
+
+    The returned string is the FULL new body: the existing body reproduced
+    unchanged, followed by a clearly-delineated new backstory section. Because
+    the whole body is returned, the existing ``current_body``-replacement
+    approval path works while the effect is append-only. Raises RuntimeError if
+    the LLM returns an empty result.
+    """
+    context = f"{entry_type} entry" + (f" for {game_system}" if game_system else "")
+    sections = [
+        f"Entry title: {title}",
+        f"Context: {context}",
+        f"Current body:\n{current_body}",
+    ]
+    if directives and directives.strip():
+        sections.append(f"Directives:\n{directives.strip()}")
+    prompt = "\n\n".join(sections)
+
+    expanded = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_BACKSTORY_EXPAND_SYSTEM_PROMPT,
+        json_mode=False,
+        # No cap — reasoning models may burn budget before visible output.
+        max_tokens=None,
+    )
+    expanded = expanded.strip()
+    if not expanded:
+        raise RuntimeError("LLM returned an empty backstory result")
+    return expanded
+
+
+async def generate_lore_entry_statblock(
+    current_body: str,
+    title: str,
+    entry_type: str,
+    game_system: str | None,
+    directives: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> dict:
+    """Return a stat block for an NPC/creature as markdown + structured rows.
+
+    Returns ``{"markdown": str, "sidebar_fields": [{"label", "value"}, ...]}``.
+    The prompt consumes the current backstory + game system + directives so the
+    stats are coherent with the character. Raises RuntimeError on an
+    unparseable or empty result so the draft rail flips the draft to 'failed'.
+    """
+    context_lines = [
+        f"Entry title: {title}",
+        f"Type: {entry_type}",
+        f"Game system: {game_system or 'unspecified'}",
+    ]
+    if directives and directives.strip():
+        context_lines.append(
+            f"GM directives (level / role / CR etc.):\n{directives.strip()}"
+        )
+    context_lines.append(f"Current backstory / body:\n{current_body or '(empty)'}")
+    prompt = "\n\n".join(context_lines) + "\n\nProduce the stat block now as JSON."
+
+    raw = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_STATBLOCK_SYSTEM_PROMPT,
+        json_mode=True,
+        max_tokens=None,
+    )
+
+    # Defensive parse — extract_json_object raises ValueError on unparseable
+    # output; both that and the checks below propagate so the draft rail records
+    # a failure via its try/except.
+    data = extract_json_object(raw)
+
+    markdown = data.get("markdown")
+    if not isinstance(markdown, str) or not markdown.strip():
+        raise RuntimeError("LLM did not return a stat block (missing markdown)")
+
+    rows: list[dict] = []
+    raw_rows = data.get("sidebar_fields")
+    if isinstance(raw_rows, list):
+        for item in raw_rows:
+            if not isinstance(item, dict):
+                continue
+            label = item.get("label")
+            if not isinstance(label, str) or not label.strip():
+                continue
+            value = item.get("value")
+            rows.append(
+                {
+                    "label": label.strip(),
+                    "value": "" if value is None else str(value).strip(),
+                }
+            )
+
+    return {"markdown": markdown.strip(), "sidebar_fields": rows}
 
 
 async def generate_name_options(

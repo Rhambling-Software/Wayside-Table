@@ -2577,9 +2577,76 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
         await db.commit()
         return
 
+    mode_value = draft.mode.value if hasattr(draft.mode, "value") else str(draft.mode)
+
     try:
-        if draft.source_proposal_id is not None:
+        if mode_value in ("expand_backstory", "generate_statblock"):
+            # NPC/creature "flesh out" flows (#130). Both read the entry's
+            # persisted body as context (not the possibly-mutated draft body) so
+            # iteration regenerates cleanly instead of compounding appends.
+            entry = await db.scalar(
+                select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id)
+            )
+            if entry is None:
+                raise RuntimeError("Draft references a missing lore entry")
+            from app.models.campaign import Campaign
+
+            campaign = await db.scalar(
+                select(Campaign).where(Campaign.id == entry.campaign_id)
+            )
+            game_system = campaign.game_system if campaign else None
+            entry_type = (
+                entry.entry_type.value
+                if hasattr(entry.entry_type, "value")
+                else str(entry.entry_type)
+            )
+            base_body = entry.body or ""
+
+            if mode_value == "expand_backstory":
+                from app.services.audio_service import expand_lore_entry_backstory
+
+                new_body = await expand_lore_entry_backstory(
+                    base_body,
+                    draft.current_title,
+                    entry_type,
+                    game_system,
+                    draft.last_directive,
+                    llm_cfg.endpoint_url,
+                    llm_cfg.api_key or "",
+                    llm_cfg.model or "",
+                )
+                draft.current_body = new_body
+            else:  # generate_statblock
+                from app.services.audio_service import generate_lore_entry_statblock
+
+                result = await generate_lore_entry_statblock(
+                    base_body,
+                    draft.current_title,
+                    entry_type,
+                    game_system,
+                    draft.last_directive,
+                    llm_cfg.endpoint_url,
+                    llm_cfg.api_key or "",
+                    llm_cfg.model or "",
+                )
+                markdown = (result.get("markdown") or "").strip()
+                draft.current_body = (
+                    f"{base_body}\n\n{markdown}" if base_body else markdown
+                )
+                # Stamp gm visibility by default so generated stats stay hidden
+                # from players until the GM changes it during review.
+                draft.current_sidebar_fields = [
+                    {
+                        "label": row.get("label", ""),
+                        "value": row.get("value", ""),
+                        "visibility": "gm",
+                    }
+                    for row in (result.get("sidebar_fields") or [])
+                ]
+        elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
+            # (source_proposal_id fallback keeps pre-#130 in-flight merge drafts
+            # working even though their `mode` defaulted to 'rephrase'.)
             proposal = await db.scalar(
                 select(LoreEntry).where(LoreEntry.id == draft.source_proposal_id)
             )
