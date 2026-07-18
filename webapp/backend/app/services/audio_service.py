@@ -1306,6 +1306,108 @@ async def generate_name_options(
     return unique_options
 
 
+# ── Session title suggestions (#23) ───────────────────────────────────────────
+#
+# Context-agnostic: the caller assembles whatever "story so far" context is
+# relevant (campaign-wide for #23; a single previous session for the future
+# per-occurrence flow in #191) and passes it in as a plain string. This
+# function only turns that context into candidate titles — it never gathers
+# campaign/session data itself, so it is reusable by both callers.
+
+_SESSION_TITLE_SYSTEM_PROMPT = (
+    "You suggest thematic titles for the next session of an ongoing tabletop RPG "
+    "campaign. Respond with JSON ONLY (no prose, no markdown fences), matching this "
+    "schema:\n"
+    '{"suggestions": [{"title": "<short evocative title>", '
+    '"description": "<one-line description>"}]}\n'
+    "Rules:\n"
+    "- Titles must be short (2-6 words), evocative, and specifically on-theme for "
+    "the campaign's current events, tone, and setting — not generic fantasy filler "
+    "like 'A New Adventure' or 'The Journey Continues'.\n"
+    "- Each title needs a one-line description explaining why it fits.\n"
+    "- Return the requested number of distinct, non-repetitive options.\n"
+    "- Do not include numbering or commentary outside the JSON."
+)
+
+
+async def generate_session_titles(
+    context: str,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+    *,
+    count: int = 3,
+) -> list[dict]:
+    """Generate candidate next-session titles with descriptions from *context*.
+
+    ``context`` is a pre-built plain-text string describing whatever "story so
+    far" is relevant to the caller (e.g. campaign summary + storyline + recent
+    session summaries for #23; a single previous session's summary for the
+    future per-occurrence flow in #191). This function does not gather or
+    shape that context itself — callers own that.
+
+    Returns a list of ``{"title": ..., "description": ...}`` dicts, deduped by
+    title (case-insensitive) and capped at ``count``. Accepts both
+    plain-string and ``{title, description}`` items from the model, like
+    ``generate_name_options``.
+
+    Defensive by design: returns ``[]`` on any LLM call failure, malformed
+    JSON, or empty result — never raises. Both the #23 background task and
+    #191's future endpoint want graceful degradation rather than a crash.
+    Neither the context nor the generated titles are logged — only counts.
+    """
+    if count < 1:
+        count = 1
+
+    prompt = (
+        f"Campaign context:\n{context}\n\n"
+        f"Suggest {count} distinct next-session titles as JSON now."
+    )
+
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=_SESSION_TITLE_SYSTEM_PROMPT,
+            json_mode=True,
+        )
+    except Exception as exc:
+        log.warning("generate_session_titles: LLM call failed: %s", type(exc).__name__)
+        return []
+
+    try:
+        payload = extract_json_object(raw)
+    except ValueError:
+        return []
+
+    raw_suggestions = payload.get("suggestions")
+    if not isinstance(raw_suggestions, list):
+        return []
+
+    unique: list[dict] = []
+    seen: set[str] = set()
+    for value in raw_suggestions:
+        if isinstance(value, str):
+            title = value.strip()
+            description = ""
+        elif isinstance(value, dict):
+            title = (value.get("title") or "").strip()
+            description = (value.get("description") or "").strip()
+        else:
+            continue
+        key = title.lower()
+        if not title or key in seen:
+            continue
+        unique.append({"title": title, "description": description})
+        seen.add(key)
+        if len(unique) >= count:
+            break
+
+    return unique
+
+
 async def _summarise_ollama(prompt: str, base_url: str, model: str) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {

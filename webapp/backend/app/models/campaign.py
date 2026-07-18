@@ -104,6 +104,16 @@ class Campaign(Base):
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Pre-generated next-session title suggestions (#23). Regenerated in the
+    # background after a transcript is approved so the session-create form can
+    # show them instantly with no LLM wait. Most recent generated set only —
+    # a list of {"title": ..., "description": ...} objects.
+    next_session_title_suggestions: Mapped[list[dict] | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
+    next_session_title_suggestions_generated_at: Mapped[datetime | None] = (
+        mapped_column(DateTime(timezone=True), nullable=True)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

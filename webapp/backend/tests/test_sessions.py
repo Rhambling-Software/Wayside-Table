@@ -651,9 +651,11 @@ async def test_set_attendance_non_member_rejected(
 # ── Audio pipeline — approve ───────────────────────────────────────────────────
 
 
+@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
 @patch("app.tasks.reminder_tasks.generate_journal_entry")
 async def test_approve_audio(
     mock_journal,
+    mock_titles,
     gm_client: AsyncClient,
     campaign: Campaign,
     ready_audio_session: Session,
@@ -662,9 +664,11 @@ async def test_approve_audio(
     assert resp.status_code == 200
 
 
+@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
 @patch("app.tasks.reminder_tasks.generate_journal_entry")
 async def test_approve_audio_bot_event_extra_shape(
     mock_journal,
+    mock_titles,
     gm_client: AsyncClient,
     campaign: Campaign,
     ready_audio_session: Session,

@@ -89,8 +89,10 @@ vi.mock("../api/campaigns.js", () => ({
   fetchMilestones: vi.fn(),
   fetchUnlinkedMembers: vi.fn(),
   fetchNpcs: vi.fn(),
+  fetchSessionTitleSuggestions: vi.fn(),
   leaveCampaign: vi.fn(),
   regenerateInviteCode: vi.fn(),
+  regenerateSessionTitleSuggestions: vi.fn(),
   removeMember: vi.fn(),
   restoreCampaign: vi.fn(),
   startLoreDraft: vi.fn(),
@@ -135,6 +137,7 @@ async function renderPage(campaignOverrides = {}, members = [], loreEntries = []
   campaignsApi.fetchLoreVersions.mockResolvedValue([]);
   campaignsApi.fetchMilestones.mockResolvedValue([]);
   campaignsApi.fetchNpcs.mockResolvedValue([]);
+  campaignsApi.fetchSessionTitleSuggestions.mockResolvedValue({ suggestions: [], generated_at: null });
 
   const { fetchSessionsPage } = await import("../api/sessions.js");
   fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });

@@ -3057,6 +3057,65 @@ async def append_storyline_chapter(
     return {"detail": "Storyline chapter append queued."}
 
 
+# ── Next-session title suggestions (#23) ──────────────────────────────────────
+
+
+class SessionTitleSuggestionResponse(BaseModel):
+    title: str
+    description: str
+
+
+class SessionTitleSuggestionsResponse(BaseModel):
+    suggestions: list[SessionTitleSuggestionResponse]
+    generated_at: datetime | None
+
+
+@router.get(
+    "/{campaign_id}/session-title-suggestions",
+    response_model=SessionTitleSuggestionsResponse,
+)
+async def get_session_title_suggestions(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> SessionTitleSuggestionsResponse:
+    """Return the campaign's pre-generated next-session title suggestions.
+
+    Reads the stored suggestion set only — never calls the LLM, so it
+    returns instantly for the session-create form. Empty list if none have
+    been generated yet.
+    """
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found."
+        )
+    return SessionTitleSuggestionsResponse(
+        suggestions=campaign.next_session_title_suggestions or [],
+        generated_at=campaign.next_session_title_suggestions_generated_at,
+    )
+
+
+@router.post(
+    "/{campaign_id}/session-title-suggestions/generate",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def regenerate_session_title_suggestions(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Manually (re)trigger next-session title suggestion generation (GM only).
+
+    Useful for campaigns with no recordings yet, or when the GM wants a fresh
+    set. Generation runs in the background; poll the GET endpoint for results.
+    """
+    from app.tasks.reminder_tasks import generate_session_title_suggestions
+
+    generate_session_title_suggestions.delay(str(campaign_id))
+    return {"detail": "Generation queued."}
+
+
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
 EXPORT_SCHEMA_VERSION = "8"

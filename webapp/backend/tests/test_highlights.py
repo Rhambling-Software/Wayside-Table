@@ -266,9 +266,11 @@ async def test_gm_highlight_crud(gm_client: AsyncClient, ready_audio_session: Se
     assert not any(h["id"] == hid for h in listed)
 
 
+@patch("app.tasks.reminder_tasks.generate_session_title_suggestions")
 @patch("app.tasks.reminder_tasks.generate_journal_entry")
 async def test_approve_audio_flips_highlights_to_approved(
     _mock_journal,
+    _mock_titles,
     gm_client: AsyncClient,
     campaign: Campaign,
     ready_audio_session: Session,
