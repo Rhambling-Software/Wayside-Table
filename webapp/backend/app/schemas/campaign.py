@@ -95,6 +95,7 @@ class CampaignUpdate(BaseModel):
     highlights_in_discord: bool | None = None
     attendance_autofill: AttendanceAutofillMode | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
+    recap_in_reminder: bool | None = None
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -170,6 +171,7 @@ class CampaignResponse(BaseModel):
     highlights_in_discord: bool = True
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
     narrative_style: str | None
+    recap_in_reminder: bool = True
     analytics_share_token: str | None
     is_archived: bool = False
     archived_at: datetime | None = None

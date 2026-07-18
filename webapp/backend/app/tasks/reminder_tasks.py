@@ -1156,6 +1156,90 @@ def poll_session_reminders() -> None:
     asyncio.run(_poll_session_reminders_async())
 
 
+_RECAP_EXCERPT_MAX_CHARS = 1024
+_RECAP_MAX_THREADS = 5
+
+
+def _truncate_recap_excerpt(text: str, limit: int = _RECAP_EXCERPT_MAX_CHARS) -> str:
+    """Truncate *text* to at most *limit* chars for a Discord embed field.
+
+    Breaks on the last word boundary under the limit and appends an ellipsis
+    marker if anything was cut, so the excerpt never ends mid-word.
+    """
+    if len(text) <= limit:
+        return text
+    ellipsis = "…"
+    cut = text[: max(0, limit - len(ellipsis))]
+    last_space = cut.rfind(" ")
+    if last_space > 0:
+        cut = cut[:last_space]
+    return cut.rstrip() + ellipsis
+
+
+async def _build_reminder_recap(db, campaign, upcoming_session_id) -> dict:
+    """Assemble the "Previously on..." recap block for the FINAL pre-session
+    reminder only (#110).
+
+    Returns ``{}`` when there is nothing to show — no approved-side session
+    summary exists yet for this campaign. Never logs summary or thread text,
+    counts only.
+
+    ``open_threads`` is filtered to ``player_visible == True`` threads only —
+    the reminder is posted to the players' Discord channel, so GM-private
+    threads (``player_visible == False``) must never be included here.
+    """
+    from sqlalchemy import select
+
+    from app.models.plot_thread import PlotThread, QuestStatus
+    from app.models.session import AudioProcessingStatus, Session
+
+    recap: dict = {}
+
+    excerpt_result = await db.execute(
+        select(Session)
+        .where(
+            Session.campaign_id == campaign.id,
+            Session.id != upcoming_session_id,
+            Session.audio_processing_status.in_(
+                (AudioProcessingStatus.trashed, AudioProcessingStatus.approved)
+            ),
+            Session.summary.is_not(None),
+            Session.summary != "",
+        )
+        .order_by(
+            Session.confirmed_time.desc().nulls_last(),
+            Session.created_at.desc(),
+        )
+        .limit(1)
+    )
+    previous_session = excerpt_result.scalars().first()
+    if previous_session is not None and previous_session.summary:
+        recap["recap_excerpt"] = _truncate_recap_excerpt(previous_session.summary)
+
+    threads_result = await db.execute(
+        select(PlotThread)
+        .where(
+            PlotThread.campaign_id == campaign.id,
+            PlotThread.player_visible.is_(True),
+            PlotThread.status.in_((QuestStatus.active, QuestStatus.rumored)),
+        )
+        .order_by(PlotThread.updated_at.desc())
+        .limit(_RECAP_MAX_THREADS)
+    )
+    open_threads = [t.title for t in threads_result.scalars().all()]
+    if open_threads:
+        recap["open_threads"] = open_threads
+
+    logger.info(
+        "reminder_recap: campaign=%s has_excerpt=%s thread_count=%d",
+        campaign.id,
+        bool(recap.get("recap_excerpt")),
+        len(open_threads),
+    )
+
+    return recap
+
+
 async def _poll_session_reminders_async() -> None:
     from datetime import datetime, timedelta, timezone
 
@@ -1202,6 +1286,10 @@ async def _poll_session_reminders_async() -> None:
                 24 * 60,
                 60,
             ]
+            # The "Previously on..." recap (#110) is attached only to the FINAL
+            # (smallest-offset) reminder, so players see it once, right before
+            # the session — not on every reminder for the same session.
+            final_offset_minutes = min(offsets_minutes)
 
             webhook_url = (
                 await _effective_webhook(db, campaign)
@@ -1243,6 +1331,16 @@ async def _poll_session_reminders_async() -> None:
                 confirmed_iso = confirmed_time.isoformat()
                 title = session.title or "Untitled Session"
 
+                # Only the FINAL (smallest-offset) reminder ever carries a recap,
+                # and only when the campaign has opted in. For every other
+                # offset this stays {}, so the published payload is unchanged.
+                recap: dict = {}
+                if (
+                    offset_minutes == final_offset_minutes
+                    and campaign.recap_in_reminder
+                ):
+                    recap = await _build_reminder_recap(db, campaign, session.id)
+
                 try:
                     if campaign.guild_id:
                         try:
@@ -1259,6 +1357,7 @@ async def _poll_session_reminders_async() -> None:
                                         "hours_until": hours_until,
                                         "title": title,
                                         "campaign_name": campaign.name,
+                                        **recap,
                                     },
                                 },
                             )

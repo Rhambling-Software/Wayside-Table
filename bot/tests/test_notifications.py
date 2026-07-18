@@ -163,6 +163,86 @@ async def test_handle_reminder_posts_embed(cog, channel):
     assert "24 hours" in embed.title
 
 
+def _field_names(embed: discord.Embed) -> list[str]:
+    return [f.name for f in embed.fields]
+
+
+async def test_handle_reminder_without_recap_is_unchanged(cog, channel):
+    """No recap_excerpt/open_threads in extra -> no recap fields (#110)."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_reminder",
+            {
+                "title": "Weekly Game",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+                "hours_until": 1,
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    names = _field_names(embed)
+    assert not any("Previously on" in n for n in names)
+    assert not any("Open threads" in n for n in names)
+
+
+async def test_handle_reminder_with_recap_excerpt_adds_field(cog, channel):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_reminder",
+            {
+                "title": "Weekly Game",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+                "hours_until": 1,
+                "recap_excerpt": "Last time, the party stormed the keep.",
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    recap_fields = [f for f in embed.fields if "Previously on" in f.name]
+    assert len(recap_fields) == 1
+    assert "stormed the keep" in recap_fields[0].value
+
+
+async def test_handle_reminder_with_open_threads_adds_field(cog, channel):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_reminder",
+            {
+                "title": "Weekly Game",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+                "hours_until": 1,
+                "open_threads": ["The Missing Heir", "Rumors of a Dragon"],
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    thread_fields = [f for f in embed.fields if "Open threads" in f.name]
+    assert len(thread_fields) == 1
+    assert "The Missing Heir" in thread_fields[0].value
+    assert "Rumors of a Dragon" in thread_fields[0].value
+
+
+async def test_handle_reminder_with_empty_open_threads_omits_field(cog, channel):
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_reminder",
+            {
+                "title": "Weekly Game",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+                "hours_until": 1,
+                "open_threads": [],
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    names = _field_names(embed)
+    assert not any("Open threads" in n for n in names)
+
+
 # ── _handle_session_completed ─────────────────────────────────────────────────
 
 
