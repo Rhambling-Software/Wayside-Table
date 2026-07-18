@@ -48,10 +48,12 @@ from app.services import (
     availability_service,
     calendar_service,
     lore_service,
+    loot_service,
     session_note_service,
     session_service,
     settings_service,
 )
+from app.schemas.loot import GoldResponse, LootResponse, XpResponse
 
 router = APIRouter()
 
@@ -828,3 +830,39 @@ async def session_record_stop(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=f"Could not reach the bot: {exc}",
         ) from exc
+
+
+# ── Session-scoped ledger views (#112) ─────────────────────────────────────────
+# Read-only lists of the loot / XP / gold recorded for a specific session, for
+# the session detail page. Any campaign member may read.
+
+
+@router.get("/sessions/{session_id}/loot", response_model=list[LootResponse])
+async def list_session_loot(
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[LootResponse]:
+    entries = await loot_service.list_loot(
+        db, session.campaign_id, session_id=session.id
+    )
+    return [LootResponse.model_validate(e) for e in entries]
+
+
+@router.get("/sessions/{session_id}/xp", response_model=list[XpResponse])
+async def list_session_xp(
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[XpResponse]:
+    awards = await loot_service.list_xp(db, session.campaign_id, session_id=session.id)
+    return [XpResponse.model_validate(a) for a in awards]
+
+
+@router.get("/sessions/{session_id}/gold", response_model=list[GoldResponse])
+async def list_session_gold(
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[GoldResponse]:
+    entries = await loot_service.list_gold(
+        db, session.campaign_id, session_id=session.id
+    )
+    return [GoldResponse.model_validate(e) for e in entries]

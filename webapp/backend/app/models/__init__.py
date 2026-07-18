@@ -50,3 +50,9 @@ from app.models.user_availability import (
 from app.models.session_at_risk_notified import (
     SessionAtRiskNotified as SessionAtRiskNotified,
 )  # noqa: F401
+from app.models.loot import (
+    LootEntry as LootEntry,
+    XpAward as XpAward,
+    XpAwardScope as XpAwardScope,
+    GoldLedgerEntry as GoldLedgerEntry,
+)  # noqa: F401
