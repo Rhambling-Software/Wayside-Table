@@ -92,6 +92,26 @@ export const fetchNextSession = (campaignId, options = {}) =>
 export const fetchCampaignNotes = (campaignId, options = {}) =>
   request(`${BASE}/${campaignId}/my-notes`, options);
 
+// Session title suggestions (#23)
+
+/**
+ * Read stored thematic session-title suggestions. Instant — reads a stored
+ * value, no LLM wait. Any campaign member may call this.
+ */
+export const fetchSessionTitleSuggestions = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/session-title-suggestions`, options);
+
+/**
+ * Enqueue background regeneration of session-title suggestions. GM-only
+ * (403 otherwise). Returns immediately; the new suggestions appear on a
+ * later `fetchSessionTitleSuggestions` call once the worker finishes.
+ */
+export const regenerateSessionTitleSuggestions = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/session-title-suggestions/generate`, {
+    ...options,
+    method: "POST",
+  });
+
 // Milestones
 
 export const fetchMilestones = (campaignId, options = {}) =>

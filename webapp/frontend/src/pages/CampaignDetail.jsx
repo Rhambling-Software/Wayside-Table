@@ -47,6 +47,7 @@ import DateTimePicker from "../components/DateTimePicker.jsx";
 import SeriesManager from "../components/SeriesManager.jsx";
 import LootLedger from "../components/LootLedger.jsx";
 import QuestLog from "../components/QuestLog.jsx";
+import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import {
   formatSessionTime,
   formatZoned,
@@ -1968,6 +1969,13 @@ export default function CampaignDetail() {
                       onChange={(e) => setSessionForm((f) => ({ ...f, title: e.target.value }))}
                       className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
+                    {!makeRecurring && (
+                      <TitleSuggestions
+                        campaignId={id}
+                        isGm={isGm}
+                        onSelect={(title) => setSessionForm((f) => ({ ...f, title }))}
+                      />
+                    )}
                     {!makeRecurring && (
                       <textarea
                         placeholder="Description (optional)"
