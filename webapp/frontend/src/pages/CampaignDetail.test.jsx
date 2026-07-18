@@ -119,6 +119,7 @@ function buildCampaign(overrides = {}) {
     vote_auto_close_hours: null,
     recap_email_enabled: false,
     players_can_add_loot: false,
+    recap_in_reminder: true,
     analytics_share_token: null,
     is_archived: false,
     archived_at: null,
@@ -275,6 +276,31 @@ describe("CampaignDetail", () => {
     expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
       "campaign-1",
       expect.objectContaining({ attendance_autofill: "auto_apply" })
+    );
+  });
+
+  // ── "Previously on…" recap-in-reminder setting (#110) ──────────────────────
+
+  it("saves the recap-in-reminder toggle from the campaign edit form", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateCampaign.mockResolvedValue(
+      buildCampaign({ recap_in_reminder: false })
+    );
+    await renderPage(
+      { recap_in_reminder: true },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const checkbox = screen.getByLabelText('"Previously on…" recap in reminders');
+    expect(checkbox).toBeChecked();
+    await user.click(checkbox);
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.objectContaining({ recap_in_reminder: false })
     );
   });
 });

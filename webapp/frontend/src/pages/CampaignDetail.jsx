@@ -390,6 +390,7 @@ export default function CampaignDetail() {
           highlights_max_quotes: c.highlights_max_quotes ?? 5,
           highlights_in_discord: c.highlights_in_discord ?? true,
           attendance_autofill: c.attendance_autofill ?? "propose",
+          recap_in_reminder: c.recap_in_reminder ?? true,
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
@@ -497,6 +498,7 @@ export default function CampaignDetail() {
         highlights_max_quotes: Math.min(20, Math.max(0, Number.isFinite(highlightsMaxQuotes) ? highlightsMaxQuotes : 5)),
         highlights_in_discord: editForm.highlights_in_discord,
         attendance_autofill: editForm.attendance_autofill,
+        recap_in_reminder: editForm.recap_in_reminder,
       });
       setCampaign(updated);
       setEditing(false);
@@ -1786,6 +1788,18 @@ export default function CampaignDetail() {
                     <div>
                       <label htmlFor="highlights_in_discord" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Include a quote in the Discord recap</label>
                       <p className="text-xs text-gray-500 mt-0.5">Echoes the top approved quote from a session to Discord alongside the recap.</p>
+                    </div>
+                  </div>
+                  <div className="flex items-start gap-3 pt-1">
+                    <input
+                      id="recap_in_reminder" type="checkbox"
+                      checked={editForm.recap_in_reminder}
+                      onChange={(e) => setEditForm((f) => ({ ...f, recap_in_reminder: e.target.checked }))}
+                      className="mt-0.5 h-4 w-4 rounded border-gray-400 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-indigo-500 focus:ring-indigo-500"
+                    />
+                    <div>
+                      <label htmlFor="recap_in_reminder" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">"Previously on…" recap in reminders</label>
+                      <p className="text-xs text-gray-500 mt-0.5">Adds the last session's recap and open quests to the final pre-session Discord reminder. Skipped automatically until a session has been approved.</p>
                     </div>
                   </div>
                   <div>
