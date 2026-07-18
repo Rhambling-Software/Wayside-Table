@@ -4,6 +4,7 @@ Provides players and GMs with quick access to session information and campaign
 memory from within Discord:
 
   /next          — upcoming confirmed session with countdown
+  /quests        — active, player-visible quests for the campaign
   /recap <id>    — summary and GM notes for a specific session
   /history       — list of recent completed sessions with their IDs
   /note <text>   — append a private note to the next (or a specified) session
@@ -31,6 +32,7 @@ log = logging.getLogger(__name__)
 _COLOR_SESSION = 0x57F287   # Green — confirmed / summary
 _COLOR_NOTE = 0x5865F2      # Blurple — neutral info
 _COLOR_QA = 0x5865F2        # Blurple — Q&A
+_COLOR_QUEST = 0xE67E22     # Orange — quest log
 
 
 class SessionsCog(commands.Cog, name="Sessions"):
@@ -94,6 +96,61 @@ class SessionsCog(commands.Cog, name="Sessions"):
         embed.set_footer(text=footer)
 
         await interaction.followup.send(embed=embed)
+
+    # ── /quests ───────────────────────────────────────────────────────────────
+
+    @app_commands.command(
+        name="quests",
+        description="List the active quests visible to players for this server.",
+    )
+    async def quests(self, interaction: discord.Interaction) -> None:
+        """Post an embed listing the campaign's active, player-visible quests."""
+        if interaction.guild is None:
+            await interaction.response.send_message(
+                "This command must be used in a server.", ephemeral=True
+            )
+            return
+
+        await interaction.response.defer()
+
+        try:
+            quests = await self.bot.api.get_guild_quests(str(interaction.guild.id))
+        except Exception as exc:
+            log.warning(
+                "Failed to fetch quests for guild %s: %s", interaction.guild.id, exc
+            )
+            await interaction.followup.send(
+                "Could not reach Quest Board right now. Please try again shortly.",
+                ephemeral=True,
+            )
+            return
+
+        if not quests:
+            await interaction.followup.send(
+                "📜 No active quests are posted for this server right now.",
+                ephemeral=True,
+            )
+            return
+
+        embed = discord.Embed(
+            title="📜 Active Quests",
+            color=_COLOR_QUEST,
+        )
+        # Discord caps an embed at 25 fields; keep headroom and note any overflow.
+        shown = quests[:24]
+        for quest in shown:
+            summary = quest.player_summary or "*No description provided.*"
+            embed.add_field(
+                name=f"⚔️ {quest.title}",
+                value=summary,
+                inline=False,
+            )
+        if len(quests) > len(shown):
+            embed.set_footer(
+                text=f"Showing {len(shown)} of {len(quests)} active quests."
+            )
+
+        await interaction.followup.send(embed=fit_embed(embed))
 
     # ── /recap ────────────────────────────────────────────────────────────────
 

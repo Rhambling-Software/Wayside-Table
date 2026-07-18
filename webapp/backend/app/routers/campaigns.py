@@ -21,7 +21,7 @@ from fastapi import (
     status,
 )
 from fastapi.responses import StreamingResponse
-from sqlalchemy import func, select as sel
+from sqlalchemy import case as sa_case, func, select as sel
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -34,6 +34,7 @@ from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.plot_thread import QuestStatus
 from app.models.session import Session
 from app.models.user import User
 from app.schemas.campaign import (
@@ -4078,6 +4079,9 @@ async def update_beat_notes(
 class ThreadCreate(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     notes: str | None = Field(default=None)
+    status: QuestStatus = Field(default=QuestStatus.active)
+    player_visible: bool = Field(default=False)
+    player_summary: str | None = Field(default=None)
     introduced_session_id: uuid.UUID | None = Field(default=None)
     linked_lore_entry_id: uuid.UUID | None = Field(default=None)
 
@@ -4085,7 +4089,9 @@ class ThreadCreate(BaseModel):
 class ThreadUpdate(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=300)
     notes: str | None = Field(default=None)
-    resolved: bool | None = Field(default=None)
+    status: QuestStatus | None = Field(default=None)
+    player_visible: bool | None = Field(default=None)
+    player_summary: str | None = Field(default=None)
     resolved_session_id: uuid.UUID | None = Field(default=None)
     introduced_session_id: uuid.UUID | None = Field(default=None)
     linked_lore_entry_id: uuid.UUID | None = Field(default=None)
@@ -4096,13 +4102,33 @@ class ThreadResponse(BaseModel):
     campaign_id: uuid.UUID
     title: str
     notes: str | None
-    resolved: bool
+    status: QuestStatus
+    player_visible: bool
+    player_summary: str | None
     introduced_session_id: uuid.UUID | None
     resolved_session_id: uuid.UUID | None
     linked_lore_entry_id: uuid.UUID | None
     created_at: datetime
     updated_at: datetime
     model_config = {"from_attributes": True}
+
+
+class QuestResponse(BaseModel):
+    """Player-facing view of a plot thread (#115).
+
+    Deliberately excludes ``notes`` (and every other GM-only field). Built by
+    explicit mapping in the endpoint rather than ORM dump so a GM-private column
+    can never leak into a player response by accident.
+    """
+
+    id: uuid.UUID
+    title: str
+    status: QuestStatus
+    player_summary: str | None
+    introduced_session_id: uuid.UUID | None
+    resolved_session_id: uuid.UUID | None
+    linked_lore_entry_id: uuid.UUID | None
+    created_at: datetime
 
 
 @router.get("/{campaign_id}/planning/threads", response_model=list[ThreadResponse])
@@ -4124,10 +4150,22 @@ async def list_threads(
         or 0
     )
     response.headers["X-Total-Count"] = str(total)
+    # Surface open work first: completed/failed/abandoned threads sort after the
+    # live ones (rumored/active), then by creation order. Replaces the old
+    # order-by-`resolved` now that the boolean is gone (#115).
+    closed_status = sa_case(
+        (
+            PlotThread.status.in_(
+                (QuestStatus.completed, QuestStatus.failed, QuestStatus.abandoned)
+            ),
+            1,
+        ),
+        else_=0,
+    )
     rows = await db.scalars(
         sel(PlotThread)
         .where(PlotThread.campaign_id == campaign_id)
-        .order_by(PlotThread.resolved, PlotThread.created_at, PlotThread.id)
+        .order_by(closed_status, PlotThread.created_at, PlotThread.id)
         .limit(page.limit)
         .offset(page.offset)
     )
@@ -4151,6 +4189,9 @@ async def create_thread(
         campaign_id=campaign_id,
         title=data.title,
         notes=data.notes,
+        status=data.status,
+        player_visible=data.player_visible,
+        player_summary=data.player_summary,
         introduced_session_id=data.introduced_session_id,
         linked_lore_entry_id=data.linked_lore_entry_id,
     )
@@ -4185,8 +4226,12 @@ async def update_thread(
         thread.title = data.title
     if data.notes is not None:
         thread.notes = data.notes
-    if data.resolved is not None:
-        thread.resolved = data.resolved
+    if data.status is not None:
+        thread.status = data.status
+    if data.player_visible is not None:
+        thread.player_visible = data.player_visible
+    if data.player_summary is not None:
+        thread.player_summary = data.player_summary
     if data.resolved_session_id is not None:
         thread.resolved_session_id = data.resolved_session_id
     if data.introduced_session_id is not None:
@@ -4222,6 +4267,56 @@ async def delete_thread(
         )
     await db.delete(thread)
     await db.commit()
+
+
+# ── Player-facing quest log (#115) ─────────────────────────────────────────────
+#
+# The player "quest log" is a read-only projection of the GM's plot threads:
+# only rows with player_visible=true are returned, and only the player-safe
+# fields (never `notes`). Any campaign member may read it.
+
+
+@router.get("/{campaign_id}/quests", response_model=list[QuestResponse])
+async def list_quests(
+    campaign_id: uuid.UUID,
+    _user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[QuestResponse]:
+    from app.models.plot_thread import PlotThread
+
+    # Open quests first (rumored/active), then closed; stable by creation order.
+    closed_status = sa_case(
+        (
+            PlotThread.status.in_(
+                (QuestStatus.completed, QuestStatus.failed, QuestStatus.abandoned)
+            ),
+            1,
+        ),
+        else_=0,
+    )
+    rows = await db.scalars(
+        sel(PlotThread)
+        .where(
+            PlotThread.campaign_id == campaign_id,
+            PlotThread.player_visible.is_(True),
+        )
+        .order_by(closed_status, PlotThread.created_at, PlotThread.id)
+    )
+    # Explicit field mapping — never dump the ORM object, so GM-only columns
+    # (notably `notes`) cannot leak into the player response.
+    return [
+        QuestResponse(
+            id=r.id,
+            title=r.title,
+            status=r.status,
+            player_summary=r.player_summary,
+            introduced_session_id=r.introduced_session_id,
+            resolved_session_id=r.resolved_session_id,
+            linked_lore_entry_id=r.linked_lore_entry_id,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
 
 
 # ── Party loot ledger, XP, and gold (#112) ─────────────────────────────────────

@@ -1,13 +1,28 @@
-"""ORM model for plot threads — open story hooks tracked by the GM."""
+"""ORM model for plot threads — open story hooks tracked by the GM.
 
+A plot thread and a player-facing "quest" are the same row (#115). The GM owns
+every thread; ``player_visible`` gates which ones players can see, and
+``player_summary`` is the sanitised, player-safe description. ``notes`` remains
+GM-private and must never be surfaced to players.
+"""
+
+import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Text, func
+from sqlalchemy import Boolean, DateTime, Enum as SAEnum, ForeignKey, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
+
+
+class QuestStatus(str, enum.Enum):
+    rumored = "rumored"
+    active = "active"
+    completed = "completed"
+    failed = "failed"
+    abandoned = "abandoned"
 
 
 class PlotThread(Base):
@@ -24,9 +39,15 @@ class PlotThread(Base):
     )
     title: Mapped[str] = mapped_column(Text, nullable=False)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
-    resolved: Mapped[bool] = mapped_column(
+    status: Mapped[QuestStatus] = mapped_column(
+        SAEnum(QuestStatus, name="queststatus"),
+        nullable=False,
+        server_default="active",
+    )
+    player_visible: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default="false"
     )
+    player_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     introduced_session_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("sessions.id", ondelete="SET NULL"),
