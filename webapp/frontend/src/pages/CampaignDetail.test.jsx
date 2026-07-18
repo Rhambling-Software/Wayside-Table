@@ -249,4 +249,29 @@ describe("CampaignDetail", () => {
     expect(screen.getAllByText("before session")).toHaveLength(4);
     expect(screen.queryByRole("button", { name: "+ Optional fourth reminder" })).not.toBeInTheDocument();
   });
+
+  // ── Attendance auto-fill setting (#114) ────────────────────────────────────
+
+  it("saves the attendance auto-fill setting chosen in the campaign edit form", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateCampaign.mockResolvedValue(
+      buildCampaign({ attendance_autofill: "auto_apply" })
+    );
+    await renderPage(
+      { attendance_autofill: "propose" },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const select = screen.getByLabelText("Attendance auto-fill");
+    expect(select).toHaveValue("propose");
+    await user.selectOptions(select, "auto_apply");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.objectContaining({ attendance_autofill: "auto_apply" })
+    );
+  });
 });

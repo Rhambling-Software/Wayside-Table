@@ -388,6 +388,7 @@ export default function CampaignDetail() {
           players_can_add_loot: c.players_can_add_loot ?? false,
           highlights_max_quotes: c.highlights_max_quotes ?? 5,
           highlights_in_discord: c.highlights_in_discord ?? true,
+          attendance_autofill: c.attendance_autofill ?? "propose",
         });
         const myMember = m.find((mem) => mem.user_id === user?.id);
         setCharNameInput(myMember?.character_name ?? "");
@@ -494,6 +495,7 @@ export default function CampaignDetail() {
         // default if the input was cleared to empty.
         highlights_max_quotes: Math.min(20, Math.max(0, Number.isFinite(highlightsMaxQuotes) ? highlightsMaxQuotes : 5)),
         highlights_in_discord: editForm.highlights_in_discord,
+        attendance_autofill: editForm.attendance_autofill,
       });
       setCampaign(updated);
       setEditing(false);
@@ -1784,6 +1786,22 @@ export default function CampaignDetail() {
                       <label htmlFor="highlights_in_discord" className="text-sm text-gray-700 dark:text-gray-300 cursor-pointer">Include a quote in the Discord recap</label>
                       <p className="text-xs text-gray-500 mt-0.5">Echoes the top approved quote from a session to Discord alongside the recap.</p>
                     </div>
+                  </div>
+                  <div>
+                    <label htmlFor="attendance_autofill" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Attendance auto-fill</label>
+                    <select
+                      id="attendance_autofill"
+                      value={editForm.attendance_autofill}
+                      onChange={(e) => setEditForm((f) => ({ ...f, attendance_autofill: e.target.value }))}
+                      className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="propose">Propose for review</option>
+                      <option value="auto_apply">Apply automatically</option>
+                      <option value="off">Off</option>
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      Uses recorded speakers to suggest session attendance. "Apply automatically" never overwrites attendance you've already set manually.
+                    </p>
                   </div>
                   <div>
                     <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Campaign story narrative style</label>

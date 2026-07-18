@@ -60,11 +60,17 @@ vi.mock("../api/highlights.js", () => ({
 }));
 
 vi.mock("../api/sessions.js", () => ({
+  applyAttendanceProposals: vi.fn(),
   approveAudio: vi.fn(),
   cancelSession: vi.fn(),
   completeSession: vi.fn(),
   confirmSession: vi.fn(),
+  dismissAttendanceProposals: vi.fn(),
   fetchAttendance: vi.fn(),
+  // Default: no proposals, so the banner is opt-in per test (mirrors the
+  // loot/XP/gold session-scoped reads below). `vi.clearAllMocks()` in
+  // `afterEach` clears call history but not this implementation.
+  fetchAttendanceProposals: vi.fn().mockResolvedValue({ proposals: [], unmatched_speakers: [] }),
   fetchMyNotes: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
@@ -358,6 +364,82 @@ describe("SessionDetail", () => {
     expect(screen.getByText("300 XP")).toBeInTheDocument();
     expect(screen.getByText("Bought rope")).toBeInTheDocument();
     expect(screen.getByText(/-25 gp/)).toBeInTheDocument();
+  });
+
+  // ── Attendance auto-fill banner (#114) ─────────────────────────────────────
+
+  it("shows no attendance auto-fill banner when there are no proposals", async () => {
+    await renderPage("completed");
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByText("Attendance auto-fill")).not.toBeInTheDocument();
+  });
+
+  it("does not fetch attendance proposals for non-GM users", async () => {
+    mockUser = { id: "player-2", display_name: "Player", is_admin: false };
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "player-2", role: "player", display_name: "Player" },
+    ]);
+    await renderPage("completed");
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(sessionsApi.fetchAttendanceProposals).not.toHaveBeenCalled();
+  });
+
+  it("shows the auto-fill banner with proposals, sources, and unmatched speakers", async () => {
+    sessionsApi.fetchAttendanceProposals.mockResolvedValue({
+      proposals: [
+        { user_id: "user-2", display_name: "Player Two", source: "spoke" },
+        { user_id: "user-3", display_name: "Player Three", source: "in_channel_silent" },
+      ],
+      unmatched_speakers: ["Random Guest"],
+    });
+    await renderPage("completed");
+
+    expect(await screen.findByText(/Recording detected 2 attendees/)).toBeInTheDocument();
+    expect(screen.getByText("Player Two")).toBeInTheDocument();
+    expect(screen.getByText("Player Three")).toBeInTheDocument();
+    expect(screen.getByText("spoke")).toBeInTheDocument();
+    expect(screen.getByText("in channel, silent")).toBeInTheDocument();
+    expect(screen.getByText(/Unmatched speakers.*Random Guest/)).toBeInTheDocument();
+  });
+
+  it("applies proposals, shows the result, and refreshes the attendance list", async () => {
+    const user = userEvent.setup();
+    sessionsApi.fetchAttendanceProposals.mockResolvedValue({
+      proposals: [{ user_id: "user-2", display_name: "Player Two", source: "spoke" }],
+      unmatched_speakers: [],
+    });
+    sessionsApi.applyAttendanceProposals.mockResolvedValue({ applied: 1, skipped_existing: 0 });
+    sessionsApi.fetchAttendance
+      .mockResolvedValueOnce([]) // initial load
+      .mockResolvedValueOnce([{ user_id: "user-2", attended: true }]); // post-apply refresh
+    await renderPage("completed");
+
+    expect(await screen.findByText(/Recording detected 1 attendee/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Apply" }));
+
+    expect(sessionsApi.applyAttendanceProposals).toHaveBeenCalledWith("session-1");
+    expect(await screen.findByText("Applied 1, skipped 0 already-set")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    expect(sessionsApi.fetchAttendance).toHaveBeenCalledTimes(2);
+  });
+
+  it("dismisses proposals and clears the banner", async () => {
+    const user = userEvent.setup();
+    sessionsApi.fetchAttendanceProposals.mockResolvedValue({
+      proposals: [{ user_id: "user-2", display_name: "Player Two", source: "in_channel_silent" }],
+      unmatched_speakers: ["Ghost Voice"],
+    });
+    sessionsApi.dismissAttendanceProposals.mockResolvedValue(null);
+    await renderPage("completed");
+
+    expect(await screen.findByText("Attendance auto-fill")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(sessionsApi.dismissAttendanceProposals).toHaveBeenCalledWith("session-1");
+    await waitFor(() => expect(screen.queryByText("Attendance auto-fill")).not.toBeInTheDocument());
   });
 
 });
