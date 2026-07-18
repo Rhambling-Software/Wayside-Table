@@ -215,3 +215,29 @@ export const setLorePipelineMode = (mode) =>
     method: "PUT",
     body: JSON.stringify({ mode }),
   });
+
+// ── Admin audit log (#120) ──────────────────────────────────────────────────────
+
+/**
+ * Paginated audit log. Returns `{ entries, total }` — `total` is read from
+ * the `X-Total-Count` response header by the shared `requestList` helper.
+ * Only params that are actually provided are sent (empty/`undefined` values
+ * are omitted rather than sent as blank query params).
+ */
+export const fetchAuditLog = (
+  { limit, offset, event, actorId, campaignId, since, until } = {},
+  options = {},
+) => {
+  const params = new URLSearchParams();
+  if (limit != null) params.set("limit", String(limit));
+  if (offset != null) params.set("offset", String(offset));
+  if (event) params.set("event", event);
+  if (actorId) params.set("actor_id", actorId);
+  if (campaignId) params.set("campaign_id", campaignId);
+  if (since) params.set("since", since);
+  if (until) params.set("until", until);
+  const qs = params.toString();
+  return requestList(`/api/admin/audit-log${qs ? `?${qs}` : ""}`, options).then(
+    ({ items, total }) => ({ entries: items, total }),
+  );
+};

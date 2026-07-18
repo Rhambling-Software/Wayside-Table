@@ -35,6 +35,7 @@ vi.mock("../api/sessions.js", () => ({
   fetchAdminRecordings: vi.fn(),
   fetchAdminUserDetail: vi.fn(),
   fetchAudioRetention: vi.fn(),
+  fetchAuditLog: vi.fn(),
   fetchBackupConfig: vi.fn(),
   fetchBackupLogs: vi.fn(),
   fetchLorePipelineMode: vi.fn(),
@@ -190,5 +191,103 @@ describe("Admin", () => {
     await user.click(await screen.findByRole("button", { name: /single.pass/i }));
 
     expect(await screen.findByText("Server error")).toBeInTheDocument();
+  });
+
+  // ── Audit log tab (#120) ──────────────────────────────────────────────────
+
+  function buildAuditEntry(overrides = {}) {
+    return {
+      id: "audit-1",
+      created_at: "2026-07-15T12:00:00Z",
+      actor_id: "user-9",
+      event: "campaign.archived",
+      description: "Campaign archived",
+      context: null,
+      campaign_id: "camp-1",
+      target_type: "campaign",
+      target_id: "camp-1",
+      ...overrides,
+    };
+  }
+
+  it("shows the Audit log tab button", async () => {
+    await renderPage();
+
+    expect(await screen.findByRole("button", { name: "Audit log" })).toBeInTheDocument();
+  });
+
+  it("renders audit log rows when the tab is opened", async () => {
+    sessionsApi.fetchAuditLog.mockResolvedValue({ entries: [buildAuditEntry()], total: 1 });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Audit log" }));
+
+    expect(await screen.findByText("campaign.archived")).toBeInTheDocument();
+    expect(screen.getByText("Campaign archived")).toBeInTheDocument();
+  });
+
+  it("shows 'system' for entries with no actor", async () => {
+    sessionsApi.fetchAuditLog.mockResolvedValue({
+      entries: [buildAuditEntry({ actor_id: null })],
+      total: 1,
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Audit log" }));
+
+    expect(await screen.findByText("system")).toBeInTheDocument();
+  });
+
+  it("expands a row to show the context JSON blob", async () => {
+    sessionsApi.fetchAuditLog.mockResolvedValue({
+      entries: [buildAuditEntry({ context: { foo: "bar" } })],
+      total: 1,
+    });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Audit log" }));
+    await user.click(await screen.findByText("campaign.archived"));
+
+    expect(await screen.findByText(/"foo": "bar"/)).toBeInTheDocument();
+  });
+
+  it("re-fetches with the applied filter params when Filter is clicked, resetting to page 0", async () => {
+    sessionsApi.fetchAuditLog.mockResolvedValue({ entries: [buildAuditEntry()], total: 1 });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Audit log" }));
+    await screen.findByText("campaign.archived");
+
+    await user.type(screen.getByPlaceholderText("campaign."), "session.");
+    await user.click(screen.getByRole("button", { name: "Filter" }));
+
+    await waitFor(() => {
+      expect(sessionsApi.fetchAuditLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({ event: "session.", offset: 0 }),
+        expect.any(Object),
+      );
+    });
+  });
+
+  it("advances the offset when Next is clicked", async () => {
+    sessionsApi.fetchAuditLog.mockResolvedValue({ entries: [buildAuditEntry()], total: 100 });
+    const user = userEvent.setup();
+
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Audit log" }));
+    await screen.findByText("campaign.archived");
+
+    await user.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() => {
+      expect(sessionsApi.fetchAuditLog).toHaveBeenLastCalledWith(
+        expect.objectContaining({ offset: 50 }),
+        expect.any(Object),
+      );
+    });
   });
 });

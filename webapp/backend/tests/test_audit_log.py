@@ -1,0 +1,330 @@
+"""Tests for the audit log: model columns, service filters/pagination,
+the admin endpoint, coverage sites, and pruning (#120).
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.database import AsyncSessionLocal
+from app.models.audit_log import AuditLog
+from app.models.campaign import Campaign
+from app.models.user import User
+from app.services import audit_service
+
+
+# ── Model / column persistence ──────────────────────────────────────────────
+
+
+async def test_new_columns_persist(db: AsyncSession):
+    campaign_id = uuid.uuid4()
+    entry = AuditLog(
+        actor_id=None,
+        event="test.event",
+        description="test",
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
+    )
+    db.add(entry)
+    await db.flush()
+    await db.refresh(entry)
+
+    assert entry.campaign_id == campaign_id
+    assert entry.target_type == "campaign"
+    assert entry.target_id == str(campaign_id)
+
+
+async def test_log_event_populates_campaign_and_target(db: AsyncSession):
+    campaign_id = uuid.uuid4()
+    entry = await audit_service.log_event(
+        db,
+        event="campaign.deleted",
+        description="Campaign deleted",
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
+        context={"campaign_name": "Foo"},
+    )
+    assert entry.campaign_id == campaign_id
+    assert entry.target_type == "campaign"
+    assert entry.target_id == str(campaign_id)
+    assert entry.context == {"campaign_name": "Foo"}
+
+
+async def test_log_event_new_kwargs_default_to_none(db: AsyncSession):
+    """Old-style calls (positional event/description, no new kwargs) still work
+    and leave the new columns null — backward compatibility for the 7
+    pre-existing call sites."""
+    entry = await audit_service.log_event(
+        db,
+        "admin.role.granted",
+        "Admin granted for user X",
+        actor_id=None,
+        context={"target_user_id": "abc"},
+    )
+    assert entry.campaign_id is None
+    assert entry.target_type is None
+    assert entry.target_id is None
+    assert entry.event == "admin.role.granted"
+
+
+# ── Existing call sites (representative smoke tests) ────────────────────────
+
+
+async def test_role_grant_still_logs_audit_event(
+    admin_client: AsyncClient, player_user: User, db: AsyncSession
+):
+    resp = await admin_client.patch(
+        f"/api/admin/users/{player_user.id}/admin?is_admin=true",
+    )
+    assert resp.status_code == 200
+
+    rows = (
+        (
+            await db.execute(
+                select(AuditLog).where(AuditLog.event == "admin.role.granted")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    assert rows[0].campaign_id is None  # not a campaign-scoped event
+
+
+async def test_campaign_archive_still_logs_and_now_sets_campaign_id(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    resp = await gm_client.post(f"/api/campaigns/{campaign.id}/archive")
+    assert resp.status_code == 200
+
+    rows = (
+        (
+            await db.execute(
+                select(AuditLog).where(AuditLog.event == "campaign.archived")
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    assert rows[0].campaign_id == campaign.id
+
+
+# ── Service: filters + pagination ───────────────────────────────────────────
+
+
+async def _seed_events(db: AsyncSession, campaign_a_id, campaign_b_id):
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    events = []
+    for i in range(5):
+        e = AuditLog(
+            event=f"admin.thing.{i}",
+            description=f"event {i}",
+            created_at=base + timedelta(minutes=i),
+            campaign_id=campaign_a_id if i % 2 == 0 else campaign_b_id,
+        )
+        db.add(e)
+        events.append(e)
+    await db.flush()
+    return events
+
+
+async def test_get_recent_events_filters_by_campaign_id(db: AsyncSession):
+    campaign_a = uuid.uuid4()
+    campaign_b = uuid.uuid4()
+    await _seed_events(db, campaign_a, campaign_b)
+
+    rows = await audit_service.get_recent_events(db, campaign_id=campaign_a, limit=100)
+    assert len(rows) == 3
+    assert all(r.campaign_id == campaign_a for r in rows)
+
+
+async def test_get_recent_events_filters_by_since_until(db: AsyncSession):
+    campaign_a = uuid.uuid4()
+    campaign_b = uuid.uuid4()
+    events = await _seed_events(db, campaign_a, campaign_b)
+
+    since = events[1].created_at
+    until = events[3].created_at
+    rows = await audit_service.get_recent_events(
+        db, since=since, until=until, limit=100
+    )
+    assert len(rows) == 3  # events[1], events[2], events[3]
+
+
+async def test_get_recent_events_offset_pagination_and_count(db: AsyncSession):
+    campaign_a = uuid.uuid4()
+    campaign_b = uuid.uuid4()
+    await _seed_events(db, campaign_a, campaign_b)
+
+    total = await audit_service.count_events(db)
+    assert total == 5
+
+    page1 = await audit_service.get_recent_events(db, limit=2, offset=0)
+    page2 = await audit_service.get_recent_events(db, limit=2, offset=2)
+    assert len(page1) == 2
+    assert len(page2) == 2
+    ids1 = {e.id for e in page1}
+    ids2 = {e.id for e in page2}
+    assert ids1.isdisjoint(ids2)
+
+    # Newest first: event 4 (latest created_at) comes first.
+    assert page1[0].description == "event 4"
+
+
+# ── Endpoint ─────────────────────────────────────────────────────────────────
+
+
+async def test_admin_audit_log_requires_admin(player_client: AsyncClient):
+    resp = await player_client.get("/api/admin/audit-log")
+    assert resp.status_code == 403
+
+
+async def test_admin_audit_log_filters_pagination_total_count(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    campaign_a = uuid.uuid4()
+    campaign_b = uuid.uuid4()
+    await _seed_events(db, campaign_a, campaign_b)
+
+    resp = await admin_client.get(
+        f"/api/admin/audit-log?campaign_id={campaign_a}&limit=2&offset=0"
+    )
+    assert resp.status_code == 200
+    assert resp.headers["X-Total-Count"] == "3"
+    body = resp.json()
+    assert len(body) == 2
+    for entry in body:
+        assert entry["campaign_id"] == str(campaign_a)
+        assert "target_type" in entry
+        assert "target_id" in entry
+
+    resp2 = await admin_client.get(
+        f"/api/admin/audit-log?campaign_id={campaign_a}&limit=2&offset=2"
+    )
+    assert resp2.status_code == 200
+    assert resp2.headers["X-Total-Count"] == "3"
+    assert len(resp2.json()) == 1
+
+
+# ── Coverage: newly-wired sites ─────────────────────────────────────────────
+
+
+async def test_campaign_hard_delete_logs_exactly_one_entry(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    campaign_id = campaign.id
+    resp = await gm_client.delete(f"/api/campaigns/{campaign_id}")
+    assert resp.status_code == 204
+
+    rows = (
+        (await db.execute(select(AuditLog).where(AuditLog.event == "campaign.deleted")))
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    entry = rows[0]
+    assert entry.campaign_id == campaign_id
+    assert entry.target_type == "campaign"
+    assert entry.target_id == str(campaign_id)
+
+
+async def test_backup_settings_update_logs_entry_without_secrets(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    resp = await admin_client.put(
+        "/api/admin/backup/config",
+        json={
+            "enabled": True,
+            "destination_path": "backups/test-audit",
+            "retention_count": 3,
+        },
+    )
+    assert resp.status_code == 200
+
+    rows = (
+        (
+            await db.execute(
+                select(AuditLog).where(
+                    AuditLog.event == "admin.settings.backup.updated"
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(rows) == 1
+    entry = rows[0]
+    # Backup config carries no secrets, but assert the context doesn't leak
+    # anything resembling key material regardless.
+    assert "api_key" not in (entry.context or {})
+    assert "password" not in (entry.context or {})
+    assert entry.context["retention_count"] == 3
+
+
+# ── Pruning task ─────────────────────────────────────────────────────────────
+
+
+async def test_prune_audit_log_deletes_only_old_rows_and_is_idempotent():
+    from app.tasks.reminder_tasks import _prune_audit_log_async
+
+    now = datetime.now(timezone.utc)
+    old_id = uuid.uuid4()
+    recent_id = uuid.uuid4()
+
+    async with AsyncSessionLocal() as db:
+        db.add(
+            AuditLog(
+                id=old_id,
+                event="test.old",
+                description="old entry",
+                created_at=now - timedelta(days=365 * 3),  # 3 years old
+            )
+        )
+        db.add(
+            AuditLog(
+                id=recent_id,
+                event="test.recent",
+                description="recent entry",
+                created_at=now - timedelta(days=1),
+            )
+        )
+        await db.commit()
+
+    try:
+        await _prune_audit_log_async()
+
+        async with AsyncSessionLocal() as db:
+            remaining_ids = set((await db.execute(select(AuditLog.id))).scalars().all())
+            assert old_id not in remaining_ids
+            assert recent_id in remaining_ids
+
+            # The pruning run itself must not write an audit entry.
+            prune_events = (
+                (
+                    await db.execute(
+                        select(AuditLog).where(AuditLog.event.like("%prune%"))
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            assert prune_events == []
+
+        # Second run is idempotent: nothing left to delete for old_id, and the
+        # recent row is untouched.
+        await _prune_audit_log_async()
+        async with AsyncSessionLocal() as db:
+            remaining_ids = set((await db.execute(select(AuditLog.id))).scalars().all())
+            assert recent_id in remaining_ids
+    finally:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                AuditLog.__table__.delete().where(AuditLog.id.in_([old_id, recent_id]))
+            )
+            await db.commit()

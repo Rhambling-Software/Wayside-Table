@@ -67,6 +67,10 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.run_scheduled_backup",
             "schedule": 86400.0,  # every 24 hours (no-ops if disabled in settings)
         },
+        "prune-audit-log": {
+            "task": "app.tasks.reminder_tasks.prune_audit_log",
+            "schedule": 2592000.0,  # every 30 days (monthly; idempotent, state-driven)
+        },
     },
 )
 

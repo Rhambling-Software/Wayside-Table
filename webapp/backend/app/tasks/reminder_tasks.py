@@ -2349,6 +2349,47 @@ async def _cleanup_trashed_audio_async() -> None:
             )
 
 
+# ── Audit log pruning ────────────────────────────────────────────────────────
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.prune_audit_log",
+)
+def prune_audit_log() -> None:
+    """Hard-delete audit_logs rows older than the configured retention window.
+
+    Runs monthly via Celery Beat.  Reads the retention period from
+    app_settings (key: audit_log_retention_years, default 2, clamped to 1-2).
+    Idempotent — rows already outside the window on a prior run are simply
+    absent, so a re-run deletes nothing further.  Deliberately does NOT write
+    its own audit_logs entry, to avoid self-noise in the log it's pruning.
+    """
+    import asyncio
+
+    asyncio.run(_prune_audit_log_async())
+
+
+async def _prune_audit_log_async() -> None:
+    from sqlalchemy import delete
+
+    from app.database import task_session
+    from app.models.audit_log import AuditLog
+    from app.services.settings_service import get_audit_log_retention_years
+
+    async with task_session() as db:
+        retention_years = await get_audit_log_retention_years(db)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=365 * retention_years)
+
+        result = await db.execute(delete(AuditLog).where(AuditLog.created_at < cutoff))
+        deleted_count = result.rowcount or 0
+        await db.commit()
+        logger.info(
+            "prune_audit_log: permanently deleted %d audit log entries older than %d year(s)",
+            deleted_count,
+            retention_years,
+        )
+
+
 @celery_app.task(
     bind=True,
     max_retries=3,

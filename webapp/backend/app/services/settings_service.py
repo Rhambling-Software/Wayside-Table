@@ -34,6 +34,7 @@ KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
 KEY_VAD = "vad_config"
+KEY_AUDIT_LOG_RETENTION_YEARS = "audit_log_retention_years"
 
 LORE_PIPELINE_MULTI_PASS = "multi_pass"
 LORE_PIPELINE_SINGLE_PASS = "single_pass"
@@ -50,6 +51,7 @@ _ENCRYPTED_KEYS = {
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
+_DEFAULT_AUDIT_LOG_RETENTION_YEARS = 2
 
 # VAD (voice-activity-detection) silence trimming defaults.  Disabled by default
 # so the transcribe path is byte-identical to the untrimmed behaviour until an
@@ -259,6 +261,20 @@ async def get_audio_trash_retention_days(db: AsyncSession) -> int:
     if value and isinstance(value.get("days"), int):
         return max(1, value["days"])
     return _DEFAULT_AUDIO_TRASH_RETENTION_DAYS
+
+
+async def get_audit_log_retention_years(db: AsyncSession) -> int:
+    """Return how many years of audit_logs rows to keep before pruning.
+
+    Falls back to _DEFAULT_AUDIT_LOG_RETENTION_YEARS (2) if not configured.
+    Clamped to [1, 2] regardless of what is stored, so an out-of-range value
+    written by an older/newer version can never widen or shrink the window
+    unexpectedly.
+    """
+    value = await get_setting(db, KEY_AUDIT_LOG_RETENTION_YEARS)
+    if value and isinstance(value.get("years"), int):
+        return min(max(1, value["years"]), 2)
+    return _DEFAULT_AUDIT_LOG_RETENTION_YEARS
 
 
 @dataclass
