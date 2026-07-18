@@ -317,6 +317,37 @@ async def game_systems(db: AsyncSession) -> dict:
     return await game_system_service.ensure_builtin_systems(db)
 
 
+@pytest_asyncio.fixture
+async def game_system_schemas(db: AsyncSession) -> dict:
+    """Seed the built-in v1 stat schemas (dnd5e, pf2e) and return them by key.
+
+    Mirrors the `game_systems` fixture: the test harness builds tables via
+    `create_all` (no migrations), so schema rows must be self-healed through
+    the same idempotent service helper the endpoints and validator use (#139).
+    """
+    from app.services import game_system_service
+
+    return await game_system_service.ensure_builtin_schemas(db)
+
+
+@pytest_asyncio.fixture
+async def dnd5e_campaign(db: AsyncSession, gm_user: User) -> Campaign:
+    """A campaign linked to the built-in D&D 5e system, with gm_user as GM."""
+    from app.services import game_system_service
+
+    await game_system_service.ensure_builtin_systems(db)
+    c = Campaign(
+        name="D&D Campaign",
+        game_system="D&D 5e",
+        game_system_id=game_system_service.DND5E_SYSTEM_ID,
+    )
+    db.add(c)
+    await db.flush()
+    db.add(CampaignMember(campaign_id=c.id, user_id=gm_user.id, role=MemberRole.gm))
+    await db.flush()
+    return c
+
+
 # ── Campaign / session fixtures ────────────────────────────────────────────────
 
 

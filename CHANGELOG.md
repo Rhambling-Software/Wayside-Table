@@ -22,6 +22,14 @@ systems that campaigns can link to, replacing bare free-text._
   registry when a campaign is linked and falls back to the free text otherwise.
   Backend groundwork for the Game-Aware Systems pillar — no UI yet. No API
   contract change; `BOT_CONTRACT_VERSION` stays 1. (#133)
+- **[webapp] Versioned stat schemas + structured stat blocks (foundation)** —
+  a versioned, per-system stat schema (D&D 5e and Pathfinder 2e ship v1 schemas
+  for NPCs and creatures) and a validated `stats` envelope on lore entries, so a
+  linked campaign's NPC/creature can carry a schema-checked stat block that's
+  snapshotted into version history. Server-side validation rejects unknown
+  fields, wrong types, and out-of-range values, and stamps the system/version;
+  GM-only stat blocks stay hidden from players. Backend groundwork for the
+  stat-block editor and schema-targeted generation — no UI yet. (#139)
 
 ## [3.8.0] — 2026-07-18
 

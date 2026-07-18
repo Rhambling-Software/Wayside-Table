@@ -418,6 +418,7 @@ async def create_lore_entry(
     player_private_notes: str | None = None,
     sidebar_fields: list[dict] | None = None,
     timeline_events: list[dict] | None = None,
+    stats: dict | None = None,
 ) -> LoreEntry:
     from sqlalchemy.orm import selectinload
 
@@ -433,6 +434,7 @@ async def create_lore_entry(
         pronouns=pronouns,
         sidebar_fields=sidebar_fields or [],
         timeline_events=timeline_events or [],
+        stats=stats,
     )
     db.add(entry)
     await db.commit()
@@ -651,6 +653,7 @@ async def update_lore_entry(
         "player_private_notes",
         "sidebar_fields",
         "timeline_events",
+        "stats",
     }
     if any(k in updates for k in snapshot_fields):
         entry_type_str = (
@@ -669,6 +672,7 @@ async def update_lore_entry(
                 player_private_notes=entry.player_private_notes,
                 sidebar_fields=entry.sidebar_fields or [],
                 timeline_events=entry.timeline_events or [],
+                stats=entry.stats,
                 edited_by=editor_id,
             )
         )

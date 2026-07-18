@@ -42,6 +42,13 @@ class LoreEntryVersion(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    # Snapshot of the entry's stat-block envelope at edit time (#139); nullable,
+    # mirrors LoreEntry.stats.
+    stats: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=True,
+        default=None,
+    )
     edited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
