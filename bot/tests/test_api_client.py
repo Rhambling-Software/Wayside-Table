@@ -249,9 +249,31 @@ async def test_post_audio_tracks(client, http):
             "guild_id": "guild-1",
             "channel_id": "chan-1",
             "duration_seconds": 120,
+            # Additive (#114): defaults to an empty list when omitted.
+            "uncaptured_member_ids": [],
         },
     )
     assert result == {"queued": True}
+
+
+async def test_post_audio_tracks_with_uncaptured_members(client, http):
+    """Silent-but-present members (#114) are forwarded to the backend."""
+    http.post.return_value = _mock_resp(200, {"queued": True})
+    session_dir = f"/audio/{SESSION_UUID}"
+    await client.post_audio_tracks(
+        SESSION_UUID, session_dir, "guild-1", "chan-1", 120,
+        uncaptured_member_ids=["999", "1000"],
+    )
+    http.post.assert_called_once_with(
+        f"/api/bot/sessions/{SESSION_UUID}/audio",
+        json={
+            "session_dir": session_dir,
+            "guild_id": "guild-1",
+            "channel_id": "chan-1",
+            "duration_seconds": 120,
+            "uncaptured_member_ids": ["999", "1000"],
+        },
+    )
 
 
 # ── get_session_timeslots ─────────────────────────────────────────────────────
