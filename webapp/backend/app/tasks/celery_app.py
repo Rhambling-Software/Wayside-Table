@@ -59,8 +59,10 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.materialize_session_series",
             "schedule": 3600.0,  # every hour (rolling 28-day materialization window)
         },
-        "cleanup-trashed-audio": {
-            "task": "app.tasks.reminder_tasks.cleanup_trashed_audio",
+        "enforce-retention": {
+            # Configurable audio/transcript retention (#119). Subsumes the legacy
+            # cleanup_trashed_audio grace-period sweep; idempotent + state-driven.
+            "task": "app.tasks.reminder_tasks.enforce_retention",
             "schedule": 86400.0,  # every 24 hours
         },
         "run-scheduled-backup": {

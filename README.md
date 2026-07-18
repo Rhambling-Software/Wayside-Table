@@ -82,6 +82,29 @@ Quest Board expects external TLS termination. Point your reverse proxy at the fr
 
 See [docs/OPERATIONS.md](docs/OPERATIONS.md) and [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md) for the detailed production setup steps.
 
+## Privacy / Data Retention
+
+Quest Board can capture voice sessions, so it lets you decide how long the raw
+audio and the derived transcripts are kept. Policies are set instance-wide in
+`Admin -> Settings` and can be overridden per campaign; a campaign that leaves a
+field unset inherits the instance default.
+
+- **Audio** — `delete_after_processing` (**recommended default**),
+  `retain_days` (keep the raw per-speaker recordings for N days after
+  processing, then delete), or `retain_indefinitely`.
+- **Transcripts** — `retain_indefinitely` (**default**) or `retain_months`
+  (clear the transcript text N months after processing; summaries and wiki/lore
+  entries are always kept).
+
+The recommended posture is **transcript-only**: keep the searchable transcript
+and summary, but delete the raw audio once it has been processed. A daily
+retention task enforces these policies.
+
+> **Note:** `delete_after_processing` removes the raw recording as soon as the
+> transcript and summary are saved, which means a session can no longer be
+> re-transcribed. If you may want to reprocess audio (e.g. after tuning Whisper),
+> use `retain_days` with a window that suits you instead.
+
 ## Updating Production
 
 ```bash

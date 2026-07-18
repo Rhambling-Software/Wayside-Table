@@ -4,6 +4,10 @@ from datetime import datetime
 from pydantic import BaseModel, Field, field_validator
 
 from app.models.campaign import AttendanceAutofillMode, MemberRole
+from app.services.settings_service import (
+    AUDIO_RETENTION_MODES,
+    TRANSCRIPT_RETENTION_MODES,
+)
 from app.services.url_policy_service import validate_discord_webhook_url
 
 
@@ -35,6 +39,24 @@ def _validate_reminder_offsets(v: list[int] | None) -> list[int] | None:
         )
     if any(offset <= 0 for offset in v):
         raise ValueError("reminder_offsets_minutes values must be positive")
+    return v
+
+
+def _validate_audio_retention_mode(v: str | None) -> str | None:
+    if v is not None and v not in AUDIO_RETENTION_MODES:
+        raise ValueError(
+            "audio_retention_mode must be one of "
+            f"{sorted(AUDIO_RETENTION_MODES)} or null"
+        )
+    return v
+
+
+def _validate_transcript_retention_mode(v: str | None) -> str | None:
+    if v is not None and v not in TRANSCRIPT_RETENTION_MODES:
+        raise ValueError(
+            "transcript_retention_mode must be one of "
+            f"{sorted(TRANSCRIPT_RETENTION_MODES)} or null"
+        )
     return v
 
 
@@ -96,6 +118,10 @@ class CampaignUpdate(BaseModel):
     attendance_autofill: AttendanceAutofillMode | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
     recap_in_reminder: bool | None = None
+    audio_retention_mode: str | None = None
+    audio_retention_days: int | None = Field(default=None, ge=1)
+    transcript_retention_mode: str | None = None
+    transcript_retention_months: int | None = Field(default=None, ge=1)
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -111,6 +137,16 @@ class CampaignUpdate(BaseModel):
     @classmethod
     def validate_reminder_offsets(cls, v: list[int] | None) -> list[int] | None:
         return _validate_reminder_offsets(v)
+
+    @field_validator("audio_retention_mode")
+    @classmethod
+    def validate_audio_retention_mode(cls, v: str | None) -> str | None:
+        return _validate_audio_retention_mode(v)
+
+    @field_validator("transcript_retention_mode")
+    @classmethod
+    def validate_transcript_retention_mode(cls, v: str | None) -> str | None:
+        return _validate_transcript_retention_mode(v)
 
     @field_validator("guild_id", "notification_channel_id")
     @classmethod
@@ -172,6 +208,10 @@ class CampaignResponse(BaseModel):
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
     narrative_style: str | None
     recap_in_reminder: bool = True
+    audio_retention_mode: str | None = None
+    audio_retention_days: int | None = None
+    transcript_retention_mode: str | None = None
+    transcript_retention_months: int | None = None
     analytics_share_token: str | None
     is_archived: bool = False
     archived_at: datetime | None = None
