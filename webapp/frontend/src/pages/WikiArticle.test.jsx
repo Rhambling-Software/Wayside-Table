@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import WikiArticle, { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
 import * as campaignsApi from "../api/campaigns.js";
+import * as gameSystemsApi from "../api/gameSystems.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
@@ -26,6 +27,10 @@ vi.mock("../components/NavBar.jsx", () => ({
 
 vi.mock("../api/sessions.js", () => ({
   fetchSessions: vi.fn(),
+}));
+
+vi.mock("../api/gameSystems.js", () => ({
+  fetchGameSystemSchema: vi.fn(),
 }));
 
 vi.mock("../api/campaigns.js", () => ({
@@ -70,9 +75,9 @@ function buildEntry(overrides = {}) {
   };
 }
 
-async function renderArticle(entryOverrides = {}, { members } = {}) {
+async function renderArticle(entryOverrides = {}, { members, campaign, schema, mode = "read" } = {}) {
   const entry = buildEntry(entryOverrides);
-  campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", name: "Campaign One" });
+  campaignsApi.fetchCampaign.mockResolvedValue(campaign ?? { id: "campaign-1", name: "Campaign One" });
   campaignsApi.fetchLoreEntry.mockResolvedValue({ entry, relationships: [], sessions: [] });
   campaignsApi.fetchLoreEntries.mockResolvedValue([entry]);
   campaignsApi.fetchMembers.mockResolvedValue(
@@ -80,13 +85,18 @@ async function renderArticle(entryOverrides = {}, { members } = {}) {
   );
   campaignsApi.fetchMilestones.mockResolvedValue([]);
   campaignsApi.fetchLoreDraft.mockResolvedValue(null);
+  if (schema === undefined) {
+    gameSystemsApi.fetchGameSystemSchema.mockRejectedValue(new Error("No stat schema for this game system"));
+  } else {
+    gameSystemsApi.fetchGameSystemSchema.mockResolvedValue(schema);
+  }
 
   const { fetchSessions } = await import("../api/sessions.js");
   fetchSessions.mockResolvedValue([]);
 
   render(
     <MemoryRouter>
-      <WikiArticle />
+      <WikiArticle mode={mode} />
     </MemoryRouter>
   );
 
@@ -165,6 +175,69 @@ describe("WikiArticle — Flesh out NPC actions (#130)", () => {
     expect(
       await screen.findByText("A draft is already in progress for this entry.")
     ).toBeInTheDocument();
+  });
+});
+
+describe("WikiArticle — stat block (#140)", () => {
+  const LINKED_CAMPAIGN = {
+    id: "campaign-1",
+    name: "Campaign One",
+    game_system_ref: { id: "sys-1", key: "dnd5e", name: "D&D 5e", short_name: "D&D 5e" },
+  };
+  const SCHEMA = {
+    system_id: "sys-1",
+    system_key: "dnd5e",
+    version: 1,
+    status: "active",
+    definition: {
+      npc: {
+        groups: [
+          {
+            key: "core",
+            label: "Core",
+            fields: [
+              { key: "armor_class", label: "Armor Class", type: "int" },
+              { key: "size", label: "Size", type: "enum", choices: ["Small", "Medium", "Large"] },
+            ],
+          },
+        ],
+      },
+    },
+  };
+
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("projects stored stats as infobox rows using schema labels", async () => {
+    await renderArticle(
+      {
+        entry_type: "npc",
+        stats: { system: "dnd5e", schema_version: 1, values: { armor_class: 16, size: "Large" }, visibility: "gm" },
+      },
+      { campaign: LINKED_CAMPAIGN, schema: SCHEMA }
+    );
+
+    expect(await screen.findByText("Stat block")).toBeInTheDocument();
+    // Labels come from the schema once it loads; values render regardless.
+    expect(await screen.findByText("Armor Class")).toBeInTheDocument();
+    expect(screen.getByText("16")).toBeInTheDocument();
+    expect(screen.getByText("Large")).toBeInTheDocument();
+  });
+
+  it("renders the typed editor for a GM editing an npc with a linked schema", async () => {
+    await renderArticle(
+      { entry_type: "npc", stats: null },
+      { campaign: LINKED_CAMPAIGN, schema: SCHEMA, mode: "edit" }
+    );
+
+    expect(await screen.findByRole("button", { name: "Save stat block" })).toBeInTheDocument();
+    expect(screen.getByRole("spinbutton", { name: "Armor Class" })).toBeInTheDocument();
   });
 });
 
