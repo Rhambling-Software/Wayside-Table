@@ -120,8 +120,8 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `a3b4c5d6e7f8`** (account deletion tombstone, #117). Keep this
-> list in sync when adding migrations, or at least update the head.
+> **Current head: `e9f0a1b2c3d4`** (lore draft convert_stats mode + review notes, #145).
+> Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
 2. `a1b2c3d4e5f6` — feature columns (user profile fields, campaign timezone/reminders, session_notes table)
@@ -187,7 +187,11 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 62. `a1c2d3e4f5a6` — audit log campaign scoping (#120): audit_logs.campaign_id / target_type / target_id + composite index
 63. `f1a2b3c4d5e6` — configurable retention overrides on campaigns (#119): audio/transcript retention mode+amount columns
 64. `a2b3c4d5e6f7` — per-member erasure notes on sessions (#118): sessions.erasure_notes JSONB
-65. `a3b4c5d6e7f8` — **(head)** account deletion tombstone (#117): users.is_system + seeded "Deleted user" row
+65. `a3b4c5d6e7f8` — account deletion tombstone (#117): users.is_system + seeded "Deleted user" row
+66. `b5c6d7e8f9a0` — game system registry + campaign linkage (#133): game_systems table (seeded dnd5e/pf2e/generic, fixed UUIDs); campaigns.game_system_id FK (ON DELETE SET NULL)
+67. `c7d8e9f0a1b2` — versioned stat schemas (#139): game_system_schemas table (seeded dnd5e/pf2e v1 from app/game_systems/*/schema_v1.json); lore_entries.stats / lore_entry_versions.stats JSONB
+68. `d8e9f0a1b2c3` — lore draft staged stats envelope (#142): lore_entry_drafts.current_stats JSONB (schema-targeted stat-block generation stages the validated stats envelope for GM review)
+69. `e9f0a1b2c3d4` — **(head)** lore draft convert_stats mode + review notes (#145): adds 'convert_stats' to the loredraftmode enum (via autocommit ADD VALUE IF NOT EXISTS) and lore_entry_drafts.current_stats_notes JSONB (review-only per-field confidence/source for the opt-in free-form → schema stat conversion wizard)
 
 Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
 `j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)

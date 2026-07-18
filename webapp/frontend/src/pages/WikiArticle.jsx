@@ -35,6 +35,11 @@ import {
   startLoreDraft,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
+import { fetchGameSystemSchema } from "../api/gameSystems.js";
+import StatBlockEditor, {
+  statFieldLabel,
+  formatStatValue,
+} from "../components/StatBlockEditor.jsx";
 import {
   buildLinkSuggestions,
   applySuggestionToBody,
@@ -355,7 +360,7 @@ function VisibilityBadge({ visibility }) {
   );
 }
 
-function Infobox({ entry, relationships, sessions, allSessions, milestones, allEntries, campaignId, isGm, onImageSave, onImageDelete }) {
+function Infobox({ entry, relationships, sessions, allSessions, milestones, allEntries, campaignId, isGm, schema, onImageSave, onImageDelete }) {
   const [editingImage, setEditingImage] = useState(false);
   const [imageTab, setImageTab] = useState("upload"); // "upload" | "url"
   const [urlInput, setUrlInput] = useState("");
@@ -557,6 +562,27 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
                 </div>
               </InfoRow>
             ))}
+
+            {/* Typed stat block projection (#140). The server already omits the
+                whole envelope for viewers not permitted to see it, so anything
+                present here is safe to render. */}
+            {entry.stats?.values && Object.keys(entry.stats.values).length > 0 && (
+              <>
+                <tr className="border-b border-gray-200 dark:border-gray-700">
+                  <td colSpan={2} className="pt-3 pb-1">
+                    <span className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">
+                      Stat block
+                    </span>{" "}
+                    <VisibilityBadge visibility={entry.stats.visibility} />
+                  </td>
+                </tr>
+                {Object.entries(entry.stats.values).map(([key, value]) => (
+                  <InfoRow key={`stat-${key}`} label={statFieldLabel(schema, entry.entry_type, key)}>
+                    {formatStatValue(value)}
+                  </InfoRow>
+                ))}
+              </>
+            )}
 
             {/* Outgoing relationships */}
             {outgoing.map((r) => {
@@ -1270,6 +1296,9 @@ export default function WikiArticle({ mode = "read" }) {
   const [dismissedEditSuggestions, setDismissedEditSuggestions] = useState(new Set());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // Active stat schema for the campaign's linked game system (#140). null when
+  // the campaign is unlinked or the system has no schema (backend 404).
+  const [systemSchema, setSystemSchema] = useState(null);
 
   // Sidebar: which type sections are open
   const [openSections, setOpenSections] = useState(() => {
@@ -1329,6 +1358,25 @@ export default function WikiArticle({ mode = "read" }) {
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
   const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
   const isEditMode = mode === "edit" && article?.entry?.can_edit;
+
+  // Fetch the linked game system's stat schema (#140). Drives the typed stat
+  // editor and the infobox label lookup. A 404 (no schema — e.g. the generic
+  // system) or any error leaves the schema null, which degrades gracefully:
+  // the editor stays hidden and the projection falls back to raw field keys.
+  const systemId = campaign?.game_system_ref?.id ?? null;
+  useEffect(() => {
+    if (!systemId) {
+      setSystemSchema(null);
+      return;
+    }
+    const controller = new AbortController();
+    fetchGameSystemSchema(systemId, { signal: controller.signal })
+      .then(setSystemSchema)
+      .catch((e) => {
+        if (e.name !== "AbortError") setSystemSchema(null);
+      });
+    return () => controller.abort();
+  }, [systemId]);
 
   // Depend on the primitives this effect actually needs rather than the
   // `article.entry` object: the owner list only changes when the entry's
@@ -1416,6 +1464,12 @@ export default function WikiArticle({ mode = "read" }) {
     await deleteLoreImage(campaignId, entryId);
     setArticle((prev) => prev ? { ...prev, entry: { ...prev.entry, image_url: null } } : prev);
   }, [campaignId, entryId]);
+
+  // A stat-block save/delete (#140) returns the full updated entry; swap it in
+  // so both the editor and the infobox projection reflect the new stats.
+  const handleStatsSaved = useCallback((updated) => {
+    setArticle((prev) => prev ? { ...prev, entry: updated } : prev);
+  }, []);
 
   const refreshArticle = useCallback(async () => {
     const refreshed = await fetchLoreEntry(campaignId, entryId);
@@ -2032,6 +2086,18 @@ export default function WikiArticle({ mode = "read" }) {
                 </>
               )}
 
+              {/* Typed stat block editor (#140) — GM, edit mode, npc/creature. */}
+              {isEditMode && isGm && (entry.entry_type === "npc" || entry.entry_type === "creature") && (
+                <StatBlockEditor
+                  campaignId={campaignId}
+                  entryId={entryId}
+                  entry={entry}
+                  campaign={campaign}
+                  schema={systemSchema}
+                  onSaved={handleStatsSaved}
+                />
+              )}
+
               {!isEditMode && entry.timeline_events?.length > 0 && (
                 <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
                   <div>
@@ -2164,6 +2230,7 @@ export default function WikiArticle({ mode = "read" }) {
               allEntries={allEntries}
               campaignId={campaignId}
               isGm={isGm}
+              schema={systemSchema}
               onImageSave={handleImageSave}
               onImageDelete={handleImageDelete}
             />

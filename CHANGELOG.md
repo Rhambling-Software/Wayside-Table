@@ -10,6 +10,46 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.9.0] — 2026-07-18
+
+_Game-Aware Systems: Quest Board now understands your game system._
+
+Campaigns can link to a first-class registry of TTRPG systems instead of only
+free text — unlocking richer AI context, versioned schema-validated stat blocks,
+a typed stat-block editor, schema-targeted generation, and an opt-in wizard to
+backfill structured stats from existing entries. Everything is opt-in and
+reversible: free-text campaigns behave exactly as before. Foundation for the
+upcoming FoundryVTT integration. Ships four Alembic migrations. No API contract
+change — `BOT_CONTRACT_VERSION` stays 1.
+
+**Added**
+
+- **[webapp] Game system registry** — link a campaign to Dungeons & Dragons 5th
+  Edition, Pathfinder 2e, or a system-agnostic "Generic" (or keep free text). A
+  registry selector on the create and settings forms, plus a one-click "this
+  looks like Pathfinder 2e — link it?" nudge for campaigns whose free text
+  matches a known system. Linking never discards your free-text value. (#133, #135)
+- **[webapp] System-aware AI** — for a linked campaign, session summaries, name
+  suggestions, and lore extraction now get real system-specific context (e.g.
+  Pathfinder's ancestry/heritage/class vs. D&D's classes and ability scores)
+  instead of a bare system name. Free-text campaigns produce byte-for-byte
+  identical prompts. (#137)
+- **[webapp] Structured, schema-validated stat blocks** — versioned per-system
+  stat schemas (D&D 5e and PF2e ship v1 schemas for NPCs and creatures) and a
+  validated stat envelope on wiki entries, with a typed stat-block editor
+  (grouped, per-field-type inputs) on NPC/creature articles and an infobox
+  projection. Validation is server-authoritative; stat blocks are GM-only by
+  default and snapshotted into version history. (#139, #140)
+- **[webapp] Schema-targeted stat generation** — the one-click "Generate stat
+  block" now produces schema-valid structured stats when a system is linked
+  (validating with one retry, and falling back to the free-form generator
+  otherwise). (#142)
+- **[webapp] Stat conversion wizard** — a GM-driven, reviewed, append-only
+  wizard that maps an existing NPC/creature's free-form text into a structured
+  stat block via the LLM (map, not invent — with per-field confidence and
+  source), driven from a per-campaign "review all" queue. Your original prose
+  and notes are never rewritten. (#145)
+
 ## [3.8.0] — 2026-07-18
 
 _Privacy & data lifecycle: you control what's kept, and for how long._

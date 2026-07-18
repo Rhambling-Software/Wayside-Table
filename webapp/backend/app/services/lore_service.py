@@ -418,6 +418,7 @@ async def create_lore_entry(
     player_private_notes: str | None = None,
     sidebar_fields: list[dict] | None = None,
     timeline_events: list[dict] | None = None,
+    stats: dict | None = None,
 ) -> LoreEntry:
     from sqlalchemy.orm import selectinload
 
@@ -433,6 +434,7 @@ async def create_lore_entry(
         pronouns=pronouns,
         sidebar_fields=sidebar_fields or [],
         timeline_events=timeline_events or [],
+        stats=stats,
     )
     db.add(entry)
     await db.commit()
@@ -651,6 +653,7 @@ async def update_lore_entry(
         "player_private_notes",
         "sidebar_fields",
         "timeline_events",
+        "stats",
     }
     if any(k in updates for k in snapshot_fields):
         entry_type_str = (
@@ -669,6 +672,7 @@ async def update_lore_entry(
                 player_private_notes=entry.player_private_notes,
                 sidebar_fields=entry.sidebar_fields or [],
                 timeline_events=entry.timeline_events or [],
+                stats=entry.stats,
                 edited_by=editor_id,
             )
         )
@@ -774,7 +778,7 @@ async def generate_session_lore_proposals(
     session: Session,
 ) -> dict:
     """Generate reviewable lore proposals from a session transcript and/or summary."""
-    from app.services import audio_service, settings_service
+    from app.services import audio_service, game_system_service, settings_service
 
     if not (session.summary or session.transcript):
         raise ValueError(
@@ -805,9 +809,12 @@ async def generate_session_lore_proposals(
             )
         )
 
+    system_context = await game_system_service.resolve_system_prompt_context(
+        db, campaign
+    )
     prompt_parts = [
         f"Campaign: {campaign.name}",
-        f"Game system: {campaign.game_system or 'Unknown'}",
+        f"Game system: {system_context or 'Unknown'}",
         f"Session ID: {session.id}",
         f"Session title: {session.title or 'Untitled Session'}",
         f"Session status: {session.status.value if hasattr(session.status, 'value') else session.status}",

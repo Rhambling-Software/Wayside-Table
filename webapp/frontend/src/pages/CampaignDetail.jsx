@@ -26,6 +26,7 @@ import {
   exportCampaign,
   fetchCampaign,
   fetchCampaignNotes,
+  fetchConvertStatsQueue,
   fetchLoreEntries,
   fetchLoreProposals,
   fetchMembers,
@@ -44,11 +45,13 @@ import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, upsert
 import { fetchCampaignAvailability } from "../api/availability.js";
 import { createSeries } from "../api/series.js";
 import { sendTestNotify } from "../api/users.js";
+import { fetchGameSystems } from "../api/gameSystems.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import SeriesManager from "../components/SeriesManager.jsx";
 import LootLedger from "../components/LootLedger.jsx";
 import QuestLog from "../components/QuestLog.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
+import GameSystemSelect from "../components/GameSystemSelect.jsx";
 import {
   formatSessionTime,
   formatZoned,
@@ -203,6 +206,23 @@ function normaliseCharacterTitle(value) {
   return (value ?? "").trim().toLocaleLowerCase();
 }
 
+/**
+ * Find a registry game system whose short_name/name/aliases match `text`
+ * case-insensitively (#135 suggested-match nudge). Returns null on no match
+ * or empty text — never mutates anything, purely a lookup for the banner.
+ */
+function findGameSystemMatch(systems, text) {
+  const needle = (text ?? "").trim().toLocaleLowerCase();
+  if (!needle) return null;
+  return (
+    (systems ?? []).find((s) => {
+      if ((s.short_name ?? "").trim().toLocaleLowerCase() === needle) return true;
+      if ((s.name ?? "").trim().toLocaleLowerCase() === needle) return true;
+      return (s.aliases ?? []).some((alias) => alias.trim().toLocaleLowerCase() === needle);
+    }) ?? null
+  );
+}
+
 function TabBtn({ active, onClick, children }) {
   return (
     <button
@@ -284,6 +304,25 @@ export default function CampaignDetail() {
   const [testNotifying, setTestNotifying]       = useState(false);
   const [exportingCampaign, setExportingCampaign] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
+
+  // ── Game system registry + suggested-match nudge (#135) ────────────────────
+  const [gameSystems, setGameSystems] = useState([]);
+  const [gameSystemsLoading, setGameSystemsLoading] = useState(true);
+  const [nudgeDismissed, setNudgeDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(`qb:gameSystemNudgeDismissed:${id}`) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const [nudgeSaving, setNudgeSaving] = useState(false);
+  const [nudgeError, setNudgeError]   = useState(null);
+
+  // ── Stat conversion wizard (#145) — step 2, after linking a system ─────────
+  const [convertQueue, setConvertQueue]           = useState(null); // null until first load
+  const [convertQueueLoading, setConvertQueueLoading] = useState(false);
+  const [convertQueueError, setConvertQueueError] = useState(null);
+  const [convertStartingId, setConvertStartingId] = useState(null); // entry id being started
 
   // ── Member / character ─────────────────────────────────────────────────────
   const [editingCharName, setEditingCharName]       = useState(false);
@@ -383,6 +422,7 @@ export default function CampaignDetail() {
         setEditForm({
           name: c.name,
           game_system: c.game_system ?? "",
+          game_system_id: c.game_system_ref?.id ?? "",
           description: c.description ?? "",
           discord_webhook_url: c.discord_webhook_url ?? "",
           guild_id: c.guild_id ?? "",
@@ -443,6 +483,43 @@ export default function CampaignDetail() {
     return () => controller.abort();
   }, [id, isGm]);
 
+  // Game system registry (#135) — only GMs can link/edit it or see the nudge.
+  useEffect(() => {
+    if (!isGm) return;
+    const controller = new AbortController();
+    fetchGameSystems({ signal: controller.signal })
+      .then((data) => setGameSystems(data ?? []))
+      .catch((e) => {
+        if (e.name !== "AbortError") setGameSystems([]);
+      })
+      .finally(() => setGameSystemsLoading(false));
+    return () => controller.abort();
+  }, [isGm]);
+
+  // Stat-conversion queue (#145) — GM-only, and only meaningful once the
+  // campaign links a registry system (the wizard's "step 1"). The endpoint
+  // returns [] when unlinked/schema-less, but we also gate the section render
+  // on game_system_ref so players and unlinked campaigns never fetch it.
+  useEffect(() => {
+    if (!isGm || !campaign?.game_system_ref) {
+      setConvertQueue(null);
+      return;
+    }
+    const controller = new AbortController();
+    setConvertQueueLoading(true);
+    setConvertQueueError(null);
+    fetchConvertStatsQueue(id, { signal: controller.signal })
+      .then((items) => setConvertQueue(items ?? []))
+      .catch((e) => {
+        if (e.name !== "AbortError") {
+          setConvertQueue([]);
+          setConvertQueueError(e.message);
+        }
+      })
+      .finally(() => setConvertQueueLoading(false));
+    return () => controller.abort();
+  }, [id, isGm, campaign?.game_system_ref?.id]);
+
   // Availability conflict hints for the new-session proposed times (#104,
   // lighter-weight sibling of the VotingGrid overlay).
   useEffect(() => {
@@ -493,6 +570,7 @@ export default function CampaignDetail() {
       const updated = await updateCampaign(id, {
         name: editForm.name,
         game_system: editForm.game_system || null,
+        game_system_id: editForm.game_system_id || null,
         description: editForm.description || null,
         discord_webhook_url: editForm.discord_webhook_url || null,
         guild_id: editForm.guild_id || null,
@@ -540,6 +618,55 @@ export default function CampaignDetail() {
       setTestNotifyStatus({ ok: false, error: e.message });
     } finally {
       setTestNotifying(false);
+    }
+  };
+
+  // Suggested registry match for the campaign's free-text game system (#135).
+  // Only offered while unlinked, non-blank, and not already dismissed.
+  const gameSystemNudgeMatch =
+    isGm && campaign && !campaign.game_system_ref && campaign.game_system
+      ? findGameSystemMatch(gameSystems, campaign.game_system)
+      : null;
+  const showGameSystemNudge = !!gameSystemNudgeMatch && !nudgeDismissed;
+
+  const handleAcceptGameSystemNudge = async () => {
+    if (!gameSystemNudgeMatch) return;
+    setNudgeSaving(true);
+    setNudgeError(null);
+    try {
+      // Only the link id is sent — the free-text `game_system` column is
+      // left untouched (PATCH is a partial update; see campaign_service).
+      const updated = await updateCampaign(id, { game_system_id: gameSystemNudgeMatch.id });
+      setCampaign(updated);
+      setEditForm((f) => ({ ...f, game_system_id: gameSystemNudgeMatch.id }));
+    } catch (e) {
+      setNudgeError(e.message);
+    } finally {
+      setNudgeSaving(false);
+    }
+  };
+
+  const handleDismissGameSystemNudge = () => {
+    try {
+      localStorage.setItem(`qb:gameSystemNudgeDismissed:${id}`, "1");
+    } catch {
+      // localStorage may be unavailable (private browsing, quota) — the
+      // nudge just reappears on reload in that case, not worth surfacing.
+    }
+    setNudgeDismissed(true);
+  };
+
+  // Start a convert_stats draft for an eligible entry and jump to the draft
+  // review page, where the GM approves/discards the proposed stat block (#145).
+  const handleConvertEntry = async (entryId) => {
+    setConvertStartingId(entryId);
+    setConvertQueueError(null);
+    try {
+      await startLoreDraft(id, entryId, { mode: "convert_stats" });
+      navigate(`/campaigns/${id}/wiki/${entryId}/draft`);
+    } catch (e) {
+      setConvertQueueError(e.message);
+      setConvertStartingId(null);
     }
   };
 
@@ -1176,8 +1303,40 @@ export default function CampaignDetail() {
                 <div className="p-5">
                   <h2 className="text-lg font-bold leading-tight">{campaign.name}</h2>
                   {campaign.game_system && (
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5">{campaign.game_system}</p>
+                    <p className="text-sm text-gray-600 dark:text-gray-400 mt-0.5 flex items-center gap-1.5">
+                      {campaign.game_system}
+                      {campaign.game_system_ref && (
+                        <span className="rounded-full bg-indigo-900/30 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                          Linked
+                        </span>
+                      )}
+                    </p>
                   )}
+                  {showGameSystemNudge && (
+                    <div className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-indigo-900/50 bg-indigo-950/30 px-3 py-2 text-xs text-indigo-200">
+                      <p>
+                        This campaign's system looks like <strong>{gameSystemNudgeMatch.short_name}</strong> — link it? (You can undo this at any time.)
+                      </p>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={handleAcceptGameSystemNudge}
+                          disabled={nudgeSaving}
+                          className="rounded border border-indigo-700 px-2 py-0.5 text-indigo-200 hover:border-indigo-500 transition disabled:opacity-50"
+                        >
+                          {nudgeSaving ? "Linking…" : "Link it"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDismissGameSystemNudge}
+                          className="text-indigo-300/70 hover:text-indigo-200 transition"
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {nudgeError && <p className="mt-1 text-xs text-red-400">{nudgeError}</p>}
                   {campaign.description && (
                     <p className="mt-2 text-sm text-gray-700 dark:text-gray-300">{campaign.description}</p>
                   )}
@@ -1634,11 +1793,15 @@ export default function CampaignDetail() {
                     onChange={(e) => setEditForm((f) => ({ ...f, name: e.target.value }))}
                     className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   />
-                  <input
-                    placeholder="Game system"
-                    value={editForm.game_system}
-                    onChange={(e) => setEditForm((f) => ({ ...f, game_system: e.target.value }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  <GameSystemSelect
+                    idPrefix="edit"
+                    systems={gameSystems}
+                    loading={gameSystemsLoading}
+                    systemId={editForm.game_system_id}
+                    onSystemIdChange={(gameSystemId) => setEditForm((f) => ({ ...f, game_system_id: gameSystemId }))}
+                    freeText={editForm.game_system}
+                    onFreeTextChange={(value) => setEditForm((f) => ({ ...f, game_system: value }))}
+                    freeTextPlaceholder="Game system"
                   />
                   <textarea
                     placeholder="Description"
@@ -2042,6 +2205,51 @@ export default function CampaignDetail() {
                 <p className="text-xs text-gray-500">No matching sessions.</p>
               )}
             </section>
+
+            {/* ── Stat conversion wizard (#145) — GM-only, linked systems ────── */}
+            {isGm && campaign.game_system_ref && (
+              <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
+                <div>
+                  <h3 className="font-semibold text-sm text-gray-700 dark:text-gray-300 uppercase tracking-wide">
+                    Stat conversion
+                  </h3>
+                  <p className="mt-1 text-xs text-gray-500">
+                    Step 1 — link a game system (done: <strong>{campaign.game_system_ref.short_name}</strong>).
+                    Step 2 — convert an NPC or creature below to map its existing text into a{" "}
+                    {campaign.game_system_ref.short_name} stat block. You review the proposed
+                    stats before anything is saved; the article's prose is left unchanged.
+                  </p>
+                </div>
+                {convertQueueError && <p className="text-xs text-red-400">{convertQueueError}</p>}
+                {convertQueueLoading || convertQueue === null ? (
+                  <p className="text-xs text-gray-500">Loading…</p>
+                ) : convertQueue.length === 0 ? (
+                  <p className="text-xs text-gray-500">No entries need conversion.</p>
+                ) : (
+                  <div className="space-y-2">
+                    {convertQueue.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 px-3 py-2"
+                      >
+                        <div className="flex min-w-0 items-center gap-2">
+                          <LoreTypeBadge type={item.entry_type} />
+                          <span className="truncate text-sm font-medium">{item.title}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleConvertEntry(item.id)}
+                          disabled={convertStartingId === item.id}
+                          className="shrink-0 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                        >
+                          {convertStartingId === item.id ? "Starting…" : "Convert"}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
 
           </div>
           {/* ══ END LEFT RAIL ════════════════════════════════════════════════ */}

@@ -171,6 +171,54 @@ async def start_generate_statblock_draft(
     return draft
 
 
+async def start_convert_stats_draft(
+    db: AsyncSession,
+    entry: LoreEntry,
+    *,
+    directives: str | None = None,
+    requested_by: uuid.UUID | None = None,
+) -> LoreEntryDraft:
+    """Create a ``convert_stats`` draft for an NPC/creature entry (#145).
+
+    Unlike the other flesh-out flows, this mode does NOT rewrite prose or append
+    rows: it maps the entry's EXISTING free-form data (body + loose
+    ``sidebar_fields``) into a schema-validated ``stats`` envelope for review.
+    So the draft is seeded with the entry's current title / pronouns / body
+    UNCHANGED, and ``current_sidebar_fields`` stays None (the worker leaves it
+    None too). On approve this writes ONLY ``stats`` — the original body and
+    sidebar_fields are left untouched (append-only). The npc/creature gate and
+    the "campaign must have a schema covering this type" gate live in the router.
+    """
+    if await get_draft_for_entry(db, entry.id) is not None:
+        raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
+
+    draft = LoreEntryDraft(
+        lore_entry_id=entry.id,
+        source_proposal_id=None,
+        status=LoreDraftStatus.generating,
+        mode=LoreDraftMode.convert_stats,
+        current_title=entry.title,
+        current_pronouns=entry.pronouns,
+        # Prose is NOT rewritten by this mode — seed the body unchanged so approve
+        # re-writes the identical value (append-only: stats only).
+        current_body=entry.body or "",
+        current_linked_session_id=entry.linked_session_id,
+        # This mode never proposes loose sidebar rows; it targets the structured
+        # `stats` envelope only.
+        current_sidebar_fields=None,
+        last_directive=(directives or None)
+        if (directives and directives.strip())
+        else None,
+        requested_by=requested_by,
+    )
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+
+    _enqueue_llm_task(draft.id)
+    return draft
+
+
 async def start_merge_draft(
     db: AsyncSession,
     target: LoreEntry,
@@ -297,6 +345,51 @@ async def approve_draft(
     staged_rows = _staged_sidebar_rows(draft.current_sidebar_fields)
     if staged_rows:
         updates["sidebar_fields"] = list(target.sidebar_fields or []) + staged_rows
+
+    # Schema-targeted stat-block drafts (#142) also stage a structured stats
+    # envelope. Re-validate the staged values against the campaign's CURRENT
+    # active schema — it may have changed since generation — before writing them
+    # to the entry. If they no longer validate (schema changed, system unlinked,
+    # entry type no longer covered) skip the stats write and log, but still apply
+    # the sidebar rows / body exactly as #130 does. update_lore_entry snapshots
+    # the previous stats into the version history.
+    if draft.current_stats:
+        from sqlalchemy.orm import selectinload
+
+        from app.models.campaign import Campaign
+        from app.services import game_system_service
+
+        campaign = await db.scalar(
+            select(Campaign)
+            .options(selectinload(Campaign.game_system_ref))
+            .where(Campaign.id == target.campaign_id)
+        )
+        staged_stats = draft.current_stats or {}
+        if campaign is None:
+            log.warning(
+                "approve_draft: campaign missing for entry %s; skipping stats write",
+                target.id,
+            )
+        else:
+            try:
+                envelope = await game_system_service.validate_entry_stats(
+                    db,
+                    campaign,
+                    target.entry_type,
+                    {
+                        "values": staged_stats.get("values") or {},
+                        "visibility": staged_stats.get("visibility") or "gm",
+                    },
+                )
+                if envelope is not None:
+                    updates["stats"] = envelope
+            except ValueError as exc:
+                log.warning(
+                    "approve_draft: staged stats for entry %s no longer validate, "
+                    "skipping stats write: %s",
+                    target.id,
+                    exc,
+                )
 
     updated = await lore_service.update_lore_entry(
         db, target, updates, editor_id=editor_id

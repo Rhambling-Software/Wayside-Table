@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
+import GameSystemSelect from "../components/GameSystemSelect.jsx";
 import {
   createCampaign,
   fetchCampaigns,
@@ -17,6 +18,7 @@ import {
   importCampaign,
   joinCampaign,
 } from "../api/campaigns.js";
+import { fetchGameSystems } from "../api/gameSystems.js";
 
 /**
  * Format a countdown from now to a future date.
@@ -85,7 +87,14 @@ function CampaignCard({ campaign, archived = false }) {
           )}
         </div>
         {campaign.game_system && (
-          <p className="text-sm text-gray-600 dark:text-gray-400">{campaign.game_system}</p>
+          <p className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-1.5">
+            {campaign.game_system}
+            {campaign.game_system_ref && (
+              <span className="rounded-full bg-indigo-900/30 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                Linked
+              </span>
+            )}
+          </p>
         )}
         {!archived && <SessionCountdown campaignId={campaign.id} />}
       </div>
@@ -111,10 +120,16 @@ export default function Dashboard() {
   const [createForm, setCreateForm] = useState({
     name: "",
     game_system: "",
+    game_system_id: "",
     description: "",
   });
   const [createError, setCreateError] = useState(null);
   const [creating, setCreating] = useState(false);
+
+  // Game system registry (#135) — fetched once, shared by the create form's
+  // GameSystemSelect.
+  const [gameSystems, setGameSystems] = useState([]);
+  const [gameSystemsLoading, setGameSystemsLoading] = useState(true);
 
   const [showJoin, setShowJoin] = useState(false);
   const [inviteCode, setInviteCode] = useState("");
@@ -138,6 +153,17 @@ export default function Dashboard() {
     return () => controller.abort();
   }, []);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchGameSystems({ signal: controller.signal })
+      .then((data) => setGameSystems(data ?? []))
+      .catch((e) => {
+        if (e.name !== "AbortError") setGameSystems([]);
+      })
+      .finally(() => setGameSystemsLoading(false));
+    return () => controller.abort();
+  }, []);
+
   const handleCreate = async (e) => {
     e.preventDefault();
     setCreating(true);
@@ -145,7 +171,10 @@ export default function Dashboard() {
     try {
       const campaign = await createCampaign({
         name: createForm.name,
-        game_system: createForm.game_system || null,
+        // Linking a registry system omits/blanks the free-text column;
+        // free-text mode (the default) sends the typed text and no id.
+        game_system: createForm.game_system_id ? null : (createForm.game_system || null),
+        game_system_id: createForm.game_system_id || null,
         description: createForm.description || null,
       });
       setCampaigns((prev) => [
@@ -153,7 +182,7 @@ export default function Dashboard() {
         ...prev,
       ]);
       setShowCreate(false);
-      setCreateForm({ name: "", game_system: "", description: "" });
+      setCreateForm({ name: "", game_system: "", game_system_id: "", description: "" });
     } catch (e) {
       setCreateError(e.message);
     } finally {
@@ -247,11 +276,14 @@ export default function Dashboard() {
               onChange={(e) => setCreateForm((f) => ({ ...f, name: e.target.value }))}
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
-            <input
-              placeholder="Game system (e.g. Pathfinder 2e)"
-              value={createForm.game_system}
-              onChange={(e) => setCreateForm((f) => ({ ...f, game_system: e.target.value }))}
-              className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            <GameSystemSelect
+              idPrefix="create"
+              systems={gameSystems}
+              loading={gameSystemsLoading}
+              systemId={createForm.game_system_id}
+              onSystemIdChange={(gameSystemId) => setCreateForm((f) => ({ ...f, game_system_id: gameSystemId }))}
+              freeText={createForm.game_system}
+              onFreeTextChange={(value) => setCreateForm((f) => ({ ...f, game_system: value }))}
             />
             <textarea
               placeholder="Description (optional)"

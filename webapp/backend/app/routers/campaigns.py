@@ -59,6 +59,7 @@ from app.services import (
     audit_service,
     availability_service,
     campaign_service,
+    game_system_service,
     lore_service,
     loot_service,
     milestone_service,
@@ -127,6 +128,7 @@ class LoreEntryCreate(BaseModel):
     player_private_notes: str | None = Field(default=None, max_length=100000)
     sidebar_fields: list["LoreSidebarFieldInput"] = Field(default_factory=list)
     timeline_events: list["LoreTimelineEventInput"] = Field(default_factory=list)
+    stats: "LoreStatsInput | None" = None
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
 
@@ -140,6 +142,7 @@ class LoreEntryUpdate(BaseModel):
     player_private_notes: str | None = Field(default=None, max_length=100000)
     sidebar_fields: list["LoreSidebarFieldInput"] | None = None
     timeline_events: list["LoreTimelineEventInput"] | None = None
+    stats: "LoreStatsInput | None" = None
     image_url: str | None = Field(default=None, max_length=2048)
     linked_session_id: uuid.UUID | None = None
     session_appearance_ids: list[uuid.UUID] | None = None
@@ -156,6 +159,7 @@ class LoreEntryResponse(BaseModel):
     player_private_notes: str | None = None
     sidebar_fields: list[dict] = Field(default_factory=list)
     timeline_events: list[dict] = Field(default_factory=list)
+    stats: dict | None = None
     summary: str | None = None
     image_url: str | None = None
     session_appearance_ids: list[uuid.UUID] = Field(default_factory=list)
@@ -275,6 +279,21 @@ class LoreTimelineEventInput(BaseModel):
         if v not in {"public", "gm", "player_private"}:
             raise ValueError("visibility must be public, gm, or player_private")
         return v
+
+
+class LoreStatsInput(BaseModel):
+    """Client-supplied stat-block envelope (#139).
+
+    ``system`` / ``schema_version`` are optional because the server stamps them
+    from the campaign's linked active schema (client values are ignored to
+    prevent spoofing). ``values`` maps field keys to values; ``visibility``
+    defaults to ``gm`` server-side when absent.
+    """
+
+    system: str | None = Field(default=None, max_length=50)
+    schema_version: int | None = None
+    values: dict = Field(default_factory=dict)
+    visibility: str | None = Field(default=None, max_length=20)
 
 
 LoreEntryCreate.model_rebuild()
@@ -463,6 +482,24 @@ def _filter_structured_items(
     ]
 
 
+def _filter_stats(
+    stats: dict | None,
+    is_gm: bool,
+    owner_role: str | None,
+) -> dict | None:
+    """Return the stat envelope only if the viewer may see it (#139).
+
+    The envelope carries its own ``visibility`` (defaulting to ``gm``); reuse
+    the structured-item visibility rules so GM-only stat blocks never leak to
+    players.
+    """
+    if not stats:
+        return None
+    if _can_view_structured_item(stats, is_gm, owner_role):
+        return stats
+    return None
+
+
 def _validate_structured_item_visibility(
     items: list[dict],
     *,
@@ -529,6 +566,7 @@ def _lore_response(
         timeline_events=_filter_structured_items(
             getattr(entry, "timeline_events", []) or [], is_gm, owner_role
         ),
+        stats=_filter_stats(getattr(entry, "stats", None), is_gm, owner_role),
         summary=entry.summary,
         image_url=entry.image_url,
         session_appearance_ids=appearance_ids,
@@ -756,7 +794,11 @@ async def create_campaign(
     db: AsyncSession = Depends(get_db),
 ) -> CampaignResponse:
     """Create a new campaign.  The creator is automatically assigned the GM role."""
-    return await campaign_service.create_campaign(db, current_user, data)
+    try:
+        campaign = await campaign_service.create_campaign(db, current_user, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return campaign_service.to_campaign_response(campaign)
 
 
 # ── Import (literal path — must precede /{campaign_id}) ───────────────────────
@@ -839,9 +881,12 @@ async def join_campaign(
 ) -> CampaignResponse:
     """Join a campaign using its invite code.  Joining user becomes a player."""
     try:
-        return await campaign_service.join_campaign(db, current_user, body.invite_code)
+        campaign = await campaign_service.join_campaign(
+            db, current_user, body.invite_code
+        )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return campaign_service.to_campaign_response(campaign)
 
 
 # ── Single-campaign endpoints ──────────────────────────────────────────────────
@@ -858,7 +903,7 @@ async def get_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return campaign
+    return campaign_service.to_campaign_response(campaign)
 
 
 @router.patch("/{campaign_id}", response_model=CampaignResponse)
@@ -873,7 +918,11 @@ async def update_campaign(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return await campaign_service.update_campaign(db, campaign, data)
+    try:
+        campaign = await campaign_service.update_campaign(db, campaign, data)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    return campaign_service.to_campaign_response(campaign)
 
 
 @router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -928,7 +977,7 @@ async def archive_campaign(
         context={"campaign_id": str(campaign_id)},
     )
     await db.commit()
-    return archived
+    return campaign_service.to_campaign_response(archived)
 
 
 @router.post("/{campaign_id}/restore", response_model=CampaignResponse)
@@ -957,7 +1006,7 @@ async def restore_campaign(
         context={"campaign_id": str(campaign_id)},
     )
     await db.commit()
-    return restored
+    return campaign_service.to_campaign_response(restored)
 
 
 # ── Invite code ────────────────────────────────────────────────────────────────
@@ -975,7 +1024,8 @@ async def regenerate_invite_code(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
-    return await campaign_service.regenerate_invite_code(db, campaign)
+    campaign = await campaign_service.regenerate_invite_code(db, campaign)
+    return campaign_service.to_campaign_response(campaign)
 
 
 # ── Members ────────────────────────────────────────────────────────────────────
@@ -1884,6 +1934,17 @@ async def create_lore_entry(
     timeline_events = await _normalise_timeline_events(
         db, campaign_id, data.timeline_events
     )
+    stats_envelope = None
+    if data.stats is not None:
+        campaign_obj = await campaign_service.get_campaign(db, campaign_id)
+        try:
+            stats_envelope = await game_system_service.validate_entry_stats(
+                db, campaign_obj, entry_type, data.stats.model_dump()
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+            )
     entry = await lore_service.create_lore_entry(
         db,
         campaign_id=campaign_id,
@@ -1896,6 +1957,7 @@ async def create_lore_entry(
         player_private_notes=data.player_private_notes,
         sidebar_fields=sidebar_fields,
         timeline_events=timeline_events,
+        stats=stats_envelope,
         linked_session_id=data.linked_session_id,
     )
     if data.session_appearance_ids:
@@ -2473,6 +2535,23 @@ async def update_lore_entry(
             is_gm=is_gm,
             owner_role=owner_role,
         )
+    if "stats" in updates:
+        if data.stats is None:
+            # Explicit null clears the stat block.
+            updates["stats"] = None
+        else:
+            campaign_obj = await campaign_service.get_campaign(db, campaign_id)
+            # Validate against the entry's effective type — the new type if it
+            # is being changed in this same request, else the current type.
+            entry_type_for_stats = updates.get("entry_type", entry.entry_type)
+            try:
+                updates["stats"] = await game_system_service.validate_entry_stats(
+                    db, campaign_obj, entry_type_for_stats, data.stats.model_dump()
+                )
+            except ValueError as exc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
+                )
     if "entry_type" in updates:
         try:
             updates["entry_type"] = LoreType(updates["entry_type"])
@@ -2685,16 +2764,22 @@ class LoreDraftCreate(BaseModel):
     ``source_proposal_id`` is set by the proposal-merge flow only — when present,
     the draft seeds the LLM with the target's body + the proposal's body and
     runs the merge prompt instead of the rephrase prompt.
-    ``mode`` selects the generation flow. ``expand_backstory`` and
-    ``generate_statblock`` are the one-click NPC/creature actions and are only
-    valid on ``npc``/``creature`` entries.
+    ``mode`` selects the generation flow. ``expand_backstory``,
+    ``generate_statblock`` and ``convert_stats`` are the one-click NPC/creature
+    actions and are only valid on ``npc``/``creature`` entries. ``convert_stats``
+    (#145) additionally requires the campaign to link a game system whose active
+    schema covers the entry type.
     """
 
     directives: str | None = Field(default=None, max_length=2000)
     source_proposal_id: uuid.UUID | None = None
-    mode: Literal["rephrase", "merge", "expand_backstory", "generate_statblock"] = (
-        "rephrase"
-    )
+    mode: Literal[
+        "rephrase",
+        "merge",
+        "expand_backstory",
+        "generate_statblock",
+        "convert_stats",
+    ] = "rephrase"
 
 
 class LoreDraftPatch(BaseModel):
@@ -2729,6 +2814,13 @@ class LoreDraftResponse(BaseModel):
     # Proposed structured stat-block rows staged for review (generate_statblock
     # only; null for other modes). Each row carries its own per-row visibility.
     current_sidebar_fields: list[dict] | None = None
+    # Proposed structured stat envelope staged for review (#142) — the
+    # schema-targeted generate_statblock path; null for free-form / other modes.
+    current_stats: dict | None = None
+    # Review-only per-field provenance for the convert_stats flow (#145): a list
+    # of {key, confidence, source}. Null for every other mode; NEVER persisted to
+    # LoreEntry.stats.
+    current_stats_notes: list[dict] | None = None
     iteration_count: int
     last_directive: str | None = None
     last_error: str | None = None
@@ -2753,6 +2845,8 @@ def _draft_response(draft) -> LoreDraftResponse:
         current_body=draft.current_body or "",
         current_linked_session_id=draft.current_linked_session_id,
         current_sidebar_fields=draft.current_sidebar_fields,
+        current_stats=draft.current_stats,
+        current_stats_notes=draft.current_stats_notes,
         iteration_count=draft.iteration_count or 0,
         last_directive=draft.last_directive,
         last_error=draft.last_error,
@@ -2760,6 +2854,68 @@ def _draft_response(draft) -> LoreDraftResponse:
         requested_at=draft.requested_at,
         updated_at=draft.updated_at,
     )
+
+
+class ConvertStatsQueueItem(BaseModel):
+    """A lore entry eligible for the stat-conversion wizard (#145)."""
+
+    id: uuid.UUID
+    title: str
+    entry_type: str
+
+
+@router.get(
+    "/{campaign_id}/wiki/convert-stats/queue",
+    response_model=list[ConvertStatsQueueItem],
+)
+async def list_convert_stats_queue(
+    campaign_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[ConvertStatsQueueItem]:
+    """List NPC/creature entries eligible for LLM stat conversion (GM only, #145).
+
+    An entry is eligible when: the campaign links a game system whose active
+    schema covers the entry type, and the entry has no ``stats`` yet (not already
+    converted). Pending bot proposals are excluded. Returns a light list
+    (id, title, entry_type) ordered by title. Returns [] when the campaign has no
+    linked system / schema (nothing is eligible).
+    """
+    from app.models.lore_entry import LoreEntry, LoreType
+
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or campaign.game_system_id is None:
+        return []
+    schema = await game_system_service.get_active_schema(db, campaign.game_system_id)
+    definition = schema.definition if schema is not None else None
+    if not isinstance(definition, dict):
+        return []
+    covered = [t for t in ("npc", "creature") if t in definition]
+    if not covered:
+        return []
+
+    result = await db.execute(
+        sel(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.entry_type.in_([LoreType(t) for t in covered]),
+            LoreEntry.stats.is_(None),
+            LoreEntry.proposed_by_bot.is_(False),
+        )
+        .order_by(LoreEntry.title)
+    )
+    return [
+        ConvertStatsQueueItem(
+            id=e.id,
+            title=e.title,
+            entry_type=(
+                e.entry_type.value
+                if hasattr(e.entry_type, "value")
+                else str(e.entry_type)
+            ),
+        )
+        for e in result.scalars().all()
+    ]
 
 
 @router.post(
@@ -2792,7 +2948,7 @@ async def create_lore_draft(
         )
 
     try:
-        if payload.mode in ("expand_backstory", "generate_statblock"):
+        if payload.mode in ("expand_backstory", "generate_statblock", "convert_stats"):
             # One-click NPC/creature flesh-out flows are gated to those types.
             entry_type_str = (
                 entry.entry_type.value
@@ -2803,12 +2959,39 @@ async def create_lore_draft(
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail=(
-                        "Backstory and stat block generation are only available "
-                        "for NPC and creature entries."
+                        "Backstory, stat block, and stat conversion are only "
+                        "available for NPC and creature entries."
                     ),
                 )
             if payload.mode == "expand_backstory":
                 draft = await draft_service.start_expand_backstory_draft(
+                    db,
+                    entry,
+                    directives=payload.directives,
+                    requested_by=current_user.id,
+                )
+            elif payload.mode == "convert_stats":
+                # The conversion wizard maps INTO a schema, so the campaign must
+                # link a system whose active schema covers this entry type.
+                campaign = await db.get(Campaign, campaign_id)
+                schema = (
+                    await game_system_service.get_active_schema(
+                        db, campaign.game_system_id
+                    )
+                    if campaign is not None and campaign.game_system_id is not None
+                    else None
+                )
+                definition = schema.definition if schema is not None else None
+                if not (isinstance(definition, dict) and entry_type_str in definition):
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail=(
+                            "Stat conversion requires this campaign to be linked "
+                            "to a game system whose stat schema covers "
+                            f"'{entry_type_str}' entries."
+                        ),
+                    )
+                draft = await draft_service.start_convert_stats_draft(
                     db,
                     entry,
                     directives=payload.directives,
@@ -4019,6 +4202,7 @@ async def get_cached_name_options(
     import json
 
     import redis.asyncio as aioredis
+    from sqlalchemy.orm import selectinload
 
     from app.config import settings
     from app.services import audio_service, settings_service
@@ -4038,7 +4222,12 @@ async def get_cached_name_options(
         return {"options": json.loads(cached), "cached": True}
 
     # Cache miss — generate synchronously as fallback.
-    campaign = await db.get(Campaign, campaign_id)
+    campaign_result = await db.execute(
+        sel(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == campaign_id)
+    )
+    campaign = campaign_result.scalar_one_or_none()
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         raise HTTPException(
@@ -4051,10 +4240,19 @@ async def get_cached_name_options(
             category=category,
             prompt=None,
             campaign_name=campaign.name if campaign else "Quest Board",
-            game_system=campaign.game_system if campaign else None,
+            game_system=(
+                await game_system_service.resolve_system_prompt_context(db, campaign)
+                if campaign
+                else None
+            ),
             endpoint_url=llm_cfg.endpoint_url,
             api_key=llm_cfg.api_key,
             model=llm_cfg.model,
+            system_key=(
+                campaign.game_system_ref.key
+                if campaign and campaign.game_system_ref is not None
+                else None
+            ),
         )
     except RuntimeError as exc:
         raise HTTPException(

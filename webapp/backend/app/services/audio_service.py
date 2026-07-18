@@ -211,6 +211,69 @@ _STATBLOCK_SYSTEM_PROMPT = (
     'block, return {"markdown": "", "sidebar_fields": []}.'
 )
 
+# Schema-targeted stat block (#142). Unlike the free-form prompt above, the model
+# is handed the linked game system's exact stat fields (keys, labels, types,
+# constraints) for the entry type and must return a JSON ``values`` object keyed
+# by those field keys. The caller validates the result against the schema and
+# derives the markdown / infobox rows from the validated values, so they always
+# agree with the structured data.
+_STATBLOCK_SCHEMA_SYSTEM_PROMPT = (
+    "You are a game master's assistant that fills in a STRUCTURED stat block for an "
+    "NPC or creature in a tabletop RPG, staying faithful to the game system and to the "
+    "character's established backstory. "
+    "You are given a fixed list of stat FIELDS — each with a key, a human label, a "
+    "type, and any constraints — and must return values for them. "
+    "Respond with JSON ONLY (no prose, no markdown fences), matching this schema:\n"
+    '{"values": {"<field_key>": <value>, ...}}\n'
+    "Rules:\n"
+    "- Use ONLY the field keys listed below. Never invent new keys or nest objects.\n"
+    "- Each value MUST match its field's type: 'int' -> a bare JSON number within any "
+    "stated min/max (never a quoted string); 'str'/'text' -> a JSON string; 'bool' -> "
+    "true or false; 'enum' -> exactly one of the listed choices, verbatim; "
+    "'list[str]'/'list[text]' -> a JSON array of strings.\n"
+    "- Choose values that fit the character's backstory and the game system. Invent "
+    "reasonable, system-appropriate values where the backstory is silent, but never "
+    "contradict it.\n"
+    "- Fill in the core combat fields whenever you can. Omit a field entirely rather "
+    "than emit a value that breaks its type or constraints — partial data is accepted.\n"
+    "- Return ONLY the JSON object with a single top-level 'values' key."
+)
+
+# Conversion wizard (#145): MAP existing free-form data into structured stats —
+# emphatically map-not-invent, with per-field provenance for GM review.
+_CONVERT_STATS_SYSTEM_PROMPT = (
+    "You are a game master's assistant that CONVERTS an NPC or creature's EXISTING, "
+    "free-form notes into a STRUCTURED stat block for a tabletop RPG. "
+    "You are given the character's prose description, the loose label/value facts "
+    "already recorded in their sidebar, and a fixed list of target stat FIELDS — each "
+    "with a key, a human label, a type, and any constraints. "
+    "Your ONE job is to TRANSLATE what is ALREADY in the source material into those "
+    "target fields. You are NOT writing a new character. "
+    "Respond with JSON ONLY (no prose, no markdown fences), matching this schema:\n"
+    '{"values": {"<field_key>": <value>, ...}, '
+    '"notes": [{"key": "<field_key>", "confidence": "high|medium|low", '
+    '"source": "<short note on where this came from>"}, ...]}\n'
+    "Rules:\n"
+    "- MAP, DO NOT INVENT. Emit a value for a field ONLY when the source material (the "
+    "prose or the sidebar facts) actually states it or clearly and directly implies "
+    "it. If the source is silent on a field, OMIT that field — never guess, never fill "
+    "it with a system-typical default, never invent numbers.\n"
+    "- Use ONLY the field keys listed below. Never invent new keys or nest objects.\n"
+    "- Each value MUST match its field's type: 'int' -> a bare JSON number within any "
+    "stated min/max (never a quoted string); 'str'/'text' -> a JSON string; 'bool' -> "
+    "true or false; 'enum' -> exactly one of the listed choices, verbatim; "
+    "'list[str]'/'list[text]' -> a JSON array of strings.\n"
+    "- For EVERY field you emit a value for, add one matching entry to 'notes' with a "
+    "'confidence' of 'high', 'medium', or 'low' (how directly the source supported it) "
+    "and a short 'source' quoting or naming where in the source material it came from.\n"
+    "- Omit a field rather than emit a value that breaks its type or constraints — "
+    "partial data is expected and completely fine.\n"
+    "- Return ONLY the JSON object with the 'values' and 'notes' keys."
+)
+
+# Allowed per-field confidence levels for the conversion wizard's review notes.
+_STAT_CONFIDENCE_LEVELS = {"high", "medium", "low"}
+
 # Per-category description instructions for the name generator.
 _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
     "npc": (
@@ -267,6 +330,27 @@ _NAME_CATEGORY_DESCRIPTION_HINTS: dict[str, str] = {
         "Include: type of document (letter, book, prophecy, inscription, etc.), apparent "
         "author and intended audience, and one sentence summarising its contents."
     ),
+}
+
+# Per-system overrides of the generic category hints above, keyed by the
+# linked GameSystem's `key` (see game_system_service.BUILTIN_SYSTEMS). Only
+# categories that benefit from system-specific terminology need an entry —
+# any category/system combination not listed here falls back to the generic
+# hint in `_NAME_CATEGORY_DESCRIPTION_HINTS`. Unlinked (free-form) campaigns
+# never consult this map (`system_key` is None), so their prompts are
+# unaffected.
+_NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM: dict[str, dict[str, str]] = {
+    "pf2e": {
+        "player_character": (
+            "Include: pronouns (use a diverse mix), ancestry and heritage, background, "
+            "class, and one sentence of physical characteristics and backstory hint."
+        ),
+        "npc": (
+            "Include: pronouns (use a diverse mix — he/him, she/her, they/them, etc.), "
+            "ancestry (if notable), occupation, and one sentence of physical "
+            "characteristics and personality."
+        ),
+    },
 }
 
 _NAME_GENERATOR_SYSTEM_PROMPT = (
@@ -1391,6 +1475,372 @@ async def generate_lore_entry_statblock(
     return {"markdown": markdown.strip(), "sidebar_fields": rows}
 
 
+def _render_stat_value(value) -> str:
+    """Render a validated stat value as a display string for markdown / infobox."""
+    if isinstance(value, bool):
+        return "Yes" if value else "No"
+    if isinstance(value, list):
+        return ", ".join(str(item) for item in value)
+    return str(value)
+
+
+def _describe_schema_fields(section: dict) -> str:
+    """Render a schema section's fields into a prompt-friendly bullet list.
+
+    Emits one line per field — ``key — Label [type] (constraints)`` — grouped
+    under each group's label, so the model knows exactly which keys, types, and
+    constraints are allowed.
+    """
+    lines: list[str] = []
+    for group in section.get("groups", []):
+        group_label = group.get("label") or group.get("key") or ""
+        if group_label:
+            lines.append(f"{group_label}:")
+        for field in group.get("fields", []):
+            key = field.get("key")
+            if not key:
+                continue
+            label = field.get("label") or key
+            ftype = field.get("type") or "str"
+            constraints: list[str] = []
+            if ftype == "int":
+                if field.get("min") is not None:
+                    constraints.append(f"min {field['min']}")
+                if field.get("max") is not None:
+                    constraints.append(f"max {field['max']}")
+            elif ftype == "enum":
+                choices = field.get("choices") or []
+                if choices:
+                    constraints.append("one of: " + ", ".join(str(c) for c in choices))
+            suffix = f" ({'; '.join(constraints)})" if constraints else ""
+            lines.append(f"  - {key} — {label} [{ftype}]{suffix}")
+    return "\n".join(lines)
+
+
+def _sidebar_rows_from_values(section: dict, values: dict) -> list[dict]:
+    """Derive human-readable {label, value} infobox rows from validated values.
+
+    Walks the schema section in declared field order so the infobox reads
+    naturally, using the schema's own labels. Skips omitted/None fields. This is
+    the single source that keeps the infobox coherent with the structured
+    ``values`` (the caller stamps per-row visibility).
+    """
+    rows: list[dict] = []
+    for group in section.get("groups", []):
+        for field in group.get("fields", []):
+            key = field.get("key")
+            if key not in values or values[key] is None:
+                continue
+            rows.append(
+                {
+                    "label": field.get("label") or key,
+                    "value": _render_stat_value(values[key]),
+                }
+            )
+    return rows
+
+
+def _markdown_statblock_from_values(section: dict, values: dict) -> str:
+    """Render a deterministic markdown stat block from validated values.
+
+    Groups rows under their schema group labels. Derived from the same validated
+    ``values`` as the infobox rows, so the body and the structured data agree.
+    """
+    parts: list[str] = ["## Stat Block"]
+    for group in section.get("groups", []):
+        rendered: list[str] = []
+        for field in group.get("fields", []):
+            key = field.get("key")
+            if key not in values or values[key] is None:
+                continue
+            label = field.get("label") or key
+            rendered.append(f"- **{label}:** {_render_stat_value(values[key])}")
+        if not rendered:
+            continue
+        parts.append(f"### {group.get('label') or group.get('key') or 'Stats'}")
+        parts.extend(rendered)
+    return "\n".join(parts)
+
+
+async def generate_lore_entry_statblock_targeted(
+    current_body: str,
+    title: str,
+    entry_type: str,
+    definition: dict,
+    system_context: str | None,
+    directives: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> dict:
+    """Schema-targeted stat-block generation (#142).
+
+    Given the linked game system's schema ``definition`` (which must cover
+    ``entry_type``), ask the LLM for a JSON ``values`` object keyed by the
+    schema's field keys, validate it against the schema, and retry ONCE with the
+    validation error appended as guidance. On persistent failure — validation
+    still fails after the retry, an unparseable response, or a transport error —
+    fall back to #130's free-form :func:`generate_lore_entry_statblock`
+    unchanged.
+
+    Returns one of:
+
+    * schema-targeted success::
+
+        {"values": {...}, "sidebar_fields": [{"label", "value"}, ...], "markdown": str}
+
+      where ``sidebar_fields`` and ``markdown`` are DERIVED from the validated
+      ``values`` (using the schema's labels), so the infobox, the body, and the
+      structured envelope all agree.
+
+    * fallback (free-form, #130): ``{"markdown": str, "sidebar_fields": [...]}``
+      with NO ``values`` key — the caller uses the presence of ``values`` to
+      decide whether to stage a structured ``stats`` envelope.
+    """
+    from app.services import game_system_service
+
+    section = definition.get(entry_type) if isinstance(definition, dict) else None
+    if section is None:
+        # Caller should have confirmed coverage; be defensive and fall back.
+        return await generate_lore_entry_statblock(
+            current_body,
+            title,
+            entry_type,
+            system_context,
+            directives,
+            endpoint_url,
+            api_key,
+            model,
+        )
+
+    base_lines = [
+        f"Entry title: {title}",
+        f"Type: {entry_type}",
+        f"Game system context: {system_context or 'unspecified'}",
+    ]
+    if directives and directives.strip():
+        base_lines.append(
+            f"GM directives (level / role / CR etc.):\n{directives.strip()}"
+        )
+    base_lines.append(f"Current backstory / body:\n{current_body or '(empty)'}")
+    base_lines.append(
+        "Stat fields to fill (use these keys exactly):\n"
+        + _describe_schema_fields(section)
+    )
+    base_prompt = "\n\n".join(base_lines)
+
+    values: dict | None = None
+    guidance = ""
+    for _attempt in range(2):
+        prompt = base_prompt
+        if guidance:
+            prompt += (
+                "\n\nYour previous response was rejected: "
+                + guidance
+                + "\nReturn corrected JSON that fixes this."
+            )
+        prompt += "\n\nProduce the values object now as JSON."
+        try:
+            raw = await generate_structured_text(
+                prompt,
+                endpoint_url,
+                api_key,
+                model,
+                system_prompt=_STATBLOCK_SCHEMA_SYSTEM_PROMPT,
+                json_mode=True,
+                max_tokens=None,
+            )
+            data = extract_json_object(raw)
+            candidate = data.get("values")
+            if not isinstance(candidate, dict) or not candidate:
+                raise ValueError("Response must contain a non-empty 'values' object")
+            # Raises ValueError on any type/constraint/unknown-field violation.
+            game_system_service.validate_stats_values(definition, entry_type, candidate)
+        except ValueError as exc:
+            # Bad shape / failed validation / unparseable JSON — retry once with
+            # the error as guidance, then fall through to the free-form fallback.
+            guidance = str(exc)
+            values = None
+            continue
+        except Exception as exc:  # transport / provider error
+            log.warning(
+                "generate_lore_entry_statblock_targeted: LLM call failed (%s); "
+                "falling back to free-form",
+                type(exc).__name__,
+            )
+            values = None
+            break
+        else:
+            values = candidate
+            break
+
+    if values is None:
+        # Retry exhausted or a hard error — fall back to #130's free-form path.
+        return await generate_lore_entry_statblock(
+            current_body,
+            title,
+            entry_type,
+            system_context,
+            directives,
+            endpoint_url,
+            api_key,
+            model,
+        )
+
+    return {
+        "values": values,
+        "sidebar_fields": _sidebar_rows_from_values(section, values),
+        "markdown": _markdown_statblock_from_values(section, values),
+    }
+
+
+def _describe_existing_sidebar_fields(rows: list[dict] | None) -> str:
+    """Render an entry's loose sidebar rows into ``label: value`` lines for a prompt."""
+    lines: list[str] = []
+    for row in rows or []:
+        if not isinstance(row, dict):
+            continue
+        label = row.get("label")
+        if not isinstance(label, str) or not label.strip():
+            continue
+        value = row.get("value")
+        lines.append(f"- {label.strip()}: {'' if value is None else value}")
+    return "\n".join(lines)
+
+
+def _clean_stat_notes(raw_notes, values: dict) -> list[dict]:
+    """Normalise the LLM's per-field provenance into ``{key, confidence, source}``.
+
+    Review-only metadata: kept only for keys that are actually present in the
+    validated *values* (so it can never reference an invented field), deduped by
+    key, with confidence clamped to the allowed set (else None) and source coerced
+    to a trimmed string (else None).
+    """
+    cleaned: list[dict] = []
+    seen: set[str] = set()
+    for note in raw_notes or []:
+        if not isinstance(note, dict):
+            continue
+        key = note.get("key")
+        if not isinstance(key, str) or key not in values or key in seen:
+            continue
+        confidence = note.get("confidence")
+        if confidence not in _STAT_CONFIDENCE_LEVELS:
+            confidence = None
+        source = note.get("source")
+        source = str(source).strip() if source not in (None, "") else None
+        cleaned.append({"key": key, "confidence": confidence, "source": source})
+        seen.add(key)
+    return cleaned
+
+
+async def convert_lore_entry_stats(
+    current_body: str,
+    sidebar_fields: list[dict] | None,
+    title: str,
+    entry_type: str,
+    definition: dict,
+    system_context: str | None,
+    directives: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> dict:
+    """MAP an entry's existing free-form data into schema-valid stat ``values`` (#145).
+
+    Unlike :func:`generate_lore_entry_statblock_targeted`, this never invents a
+    character and never falls back to free-form generation — it translates only
+    what is already present in *current_body* + *sidebar_fields* into the target
+    schema's fields, validates against the schema, and retries ONCE with the
+    validation error as guidance. On a persistent bad shape / validation failure
+    it raises ``ValueError`` (the caller fails the draft); transport errors from
+    the LLM propagate unchanged (also failing the draft).
+
+    Returns ``{"values": {...}, "notes": [{"key", "confidence", "source"}, ...]}``
+    where ``notes`` is review-only per-field provenance. Raises ``ValueError`` if
+    *definition* does not cover *entry_type* or nothing in the source maps to any
+    schema field.
+    """
+    from app.services import game_system_service
+
+    section = definition.get(entry_type) if isinstance(definition, dict) else None
+    if section is None:
+        raise ValueError(
+            f"The linked stat schema has no fields for '{entry_type}' entries"
+        )
+
+    base_lines = [
+        f"Entry title: {title}",
+        f"Type: {entry_type}",
+        f"Game system context: {system_context or 'unspecified'}",
+    ]
+    if directives and directives.strip():
+        base_lines.append(f"GM mapping hints:\n{directives.strip()}")
+    base_lines.append(f"Existing free-form description:\n{current_body or '(empty)'}")
+    base_lines.append(
+        "Existing sidebar facts (label: value):\n"
+        + (_describe_existing_sidebar_fields(sidebar_fields) or "(none)")
+    )
+    base_lines.append(
+        "Target stat fields — fill these ONLY from the source above (use these keys "
+        "exactly):\n" + _describe_schema_fields(section)
+    )
+    base_prompt = "\n\n".join(base_lines)
+
+    values: dict | None = None
+    notes: list[dict] = []
+    guidance = ""
+    for _attempt in range(2):
+        prompt = base_prompt
+        if guidance:
+            prompt += (
+                "\n\nYour previous response was rejected: "
+                + guidance
+                + "\nReturn corrected JSON that fixes this, still mapping ONLY from "
+                "the source material."
+            )
+        prompt += "\n\nProduce the JSON object now."
+        # Transport errors propagate — there is no free-form fallback for a
+        # map-only conversion, so a failed call must fail the draft.
+        raw = await generate_structured_text(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=_CONVERT_STATS_SYSTEM_PROMPT,
+            json_mode=True,
+            max_tokens=None,
+        )
+        try:
+            data = extract_json_object(raw)
+            candidate = data.get("values")
+            if not isinstance(candidate, dict):
+                raise ValueError("Response must contain a 'values' object")
+            # Raises ValueError on any type/constraint/unknown-field violation.
+            game_system_service.validate_stats_values(definition, entry_type, candidate)
+        except ValueError as exc:
+            guidance = str(exc)
+            values = None
+            continue
+        values = candidate
+        notes = _clean_stat_notes(data.get("notes"), candidate)
+        break
+
+    if values is None:
+        raise ValueError(
+            "Could not map this entry into valid "
+            f"{entry_type} stats: {guidance or 'no valid JSON returned'}"
+        )
+    if not values:
+        # A well-formed but empty mapping means the source had nothing to convert.
+        # Do NOT retry (that would invite invention) — surface it as a failure.
+        raise ValueError(
+            "The source material did not contain any stats that map to this game "
+            "system's schema."
+        )
+    return {"values": values, "notes": notes}
+
+
 async def generate_name_options(
     *,
     category: str,
@@ -1401,14 +1851,25 @@ async def generate_name_options(
     api_key: str = "",
     model: str = "",
     count: int = 6,
+    system_key: str | None = None,
 ) -> list[dict]:
     """Generate candidate names with descriptions for a session-scoped concept.
 
     Returns a list of dicts with 'name' and 'description' keys.
     If prompt is empty/None, the LLM generates random appropriate names.
+
+    *system_key* is the linked GameSystem's `key` (e.g. "pf2e") when the
+    campaign is linked to a registry system, else None. When set and an
+    override exists in `_NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM` for the
+    requested category, that system-specific hint is used instead of the
+    generic one. Defaults to None, preserving today's generic behaviour for
+    free-form campaigns.
     """
     category_key = category.strip().lower()
-    description_hint = _NAME_CATEGORY_DESCRIPTION_HINTS.get(
+    system_hints = _NAME_CATEGORY_DESCRIPTION_HINTS_BY_SYSTEM.get(system_key or "", {})
+    description_hint = system_hints.get(
+        category_key
+    ) or _NAME_CATEGORY_DESCRIPTION_HINTS.get(
         category_key,
         "Include a 1-2 sentence flavour description appropriate to the category.",
     )

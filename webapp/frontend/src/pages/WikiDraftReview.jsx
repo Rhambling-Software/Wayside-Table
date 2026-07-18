@@ -25,6 +25,8 @@ import {
   approveLoreDraft,
   discardLoreDraft,
 } from "../api/campaigns.js";
+import { fetchGameSystemSchema } from "../api/gameSystems.js";
+import { statFieldLabel, formatStatValue } from "../components/StatBlockEditor.jsx";
 import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
 
 const POLL_INTERVAL_MS = 2000;
@@ -42,12 +44,21 @@ function normalizeSidebarFields(fields) {
   }));
 }
 
+// Colour for a convert_stats provenance note's confidence (#145).
+function confidenceClass(confidence) {
+  if (confidence === "high") return "text-emerald-500";
+  if (confidence === "medium") return "text-amber-500";
+  if (confidence === "low") return "text-red-400";
+  return "text-gray-500";
+}
+
 export default function WikiDraftReview() {
   const { id: campaignId, entryId } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
 
-  const [, setCampaign] = useState(null);
+  const [campaign, setCampaign] = useState(null);
+  const [schema, setSchema] = useState(null); // system stat schema, for convert_stats labels
   const [article, setArticle] = useState(null);
   const [allEntries, setAllEntries] = useState([]);
   const [members, setMembers] = useState([]);
@@ -173,6 +184,21 @@ export default function WikiDraftReview() {
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.status, campaignId, entryId]);
+
+  // ── Stat schema for convert_stats labels (#145) ────────────────────────────
+  // Only convert_stats drafts render a mapped stat block; fetch the linked
+  // system's schema so we can label the raw stat keys. A missing schema (404 for
+  // schema-less systems) just falls back to raw keys — never blocks the page.
+  useEffect(() => {
+    if (draft?.mode !== "convert_stats") return;
+    const systemId = campaign?.game_system_ref?.id;
+    if (!systemId) return;
+    let cancelled = false;
+    fetchGameSystemSchema(systemId)
+      .then((s) => { if (!cancelled) setSchema(s); })
+      .catch(() => { if (!cancelled) setSchema(null); });
+    return () => { cancelled = true; };
+  }, [draft?.mode, campaign?.game_system_ref?.id]);
 
   // ── Debounced autosave of GM inline edits ──────────────────────────────────
   useEffect(() => {
@@ -310,6 +336,16 @@ export default function WikiDraftReview() {
   const isReady = draft.status === "ready";
   const isFailed = draft.status === "failed";
   const isMerge = !!draft.source_proposal_id;
+  // convert_stats (#145): the meaningful proposal is a mapped stat block, not a
+  // prose rewrite — the body is seeded unchanged, so render it read-only for
+  // reference and show the proposed stats with per-field provenance instead.
+  const isConvertStats = draft.mode === "convert_stats";
+  const entryType = article?.entry?.entry_type;
+  const statRows = Object.entries(draft.current_stats?.values ?? {});
+  const notesByKey = {};
+  (draft.current_stats_notes ?? []).forEach((n) => {
+    if (n?.key) notesByKey[n.key] = n;
+  });
 
   return (
     <PageShell>
@@ -326,13 +362,23 @@ export default function WikiDraftReview() {
       <div className="px-6 py-6 max-w-7xl mx-auto">
         <div className="mb-6">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            {isMerge ? "Merging proposal into" : "LLM rephrase of"}
+            {isConvertStats ? "Stat conversion for" : isMerge ? "Merging proposal into" : "LLM rephrase of"}
           </p>
           <h1 className="mt-1 text-2xl font-bold">{article?.entry?.title}</h1>
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            Review the draft below. You can edit it directly, send it back to the LLM with
-            comments, or approve it to replace the article (the previous version is saved
-            in the article's edit history).
+            {isConvertStats ? (
+              <>
+                Review the proposed stat block below, mapped from this article's existing
+                text. Approving appends it to the article's stat block — the prose is left
+                unchanged.
+              </>
+            ) : (
+              <>
+                Review the draft below. You can edit it directly, send it back to the LLM with
+                comments, or approve it to replace the article (the previous version is saved
+                in the article's edit history).
+              </>
+            )}
           </p>
         </div>
 
@@ -348,6 +394,21 @@ export default function WikiDraftReview() {
           </div>
         )}
 
+        {isConvertStats ? (
+          /* convert_stats: prose is unchanged — show it read-only for reference. */
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+              Article text (unchanged)
+            </h2>
+            <div className="rounded-lg border border-gray-300 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/40 p-4 max-h-[50vh] overflow-y-auto">
+              <BodyWithLinks
+                body={article?.entry?.body ?? ""}
+                entryByTitle={entryByTitle}
+                campaignId={campaignId}
+              />
+            </div>
+          </section>
+        ) : (
         <div className="grid gap-6 lg:grid-cols-2">
           {/* Existing version (read-only) */}
           <section className="space-y-3">
@@ -421,9 +482,59 @@ export default function WikiDraftReview() {
             )}
           </section>
         </div>
+        )}
+
+        {/* Proposed stat block — convert_stats: mapped from existing text (#145) */}
+        {isConvertStats && isReady && (
+          <section className="mt-8 rounded-lg border border-amber-700 bg-amber-950/20 p-4">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+              Proposed stat block (mapped from existing text)
+            </h2>
+            <p className="mt-1 text-xs text-amber-300/80">
+              These values were mapped from the article's existing text into the{" "}
+              {campaign?.game_system_ref?.short_name ?? "campaign"} schema. Nothing is invented —
+              each field shows how confident the mapping is and where it came from. Approving
+              appends this stat block (<strong>hidden from players by default</strong>); the prose
+              is not changed.
+            </p>
+            {statRows.length === 0 ? (
+              <p className="mt-3 text-xs text-gray-500">
+                The LLM did not find any stats to map from this article's text. You can discard
+                this draft and add a stat block manually from the article editor.
+              </p>
+            ) : (
+              <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                {statRows.map(([key, value]) => {
+                  const note = notesByKey[key];
+                  return (
+                    <div
+                      key={key}
+                      className="flex flex-col border-b border-gray-200 dark:border-gray-800 py-1.5"
+                    >
+                      <div className="flex justify-between gap-3">
+                        <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                          {statFieldLabel(schema, entryType, key)}
+                        </dt>
+                        <dd className="text-right text-sm text-gray-800 dark:text-gray-200">
+                          {formatStatValue(value)}
+                        </dd>
+                      </div>
+                      {note && (
+                        <p className="mt-0.5 text-[11px] text-gray-500">
+                          <span className={confidenceClass(note.confidence)}>{note.confidence}</span>
+                          {note.source ? ` · ${note.source}` : ""}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </dl>
+            )}
+          </section>
+        )}
 
         {/* Proposed stat block (generate_statblock drafts only) */}
-        {editedSidebarFields !== null && (isReady || isFailed) && (
+        {!isConvertStats && editedSidebarFields !== null && (isReady || isFailed) && (
           <section className="mt-8 rounded-lg border border-amber-700 bg-amber-950/20 p-4">
             <div className="flex items-baseline justify-between">
               <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
@@ -488,13 +599,27 @@ export default function WikiDraftReview() {
               Send back to the LLM
             </h2>
             <p className="text-xs text-gray-500 mb-3">
-              Optional. Describe what you want changed, then press <strong>Send to LLM</strong>.
-              Your inline edits above are saved and forwarded as the working draft.
+              {isConvertStats ? (
+                <>
+                  Optional. Describe what the mapping got wrong (e.g. which field is off or
+                  where a stat really came from), then press <strong>Send to LLM</strong> to
+                  re-run the conversion.
+                </>
+              ) : (
+                <>
+                  Optional. Describe what you want changed, then press <strong>Send to LLM</strong>.
+                  Your inline edits above are saved and forwarded as the working draft.
+                </>
+              )}
             </p>
             <textarea
               value={comments}
               onChange={(e) => setComments(e.target.value)}
-              placeholder="e.g. Tighten the second paragraph, expand the temple section, replace the phrase 'really really' with something better."
+              placeholder={
+                isConvertStats
+                  ? "e.g. AC should map from the 'Defenses' line, not the flavour text; treat 'hulking' as Large size."
+                  : "e.g. Tighten the second paragraph, expand the temple section, replace the phrase 'really really' with something better."
+              }
               rows={4}
               className="w-full rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-3 py-2 text-sm"
             />
@@ -531,7 +656,11 @@ export default function WikiDraftReview() {
               disabled={!isReady || submitting || saving}
               className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-medium text-white transition"
             >
-              {submitting ? "Approving…" : "Approve and replace article"}
+              {submitting
+                ? "Approving…"
+                : isConvertStats
+                  ? "Approve stat block"
+                  : "Approve and replace article"}
             </button>
           </div>
         </div>

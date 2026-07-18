@@ -42,6 +42,16 @@ class LoreEntryVersion(Base):
         default=list,
         server_default=text("'[]'::jsonb"),
     )
+    # Snapshot of the entry's stat-block envelope at edit time (#139); nullable,
+    # mirrors LoreEntry.stats.
+    stats: Mapped[dict | None] = mapped_column(
+        # none_as_null=True so a Python None is stored as SQL NULL (not the JSON
+        # scalar 'null') — consistent with LoreEntry.stats and keeps IS NULL
+        # queries correct (#145).
+        JSONB(astext_type=Text(), none_as_null=True),
+        nullable=True,
+        default=None,
+    )
     edited_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),

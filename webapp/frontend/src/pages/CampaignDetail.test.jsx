@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import CampaignDetail from "./CampaignDetail.jsx";
 import * as campaignsApi from "../api/campaigns.js";
+import * as gameSystemsApi from "../api/gameSystems.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
@@ -66,6 +67,10 @@ vi.mock("../api/planning.js", () => ({
   fetchQuests: vi.fn(),
 }));
 
+vi.mock("../api/gameSystems.js", () => ({
+  fetchGameSystems: vi.fn(),
+}));
+
 vi.mock("../api/campaigns.js", () => ({
   addMember: vi.fn(),
   assignUnlinkedMember: vi.fn(),
@@ -83,6 +88,7 @@ vi.mock("../api/campaigns.js", () => ({
   exportCampaign: vi.fn(),
   fetchCampaign: vi.fn(),
   fetchCampaignNotes: vi.fn(),
+  fetchConvertStatsQueue: vi.fn(),
   fetchLoreEntries: vi.fn(),
   fetchLoreProposals: vi.fn(),
   fetchLoreVersions: vi.fn(),
@@ -109,6 +115,7 @@ function buildCampaign(overrides = {}) {
     id: "campaign-1",
     name: "Campaign One",
     game_system: "PF2e",
+    game_system_ref: null,
     description: null,
     discord_webhook_url: null,
     guild_id: null,
@@ -133,17 +140,19 @@ function buildCampaign(overrides = {}) {
   };
 }
 
-async function renderPage(campaignOverrides = {}, members = [], loreEntries = []) {
+async function renderPage(campaignOverrides = {}, members = [], loreEntries = [], gameSystems = [], convertQueue = []) {
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
   campaignsApi.fetchMembers.mockResolvedValue(members);
   campaignsApi.fetchUnlinkedMembers.mockResolvedValue([]);
   campaignsApi.fetchCampaignNotes.mockResolvedValue([]);
+  campaignsApi.fetchConvertStatsQueue.mockResolvedValue(convertQueue);
   campaignsApi.fetchLoreEntries.mockResolvedValue(loreEntries);
   campaignsApi.fetchLoreProposals.mockResolvedValue([]);
   campaignsApi.fetchLoreVersions.mockResolvedValue([]);
   campaignsApi.fetchMilestones.mockResolvedValue([]);
   campaignsApi.fetchNpcs.mockResolvedValue([]);
   campaignsApi.fetchSessionTitleSuggestions.mockResolvedValue({ suggestions: [], generated_at: null });
+  gameSystemsApi.fetchGameSystems.mockResolvedValue(gameSystems);
 
   const { fetchSessionsPage } = await import("../api/sessions.js");
   fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
@@ -160,7 +169,7 @@ async function renderPage(campaignOverrides = {}, members = [], loreEntries = []
   const planningApi = await import("../api/planning.js");
   planningApi.fetchQuests.mockResolvedValue([]);
 
-  render(
+  return render(
     <MemoryRouter>
       <CampaignDetail />
     </MemoryRouter>
@@ -171,6 +180,7 @@ describe("CampaignDetail", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
   });
 
   afterEach(() => {
@@ -468,5 +478,281 @@ describe("CampaignDetail", () => {
     await user.click(screen.getByRole("button", { name: "Confirm erasure" }));
 
     expect(await screen.findByText("Only the GM can do this")).toBeInTheDocument();
+  });
+});
+
+// ── Game system selector + suggested-match nudge (#135) ────────────────────
+
+const GAME_SYSTEMS = [
+  {
+    id: "sys-dnd5e",
+    key: "dnd5e",
+    name: "Dungeons & Dragons 5th Edition",
+    short_name: "D&D 5e",
+    publisher: "Wizards of the Coast",
+    aliases: ["5e", "dnd 5e", "dnd", "dnd5e"],
+  },
+  {
+    id: "sys-pf2e",
+    key: "pf2e",
+    name: "Pathfinder Second Edition",
+    short_name: "PF2e",
+    publisher: "Paizo",
+    aliases: ["pf2e", "pf2"],
+  },
+];
+
+const GM_MEMBER = [{ user_id: "user-1", role: "gm", display_name: "GM" }];
+
+describe("CampaignDetail - game system selector (#135)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("preselects the linked registry system in the edit form and hides the free-text input", async () => {
+    const user = userEvent.setup();
+    await renderPage(
+      {
+        game_system: "D&D 5e",
+        game_system_ref: { id: "sys-dnd5e", key: "dnd5e", name: "Dungeons & Dragons 5th Edition", short_name: "D&D 5e" },
+      },
+      GM_MEMBER,
+      [],
+      GAME_SYSTEMS,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const select = await screen.findByLabelText(/Game system/);
+    // The registry list arrives asynchronously; the select only reflects the
+    // preselected value once its matching <option> exists.
+    await waitFor(() => expect(select).toHaveValue("sys-dnd5e"));
+    expect(screen.queryByPlaceholderText("Game system")).not.toBeInTheDocument();
+  });
+
+  it("shows a free-text input by default in the edit form for an unlinked campaign", async () => {
+    const user = userEvent.setup();
+    await renderPage({ game_system: "Homebrew", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const select = await screen.findByLabelText("Game system");
+    expect(select).toHaveValue("");
+    expect(screen.getByPlaceholderText("Game system")).toHaveValue("Homebrew");
+  });
+
+  it("saves the selected registry system id from the edit form", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateCampaign.mockResolvedValue(
+      buildCampaign({
+        game_system: "PF2e",
+        game_system_ref: { id: "sys-pf2e", key: "pf2e", name: "Pathfinder Second Edition", short_name: "PF2e" },
+      })
+    );
+    await renderPage({ game_system: "", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const select = await screen.findByLabelText("Game system");
+    // Wait for the registry options to arrive before selecting one.
+    await waitFor(() => expect(screen.getByRole("option", { name: "PF2e" })).toBeInTheDocument());
+    await user.selectOptions(select, "sys-pf2e");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(campaignsApi.updateCampaign).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.objectContaining({ game_system_id: "sys-pf2e" })
+    );
+  });
+
+  it("shows a subtle Linked badge next to the header game system when registry-linked", async () => {
+    await renderPage(
+      {
+        game_system: "D&D 5e",
+        game_system_ref: { id: "sys-dnd5e", key: "dnd5e", name: "Dungeons & Dragons 5th Edition", short_name: "D&D 5e" },
+      },
+      GM_MEMBER,
+      [],
+      GAME_SYSTEMS,
+    );
+
+    // Both the header system name and the #145 conversion wizard render "D&D 5e",
+    // so assert the header's linked state via the unique "Linked" badge.
+    expect(await screen.findByText("Linked")).toBeInTheDocument();
+  });
+});
+
+describe("CampaignDetail - suggested game system match nudge (#135)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows the nudge when the free-text game system matches a registry alias", async () => {
+    await renderPage({ game_system: "5e", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
+
+    expect(await screen.findByText(/looks like/)).toBeInTheDocument();
+    expect(screen.getByText("D&D 5e")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Link it" })).toBeInTheDocument();
+  });
+
+  it("does not show the nudge when the campaign is already linked", async () => {
+    await renderPage(
+      {
+        game_system: "D&D 5e",
+        game_system_ref: { id: "sys-dnd5e", key: "dnd5e", name: "Dungeons & Dragons 5th Edition", short_name: "D&D 5e" },
+      },
+      GM_MEMBER,
+      [],
+      GAME_SYSTEMS,
+    );
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    await waitFor(() => expect(gameSystemsApi.fetchGameSystems).toHaveBeenCalled());
+    // Flush the resolved fetch + the resulting re-render before asserting
+    // absence, since a false negative here (checking too early) would pass
+    // for the wrong reason.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/looks like/)).not.toBeInTheDocument();
+  });
+
+  it("does not show the nudge for a non-matching free-text game system", async () => {
+    await renderPage({ game_system: "Homebrew system", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    await waitFor(() => expect(gameSystemsApi.fetchGameSystems).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/looks like/)).not.toBeInTheDocument();
+  });
+
+  it("persists a nudge dismissal in localStorage and hides it across a remount", async () => {
+    const user = userEvent.setup();
+    const first = await renderPage({ game_system: "5e", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
+
+    await screen.findByText(/looks like/);
+    await user.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(screen.queryByText(/looks like/)).not.toBeInTheDocument();
+    expect(localStorage.getItem("qb:gameSystemNudgeDismissed:campaign-1")).toBe("1");
+
+    first.unmount();
+
+    await renderPage({ game_system: "5e", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
+    await screen.findByRole("heading", { name: "Campaign One" });
+    await waitFor(() => expect(gameSystemsApi.fetchGameSystems).toHaveBeenCalled());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText(/looks like/)).not.toBeInTheDocument();
+  });
+
+  it("accepting the nudge PATCHes only game_system_id, leaving free text untouched", async () => {
+    const user = userEvent.setup();
+    campaignsApi.updateCampaign.mockResolvedValue(
+      buildCampaign({
+        game_system: "D&D 5e",
+        game_system_ref: { id: "sys-dnd5e", key: "dnd5e", name: "Dungeons & Dragons 5th Edition", short_name: "D&D 5e" },
+      })
+    );
+    await renderPage({ game_system: "5e", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS);
+
+    await user.click(await screen.findByRole("button", { name: "Link it" }));
+
+    expect(campaignsApi.updateCampaign).toHaveBeenCalledWith("campaign-1", { game_system_id: "sys-dnd5e" });
+    expect(await screen.findByText("Linked")).toBeInTheDocument();
+    expect(screen.queryByText(/looks like/)).not.toBeInTheDocument();
+  });
+});
+
+// ── Stat conversion wizard (#145) ──────────────────────────────────────────
+
+const LINKED_DND5E = {
+  game_system: "D&D 5e",
+  game_system_ref: {
+    id: "sys-dnd5e",
+    key: "dnd5e",
+    name: "Dungeons & Dragons 5th Edition",
+    short_name: "D&D 5e",
+  },
+};
+
+describe("CampaignDetail - stat conversion wizard (#145)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lists eligible entries and starts a convert_stats draft on Convert, then navigates to review", async () => {
+    const user = userEvent.setup();
+    campaignsApi.startLoreDraft.mockResolvedValue({ id: "draft-9" });
+    await renderPage(LINKED_DND5E, GM_MEMBER, [], GAME_SYSTEMS, [
+      { id: "npc-1", title: "Gorbag the Goblin", entry_type: "creature" },
+      { id: "npc-2", title: "Mira the Merchant", entry_type: "npc" },
+    ]);
+
+    expect(await screen.findByText("Gorbag the Goblin")).toBeInTheDocument();
+    expect(screen.getByText("Mira the Merchant")).toBeInTheDocument();
+    expect(campaignsApi.fetchConvertStatsQueue).toHaveBeenCalledWith(
+      "campaign-1",
+      expect.anything()
+    );
+
+    const convertButtons = screen.getAllByRole("button", { name: "Convert" });
+    expect(convertButtons).toHaveLength(2);
+    await user.click(convertButtons[0]);
+
+    expect(campaignsApi.startLoreDraft).toHaveBeenCalledWith("campaign-1", "npc-1", {
+      mode: "convert_stats",
+    });
+    await waitFor(() =>
+      expect(mockNavigate).toHaveBeenCalledWith("/campaigns/campaign-1/wiki/npc-1/draft")
+    );
+  });
+
+  it("shows an empty state when no entries need conversion", async () => {
+    await renderPage(LINKED_DND5E, GM_MEMBER, [], GAME_SYSTEMS, []);
+
+    expect(await screen.findByText("Stat conversion")).toBeInTheDocument();
+    expect(await screen.findByText("No entries need conversion.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Convert" })).not.toBeInTheDocument();
+  });
+
+  it("does not show the wizard for an unlinked campaign", async () => {
+    await renderPage({ game_system: "Homebrew", game_system_ref: null }, GM_MEMBER, [], GAME_SYSTEMS, []);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByText("Stat conversion")).not.toBeInTheDocument();
+    expect(campaignsApi.fetchConvertStatsQueue).not.toHaveBeenCalled();
+  });
+
+  it("does not show the wizard to players even when the campaign is linked", async () => {
+    mockUser = { id: "user-2", is_admin: false, display_name: "Player Two" };
+    await renderPage(
+      LINKED_DND5E,
+      [
+        { user_id: "user-1", role: "gm", display_name: "GM" },
+        { user_id: "user-2", role: "player", display_name: "Player Two" },
+      ],
+      [],
+      GAME_SYSTEMS,
+      [{ id: "npc-1", title: "Gorbag the Goblin", entry_type: "creature" }],
+    );
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByText("Stat conversion")).not.toBeInTheDocument();
+    expect(campaignsApi.fetchConvertStatsQueue).not.toHaveBeenCalled();
   });
 });
