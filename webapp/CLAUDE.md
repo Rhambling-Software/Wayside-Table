@@ -120,8 +120,8 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `d1e2f3a4b5c6`** (calendar invite opt-in, #189). Keep this list
-> in sync when adding migrations, or at least update the head.
+> **Current head: `a3b4c5d6e7f8`** (account deletion tombstone, #117). Keep this
+> list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
 2. `a1b2c3d4e5f6` — feature columns (user profile fields, campaign timezone/reminders, session_notes table)
@@ -176,7 +176,18 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 51. `a8b9c0d1e2f3` — recurring session series (#98): session_series table, sessions.series_id/series_occurrence_date + partial unique index
 52. `b9c0d1e2f3a4` — standing availability, absences, session-at-risk (#104): user_weekly_availability, user_absences, session_at_risk_notified tables; campaigns.quorum_min_players
 53. `c0d1e2f3a4b5` — calendar feed token + session updated_at (#107): users.calendar_feed_token, sessions.updated_at
-54. `d1e2f3a4b5c6` — **(head)** calendar invite opt-in (#189): users.calendar_invite_opt_in
+54. `d1e2f3a4b5c6` — calendar invite opt-in (#189): users.calendar_invite_opt_in
+55. `e2f3a4b5c6d7` — party loot ledger, XP & gold tracking (#112): loot_entries, xp_awards, gold_ledger_entries; campaigns.players_can_add_loot
+56. `f2a3b4c5d6e7` — player-visible quest log (#115): plot_threads gains queststatus enum status / player_visible / player_summary; drops resolved
+57. `b4c5d6e7f8a9` — quote board & session highlights (#116): session_highlights (highlightkind enum); campaigns.highlights_max_quotes / highlights_in_discord
+58. `c6d7e8f9a0b1` — attendance auto-fill (#114): attendance_proposals (attendanceproposalsource enum); campaigns.attendance_autofill (attendanceautofillmode enum); sessions.attendance_unmatched_speakers
+59. `d7e8f9a0b1c2` — session title suggestions (#23): campaigns.next_session_title_suggestions / …_generated_at
+60. `e8f9a0b1c2d3` — lore draft mode + staged stat-block sidebar (#130): lore_entry_drafts.mode (loredraftmode enum) / current_sidebar_fields
+61. `f9a0b1c2d3e4` — campaign recap_in_reminder (#110)
+62. `a1c2d3e4f5a6` — audit log campaign scoping (#120): audit_logs.campaign_id / target_type / target_id + composite index
+63. `f1a2b3c4d5e6` — configurable retention overrides on campaigns (#119): audio/transcript retention mode+amount columns
+64. `a2b3c4d5e6f7` — per-member erasure notes on sessions (#118): sessions.erasure_notes JSONB
+65. `a3b4c5d6e7f8` — **(head)** account deletion tombstone (#117): users.is_system + seeded "Deleted user" row
 
 Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
 `j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)
