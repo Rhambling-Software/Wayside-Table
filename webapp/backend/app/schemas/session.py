@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -144,6 +144,10 @@ class SessionResponse(BaseModel):
     confirmed_time: datetime | None
     end_time: datetime | None = None
     session_notes: str | None
+    # Recurring-series linkage (#98) — null for one-off sessions. Exposed so the
+    # planning UI can offer per-occurrence title suggestions (#191).
+    series_id: uuid.UUID | None = None
+    series_occurrence_date: date | None = None
     created_by: uuid.UUID
     created_at: datetime
     time_slots: list[TimeSlotResponse]

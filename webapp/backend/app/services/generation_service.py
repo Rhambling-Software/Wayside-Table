@@ -1299,6 +1299,114 @@ def _parse_npc_voice_output(raw: str) -> dict:
     return {"cues": cues}
 
 
+# ── Tool: series_titles (per-occurrence recurring-series titles, #191) ─────────
+#
+# Suggests {title, description} pairs for the next occurrence of a recurring
+# session series, grounded in the previous occurrence's summary + campaign
+# context. The GM accepts one (writing it onto the occurrence) or types their
+# own; with no prior summarised session the tool simply returns nothing and the
+# UI falls back to manual entry.
+
+_SERIES_TITLES_SYSTEM_PROMPT = (
+    "You are a Game Master's session-titling assistant for a tabletop RPG. "
+    "Given a recap of the group's previous session and the campaign context, "
+    "you suggest evocative titles for the NEXT session — each a short, "
+    "table-facing episode title with a one-line description teasing what may "
+    "come. Draw a natural throughline from where the last session left off. "
+    "Return ONLY a JSON object shaped exactly like "
+    '{"suggestions": [{"title": "...", "description": "..."}]}. '
+    "Do not include markdown, headings, or any keys other than these."
+)
+
+
+class SeriesTitlesParams(BaseModel):
+    """Params for the ``series_titles`` generator (#191): the upcoming occurrence."""
+
+    session_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("session_id")
+    @classmethod
+    def _validate_session_id(cls, v: str) -> str:
+        v = (v or "").strip()
+        try:
+            uuid.UUID(v)
+        except (ValueError, TypeError):
+            raise ValueError("session_id must be a valid UUID")
+        return v
+
+
+async def _series_prev_session_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    """Render the previous summarised occurrence in the same series, if any."""
+    session_id = params.get("session_id")
+    if not session_id or campaign is None:
+        return ""
+    from app.models.session import Session
+
+    session = await db.get(Session, uuid.UUID(str(session_id)))
+    if (
+        session is None
+        or session.campaign_id != campaign.id
+        or session.series_id is None
+    ):
+        return ""
+    conds = [
+        Session.series_id == session.series_id,
+        Session.id != session.id,
+        Session.summary.isnot(None),
+    ]
+    if session.series_occurrence_date is not None:
+        conds.append(Session.series_occurrence_date < session.series_occurrence_date)
+    prev = await db.scalar(
+        select(Session)
+        .where(*conds)
+        .order_by(
+            Session.series_occurrence_date.desc().nullslast(),
+            Session.confirmed_time.desc().nullslast(),
+        )
+        .limit(1)
+    )
+    if prev is None:
+        return ""
+    title = prev.title or "the previous session"
+    return f"Previous session ('{title}') recap:\n{_truncate(prev.summary, 2000)}"
+
+
+def _build_series_titles_prompt(params: dict, context_text: str) -> str:
+    lines = ["Suggest titles for the group's next session."]
+    if context_text:
+        lines.append("")
+        lines.append(context_text)
+    lines.append("")
+    lines.append(
+        "Return the suggestions now as a JSON object "
+        '{"suggestions": [{"title": "...", "description": "..."}]}.'
+    )
+    return "\n".join(lines)
+
+
+def _parse_series_titles_output(raw: str) -> dict:
+    """Shape into ``{"suggestions": [{title, description}]}`` (#191). Never raises."""
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+    candidate = data.get("suggestions") if isinstance(data, dict) else data
+    suggestions: list[dict] = []
+    if isinstance(candidate, list):
+        for item in candidate:
+            if isinstance(item, dict):
+                title = str(item.get("title") or "").strip()
+                description = str(item.get("description") or "").strip()
+            else:
+                title = str(item).strip()
+                description = ""
+            if title:
+                suggestions.append({"title": title, "description": description})
+    return {"suggestions": suggestions}
+
+
 GENERATOR_TOOLS: dict[str, ToolDef] = {
     "names": ToolDef(
         tool_id="names",
@@ -1400,6 +1508,17 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         context_builders=(campaign_context, _npc_voice_context),
         build_prompt=_build_npc_voice_prompt,
         parse_output=_parse_npc_voice_output,
+        sync_allowed=True,
+        prefetchable=False,
+        json_mode=True,
+    ),
+    "series_titles": ToolDef(
+        tool_id="series_titles",
+        input_model=SeriesTitlesParams,
+        system_prompt=_SERIES_TITLES_SYSTEM_PROMPT,
+        context_builders=(campaign_context, _series_prev_session_context),
+        build_prompt=_build_series_titles_prompt,
+        parse_output=_parse_series_titles_output,
         sync_allowed=True,
         prefetchable=False,
         json_mode=True,
