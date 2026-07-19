@@ -2966,6 +2966,38 @@ async def _prune_audit_log_async() -> None:
         )
 
 
+# ── GM Workbench generation-result retention (#138) ──────────────────────────
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.prune_generation_results",
+)
+def prune_generation_results() -> None:
+    """Delete unpinned GM Workbench generation results past the retention window.
+
+    Runs daily via Celery Beat. Deletes only UNPINNED rows older than the
+    retention cutoff (default 30 days) — pinned rows are kept indefinitely (a GM
+    pins a run to keep it). Idempotent: rows already outside the window on a
+    prior run are gone, so a re-run deletes nothing further.
+    """
+    import asyncio
+
+    asyncio.run(_prune_generation_results_async())
+
+
+async def _prune_generation_results_async() -> None:
+    from app.database import task_session
+    from app.services import generation_result_service
+
+    async with task_session() as db:
+        deleted = await generation_result_service.delete_expired(db)
+        logger.info(
+            "prune_generation_results: deleted %d unpinned generation result(s) "
+            "past the retention window (pinned rows kept)",
+            deleted,
+        )
+
+
 @celery_app.task(
     bind=True,
     max_retries=3,

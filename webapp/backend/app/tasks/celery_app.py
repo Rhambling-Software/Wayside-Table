@@ -73,6 +73,12 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.prune_audit_log",
             "schedule": 2592000.0,  # every 30 days (monthly; idempotent, state-driven)
         },
+        "prune-generation-results": {
+            # GM Workbench scratchpad retention (#138): sweeps UNPINNED generation
+            # results older than 30 days; pinned rows are kept. Idempotent.
+            "task": "app.tasks.reminder_tasks.prune_generation_results",
+            "schedule": 86400.0,  # every 24 hours
+        },
     },
 )
 
