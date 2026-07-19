@@ -812,6 +812,15 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
   );
 }
 
+// ── GM Workbench tool registry ───────────────────────────────────────────────
+
+// tool_ids GenerationHistory rows can carry that map onto a palette tool —
+// used by handleReopen below to switch the active tool on "Re-open".
+const WORKBENCH_REOPEN_TOOL_IDS = new Set([
+  "names", "description", "rumor", "random_table", "loot_parcel",
+  "session_prep", "instant_npc", "npc_voice", "series_titles",
+]);
+
 // ── Page shell ────────────────────────────────────────────────────────────────
 
 export default function CampaignPlanning() {
@@ -824,6 +833,9 @@ export default function CampaignPlanning() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [prefetchStatus, setPrefetchStatus] = useState("idle");
+  // Default to the primary planning organizer so the page opens on familiar
+  // ground; the palette reaches every generator from there.
+  const [activeToolId, setActiveToolId] = useState("beats");
   const prefetchFiredRef = useRef(false);
 
   useEffect(() => {
@@ -845,6 +857,14 @@ export default function CampaignPlanning() {
       .finally(() => setLoading(false));
   }, [campaignId, user?.id, navigate]);
 
+  // "Re-open" from the history rail switches the active workbench tool to
+  // match the run's tool_id, when that tool_id maps onto a palette entry.
+  const handleReopen = useCallback((result) => {
+    if (result?.tool_id && WORKBENCH_REOPEN_TOOL_IDS.has(result.tool_id)) {
+      setActiveToolId(result.tool_id);
+    }
+  }, []);
+
   if (loading) {
     return (
       <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
@@ -860,6 +880,46 @@ export default function CampaignPlanning() {
       </div>
     );
   }
+
+  const campaignTimeZone = campaign?.timezone;
+
+  const WORKBENCH_TOOLS = [
+    { id: "arcs", label: "Arc Board", group: "Campaign structure",
+      render: () => <ArcBoard campaignId={campaignId} /> },
+    { id: "beats", label: "Beat Planner", group: "Campaign structure",
+      render: () => <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
+    { id: "threads", label: "Thread Tracker", group: "Campaign structure",
+      render: () => <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
+    { id: "names", label: "Names", group: "Entities",
+      render: () => <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
+    { id: "instant_npc", label: "Instant NPC", group: "Entities",
+      render: () => <InstantNpcGenerator campaignId={campaignId} /> },
+    { id: "npc_voice", label: "NPC Voice Cues", group: "Entities",
+      render: () => <NpcVoiceGenerator campaignId={campaignId} /> },
+    { id: "description", label: "Read-Aloud Description", group: "Story",
+      render: () => <DescriptionGenerator campaignId={campaignId} /> },
+    { id: "rumor", label: "Rumor Mill", group: "Story",
+      render: () => <RumorGenerator campaignId={campaignId} /> },
+    { id: "random_table", label: "Random Table", group: "Story",
+      render: () => <RandomTableGenerator campaignId={campaignId} /> },
+    { id: "session_prep", label: "Session Prep", group: "Story",
+      render: () => <SessionPrepGenerator campaignId={campaignId} sessions={sessions} /> },
+    { id: "series_titles", label: "Series Titles", group: "Story",
+      render: () => <SeriesTitleSuggester campaignId={campaignId} sessions={sessions} /> },
+    { id: "loot_parcel", label: "Loot Parcel", group: "Loot",
+      render: () => <LootParcelGenerator campaignId={campaignId} /> },
+  ];
+
+  // Group tools by their `group` field, preserving registry order — used by
+  // both the desktop palette (headed sublists) and the mobile <optgroup>s.
+  const toolGroups = [];
+  for (const tool of WORKBENCH_TOOLS) {
+    const current = toolGroups[toolGroups.length - 1];
+    if (current && current[0] === tool.group) current[1].push(tool);
+    else toolGroups.push([tool.group, [tool]]);
+  }
+
+  const activeTool = WORKBENCH_TOOLS.find((t) => t.id === activeToolId) ?? WORKBENCH_TOOLS[0];
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
@@ -881,25 +941,61 @@ export default function CampaignPlanning() {
 
       <NavBar />
 
-      <main className="max-w-2xl mx-auto px-4 py-8 space-y-8">
-        <ArcBoard campaignId={campaignId} />
-        <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
-        <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
-        <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
-        {/* GM Workbench generator panels — the full two-pane workbench shell is
-            #153; here each panel sits alongside the history scratchpad below. */}
-        <DescriptionGenerator campaignId={campaignId} />
-        <RumorGenerator campaignId={campaignId} />
-        <RandomTableGenerator campaignId={campaignId} />
-        <LootParcelGenerator campaignId={campaignId} />
-        <SessionPrepGenerator campaignId={campaignId} sessions={sessions} />
-        <InstantNpcGenerator campaignId={campaignId} />
-        <NpcVoiceGenerator campaignId={campaignId} />
-        <SeriesTitleSuggester campaignId={campaignId} sessions={sessions} />
-        {/* GM Workbench generation scratchpad (#138). The full two-pane
-            workbench with per-tool re-open wiring is #153; here we surface the
-            history so runs (#136) are visible and manageable. */}
-        <GenerationHistory campaignId={campaignId} onReopen={() => {}} />
+      <main className="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 gap-8 md:grid-cols-[210px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[210px_minmax(0,1fr)_320px] lg:gap-6">
+        {/* Left rail: tool palette (md and up — mobile uses the <select> below). */}
+        <nav aria-label="Workbench tools" className="hidden md:block space-y-4">
+          {toolGroups.map(([group, tools]) => (
+            <div key={group}>
+              <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
+                {group}
+              </h3>
+              <ul className="mt-1 space-y-0.5">
+                {tools.map((tool) => (
+                  <li key={tool.id}>
+                    <button
+                      type="button"
+                      onClick={() => setActiveToolId(tool.id)}
+                      aria-current={activeToolId === tool.id ? "true" : undefined}
+                      className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition ${
+                        activeToolId === tool.id
+                          ? "bg-indigo-600 text-white"
+                          : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
+                      }`}
+                    >
+                      {tool.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </nav>
+
+        {/* Center: active tool's panel. Below md, a <select> stands in for the palette. */}
+        <div className="min-w-0 space-y-6">
+          <select
+            aria-label="Workbench tool"
+            value={activeToolId}
+            onChange={(e) => setActiveToolId(e.target.value)}
+            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 md:hidden"
+          >
+            {toolGroups.map(([group, tools]) => (
+              <optgroup key={group} label={group}>
+                {tools.map((tool) => (
+                  <option key={tool.id} value={tool.id}>{tool.label}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+
+          {activeTool.render()}
+        </div>
+
+        {/* Right rail: persistent generation history/scratchpad (#138). Full
+            width below the palette+center row at md, its own column at lg. */}
+        <aside className="min-w-0 md:col-span-2 lg:col-span-1">
+          <GenerationHistory campaignId={campaignId} onReopen={handleReopen} />
+        </aside>
       </main>
     </div>
   );
