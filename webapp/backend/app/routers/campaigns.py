@@ -3211,6 +3211,61 @@ async def discard_lore_draft(
     await draft_service.discard_draft(db, draft)
 
 
+class LoreAppendDraftCreate(BaseModel):
+    """Body for ``POST /lore/{entry_id}/append-draft`` (#141).
+
+    The reusable "land a GM Workbench generator's text into an existing entry"
+    action. ``text`` is pre-generated prose (e.g. a read-aloud description); the
+    endpoint seeds a READY review draft whose body is the entry's current body
+    plus this text, so it lands in the wiki draft review rail for GM approval —
+    never auto-written to the entry.
+    """
+
+    text: str = Field(min_length=1, max_length=100000)
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/append-draft",
+    response_model=LoreDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_lore_append_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: LoreAppendDraftCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreDraftResponse:
+    """Append pre-generated text to a lore entry as a review draft (GM only, #141).
+
+    Generic across GM Workbench generators: any tool's output text can be landed
+    into an existing entry this way. Creates a ``ready`` draft (no LLM call)
+    seeded with the entry's body + ``text``, reviewable/editable/approvable in
+    ``WikiDraftReview``. 409 if a draft already exists for the entry.
+    """
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if entry.proposed_by_bot:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This entry is itself a pending proposal — approve or discard it first.",
+        )
+
+    try:
+        draft = await draft_service.start_append_draft(
+            db, entry, appended_text=payload.text, requested_by=current_user.id
+        )
+    except draft_service.DraftAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+    return _draft_response(draft)
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/regenerate-summary",
     status_code=status.HTTP_202_ACCEPTED,

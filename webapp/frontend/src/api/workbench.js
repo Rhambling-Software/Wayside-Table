@@ -1,5 +1,18 @@
 import { request } from "./client.js";
 
+// ── GM Workbench tool generation (#136 endpoint; first tool #141) ──────────────
+//
+// Run a registered workbench tool and get its GenerationResult back
+// (`{ id, tool_id, params, output, status, error, ... }`). Sync tools resolve
+// to `ready`/`failed` inline; async tools return `pending` and are polled via
+// the history surface. `params` is validated against the tool's input model on
+// the server (422 on failure). Campaign-scoped and GM-only.
+export const generateWorkbenchTool = (campaignId, toolId, params = {}) =>
+  request(`/api/campaigns/${campaignId}/workbench/${toolId}/generate`, {
+    method: "POST",
+    body: JSON.stringify(params),
+  });
+
 // ── GM Workbench generation history (#138) ─────────────────────────────────────
 //
 // The persistence + async-status surface the GM Workbench polls. Tools (#136)
