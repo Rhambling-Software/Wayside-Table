@@ -32,6 +32,7 @@ transport surfaces it (it does not today), so it can flow into
 
 from __future__ import annotations
 
+import json
 import re
 import uuid
 from dataclasses import dataclass
@@ -529,6 +530,426 @@ def _parse_description_output(raw: str) -> dict:
     return {"one_liner": one_liner, "paragraph": paragraph}
 
 
+def _clean_entry_ids(v: list[str] | None) -> list[str] | None:
+    """Validate/normalise an ``entry_ids`` list: drop blanks, require UUIDs.
+
+    Shared by every tool param model that accepts an optional list of lore
+    entry ids to ground the prompt in (mirrors ``DescriptionParams.entry_id``'s
+    str-typed, UUID-validated approach so params round-trip through the JSONB
+    ``GenerationResult.params`` column).
+    """
+    if v is None:
+        return None
+    cleaned: list[str] = []
+    for item in v:
+        if item is None:
+            continue
+        item = str(item).strip()
+        if not item:
+            continue
+        try:
+            uuid.UUID(item)
+        except (ValueError, TypeError):
+            raise ValueError(f"entry_ids must be valid UUIDs (got {item!r})")
+        cleaned.append(item)
+    return cleaned or None
+
+
+async def _entry_ids_lore_context(
+    db: AsyncSession, campaign: Campaign | None, entry_ids: list[str] | None
+) -> str:
+    """Render the picked lore entries (if any) via :func:`lore_context`."""
+    if campaign is None or not entry_ids:
+        return ""
+    return await lore_context(
+        db, campaign.id, entry_ids=[uuid.UUID(str(e)) for e in entry_ids]
+    )
+
+
+# ── Tool: rumor (rumor mill, #144) ───────────────────────────────────────────
+#
+# Produces a batch of table-ready rumors/plot hooks, each tagged with a truth
+# value (true/false/distorted) so the GM can seed the rumor mill with a mix of
+# accurate leads, red herrings, and garbled half-truths — grounded in the
+# campaign's open plot threads and approved wiki lore.
+
+_RUMOR_SYSTEM_PROMPT = (
+    "You are a Game Master's rumor-mill assistant for a tabletop RPG. You "
+    "produce short, table-ready rumors and plot hooks the GM can drop into "
+    "taverns, marketplaces, or informant conversations. Every rumor must be "
+    "grounded in the supplied campaign context, open plot threads, and "
+    "existing wiki entries — never generic fantasy filler disconnected from "
+    "the campaign. Tag each rumor with a 'truth' value: \"true\" if it "
+    'accurately describes something real in the campaign, "false" if it is a '
+    'deliberate fabrication or red herring, or "distorted" if it describes '
+    "something real but garbled, exaggerated, or missing key details in "
+    "transit. Mix truth values across the batch rather than making every "
+    "rumor true. Keep each rumor to one or two sentences, written the way an "
+    "NPC would actually say it. "
+    "Return ONLY a JSON object shaped exactly like "
+    '{"rumors": [{"text": "...", "truth": "true|false|distorted"}]}. '
+    "Do not include markdown, headings, or any keys other than these."
+)
+
+
+class RumorParams(BaseModel):
+    """Params for the ``rumor`` mill generator (#144).
+
+    ``entry_ids`` optionally narrows the lore grounding to specific wiki
+    entries (str-typed/UUID-validated for JSONB round-tripping — see
+    ``DescriptionParams.entry_id``).
+    """
+
+    count: int = Field(default=5, ge=1, le=12)
+    entry_ids: list[str] | None = Field(default=None)
+
+    @field_validator("entry_ids")
+    @classmethod
+    def _validate_entry_ids(cls, v: list[str] | None) -> list[str] | None:
+        return _clean_entry_ids(v)
+
+
+async def _rumor_lore_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    return await _entry_ids_lore_context(db, campaign, params.get("entry_ids"))
+
+
+async def _rumor_threads_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await threads_context(db, campaign.id)
+
+
+def _build_rumor_prompt(params: dict, context_text: str) -> str:
+    count = params.get("count", 5)
+    lines = [f"Generate exactly {count} rumors for the GM's rumor mill."]
+    if context_text:
+        lines.append("")
+        lines.append("Campaign context:")
+        lines.append(context_text)
+    lines.append("")
+    lines.append(
+        f"Write {count} rumors now as a JSON object "
+        '{"rumors": [{"text": "...", "truth": "true|false|distorted"}]}.'
+    )
+    return "\n".join(lines)
+
+
+_VALID_TRUTH_VALUES = {"true", "false", "distorted"}
+
+
+def _parse_rumor_output(raw: str) -> dict:
+    """Shape the model output into ``{"rumors": [{text, truth}]}`` (#144).
+
+    Tolerant by design — never raises. Accepts the documented
+    ``{"rumors": [...]}`` shape, but also degrades gracefully for a bare JSON
+    list (some models drop the wrapper object) or malformed/missing fields.
+    """
+    data: object = None
+    parsed_ok = False
+    try:
+        data = extract_json_object(raw)
+        parsed_ok = True
+    except ValueError:
+        try:
+            data = json.loads((raw or "").strip())
+            parsed_ok = True
+        except (ValueError, TypeError):
+            data = None
+
+    raw_rumors: list = []
+    if isinstance(data, dict):
+        candidate = data.get("rumors")
+        if isinstance(candidate, list):
+            raw_rumors = candidate
+    elif isinstance(data, list):
+        raw_rumors = data
+
+    rumors: list[dict] = []
+    for item in raw_rumors:
+        if isinstance(item, dict):
+            text = str(item.get("text") or item.get("rumor") or "").strip()
+            truth = str(item.get("truth") or "true").strip().lower()
+        else:
+            text = str(item).strip()
+            truth = "true"
+        if not text:
+            continue
+        if truth not in _VALID_TRUTH_VALUES:
+            truth = "true"
+        rumors.append({"text": text, "truth": truth})
+
+    # Only fall back to treating the raw reply as a single rumor when it could
+    # not be parsed as JSON at all — a validly-parsed-but-empty structure
+    # (e.g. "{}") degrades to zero rumors rather than dumping the raw JSON
+    # text back as a "rumor".
+    if not rumors and not parsed_ok:
+        fallback = (raw or "").strip()
+        if fallback:
+            rumors = [{"text": fallback, "truth": "true"}]
+
+    return {"rumors": rumors}
+
+
+# ── Tool: random_table (#147) ────────────────────────────────────────────────
+#
+# Produces a dN random table (exactly ``die_size`` numbered entries) for
+# whatever the GM prompts for — encounters, loot, weather, rumors, etc.
+
+_RANDOM_TABLE_SYSTEM_PROMPT = (
+    "You are a Game Master's random-table assistant for a tabletop RPG. Given "
+    "a prompt describing what the table is for and a die size, you produce a "
+    "complete random table with EXACTLY that many entries, numbered "
+    "sequentially from 1 to the die size (a d6 table has entries 1-6, a d20 "
+    "table has entries 1-20 — no gaps, no duplicates, no entries outside that "
+    "range). Each entry should be a short, table-ready, evocative result the "
+    "GM can read straight off a roll. Ground the table in the supplied "
+    "campaign context when it is relevant to the prompt. "
+    "Return ONLY a JSON object shaped exactly like "
+    '{"die_size": N, "entries": [{"roll": 1, "text": "..."}]}. '
+    "Do not include markdown, headings, or any keys other than these."
+)
+
+
+class RandomTableParams(BaseModel):
+    """Params for the ``random_table`` generator (#147).
+
+    ``die_size`` is restricted to the standard table dice (d6/d12/d20).
+    ``entry_ids`` optionally narrows the lore grounding to specific wiki
+    entries (same UUID-string handling as ``RumorParams.entry_ids``).
+    """
+
+    prompt: str = Field(min_length=1, max_length=500)
+    die_size: int = Field(default=6)
+    entry_ids: list[str] | None = Field(default=None)
+
+    @field_validator("prompt")
+    @classmethod
+    def _strip_prompt(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("prompt must not be blank")
+        return v
+
+    @field_validator("die_size")
+    @classmethod
+    def _validate_die_size(cls, v: int) -> int:
+        if v not in (6, 12, 20):
+            raise ValueError("die_size must be one of 6, 12, or 20")
+        return v
+
+    @field_validator("entry_ids")
+    @classmethod
+    def _validate_entry_ids(cls, v: list[str] | None) -> list[str] | None:
+        return _clean_entry_ids(v)
+
+
+async def _table_lore_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    return await _entry_ids_lore_context(db, campaign, params.get("entry_ids"))
+
+
+def _build_random_table_prompt(params: dict, context_text: str) -> str:
+    prompt = (params.get("prompt") or "").strip()
+    die_size = params.get("die_size", 6)
+    lines = [
+        f"Table prompt: {prompt}",
+        f"Die size: d{die_size} — produce exactly {die_size} entries, "
+        f"numbered 1 through {die_size}.",
+    ]
+    if context_text:
+        lines.append("")
+        lines.append("Campaign context:")
+        lines.append(context_text)
+    lines.append("")
+    lines.append(
+        f"Write the table now as a JSON object with exactly {die_size} "
+        'entries: {"die_size": '
+        f"{die_size}"
+        ', "entries": [{"roll": 1, "text": "..."}]}.'
+    )
+    return "\n".join(lines)
+
+
+def _parse_random_table_output(raw: str) -> dict:
+    """Shape the model output into ``{die_size, entries}`` (#147).
+
+    Tolerant by design — never raises. Coerces ``die_size`` to an int
+    (falling back to the entry count, then 6), and renumbers rolls 1..n
+    whenever a roll is missing, non-integer, or duplicated/out of range.
+    """
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+
+    raw_entries: list = []
+    die_size_raw = None
+    if isinstance(data, dict):
+        die_size_raw = data.get("die_size")
+        candidate = data.get("entries")
+        if isinstance(candidate, list):
+            raw_entries = candidate
+    elif isinstance(data, list):
+        raw_entries = data
+
+    texts: list[str] = []
+    for item in raw_entries:
+        if isinstance(item, dict):
+            text = str(item.get("text") or item.get("result") or "").strip()
+        else:
+            text = str(item).strip()
+        if text:
+            texts.append(text)
+
+    try:
+        die_size = int(die_size_raw)
+    except (TypeError, ValueError):
+        die_size = len(texts) or 6
+    if die_size <= 0:
+        die_size = len(texts) or 6
+
+    entries = [{"roll": i + 1, "text": text} for i, text in enumerate(texts[:die_size])]
+    return {"die_size": die_size, "entries": entries}
+
+
+# ── Tool: loot_parcel (#149) ─────────────────────────────────────────────────
+#
+# Produces an itemized treasure parcel scaled to the party/source, shaped to
+# map directly onto the party loot ledger (#112) — item field names must
+# match ``LootEntry`` exactly.
+
+_LOOT_PARCEL_SYSTEM_PROMPT = (
+    "You are a Game Master's treasure assistant for a tabletop RPG. Given a "
+    "source (what was defeated, looted, or found) and an optional party "
+    "level/strength hint, you produce an itemized loot parcel scaled "
+    "appropriately for that source and party. Each item has a name, an "
+    'integer quantity, an estimated value (as a short string, e.g. "50" or '
+    '"2d6x10"), a currency (e.g. "gp"), and a short note (magical properties, '
+    "condition, or flavor). Include a brief overall flavor line describing "
+    "how the parcel was found. Stay grounded in the supplied campaign "
+    "context when relevant. "
+    "Return ONLY a JSON object shaped exactly like "
+    '{"items": [{"name": "...", "qty": 1, "est_value": "...", '
+    '"currency": "gp", "notes": "..."}], "flavor": "..."}. '
+    "Do not include markdown, headings, or any keys other than these."
+)
+
+
+class LootParcelParams(BaseModel):
+    """Params for the ``loot_parcel`` generator (#149)."""
+
+    source: str = Field(min_length=1, max_length=300)
+    party_level: str | None = Field(default=None, max_length=200)
+
+    @field_validator("source")
+    @classmethod
+    def _strip_source(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("source must not be blank")
+        return v
+
+    @field_validator("party_level")
+    @classmethod
+    def _blank_party_level_to_none(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        return v or None
+
+
+def _build_loot_parcel_prompt(params: dict, context_text: str) -> str:
+    source = (params.get("source") or "").strip()
+    party_level = (params.get("party_level") or "").strip()
+    lines = [f"Loot source: {source}"]
+    if party_level:
+        lines.append(f"Party level/strength: {party_level}")
+    if context_text:
+        lines.append("")
+        lines.append("Campaign context:")
+        lines.append(context_text)
+    lines.append("")
+    lines.append(
+        "Write the loot parcel now as a JSON object "
+        '{"items": [{"name": "...", "qty": 1, "est_value": "...", '
+        '"currency": "gp", "notes": "..."}], "flavor": "..."}.'
+    )
+    return "\n".join(lines)
+
+
+def _parse_loot_parcel_output(raw: str) -> dict:
+    """Shape the model output into ``{items, flavor}`` (#149).
+
+    Tolerant by design — never raises. Item field names are normalised to
+    exactly ``name``/``qty``/``est_value``/``currency``/``notes`` so the
+    output maps directly onto ``LootEntry`` for a "save to ledger" action.
+    """
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+
+    raw_items: list = []
+    flavor = None
+    if isinstance(data, dict):
+        candidate = data.get("items")
+        if isinstance(candidate, list):
+            raw_items = candidate
+        flavor_raw = data.get("flavor")
+        if flavor_raw is not None:
+            flavor = str(flavor_raw).strip() or None
+    elif isinstance(data, list):
+        raw_items = data
+
+    items: list[dict] = []
+    for item in raw_items:
+        if not isinstance(item, dict):
+            name = str(item).strip()
+            if not name:
+                continue
+            items.append(
+                {
+                    "name": name,
+                    "qty": 1,
+                    "est_value": None,
+                    "currency": None,
+                    "notes": None,
+                }
+            )
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        try:
+            qty = int(item.get("qty"))
+        except (TypeError, ValueError):
+            qty = 1
+        if qty < 1:
+            qty = 1
+        est_value = item.get("est_value")
+        est_value = str(est_value).strip() or None if est_value is not None else None
+        currency = item.get("currency")
+        currency = str(currency).strip() or None if currency is not None else None
+        notes = item.get("notes")
+        notes = str(notes).strip() or None if notes is not None else None
+        items.append(
+            {
+                "name": name,
+                "qty": qty,
+                "est_value": est_value,
+                "currency": currency,
+                "notes": notes,
+            }
+        )
+
+    return {"items": items, "flavor": flavor}
+
+
 GENERATOR_TOOLS: dict[str, ToolDef] = {
     "names": ToolDef(
         tool_id="names",
@@ -550,6 +971,43 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         build_prompt=_build_description_prompt,
         parse_output=_parse_description_output,
         # Small single-JSON output — safe to run inline in the request.
+        sync_allowed=True,
+        prefetchable=False,
+        json_mode=True,
+    ),
+    "rumor": ToolDef(
+        tool_id="rumor",
+        input_model=RumorParams,
+        system_prompt=_RUMOR_SYSTEM_PROMPT,
+        context_builders=(
+            campaign_context,
+            _rumor_lore_context,
+            _rumor_threads_context,
+        ),
+        build_prompt=_build_rumor_prompt,
+        parse_output=_parse_rumor_output,
+        sync_allowed=True,
+        prefetchable=False,
+        json_mode=True,
+    ),
+    "random_table": ToolDef(
+        tool_id="random_table",
+        input_model=RandomTableParams,
+        system_prompt=_RANDOM_TABLE_SYSTEM_PROMPT,
+        context_builders=(campaign_context, _table_lore_context),
+        build_prompt=_build_random_table_prompt,
+        parse_output=_parse_random_table_output,
+        sync_allowed=True,
+        prefetchable=False,
+        json_mode=True,
+    ),
+    "loot_parcel": ToolDef(
+        tool_id="loot_parcel",
+        input_model=LootParcelParams,
+        system_prompt=_LOOT_PARCEL_SYSTEM_PROMPT,
+        context_builders=(campaign_context,),
+        build_prompt=_build_loot_parcel_prompt,
+        parse_output=_parse_loot_parcel_output,
         sync_allowed=True,
         prefetchable=False,
         json_mode=True,
