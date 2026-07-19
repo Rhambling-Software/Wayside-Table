@@ -3590,6 +3590,101 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
         await db.commit()
 
 
+# ── GM Workbench async generation (#136) ──────────────────────────────────────
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.run_workbench_generation",
+    bind=True,
+    max_retries=2,
+    default_retry_delay=30,
+)
+def run_workbench_generation(self, result_id: str) -> None:
+    """Run an async GM Workbench tool for a pending GenerationResult row (#136).
+
+    The row enters this task in ``pending`` state (created by the workbench
+    generate endpoint). The task resolves the tool from the row's ``tool_id``,
+    executes it through ``generation_service.run_tool``, and transitions the row
+    to ``ready`` (with output) or ``failed`` (with an error) — the same shape the
+    lore draft pipeline uses. Modeled on ``generate_lore_entry_draft``.
+    """
+    import asyncio
+
+    asyncio.run(_run_workbench_generation_async(result_id))
+
+
+async def _run_workbench_generation_async(result_id: str) -> None:
+    """Celery task body — opens its own session and delegates to the testable core."""
+    import uuid as _uuid
+
+    from app.database import task_session
+
+    try:
+        rid = _uuid.UUID(result_id)
+    except ValueError:
+        logger.error("run_workbench_generation: invalid result_id %s", result_id)
+        return
+
+    async with task_session() as db:
+        await run_workbench_generation_core(db, rid)
+
+
+async def run_workbench_generation_core(db, result_id) -> None:
+    """Run a workbench tool for a GenerationResult on an open session.
+
+    Split out from the Celery wrapper so tests can drive it with the per-test
+    transactional session without patching the task's session factory (mirrors
+    ``run_lore_entry_draft_generation``).
+    """
+    from app.services import (
+        generation_result_service,
+        generation_service,
+        settings_service,
+    )
+
+    row = await generation_result_service.get_result(db, result_id)
+    if row is None:
+        logger.warning("run_workbench_generation: result %s not found", result_id)
+        return
+
+    tool = generation_service.get_tool(row.tool_id)
+    if tool is None:
+        await generation_result_service.mark_failed(
+            db, result_id, error=f"Unknown workbench tool: {row.tool_id}"
+        )
+        return
+
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        await generation_result_service.mark_failed(
+            db,
+            result_id,
+            error="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+        return
+
+    campaign = await generation_service.load_campaign(db, row.campaign_id)
+    try:
+        result = await generation_service.run_tool(
+            db, tool, campaign, row.params or {}, llm_cfg
+        )
+    except Exception as exc:
+        logger.warning(
+            "run_workbench_generation: tool %s failed for result %s: %s",
+            row.tool_id,
+            result_id,
+            type(exc).__name__,
+        )
+        await generation_result_service.mark_failed(
+            db, result_id, error=str(exc)[:1000] or type(exc).__name__
+        )
+        return
+
+    await generation_result_service.mark_ready(
+        db, result_id, output=result.output, token_usage=result.token_usage
+    )
+
+
 @celery_app.task(
     name="app.tasks.reminder_tasks.propose_lore_relationships",
     bind=True,

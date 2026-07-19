@@ -12,6 +12,7 @@ from typing import Literal
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     HTTPException,
@@ -4214,10 +4215,9 @@ async def get_cached_name_options(
     import json
 
     import redis.asyncio as aioredis
-    from sqlalchemy.orm import selectinload
 
     from app.config import settings
-    from app.services import audio_service, settings_service
+    from app.services import generation_service, settings_service
 
     if category not in _PLANNING_CATEGORIES:
         raise HTTPException(
@@ -4233,13 +4233,7 @@ async def get_cached_name_options(
     if cached:
         return {"options": json.loads(cached), "cached": True}
 
-    # Cache miss — generate synchronously as fallback.
-    campaign_result = await db.execute(
-        sel(Campaign)
-        .options(selectinload(Campaign.game_system_ref))
-        .where(Campaign.id == campaign_id)
-    )
-    campaign = campaign_result.scalar_one_or_none()
+    # Cache miss — generate synchronously via the workbench names tool.
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         raise HTTPException(
@@ -4247,25 +4241,13 @@ async def get_cached_name_options(
             detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
         )
 
+    campaign = await generation_service.load_campaign(db, campaign_id)
+    tool = generation_service.get_tool("names")
     try:
-        options = await audio_service.generate_name_options(
-            category=category,
-            prompt=None,
-            campaign_name=campaign.name if campaign else "Quest Board",
-            game_system=(
-                await game_system_service.resolve_system_prompt_context(db, campaign)
-                if campaign
-                else None
-            ),
-            endpoint_url=llm_cfg.endpoint_url,
-            api_key=llm_cfg.api_key,
-            model=llm_cfg.model,
-            system_key=(
-                campaign.game_system_ref.key
-                if campaign and campaign.game_system_ref is not None
-                else None
-            ),
+        result = await generation_service.run_tool(
+            db, tool, campaign, {"category": category, "prompt": None}, llm_cfg
         )
+        options = result.output["options"]
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
@@ -5152,3 +5134,122 @@ async def delete_workbench_result(
 
     await _get_owned_generation_result(db, campaign_id, result_id)
     await generation_result_service.delete_result(db, result_id)
+
+
+# ── GM Workbench generation endpoint (#136) ────────────────────────────────────
+#
+# The single generalized entry point for every workbench tool. The tool is
+# resolved from the registry by `tool_id`; the endpoint never grows a branch per
+# tool — adding a tool is a registry entry (see services/generation_service.py).
+# Declared AFTER the literal `/workbench/history…` routes so those win their
+# exact paths (route-ordering convention).
+
+
+def _format_param_errors(exc) -> str:
+    """Render a Pydantic ValidationError into a compact human-readable detail."""
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(item) for item in err.get("loc", ())) or "body"
+        parts.append(f"{loc}: {err.get('msg', 'invalid')}")
+    return "; ".join(parts) or "Invalid parameters."
+
+
+@router.post(
+    "/{campaign_id}/workbench/{tool_id}/generate",
+    response_model=GenerationResultResponse,
+)
+async def run_workbench_tool(
+    campaign_id: uuid.UUID,
+    tool_id: str,
+    params: dict | None = Body(default=None),
+    session_id: uuid.UUID | None = Query(default=None),
+    user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> GenerationResultResponse:
+    """Run a GM Workbench tool (GM only).
+
+    Validates the body against the tool's ``input_model`` (422 on failure; 404
+    for an unknown ``tool_id``). Sync-allowed tools run inline and return a
+    ``ready`` (or ``failed``) GenerationResult; async tools return a ``pending``
+    result and enqueue a Celery task, which the frontend polls for via
+    ``GET …/workbench/history``. ``session_id`` is optional metadata linking the
+    run to a session — it must belong to this campaign when supplied.
+    """
+    from pydantic import ValidationError
+
+    from app.services import (
+        generation_result_service,
+        generation_service,
+        settings_service,
+    )
+
+    tool = generation_service.get_tool(tool_id)
+    if tool is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown workbench tool: {tool_id}",
+        )
+
+    try:
+        validated = tool.input_model(**(params or {}))
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_format_param_errors(exc),
+        )
+    tool_params = validated.model_dump()
+
+    if session_id is not None:
+        session = await db.get(Session, session_id)
+        if session is None or session.campaign_id != campaign_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Session not found for this campaign.",
+            )
+
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+
+    if tool.sync_allowed:
+        # Fast, small-JSON tools run inline: create the row, execute, then flip
+        # it to ready/failed. The transient pending state is never observed.
+        campaign = await generation_service.load_campaign(db, campaign_id)
+        row = await generation_result_service.create_result(
+            db,
+            campaign_id=campaign_id,
+            tool_id=tool_id,
+            params=tool_params,
+            session_id=session_id,
+            created_by=user.id,
+        )
+        try:
+            result = await generation_service.run_tool(
+                db, tool, campaign, tool_params, llm_cfg
+            )
+        except Exception as exc:
+            row = await generation_result_service.mark_failed(
+                db, row.id, error=str(exc)[:1000] or type(exc).__name__
+            )
+        else:
+            row = await generation_result_service.mark_ready(
+                db, row.id, output=result.output, token_usage=result.token_usage
+            )
+        return GenerationResultResponse.model_validate(row)
+
+    # Async tools are queued; the frontend polls the history surface.
+    row = await generation_result_service.create_result(
+        db,
+        campaign_id=campaign_id,
+        tool_id=tool_id,
+        params=tool_params,
+        session_id=session_id,
+        created_by=user.id,
+    )
+    from app.tasks.reminder_tasks import run_workbench_generation
+
+    run_workbench_generation.delay(str(row.id))
+    return GenerationResultResponse.model_validate(row)
