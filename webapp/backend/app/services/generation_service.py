@@ -1,0 +1,388 @@
+"""GM Workbench tool registry + generic generation engine (#136).
+
+The single extension point for the GM Workbench. Every workbench tool is one
+``ToolDef`` entry in :data:`GENERATOR_TOOLS`. The HTTP endpoint
+(``POST /api/campaigns/{campaign_id}/workbench/{tool_id}/generate``) and the
+async Celery worker (``reminder_tasks.run_workbench_generation``) both drive
+tools through :func:`run_tool` without knowing *which* tool they are running —
+so **adding a tool = adding one registry entry** (its input model, system
+prompt, context builders, and prompt/parse callables), never touching the
+endpoint.
+
+A ``ToolDef`` is executed one of two ways:
+
+* **generic** — the default. :func:`run_tool` builds the declared context
+  blocks, calls ``build_prompt(params, context)`` for the user prompt, sends it
+  through :func:`llm_service.generate_structured_text` (with ``json_mode`` from
+  the tool), then shapes the raw model output via ``parse_output(raw)``. This is
+  the path the six follow-on tools (#141/#144/#147/#149/#155/#158) use.
+* **custom runner** — a tool may set ``runner`` to an ``async`` callable that
+  takes ``(db, campaign, params, llm_cfg)`` and returns a :class:`ToolResult`.
+  The ``names`` tool uses this to delegate to
+  :func:`audio_service.generate_name_options`, which keeps its output (and the
+  #137 per-system category-hint overrides) byte-identical to the pre-Workbench
+  behaviour.
+
+The registry is handed a *resolved* LLM config per request (``llm_cfg``) rather
+than reading it itself, which localises the future move to per-campaign config /
+quotas to the callers. Token usage is captured into :class:`ToolResult` when the
+transport surfaces it (it does not today), so it can flow into
+``GenerationResult.token_usage`` without further plumbing.
+"""
+
+from __future__ import annotations
+
+import uuid
+from dataclasses import dataclass
+from typing import Awaitable, Callable
+
+from pydantic import BaseModel, Field
+from sqlalchemy import inspect as sa_inspect
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+
+from app.models.campaign import Campaign
+from app.services import audio_service, game_system_service
+from app.services.llm_service import extract_json_object, generate_structured_text
+
+# Defaults for the context builders — how much campaign material to fold into a
+# prompt before it gets unwieldy for a local model. Tuned conservatively; a tool
+# can pass its own limit.
+_DEFAULT_LORE_LIMIT = 40
+_DEFAULT_LORE_BODY_CHARS = 400
+_DEFAULT_RECENT_SESSIONS = 3
+_DEFAULT_RECENT_SUMMARY_CHARS = 800
+
+
+# ── Context builders ──────────────────────────────────────────────────────────
+#
+# A context builder turns campaign state into a plain-text block for a prompt.
+# The generic executor treats every declared builder uniformly as
+# ``async (db, campaign) -> str`` and joins the non-empty blocks. ``campaign_context``
+# matches that shape directly; the richer builders below take extra keyword
+# options, so a tool that needs one wires it in with a tiny wrapper, e.g.::
+#
+#     context_builders=(campaign_context,
+#                       lambda db, c: lore_context(db, c.id, category="npc"))
+
+
+def _truncate(text: str | None, limit: int) -> str:
+    if not text:
+        return ""
+    text = text.strip()
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+async def campaign_context(db: AsyncSession, campaign: Campaign | None) -> str:
+    """Campaign name + resolved game-system context.
+
+    Incorporates #137: the game-system line comes from
+    ``game_system_service.resolve_system_prompt_context`` — the linked system's
+    ``prompt_hint``/``short_name`` for a linked campaign, or the raw free-text
+    ``game_system`` column for an unlinked one (byte-identical to legacy).
+    """
+    if campaign is None:
+        return ""
+    lines = [f"Campaign: {campaign.name}"]
+    system_context = await game_system_service.resolve_system_prompt_context(
+        db, campaign
+    )
+    if system_context:
+        lines.append(f"Game system: {system_context}")
+    return "\n".join(lines)
+
+
+async def lore_context(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    *,
+    entry_ids: list[uuid.UUID] | None = None,
+    category: str | None = None,
+    limit: int = _DEFAULT_LORE_LIMIT,
+) -> str:
+    """Return a text block of the campaign's approved wiki entries.
+
+    Reuses ``lore_service.list_lore_entries`` (approved, non-proposed entries).
+    ``entry_ids`` narrows to specific entries; ``category`` narrows to a single
+    ``LoreType`` value; ``limit`` caps how many entries are rendered.
+    """
+    from app.services import lore_service
+
+    entries = await lore_service.list_lore_entries(db, campaign_id, entry_type=category)
+    if entry_ids is not None:
+        wanted = set(entry_ids)
+        entries = [e for e in entries if e.id in wanted]
+    if not entries:
+        return ""
+    lines = []
+    for entry in entries[:limit]:
+        entry_type = (
+            entry.entry_type.value
+            if hasattr(entry.entry_type, "value")
+            else str(entry.entry_type)
+        )
+        lines.append(
+            f"- [{entry_type}] {entry.title}: "
+            f"{_truncate(entry.body, _DEFAULT_LORE_BODY_CHARS)}"
+        )
+    return "Existing wiki entries:\n" + "\n".join(lines)
+
+
+async def threads_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
+    """Return a text block of the campaign's open (non-terminal) plot threads."""
+    from app.models.plot_thread import PlotThread, QuestStatus
+
+    result = await db.execute(
+        select(PlotThread)
+        .where(
+            PlotThread.campaign_id == campaign_id,
+            PlotThread.status.in_([QuestStatus.rumored, QuestStatus.active]),
+        )
+        .order_by(PlotThread.updated_at.desc())
+    )
+    threads = list(result.scalars().all())
+    if not threads:
+        return ""
+    lines = []
+    for thread in threads:
+        status = (
+            thread.status.value
+            if hasattr(thread.status, "value")
+            else str(thread.status)
+        )
+        line = f"- [{status}] {thread.title}"
+        if thread.notes:
+            line += f": {_truncate(thread.notes, _DEFAULT_LORE_BODY_CHARS)}"
+        lines.append(line)
+    return "Open plot threads:\n" + "\n".join(lines)
+
+
+async def recent_sessions_context(
+    db: AsyncSession, campaign_id: uuid.UUID, *, n: int = _DEFAULT_RECENT_SESSIONS
+) -> str:
+    """Return a text block summarising the *n* most recent summarised sessions."""
+    from app.models.session import Session
+
+    result = await db.execute(
+        select(Session)
+        .where(
+            Session.campaign_id == campaign_id,
+            Session.summary.isnot(None),
+        )
+        .order_by(Session.confirmed_time.desc().nullslast(), Session.created_at.desc())
+        .limit(max(1, n))
+    )
+    sessions = list(result.scalars().all())
+    if not sessions:
+        return ""
+    lines = []
+    for session in sessions:
+        title = session.title or "Untitled session"
+        lines.append(
+            f"- {title}: {_truncate(session.summary, _DEFAULT_RECENT_SUMMARY_CHARS)}"
+        )
+    return "Recent sessions:\n" + "\n".join(lines)
+
+
+# ── Tool registry types ───────────────────────────────────────────────────────
+
+ContextBuilder = Callable[[AsyncSession, "Campaign | None"], Awaitable[str]]
+
+
+@dataclass
+class ToolResult:
+    """The structured output of one tool run (plus optional provider usage)."""
+
+    output: dict
+    token_usage: dict | None = None
+
+
+# A custom runner fully owns a tool's execution given the resolved context.
+ToolRunner = Callable[
+    [AsyncSession, "Campaign | None", dict, object], Awaitable[ToolResult]
+]
+
+
+@dataclass(frozen=True)
+class ToolDef:
+    """One GM Workbench generator, declared entirely in data.
+
+    ``input_model``       Pydantic model validating the tool's params (the
+                          endpoint 422s a body that fails it).
+    ``system_prompt``     the system prompt — a plain string, or a callable
+                          ``params -> str`` for prompts that vary by input.
+    ``context_builders``  uniform ``async (db, campaign) -> str`` builders whose
+                          non-empty blocks are joined into the prompt context.
+    ``build_prompt``      ``(params, context_text) -> str`` for the user prompt
+                          (generic path only). Defaults to just the context.
+    ``parse_output``      ``raw_text -> dict`` shaping the model output (generic
+                          path only). Defaults to ``extract_json_object``.
+    ``runner``            optional custom executor; when set, the generic
+                          build/transport/parse path is bypassed entirely.
+    ``sync_allowed``      True → safe to run inline in the request (fast,
+                          small-JSON tools). False → must be queued to Celery
+                          (anything that can exceed a few seconds on local Ollama).
+    ``prefetchable``      True → eligible for background pre-generation caching.
+    ``json_mode``         request JSON output from the transport.
+    """
+
+    tool_id: str
+    input_model: type[BaseModel]
+    system_prompt: str | Callable[[dict], str]
+    context_builders: tuple[ContextBuilder, ...] = ()
+    build_prompt: Callable[[dict, str], str] | None = None
+    parse_output: Callable[[str], dict] | None = None
+    runner: ToolRunner | None = None
+    sync_allowed: bool = False
+    prefetchable: bool = False
+    json_mode: bool = True
+
+
+# ── Generic execution ─────────────────────────────────────────────────────────
+
+
+async def build_context(
+    db: AsyncSession, tool: ToolDef, campaign: Campaign | None
+) -> str:
+    """Run the tool's declared context builders and join the non-empty blocks."""
+    blocks: list[str] = []
+    for builder in tool.context_builders:
+        block = await builder(db, campaign)
+        if block:
+            blocks.append(block)
+    return "\n\n".join(blocks)
+
+
+async def run_tool(
+    db: AsyncSession,
+    tool: ToolDef,
+    campaign: Campaign | None,
+    params: dict,
+    llm_cfg,
+) -> ToolResult:
+    """Execute *tool* against *params* using the resolved *llm_cfg*.
+
+    Pure execution — no persistence. Reused by the sync endpoint, the async
+    Celery worker, and the legacy name endpoints. A tool with a ``runner`` uses
+    it; otherwise the generic build-context → prompt → transport → parse path
+    runs. ``params`` is assumed already validated against ``tool.input_model``.
+    """
+    if tool.runner is not None:
+        return await tool.runner(db, campaign, params, llm_cfg)
+
+    context_text = await build_context(db, tool, campaign)
+    system_prompt = (
+        tool.system_prompt(params)
+        if callable(tool.system_prompt)
+        else tool.system_prompt
+    )
+    user_prompt = (
+        tool.build_prompt(params, context_text)
+        if tool.build_prompt is not None
+        else context_text
+    )
+    raw = await generate_structured_text(
+        user_prompt,
+        llm_cfg.endpoint_url,
+        llm_cfg.api_key,
+        llm_cfg.model,
+        system_prompt=system_prompt,
+        json_mode=tool.json_mode,
+    )
+    output = (
+        tool.parse_output(raw)
+        if tool.parse_output is not None
+        else extract_json_object(raw)
+    )
+    return ToolResult(output=output, token_usage=None)
+
+
+async def load_campaign(db: AsyncSession, campaign_id: uuid.UUID) -> Campaign | None:
+    """Load a campaign with ``game_system_ref`` eager-loaded.
+
+    Context builders and the names runner resolve the game system from this
+    relationship; eager-loading it here keeps them from triggering a lazy load
+    (``MissingGreenlet``) in async context.
+    """
+    result = await db.execute(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == campaign_id)
+    )
+    return result.scalar_one_or_none()
+
+
+def get_tool(tool_id: str) -> ToolDef | None:
+    """Return the registered tool for *tool_id*, or None if unknown."""
+    return GENERATOR_TOOLS.get(tool_id)
+
+
+def _campaign_system_key(campaign: Campaign | None) -> str | None:
+    """Return the linked game system's ``key`` (e.g. "pf2e"), or None.
+
+    Guards against a lazy load: if ``game_system_ref`` is not already loaded the
+    attribute is never read (that would raise ``MissingGreenlet`` in async
+    context) — callers eager-load it via :func:`load_campaign`, so an unloaded
+    ref only happens off the happy path and degrades to None.
+    """
+    if campaign is None or campaign.game_system_id is None:
+        return None
+    if "game_system_ref" in sa_inspect(campaign).unloaded:
+        return None
+    ref = campaign.game_system_ref
+    return ref.key if ref is not None else None
+
+
+# ── Tool: names (migrated) ─────────────────────────────────────────────────────
+#
+# Custom runner delegating to ``audio_service.generate_name_options`` so the
+# output — including the #137 per-system category-hint overrides — stays
+# byte-identical to the pre-Workbench name generator, and the existing
+# name-generation tests (which mock at the ``audio_service`` seam) keep passing.
+
+
+class NamesParams(BaseModel):
+    """Params for the ``names`` tool (mirrors the legacy NameGenerationRequest)."""
+
+    category: str = Field(min_length=1, max_length=50)
+    prompt: str | None = Field(default=None, max_length=500)
+    count: int = Field(default=6, ge=3, le=10)
+
+
+async def _run_names(
+    db: AsyncSession, campaign: Campaign | None, params: dict, llm_cfg
+) -> ToolResult:
+    system_context = (
+        await game_system_service.resolve_system_prompt_context(db, campaign)
+        if campaign is not None
+        else None
+    )
+    options = await audio_service.generate_name_options(
+        category=params["category"],
+        prompt=params.get("prompt"),
+        campaign_name=campaign.name if campaign is not None else "Quest Board",
+        game_system=system_context,
+        endpoint_url=llm_cfg.endpoint_url,
+        api_key=llm_cfg.api_key,
+        model=llm_cfg.model,
+        count=params.get("count", 6),
+        system_key=_campaign_system_key(campaign),
+    )
+    return ToolResult(output={"options": options})
+
+
+GENERATOR_TOOLS: dict[str, ToolDef] = {
+    "names": ToolDef(
+        tool_id="names",
+        input_model=NamesParams,
+        # Documented for parity; the runner delegates to generate_name_options,
+        # which applies this prompt (and the per-system hint overrides) itself.
+        system_prompt=audio_service._NAME_GENERATOR_SYSTEM_PROMPT,
+        context_builders=(campaign_context,),
+        runner=_run_names,
+        sync_allowed=True,
+        prefetchable=True,
+        json_mode=True,
+    ),
+}

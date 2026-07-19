@@ -12,7 +12,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.auth.dependencies import (
     get_current_user,
@@ -270,13 +269,14 @@ async def generate_name_options(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
 ) -> NameGenerationResponse:
-    """Generate candidate names for a session-scoped concept (GM only)."""
-    campaign_result = await db.execute(
-        select(Campaign)
-        .options(selectinload(Campaign.game_system_ref))
-        .where(Campaign.id == session.campaign_id)
-    )
-    campaign = campaign_result.scalar_one_or_none()
+    """Generate candidate names for a session-scoped concept (GM only).
+
+    Thin wrapper over the GM Workbench ``names`` tool (#136): the campaign-scoped
+    workbench endpoint is the new home, but this session-scoped route is kept so
+    the existing frontend keeps working until #153 migrates it.
+    """
+    from app.services import generation_service
+
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         raise HTTPException(
@@ -284,32 +284,22 @@ async def generate_name_options(
             detail="LLM endpoint not configured. Set it in Admin -> Bot Settings.",
         )
 
+    campaign = await generation_service.load_campaign(db, session.campaign_id)
+    tool = generation_service.get_tool("names")
     try:
-        options = await audio_service.generate_name_options(
-            category=data.category,
-            prompt=data.prompt,
-            campaign_name=campaign.name if campaign else "Quest Board",
-            game_system=(
-                await game_system_service.resolve_system_prompt_context(db, campaign)
-                if campaign
-                else None
-            ),
-            endpoint_url=llm_cfg.endpoint_url,
-            api_key=llm_cfg.api_key,
-            model=llm_cfg.model,
-            count=data.count,
-            system_key=(
-                campaign.game_system_ref.key
-                if campaign and campaign.game_system_ref is not None
-                else None
-            ),
+        result = await generation_service.run_tool(
+            db,
+            tool,
+            campaign,
+            {"category": data.category, "prompt": data.prompt, "count": data.count},
+            llm_cfg,
         )
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
         )
 
-    return NameGenerationResponse(options=options)
+    return NameGenerationResponse(options=result.output["options"])
 
 
 @router.post("/sessions/{session_id}/canonical-names", response_model=SessionResponse)
