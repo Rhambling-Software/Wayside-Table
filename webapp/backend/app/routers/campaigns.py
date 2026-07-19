@@ -5327,3 +5327,108 @@ async def run_workbench_tool(
 
     run_workbench_generation.delay(str(row.id))
     return GenerationResultResponse.model_validate(row)
+
+
+# ── Prefetch draw pool for "instant" tools (#155) ──────────────────────────────
+
+
+class WorkbenchDrawResponse(BaseModel):
+    item: dict | None
+    cached: bool
+
+
+def _require_prefetchable_tool(tool_id: str):
+    """Resolve a prefetchable+poolable tool or 404."""
+    from app.services import generation_service
+
+    tool = generation_service.get_tool(tool_id)
+    if tool is None or not tool.prefetchable or not tool.pool_field:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No draw pool for tool: {tool_id}",
+        )
+    return tool
+
+
+@router.post(
+    "/{campaign_id}/workbench/{tool_id}/prefetch",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def trigger_workbench_prefetch(
+    campaign_id: uuid.UUID,
+    tool_id: str,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Warm the draw pool for a prefetchable workbench tool in the background (GM only)."""
+    from app.services import settings_service
+
+    _require_prefetchable_tool(tool_id)
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+    from app.tasks.planning_tasks import prefetch_workbench_pool
+
+    prefetch_workbench_pool.delay(str(campaign_id), tool_id)
+    return {"detail": "Pool warm-up queued."}
+
+
+@router.post(
+    "/{campaign_id}/workbench/{tool_id}/draw",
+    response_model=WorkbenchDrawResponse,
+)
+async def draw_workbench_item(
+    campaign_id: uuid.UUID,
+    tool_id: str,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> WorkbenchDrawResponse:
+    """Draw one pre-generated item from a prefetchable tool's pool (GM only, #155).
+
+    Pops the next buffered item with no LLM wait; when the pool runs low it
+    queues a background refill. If the pool is cold, it generates a batch inline,
+    returns one, buffers the rest, and kicks off a refill.
+    """
+    from app.services import (
+        generation_service,
+        settings_service,
+        workbench_pool_service,
+    )
+    from app.tasks.planning_tasks import prefetch_workbench_pool
+
+    tool = _require_prefetchable_tool(tool_id)
+    cid = str(campaign_id)
+
+    item = await workbench_pool_service.draw_from_pool(cid, tool_id)
+    if item is not None:
+        remaining = await workbench_pool_service.pool_size(cid, tool_id)
+        if remaining <= workbench_pool_service.REFILL_THRESHOLD:
+            prefetch_workbench_pool.delay(cid, tool_id)
+        return WorkbenchDrawResponse(item=item, cached=True)
+
+    # Cold pool — generate a batch inline, return one, buffer the rest, refill.
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+    campaign = await generation_service.load_campaign(db, campaign_id)
+    params = tool.input_model().model_dump()
+    try:
+        result = await generation_service.run_tool(db, tool, campaign, params, llm_cfg)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc)[:200] or "Generation failed.",
+        )
+    items = result.output.get(tool.pool_field) or []
+    if not items:
+        return WorkbenchDrawResponse(item=None, cached=False)
+    if len(items) > 1:
+        await workbench_pool_service.fill_pool(cid, tool_id, items[1:])
+    prefetch_workbench_pool.delay(cid, tool_id)
+    return WorkbenchDrawResponse(item=items[0], cached=False)
