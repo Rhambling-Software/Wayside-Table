@@ -5141,6 +5141,25 @@ async def list_workbench_history(
     return [GenerationResultResponse.model_validate(r) for r in rows]
 
 
+@router.get(
+    "/{campaign_id}/workbench/history/{result_id}",
+    response_model=GenerationResultResponse,
+)
+async def get_workbench_result(
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> GenerationResultResponse:
+    """Fetch one generation result (GM only), 404 unless it belongs to the campaign.
+
+    The polling primitive for async tools (#158): the frontend POSTs a tool,
+    gets a ``pending`` row, then polls this until it flips to ``ready``/``failed``.
+    """
+    result = await _get_owned_generation_result(db, campaign_id, result_id)
+    return GenerationResultResponse.model_validate(result)
+
+
 @router.post(
     "/{campaign_id}/workbench/history/{result_id}/pin",
     response_model=GenerationResultResponse,

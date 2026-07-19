@@ -950,6 +950,193 @@ def _parse_loot_parcel_output(raw: str) -> dict:
     return {"items": items, "flavor": flavor}
 
 
+# ── Tool: session_prep (session prep sheet, #158) ─────────────────────────────
+#
+# The highest-differentiation Workbench tool: it reads *this* campaign's state —
+# the upcoming session's beat notes, the last couple of session summaries, and
+# open plot threads + the wiki — to draft a structured prep sheet no generic
+# generator can replicate. Prose-heavy and multi-source, so it runs async
+# (``sync_allowed=False``) via the #136 Celery path; the frontend polls the
+# GenerationResult and lets the GM append/replace it into ``beat_notes`` after
+# review (never auto-writes).
+
+_SESSION_PREP_SYSTEM_PROMPT = (
+    "You are a Game Master's session-prep assistant for a tabletop RPG. Using "
+    "the supplied campaign context — the GM's existing beat notes for the "
+    "upcoming session, recent session summaries, open plot threads, and the "
+    "campaign wiki — you draft a concise, structured prep sheet for the next "
+    "session. Stay grounded in what the context establishes; do not contradict "
+    "canon or invent major new facts. When you name NPCs who are likely to "
+    "appear, prefer names that already exist in the supplied wiki entries so "
+    "they can be linked. "
+    "Return ONLY a JSON object shaped exactly like "
+    '{"strong_start": "...", "scenes": ["..."], "secrets_and_clues": ["..."], '
+    '"npcs": [{"name": "...", "note": "..."}], "loose_ends": ["..."]}. '
+    '"strong_start" is one or two sentences to open the session with real '
+    'momentum. "scenes" is 3 to 5 potential scenes or encounters. '
+    '"secrets_and_clues" is information the players might uncover. "npcs" are '
+    "the characters likely to appear, each with a one-line note on their role "
+    'this session. "loose_ends" are unresolved threads carried from recent '
+    "sessions. Keep every entry short and playable. Do not include markdown, "
+    "headings, or any keys other than these five."
+)
+
+
+class SessionPrepParams(BaseModel):
+    """Params for the ``session_prep`` generator (#158).
+
+    ``session_id`` names the upcoming session to prep for — required, and
+    str-typed/UUID-validated so it round-trips through the JSONB params column
+    and is available to the context builders when the async Celery worker runs
+    the tool (the worker passes ``row.params`` to :func:`run_tool`).
+    """
+
+    session_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("session_id")
+    @classmethod
+    def _validate_session_id(cls, v: str) -> str:
+        v = (v or "").strip()
+        try:
+            uuid.UUID(v)
+        except (ValueError, TypeError):
+            raise ValueError("session_id must be a valid UUID")
+        return v
+
+
+async def _session_prep_session(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+):
+    """Load the target session, guarded to the campaign. None off the happy path."""
+    session_id = params.get("session_id")
+    if not session_id or campaign is None:
+        return None
+    from app.models.session import Session
+
+    session = await db.get(Session, uuid.UUID(str(session_id)))
+    if session is None or session.campaign_id != campaign.id:
+        return None
+    return session
+
+
+async def _session_prep_notes_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    """Fold the upcoming session's existing GM beat notes into the prompt."""
+    session = await _session_prep_session(db, campaign, params)
+    if session is None or not session.beat_notes:
+        return ""
+    title = session.title or "the upcoming session"
+    return (
+        f"GM's existing beat notes for {title}:\n"
+        f"{_truncate(session.beat_notes, 2000)}"
+    )
+
+
+async def _session_prep_recent_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await recent_sessions_context(db, campaign.id, n=2)
+
+
+async def _session_prep_threads_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await threads_context(db, campaign.id)
+
+
+async def _session_prep_lore_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await lore_context(db, campaign.id)
+
+
+def _build_session_prep_prompt(params: dict, context_text: str) -> str:
+    lines = ["Draft a prep sheet for the group's next session."]
+    if context_text:
+        lines.append("")
+        lines.append("Campaign context:")
+        lines.append(context_text)
+    lines.append("")
+    lines.append(
+        "Write the prep sheet now as a JSON object "
+        '{"strong_start": "...", "scenes": ["..."], '
+        '"secrets_and_clues": ["..."], "npcs": [{"name": "...", "note": "..."}], '
+        '"loose_ends": ["..."]}.'
+    )
+    return "\n".join(lines)
+
+
+def _as_str_list(value: object) -> list[str]:
+    """Coerce a model field into a list of non-empty strings (tolerant).
+
+    Accepts a JSON list of strings, a list of ``{text|description|note|...}``
+    dicts, or a single string — anything else yields an empty list.
+    """
+    items: list[str] = []
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                text = str(
+                    item.get("text")
+                    or item.get("description")
+                    or item.get("note")
+                    or item.get("scene")
+                    or ""
+                ).strip()
+            else:
+                text = str(item).strip()
+            if text:
+                items.append(text)
+    elif isinstance(value, str) and value.strip():
+        items.append(value.strip())
+    return items
+
+
+def _as_npc_list(value: object) -> list[dict]:
+    """Coerce the ``npcs`` field into ``[{name, note}]`` (tolerant)."""
+    npcs: list[dict] = []
+    if not isinstance(value, list):
+        return npcs
+    for item in value:
+        if isinstance(item, dict):
+            name = str(item.get("name") or item.get("npc") or "").strip()
+            note = str(item.get("note") or item.get("role") or "").strip()
+        else:
+            name = str(item).strip()
+            note = ""
+        if name:
+            npcs.append({"name": name, "note": note})
+    return npcs
+
+
+def _parse_session_prep_output(raw: str) -> dict:
+    """Shape the model output into the prep-sheet structure (#158).
+
+    Tolerant by design — never raises; each section degrades to an empty
+    list / string rather than erroring on a malformed reply.
+    """
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    return {
+        "strong_start": str(data.get("strong_start") or "").strip(),
+        "scenes": _as_str_list(data.get("scenes")),
+        "secrets_and_clues": _as_str_list(data.get("secrets_and_clues")),
+        "npcs": _as_npc_list(data.get("npcs")),
+        "loose_ends": _as_str_list(data.get("loose_ends")),
+    }
+
+
 GENERATOR_TOOLS: dict[str, ToolDef] = {
     "names": ToolDef(
         tool_id="names",
@@ -1009,6 +1196,24 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         build_prompt=_build_loot_parcel_prompt,
         parse_output=_parse_loot_parcel_output,
         sync_allowed=True,
+        prefetchable=False,
+        json_mode=True,
+    ),
+    "session_prep": ToolDef(
+        tool_id="session_prep",
+        input_model=SessionPrepParams,
+        system_prompt=_SESSION_PREP_SYSTEM_PROMPT,
+        context_builders=(
+            campaign_context,
+            _session_prep_notes_context,
+            _session_prep_recent_context,
+            _session_prep_threads_context,
+            _session_prep_lore_context,
+        ),
+        build_prompt=_build_session_prep_prompt,
+        parse_output=_parse_session_prep_output,
+        # Prose-heavy, multi-source context → queued to Celery, never inline.
+        sync_allowed=False,
         prefetchable=False,
         json_mode=True,
     ),
