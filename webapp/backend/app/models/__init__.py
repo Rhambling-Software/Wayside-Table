@@ -68,3 +68,6 @@ from app.models.game_system import GameSystem as GameSystem  # noqa: F401
 from app.models.game_system_schema import (
     GameSystemSchema as GameSystemSchema,
 )  # noqa: F401
+from app.models.generation_result import (
+    GenerationResult as GenerationResult,
+)  # noqa: F401
