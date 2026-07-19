@@ -32,11 +32,12 @@ transport surfaces it (it does not today), so it can flow into
 
 from __future__ import annotations
 
+import re
 import uuid
 from dataclasses import dataclass
 from typing import Awaitable, Callable
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -59,12 +60,15 @@ _DEFAULT_RECENT_SUMMARY_CHARS = 800
 #
 # A context builder turns campaign state into a plain-text block for a prompt.
 # The generic executor treats every declared builder uniformly as
-# ``async (db, campaign) -> str`` and joins the non-empty blocks. ``campaign_context``
-# matches that shape directly; the richer builders below take extra keyword
-# options, so a tool that needs one wires it in with a tiny wrapper, e.g.::
+# ``async (db, campaign, params) -> str`` and joins the non-empty blocks.
+# ``campaign_context`` matches that shape directly (ignoring ``params``); the
+# richer builders below take extra keyword options, so a tool that needs one
+# wires it in with a tiny wrapper. Because the builder receives the validated
+# ``params``, a wrapper can fold *request-specific* material into the prompt —
+# e.g. the read-aloud tool (#141) renders only the picked lore entry::
 #
 #     context_builders=(campaign_context,
-#                       lambda db, c: lore_context(db, c.id, category="npc"))
+#                       lambda db, c, p: lore_context(db, c.id, category="npc"))
 
 
 def _truncate(text: str | None, limit: int) -> str:
@@ -74,13 +78,17 @@ def _truncate(text: str | None, limit: int) -> str:
     return text if len(text) <= limit else text[:limit].rstrip() + "…"
 
 
-async def campaign_context(db: AsyncSession, campaign: Campaign | None) -> str:
+async def campaign_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict | None = None
+) -> str:
     """Campaign name + resolved game-system context.
 
     Incorporates #137: the game-system line comes from
     ``game_system_service.resolve_system_prompt_context`` — the linked system's
     ``prompt_hint``/``short_name`` for a linked campaign, or the raw free-text
     ``game_system`` column for an unlinked one (byte-identical to legacy).
+
+    ``params`` is part of the uniform context-builder contract and unused here.
     """
     if campaign is None:
         return ""
@@ -187,7 +195,7 @@ async def recent_sessions_context(
 
 # ── Tool registry types ───────────────────────────────────────────────────────
 
-ContextBuilder = Callable[[AsyncSession, "Campaign | None"], Awaitable[str]]
+ContextBuilder = Callable[[AsyncSession, "Campaign | None", dict], Awaitable[str]]
 
 
 @dataclass
@@ -212,8 +220,10 @@ class ToolDef:
                           endpoint 422s a body that fails it).
     ``system_prompt``     the system prompt — a plain string, or a callable
                           ``params -> str`` for prompts that vary by input.
-    ``context_builders``  uniform ``async (db, campaign) -> str`` builders whose
-                          non-empty blocks are joined into the prompt context.
+    ``context_builders``  uniform ``async (db, campaign, params) -> str`` builders
+                          whose non-empty blocks are joined into the prompt
+                          context. ``params`` is the validated tool input, so a
+                          builder can fold request-specific material in.
     ``build_prompt``      ``(params, context_text) -> str`` for the user prompt
                           (generic path only). Defaults to just the context.
     ``parse_output``      ``raw_text -> dict`` shaping the model output (generic
@@ -243,12 +253,17 @@ class ToolDef:
 
 
 async def build_context(
-    db: AsyncSession, tool: ToolDef, campaign: Campaign | None
+    db: AsyncSession, tool: ToolDef, campaign: Campaign | None, params: dict
 ) -> str:
-    """Run the tool's declared context builders and join the non-empty blocks."""
+    """Run the tool's declared context builders and join the non-empty blocks.
+
+    ``params`` (the validated tool input) is passed to every builder so a
+    builder can incorporate request-specific material — e.g. only the lore entry
+    the caller picked.
+    """
     blocks: list[str] = []
     for builder in tool.context_builders:
-        block = await builder(db, campaign)
+        block = await builder(db, campaign, params)
         if block:
             blocks.append(block)
     return "\n\n".join(blocks)
@@ -271,7 +286,7 @@ async def run_tool(
     if tool.runner is not None:
         return await tool.runner(db, campaign, params, llm_cfg)
 
-    context_text = await build_context(db, tool, campaign)
+    context_text = await build_context(db, tool, campaign, params)
     system_prompt = (
         tool.system_prompt(params)
         if callable(tool.system_prompt)
@@ -372,6 +387,148 @@ async def _run_names(
     return ToolResult(output={"options": options})
 
 
+# ── Tool: description (read-aloud boxed text, #141) ─────────────────────────────
+#
+# The first GM Workbench generator built on the generic path. Produces
+# table-ready "boxed text" — the sensory, second-person passage a GM reads aloud
+# on first encounter — as ``{one_liner, paragraph}``. The GM describes a subject
+# (free text) and/or picks an existing lore entry to stay consistent with canon.
+
+_DESCRIPTION_SYSTEM_PROMPT = (
+    "You are a Game Master's descriptive-prose assistant for a tabletop RPG. "
+    "You write vivid, table-ready read-aloud 'boxed text' — the passage a GM "
+    "reads to the players the moment they first encounter a place, person, "
+    "object, or scene. Write in the second person and present tense "
+    '("You see…", "The air smells of…"). Be sensory and concrete — sight, '
+    "sound, smell, texture, temperature, light — but stay concise and playable. "
+    "Never narrate the players' feelings, thoughts, decisions, or actions, and "
+    "never resolve outcomes; describe only what is there to be perceived. Honour "
+    "any tone or genre cue you are given and stay consistent with the supplied "
+    "campaign context and any existing wiki details. "
+    "Return ONLY a JSON object shaped exactly like "
+    '{"one_liner": "...", "paragraph": "..."}. '
+    '"one_liner" is a single evocative sentence — a quick hook the GM can drop '
+    'at the table. "paragraph" is one cohesive read-aloud paragraph of roughly '
+    "three to six sentences. Do not include markdown, headings, or any keys "
+    "other than these two."
+)
+
+
+class DescriptionParams(BaseModel):
+    """Params for the ``description`` read-aloud generator (#141).
+
+    Provide a free-text ``subject`` and/or an existing lore ``entry_id`` to
+    describe — at least one is required (a 422 otherwise). ``tone`` is an
+    optional free-text style cue (e.g. "ominous", "whimsical", "grim horror").
+
+    ``entry_id`` is typed ``str`` (validated as a UUID) rather than
+    ``uuid.UUID`` so the validated params round-trip cleanly through the JSONB
+    ``GenerationResult.params`` column (the endpoint stores
+    ``model_dump()`` verbatim, and a raw ``uuid.UUID`` is not JSON-serialisable).
+    """
+
+    subject: str | None = Field(default=None, max_length=500)
+    entry_id: str | None = Field(default=None, max_length=64)
+    tone: str | None = Field(default=None, max_length=100)
+
+    @field_validator("subject", "tone")
+    @classmethod
+    def _blank_to_none(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        v = v.strip()
+        return v or None
+
+    @field_validator("entry_id")
+    @classmethod
+    def _validate_entry_id(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        try:
+            uuid.UUID(v.strip())
+        except (ValueError, TypeError):
+            raise ValueError("entry_id must be a valid UUID")
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _require_subject_or_entry(self) -> "DescriptionParams":
+        if not self.subject and not self.entry_id:
+            raise ValueError("Provide a subject or a lore entry to describe.")
+        return self
+
+
+async def _description_entry_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    """Fold the picked lore entry's text into the prompt (#141).
+
+    When ``params`` carries an ``entry_id``, render that single approved entry
+    via :func:`lore_context` so the read-aloud stays consistent with existing
+    canon. A no-op (returns "") when the tool was given only a free-text subject,
+    when the campaign is missing, or when the id matches no approved entry.
+    """
+    entry_id = params.get("entry_id")
+    if not entry_id or campaign is None:
+        return ""
+    return await lore_context(db, campaign.id, entry_ids=[uuid.UUID(str(entry_id))])
+
+
+def _build_description_prompt(params: dict, context_text: str) -> str:
+    """Assemble the user prompt from subject/tone + the joined context (#141)."""
+    subject = (params.get("subject") or "").strip()
+    tone = (params.get("tone") or "").strip()
+    lines: list[str] = []
+    if subject:
+        lines.append(f"Subject to describe: {subject}")
+    else:
+        lines.append(
+            "Subject to describe: the wiki entry provided in the context below."
+        )
+    if tone:
+        lines.append(f"Tone / style: {tone}")
+    if context_text:
+        lines.append("")
+        lines.append("Campaign context:")
+        lines.append(context_text)
+    lines.append("")
+    lines.append(
+        "Write the read-aloud boxed text now as a JSON object "
+        '{"one_liner": "...", "paragraph": "..."}.'
+    )
+    return "\n".join(lines)
+
+
+def _first_sentence(text: str) -> str:
+    match = re.search(r".+?[.!?](?:\s|$)", text)
+    return match.group(0).strip() if match else text.strip()
+
+
+def _parse_description_output(raw: str) -> dict:
+    """Shape the model output into ``{one_liner, paragraph}`` (#141).
+
+    Tolerant by design: extract the JSON object, then degrade gracefully rather
+    than error if the model breaks the contract — a lone ``paragraph`` seeds the
+    ``one_liner`` (its first sentence) and vice-versa, and a wholly unstructured
+    reply is used as the ``paragraph``. Always returns both keys.
+    """
+    one_liner = ""
+    paragraph = ""
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+    if isinstance(data, dict):
+        one_liner = str(data.get("one_liner") or "").strip()
+        paragraph = str(data.get("paragraph") or "").strip()
+    if not paragraph and not one_liner:
+        paragraph = (raw or "").strip()
+    if paragraph and not one_liner:
+        one_liner = _first_sentence(paragraph)
+    if one_liner and not paragraph:
+        paragraph = one_liner
+    return {"one_liner": one_liner, "paragraph": paragraph}
+
+
 GENERATOR_TOOLS: dict[str, ToolDef] = {
     "names": ToolDef(
         tool_id="names",
@@ -383,6 +540,18 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         runner=_run_names,
         sync_allowed=True,
         prefetchable=True,
+        json_mode=True,
+    ),
+    "description": ToolDef(
+        tool_id="description",
+        input_model=DescriptionParams,
+        system_prompt=_DESCRIPTION_SYSTEM_PROMPT,
+        context_builders=(campaign_context, _description_entry_context),
+        build_prompt=_build_description_prompt,
+        parse_output=_parse_description_output,
+        # Small single-JSON output — safe to run inline in the request.
+        sync_allowed=True,
+        prefetchable=False,
         json_mode=True,
     ),
 }

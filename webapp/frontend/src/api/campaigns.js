@@ -280,6 +280,19 @@ export const discardLoreDraft = (campaignId, entryId, draftId) =>
     method: "DELETE",
   });
 
+/**
+ * Land pre-generated text into an existing entry as a review draft (#141).
+ * The reusable "append a GM Workbench generator's output to an entry" action:
+ * seeds a `ready` draft (no LLM call) whose body is the entry's body + `text`,
+ * for GM review/approve in the wiki draft rail — the entry is never
+ * auto-written. GM-only; 409 if the entry already has a draft.
+ */
+export const startAppendDraft = (campaignId, entryId, text) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/append-draft`, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+
 export const uploadLoreImage = (campaignId, entryId, file) => {
   const form = new FormData();
   form.append("file", file);

@@ -10,6 +10,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import GenerationHistory from "../components/GenerationHistory.jsx";
+import DescriptionGenerator from "../components/DescriptionGenerator.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
@@ -878,6 +879,10 @@ export default function CampaignPlanning() {
         <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
         <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
         <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaign?.timezone} />
+        {/* GM Workbench read-aloud description generator (#141) — the first tool
+            on the #136 foundation. The full two-pane workbench shell is #153;
+            here the panel sits alongside the history scratchpad below. */}
+        <DescriptionGenerator campaignId={campaignId} />
         {/* GM Workbench generation scratchpad (#138). The full two-pane
             workbench with per-tool re-open wiring is #153; here we surface the
             history so runs (#136) are visible and manageable. */}
