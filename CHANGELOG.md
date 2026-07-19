@@ -10,6 +10,52 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.10.0] — 2026-07-19
+
+_GM Workbench: campaign-grounded generation, right where you plan._
+
+GM Planning becomes a **GM Workbench** — a unified surface of AI tools that read
+*your* campaign's lore, plot threads, and session history to generate material
+you can drop straight into play or land into the wiki. Every tool runs through a
+single generalized generation engine with a persistent per-campaign scratchpad,
+and every result reuses the existing draft-review rail so nothing auto-overwrites
+your canon. No new API contract — `BOT_CONTRACT_VERSION` stays 1. No new
+migrations beyond the Phase-0 scratchpad table.
+
+**Added**
+
+- **[webapp] Generation engine + scratchpad foundation** — a tool registry and
+  one generalized `POST …/workbench/{tool}/generate` endpoint (sync inline or
+  async via Celery) behind every Workbench tool, an extracted LLM transport
+  service, and a `GenerationResult` history/scratchpad (pin, filter, delete,
+  re-open) with daily retention pruning. (#134, #136, #138)
+- **[webapp] Read-aloud description generator** — table-ready boxed text (a hook
+  one-liner + a sensory paragraph) for any place, person, object, or scene,
+  optionally grounded in an existing wiki entry; save as lore, append to an
+  entry as a review draft, or copy. (#141)
+- **[webapp] Rumor mill** — a batch of tavern-ready hooks each tagged
+  true / false / distorted, grounded in your open plot threads and picked lore;
+  one click turns a rumor into a GM-private plot thread. (#144)
+- **[webapp] Random table generator** — a d6/d12/d20 table for any prompt,
+  optionally lore-grounded, savable to the wiki as a reusable document. (#147)
+- **[webapp] Loot parcel generator** — an itemized parcel scaled to source and
+  party; save magic items as artifact wiki entries or push them straight into
+  the party loot ledger. (#149)
+- **[webapp] Session prep sheet** — the flagship: reads your upcoming session's
+  beat notes, recent recaps, and open threads to draft a strong start, scenes,
+  secrets & clues, likely NPCs (linked to the wiki), and loose ends — reviewed,
+  then appended or written to your beat notes; never auto-overwrites. (#158)
+- **[webapp] Instant NPC + voice cues** — conjure a fully-formed NPC (name,
+  pronouns, occupation, want, secret, voice cue) with zero wait from a
+  background-warmed pool and save it to the wiki, plus quick voice/mannerism
+  cues for any existing NPC. (#155)
+- **[webapp] Recurring-series title suggestions** — after a session, get
+  suggested titles (and blurbs) for the next occurrence of a recurring series,
+  drawn from what just happened; accept one or type your own. (#191)
+- **[webapp] Two-pane Workbench layout** — GM Planning is reorganized into a
+  grouped tool palette, a center generation surface, and a persistent history
+  rail, responsive down to a single mobile column. (#153)
+
 ## [3.9.1] — 2026-07-18
 
 _Game-Aware Systems polish: round-trip your stat blocks, and fix them in review._
