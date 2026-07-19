@@ -26,7 +26,12 @@ import {
   discardLoreDraft,
 } from "../api/campaigns.js";
 import { fetchGameSystemSchema } from "../api/gameSystems.js";
-import { statFieldLabel, formatStatValue } from "../components/StatBlockEditor.jsx";
+import {
+  statFieldLabel,
+  formatStatValue,
+  FieldInput,
+  buildValuesPayload,
+} from "../components/StatBlockEditor.jsx";
 import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
 
 const POLL_INTERVAL_MS = 2000;
@@ -42,6 +47,29 @@ function normalizeSidebarFields(fields) {
     value: f.value ?? "",
     visibility: f.visibility ?? "gm",
   }));
+}
+
+// Schema-targeted stat drafts (generate_statblock #142 / convert_stats #145) edit
+// the structured `stats` envelope, so their loose sidebar-row editor is suppressed
+// — the GM edits typed fields against the schema instead (#213).
+function sidebarFromDraft(d) {
+  if (d?.current_stats != null) return null;
+  return normalizeSidebarFields(d?.current_sidebar_fields);
+}
+
+// Local editable copy of a draft's proposed `stats` envelope, or null for drafts
+// that carry no structured stats. convert_stats drafts always get an (empty)
+// editable envelope so the GM can fill one in even when the LLM mapped nothing.
+function statsFromDraft(d) {
+  if (!d) return null;
+  if (d.current_stats != null) {
+    return {
+      values: { ...(d.current_stats.values ?? {}) },
+      visibility: d.current_stats.visibility ?? "gm",
+    };
+  }
+  if (d.mode === "convert_stats") return { values: {}, visibility: "gm" };
+  return null;
 }
 
 // Colour for a convert_stats provenance note's confidence (#145).
@@ -67,12 +95,15 @@ export default function WikiDraftReview() {
   const [editedTitle, setEditedTitle] = useState("");
   const [editedPronouns, setEditedPronouns] = useState("");
   const [editedSidebarFields, setEditedSidebarFields] = useState(null); // null | [{label,value,visibility}]
+  const [editedStats, setEditedStats] = useState(null); // null | {values, visibility}
   const [comments, setComments] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [actionError, setActionError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState("idle"); // idle | saving | saved | dirty
+  const [statsSaving, setStatsSaving] = useState(false);
+  const [statsSaveState, setStatsSaveState] = useState("idle"); // idle | saving | saved | dirty
   const [submitting, setSubmitting] = useState(false);
 
   const lastSyncedRef = useRef({ body: "", title: "", pronouns: "", sidebarFields: null });
@@ -97,12 +128,13 @@ export default function WikiDraftReview() {
         setAllEntries(entries);
         setMembers(m);
         if (d) {
-          const sidebarFields = normalizeSidebarFields(d.current_sidebar_fields);
+          const sidebarFields = sidebarFromDraft(d);
           setDraft(d);
           setEditedBody(d.current_body ?? "");
           setEditedTitle(d.current_title ?? "");
           setEditedPronouns(d.current_pronouns ?? "");
           setEditedSidebarFields(sidebarFields);
+          setEditedStats(statsFromDraft(d));
           lastSyncedRef.current = {
             body: d.current_body ?? "",
             title: d.current_title ?? "",
@@ -117,18 +149,48 @@ export default function WikiDraftReview() {
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
 
+  // Schema section for this entry type (the group/field definitions), used to
+  // render the typed stat form and to serialise edits back the way #140 does.
+  const entryType = article?.entry?.entry_type;
+  const statsSection = schema?.definition?.[entryType] ?? null;
+
+  // The cleaned {values, visibility} the server would store for the current
+  // edits, or null when this draft carries no editable stats.
+  function cleanedStatsPayload() {
+    if (!editedStats || !statsSection) return null;
+    return {
+      values: buildValuesPayload(statsSection, editedStats.values ?? {}),
+      visibility: editedStats.visibility ?? "gm",
+    };
+  }
+
+  // Whether the edited stats differ from what's persisted on the draft. Compared
+  // against the SERVER envelope (draft.current_stats) rather than the raw form
+  // state so serialisation (dropping blanks / coercing ints) round-trips cleanly
+  // and does not wedge the autosave in a permanently-dirty loop.
+  function isStatsDirty() {
+    const cleaned = cleanedStatsPayload();
+    if (!cleaned) return false;
+    const server = draft?.current_stats ?? { values: {}, visibility: "gm" };
+    return (
+      JSON.stringify(cleaned.values) !== JSON.stringify(server.values ?? {}) ||
+      cleaned.visibility !== (server.visibility ?? "gm")
+    );
+  }
+
   // Whether local edits differ from what's persisted on the draft.
   function isDirtyAgainst(local) {
     return (
       editedBody !== local.body ||
       editedTitle !== local.title ||
       editedPronouns !== local.pronouns ||
-      JSON.stringify(editedSidebarFields) !== JSON.stringify(local.sidebarFields)
+      JSON.stringify(editedSidebarFields) !== JSON.stringify(local.sidebarFields) ||
+      isStatsDirty()
     );
   }
 
   // Shared PATCH payload builder — includes current_sidebar_fields only for
-  // drafts that have a stat block staged (generate_statblock).
+  // free-form stat drafts, and current_stats only for schema-targeted ones.
   function buildPatchPayload() {
     const payload = {
       current_body: editedBody,
@@ -137,6 +199,10 @@ export default function WikiDraftReview() {
     };
     if (editedSidebarFields !== null) {
       payload.current_sidebar_fields = editedSidebarFields;
+    }
+    const cleanedStats = cleanedStatsPayload();
+    if (cleanedStats) {
+      payload.current_stats = cleanedStats;
     }
     return payload;
   }
@@ -161,11 +227,12 @@ export default function WikiDraftReview() {
             local.pronouns === editedPronouns &&
             JSON.stringify(local.sidebarFields) === JSON.stringify(editedSidebarFields)
           ) {
-            const sidebarFields = normalizeSidebarFields(fresh.current_sidebar_fields);
+            const sidebarFields = sidebarFromDraft(fresh);
             setEditedBody(fresh.current_body ?? "");
             setEditedTitle(fresh.current_title ?? "");
             setEditedPronouns(fresh.current_pronouns ?? "");
             setEditedSidebarFields(sidebarFields);
+            setEditedStats(statsFromDraft(fresh));
             lastSyncedRef.current = {
               body: fresh.current_body ?? "",
               title: fresh.current_title ?? "",
@@ -185,12 +252,13 @@ export default function WikiDraftReview() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.status, campaignId, entryId]);
 
-  // ── Stat schema for convert_stats labels (#145) ────────────────────────────
-  // Only convert_stats drafts render a mapped stat block; fetch the linked
-  // system's schema so we can label the raw stat keys. A missing schema (404 for
-  // schema-less systems) just falls back to raw keys — never blocks the page.
+  // ── Stat schema for the schema-targeted stat drafts (#145 / #142 / #213) ────
+  // convert_stats and generate_statblock drafts render an editable, typed stat
+  // form projected from the linked system's schema; fetch it so we can render the
+  // right widget per field and label the keys. A missing schema just leaves the
+  // form to fall back to a read-only projection — never blocks the page.
   useEffect(() => {
-    if (draft?.mode !== "convert_stats") return;
+    if (draft?.mode !== "convert_stats" && draft?.mode !== "generate_statblock") return;
     const systemId = campaign?.game_system_ref?.id;
     if (!systemId) return;
     let cancelled = false;
@@ -230,7 +298,7 @@ export default function WikiDraftReview() {
           body: updated.current_body ?? "",
           title: updated.current_title ?? "",
           pronouns: updated.current_pronouns ?? "",
-          sidebarFields: normalizeSidebarFields(updated.current_sidebar_fields),
+          sidebarFields: sidebarFromDraft(updated),
         };
         setSaveState("saved");
       } catch (e) {
@@ -243,9 +311,43 @@ export default function WikiDraftReview() {
     return () => clearTimeout(timer);
   }, [editedBody, editedTitle, editedPronouns, editedSidebarFields, draft, campaignId, entryId]);
 
+  // ── Debounced autosave of GM stat-value edits (#213) ───────────────────────
+  // Schema-targeted stat drafts (generate_statblock / convert_stats) let the GM
+  // correct a proposed value before approving. This mirrors the body autosave but
+  // patches the structured `stats` envelope; a server 400 (edited value no longer
+  // validates) surfaces inline.
+  useEffect(() => {
+    if (!draft || draft.status !== "ready") return;
+    if (!editedStats || !statsSection) return;
+    if (!isStatsDirty()) {
+      setStatsSaveState((s) => (s === "saving" ? s : "idle"));
+      return;
+    }
+    setStatsSaveState("dirty");
+    const cleanedStats = cleanedStatsPayload();
+    const timer = setTimeout(async () => {
+      try {
+        setStatsSaving(true);
+        setStatsSaveState("saving");
+        const updated = await patchLoreDraft(campaignId, entryId, draft.id, {
+          current_stats: cleanedStats,
+        });
+        setDraft(updated);
+        setStatsSaveState("saved");
+      } catch (e) {
+        setActionError(`Autosave failed: ${e.message}`);
+        setStatsSaveState("dirty");
+      } finally {
+        setStatsSaving(false);
+      }
+    }, AUTOSAVE_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editedStats, draft, schema, article, campaignId, entryId]);
+
   // ── Handlers ───────────────────────────────────────────────────────────────
   async function handleApprove() {
-    if (!draft || saving || submitting) return;
+    if (!draft || saving || statsSaving || submitting) return;
     setSubmitting(true);
     setActionError(null);
     try {
@@ -340,12 +442,16 @@ export default function WikiDraftReview() {
   // prose rewrite — the body is seeded unchanged, so render it read-only for
   // reference and show the proposed stats with per-field provenance instead.
   const isConvertStats = draft.mode === "convert_stats";
-  const entryType = article?.entry?.entry_type;
   const statRows = Object.entries(draft.current_stats?.values ?? {});
   const notesByKey = {};
   (draft.current_stats_notes ?? []).forEach((n) => {
     if (n?.key) notesByKey[n.key] = n;
   });
+  // The editable stat form shows for schema-targeted stat drafts: convert_stats
+  // always (even an empty mapping is fillable), generate_statblock only when the
+  // worker staged a structured envelope (#142). Free-form generate_statblock
+  // (no envelope) keeps the #130 loose-row editor below.
+  const showStatsForm = isReady && (isConvertStats || draft.current_stats != null);
 
   return (
     <PageShell>
@@ -484,51 +590,92 @@ export default function WikiDraftReview() {
         </div>
         )}
 
-        {/* Proposed stat block — convert_stats: mapped from existing text (#145) */}
-        {isConvertStats && isReady && (
+        {/* Proposed stat block — editable typed form for schema-targeted stat
+            drafts (#213): convert_stats (#145) and generate_statblock (#142). */}
+        {showStatsForm && (
           <section className="mt-8 rounded-lg border border-amber-700 bg-amber-950/20 p-4">
-            <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
-              Proposed stat block (mapped from existing text)
-            </h2>
+            <div className="flex items-baseline justify-between">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-500">
+                {isConvertStats
+                  ? "Proposed stat block (mapped from existing text)"
+                  : "Proposed stat block"}
+              </h2>
+              <SaveIndicator state={statsSaveState} />
+            </div>
             <p className="mt-1 text-xs text-amber-300/80">
-              These values were mapped from the article's existing text into the{" "}
-              {campaign?.game_system_ref?.short_name ?? "campaign"} schema. Nothing is invented —
-              each field shows how confident the mapping is and where it came from. Approving
-              appends this stat block (<strong>hidden from players by default</strong>); the prose
-              is not changed.
+              {isConvertStats ? (
+                <>
+                  These values were mapped from the article's existing text into the{" "}
+                  {campaign?.game_system_ref?.short_name ?? "campaign"} schema. Correct any field
+                  below before approving — each shows how confident the mapping is and where it
+                  came from. Approving appends this stat block (
+                  <strong>hidden from players by default</strong>); the prose is not changed.
+                </>
+              ) : (
+                <>
+                  Review and correct the generated stats below before approving. They are saved as
+                  the article's structured stat block (
+                  <strong>hidden from players by default</strong>).
+                </>
+              )}
             </p>
-            {statRows.length === 0 ? (
+            {isConvertStats && statRows.length === 0 && (
               <p className="mt-3 text-xs text-gray-500">
-                The LLM did not find any stats to map from this article's text. You can discard
-                this draft and add a stat block manually from the article editor.
+                The LLM did not find any stats to map from this article's text — you can fill in
+                the fields below or discard this draft.
               </p>
+            )}
+            {statsSection ? (
+              <StatFieldsForm
+                section={statsSection}
+                values={editedStats?.values ?? {}}
+                visibility={editedStats?.visibility ?? "gm"}
+                notesByKey={notesByKey}
+                onValueChange={(key, next) =>
+                  setEditedStats((prev) => ({
+                    values: { ...(prev?.values ?? {}), [key]: next },
+                    visibility: prev?.visibility ?? "gm",
+                  }))
+                }
+                onVisibilityChange={(next) =>
+                  setEditedStats((prev) => ({
+                    values: { ...(prev?.values ?? {}) },
+                    visibility: next,
+                  }))
+                }
+              />
             ) : (
-              <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
-                {statRows.map(([key, value]) => {
-                  const note = notesByKey[key];
-                  return (
-                    <div
-                      key={key}
-                      className="flex flex-col border-b border-gray-200 dark:border-gray-800 py-1.5"
-                    >
-                      <div className="flex justify-between gap-3">
-                        <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
-                          {statFieldLabel(schema, entryType, key)}
-                        </dt>
-                        <dd className="text-right text-sm text-gray-800 dark:text-gray-200">
-                          {formatStatValue(value)}
-                        </dd>
+              /* Schema not loaded yet (or none) — read-only projection fallback. */
+              statRows.length > 0 && (
+                <dl className="mt-3 grid gap-x-6 gap-y-2 sm:grid-cols-2">
+                  {statRows.map(([key, value]) => {
+                    const note = notesByKey[key];
+                    return (
+                      <div
+                        key={key}
+                        className="flex flex-col border-b border-gray-200 dark:border-gray-800 py-1.5"
+                      >
+                        <div className="flex justify-between gap-3">
+                          <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
+                            {statFieldLabel(schema, entryType, key)}
+                          </dt>
+                          <dd className="text-right text-sm text-gray-800 dark:text-gray-200">
+                            {formatStatValue(value)}
+                          </dd>
+                        </div>
+                        {note && (
+                          <p className="mt-0.5 text-[11px] text-gray-500">
+                            <span className={confidenceClass(note.confidence)}>
+                              {note.confidence}
+                            </span>
+                            {note.source ? ` · ${note.source}` : ""}
+                          </p>
+                        )}
                       </div>
-                      {note && (
-                        <p className="mt-0.5 text-[11px] text-gray-500">
-                          <span className={confidenceClass(note.confidence)}>{note.confidence}</span>
-                          {note.source ? ` · ${note.source}` : ""}
-                        </p>
-                      )}
-                    </div>
-                  );
-                })}
-              </dl>
+                    );
+                  })}
+                </dl>
+              )
             )}
           </section>
         )}
@@ -653,7 +800,7 @@ export default function WikiDraftReview() {
             </Link>
             <button
               onClick={handleApprove}
-              disabled={!isReady || submitting || saving}
+              disabled={!isReady || submitting || saving || statsSaving}
               className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-medium text-white transition"
             >
               {submitting
@@ -671,6 +818,69 @@ export default function WikiDraftReview() {
 
 function PageShell({ children }) {
   return <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100">{children}</div>;
+}
+
+// Editable, schema-typed stat form for a draft's proposed `stats` envelope (#213).
+// Reuses #140's `FieldInput` so each field renders the correct widget for its type
+// and keeps the convert_stats "confidence · source" annotation beside each field.
+function StatFieldsForm({
+  section,
+  values,
+  visibility,
+  notesByKey,
+  onValueChange,
+  onVisibilityChange,
+}) {
+  const groups = section?.groups ?? [];
+  return (
+    <div className="mt-3 space-y-3">
+      {groups.map((group) => (
+        <fieldset key={group.key} className="space-y-2">
+          <legend className="text-xs font-semibold uppercase tracking-wide text-gray-500">
+            {group.label}
+          </legend>
+          <div className="grid gap-3 sm:grid-cols-[10rem_1fr] items-start">
+            {(group.fields ?? []).map((field) => {
+              const note = notesByKey[field.key];
+              return (
+                <div key={field.key} className="contents">
+                  <label className="text-sm text-gray-600 dark:text-gray-300 pt-1.5">
+                    {field.label}
+                  </label>
+                  <div className="space-y-1">
+                    <FieldInput
+                      field={field}
+                      value={values[field.key]}
+                      onChange={(next) => onValueChange(field.key, next)}
+                    />
+                    {note && (
+                      <p className="text-[11px] text-gray-500">
+                        <span className={confidenceClass(note.confidence)}>{note.confidence}</span>
+                        {note.source ? ` · ${note.source}` : ""}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+      <div className="grid gap-3 sm:grid-cols-[10rem_1fr] items-center border-t border-gray-200 dark:border-gray-800 pt-3">
+        <label className="text-sm text-gray-600 dark:text-gray-300">Visibility</label>
+        <select
+          value={visibility}
+          onChange={(e) => onVisibilityChange(e.target.value)}
+          aria-label="Stat block visibility"
+          className="w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm sm:w-48"
+        >
+          <option value="gm">GM only</option>
+          <option value="public">Public</option>
+          <option value="player_private">Player private</option>
+        </select>
+      </div>
+    </div>
+  );
 }
 
 function DraftStatusBanner({ status, iteration, error }) {

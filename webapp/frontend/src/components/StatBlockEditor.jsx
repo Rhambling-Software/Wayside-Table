@@ -53,7 +53,7 @@ export function formatStatValue(value) {
 
 /** Build the `values` payload from local form state, dropping empty entries so
  *  we never send blank strings/rows the server would otherwise store. */
-function buildValuesPayload(section, values) {
+export function buildValuesPayload(section, values) {
   const byKey = indexSchemaFields(section);
   const out = {};
   for (const [key, raw] of Object.entries(values)) {
@@ -76,7 +76,7 @@ function buildValuesPayload(section, values) {
   return out;
 }
 
-function FieldInput({ field, value, onChange }) {
+export function FieldInput({ field, value, onChange }) {
   const base =
     "w-full rounded border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 px-2 py-1.5 text-sm disabled:opacity-50";
 

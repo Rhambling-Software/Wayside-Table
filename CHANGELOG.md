@@ -10,6 +10,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.9.1] — 2026-07-18
+
+_Game-Aware Systems polish: round-trip your stat blocks, and fix them in review._
+
+**Fixed**
+
+- **[webapp] Stat blocks survive export/import** — a campaign's structured stat
+  blocks were silently dropped when the campaign was exported and re-imported;
+  they now round-trip intact (and bundles from before v3.9.0 still import
+  cleanly). (#214)
+
+**Added**
+
+- **[webapp] Edit stats during draft review** — when reviewing a generated or
+  converted stat block, a GM can now correct individual stat values inline
+  (schema-validated) before approving, instead of only approving as-is or
+  re-running the LLM. (#213)
+
 ## [3.9.0] — 2026-07-18
 
 _Game-Aware Systems: Quest Board now understands your game system._

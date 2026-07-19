@@ -296,6 +296,18 @@ async def patch_draft(
             # from the review UI persists safely before approval.
             draft.current_sidebar_fields = _staged_sidebar_rows(value)
             continue
+        if key == "current_stats":
+            # Inline stat-value editing during review (#213). Only meaningful for
+            # the schema-targeted stat drafts; for prose-only drafts (rephrase /
+            # merge / expand_backstory) current_stats stays None, so we simply
+            # ignore the field rather than 400 — the simplest safe behaviour.
+            mode_value = (
+                draft.mode.value if hasattr(draft.mode, "value") else str(draft.mode)
+            )
+            if mode_value not in ("generate_statblock", "convert_stats"):
+                continue
+            draft.current_stats = await _validate_staged_stats(db, draft, value)
+            continue
         if key not in allowed:
             continue
         if key == "current_title" and (not value or not str(value).strip()):
@@ -304,6 +316,46 @@ async def patch_draft(
     await db.commit()
     await db.refresh(draft)
     return draft
+
+
+async def _validate_staged_stats(
+    db: AsyncSession, draft: LoreEntryDraft, value: dict | None
+) -> dict | None:
+    """Validate + normalize a GM-edited stat envelope for a stat draft (#213).
+
+    Loads the draft's lore entry and its campaign (eager-loading the linked game
+    system) and validates ``value``'s ``values`` / ``visibility`` against the
+    campaign's active schema for the entry type, mirroring the create/approve
+    paths. Only ``values`` / ``visibility`` are honoured — ``system`` and
+    ``schema_version`` are server-stamped. Raises ``ValueError`` (which the
+    router translates to HTTP 400) if the edited values no longer validate.
+    """
+    from sqlalchemy.orm import selectinload
+
+    from app.models.campaign import Campaign
+    from app.services import game_system_service
+
+    entry = await db.get(LoreEntry, draft.lore_entry_id)
+    if entry is None:
+        raise ValueError("This draft references a missing lore entry")
+    campaign = await db.scalar(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(Campaign.id == entry.campaign_id)
+    )
+    if campaign is None:
+        raise ValueError("This draft's campaign no longer exists")
+
+    staged = value or {}
+    return await game_system_service.validate_entry_stats(
+        db,
+        campaign,
+        entry.entry_type,
+        {
+            "values": staged.get("values") or {},
+            "visibility": staged.get("visibility") or "gm",
+        },
+    )
 
 
 async def approve_draft(

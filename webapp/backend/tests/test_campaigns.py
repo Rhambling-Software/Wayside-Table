@@ -2281,6 +2281,110 @@ async def test_export_and_import_preserve_structured_character_data(
     assert imported_entry.timeline_events[0]["visibility"] == "gm"
 
 
+async def test_export_and_import_preserve_lore_stats_envelope(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """A lore entry's #139 stats envelope round-trips through export→import
+    verbatim (#214). system/schema_version/values/visibility are preserved and
+    NOT re-validated against the destination campaign's (unlinked) system — the
+    envelope self-describes its system + schema version."""
+    import json
+
+    stats = {
+        "system": "dnd5e",
+        "schema_version": 1,
+        "values": {"armor_class": 15, "hit_points": 22, "size": "Small"},
+        "visibility": "gm",
+    }
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Grix the Sly",
+        body="A sneaky goblin.",
+        stats=stats,
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    # The stats envelope must appear in the exported bundle...
+    zip_bytes = await _export_zip(gm_client, campaign)
+    data = json.loads(zipfile.ZipFile(io.BytesIO(zip_bytes)).read("data.json"))
+    exported = next(e for e in data["lore_entries"] if e["title"] == "Grix the Sly")
+    assert exported["stats"] == stats
+
+    # ...and survive re-import unchanged. The destination campaign is unlinked, so
+    # a re-validation against its system would have dropped/altered the envelope.
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("export.zip", zip_bytes, "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    imported = await db.scalar(
+        select(LoreEntry).where(
+            LoreEntry.campaign_id == new_campaign_id,
+            LoreEntry.title == "Grix the Sly",
+        )
+    )
+    assert imported is not None
+    assert imported.stats == stats
+
+
+async def test_import_lore_without_stats_key_yields_none(
+    gm_client: AsyncClient, db: AsyncSession
+):
+    """A bundle whose lore entry omits the additive `stats` key imports fine,
+    leaving stats=None — backwards compatibility with pre-#139 exports (#214)."""
+    import json
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(
+            "data.json",
+            json.dumps(
+                {
+                    "schema_version": "8",
+                    "campaign": {"name": "No Stats Campaign"},
+                    "members": [],
+                    "sessions": [],
+                    "milestones": [],
+                    "lore_entries": [
+                        {
+                            "key": "0",
+                            "entry_type": "npc",
+                            "title": "Plain NPC",
+                            "body": "No stats here.",
+                        }
+                    ],
+                    "lore_relationships": [],
+                    "npcs": [],
+                }
+            ),
+        )
+    buf.seek(0)
+
+    resp = await gm_client.post(
+        "/api/campaigns/import",
+        files={"file": ("nostats.zip", buf.read(), "application/zip")},
+    )
+    assert resp.status_code == 201
+    new_campaign_id = resp.json()["id"]
+
+    imported = await db.scalar(
+        select(LoreEntry).where(
+            LoreEntry.campaign_id == new_campaign_id,
+            LoreEntry.title == "Plain NPC",
+        )
+    )
+    assert imported is not None
+    assert imported.stats is None
+
+
 async def test_export_data_json_includes_session_notes(
     gm_client: AsyncClient,
     campaign: Campaign,

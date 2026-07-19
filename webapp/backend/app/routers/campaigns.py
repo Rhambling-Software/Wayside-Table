@@ -2793,6 +2793,12 @@ class LoreDraftPatch(BaseModel):
     # review UI before approving. Rows are re-normalised (visibility clamped,
     # defaulting to 'gm') by the service.
     current_sidebar_fields: list[dict] | None = None
+    # Edited staged stat envelope (#213) — lets the GM correct a proposed stat
+    # VALUE before approving a generate_statblock / convert_stats draft. Only
+    # ``values`` and ``visibility`` are honoured; ``system`` / ``schema_version``
+    # are server-stamped by validation against the campaign's active schema. The
+    # service ignores this for prose-only drafts (whose current_stats stays None).
+    current_stats: dict | None = None
 
 
 class LoreDraftIterate(BaseModel):
@@ -3877,6 +3883,12 @@ async def export_campaign(
                     for event in (e.timeline_events or [])
                     if event.get("title")
                 ],
+                # #139 structured stat envelope ({system, schema_version, values,
+                # visibility}). Exported verbatim — it self-describes its system
+                # key + schema version, so import restores it as-is without
+                # re-validating against the destination campaign's linked system
+                # (a mismatch is handled by the dormant-state stat-block UI).
+                "stats": e.stats,
                 "owners": [
                     {
                         "member_key": member_key.get(owner["user_id"]),

@@ -236,20 +236,21 @@ describe("WikiDraftReview — convert_stats mapping review (#145)", () => {
     vi.clearAllMocks();
   });
 
-  it("renders the mapped stat block with schema labels, confidence and source", async () => {
+  it("renders the mapped stat block as an editable typed form with confidence and source", async () => {
     await renderReview({ draft: buildConvertDraft(), campaign: LINKED_CAMPAIGN });
 
     expect(
       await screen.findByText("Proposed stat block (mapped from existing text)")
     ).toBeInTheDocument();
 
-    // Keys are labelled via the fetched schema (raw-key fallback until it loads).
+    // Fields render as editable, schema-typed inputs prefilled with the mapping
+    // (#213), labelled via the fetched schema.
     expect(await screen.findByText("Armor Class")).toBeInTheDocument();
     expect(screen.getByText("Hit Points")).toBeInTheDocument();
-    expect(screen.getByText("15")).toBeInTheDocument();
-    expect(screen.getByText("22")).toBeInTheDocument();
+    expect(screen.getByLabelText("Armor Class")).toHaveValue(15);
+    expect(screen.getByDisplayValue("22")).toBeInTheDocument();
 
-    // Per-field provenance is shown for review.
+    // Per-field provenance is still shown for review.
     expect(screen.getByText("high")).toBeInTheDocument();
     expect(screen.getByText(/sidebar: AC 15/)).toBeInTheDocument();
     expect(screen.getByText("medium")).toBeInTheDocument();
@@ -258,6 +259,50 @@ describe("WikiDraftReview — convert_stats mapping review (#145)", () => {
     // read-only reference panel.
     expect(screen.getByText("Article text (unchanged)")).toBeInTheDocument();
     expect(screen.queryByText("Proposed draft")).not.toBeInTheDocument();
+  });
+
+  it("autosaves an edited stat value through patchLoreDraft with current_stats", async () => {
+    const user = userEvent.setup();
+    const draft = buildConvertDraft();
+    campaignsApi.patchLoreDraft.mockResolvedValue({
+      ...draft,
+      current_stats: { ...draft.current_stats, values: { armor_class: 18, hit_points: 22 } },
+    });
+    await renderReview({ draft, campaign: LINKED_CAMPAIGN });
+
+    const acInput = await screen.findByLabelText("Armor Class");
+    await user.clear(acInput);
+    await user.type(acInput, "18");
+
+    await waitFor(
+      () => {
+        expect(campaignsApi.patchLoreDraft).toHaveBeenCalledWith(
+          "campaign-1",
+          "entry-1",
+          "draft-1",
+          expect.objectContaining({
+            current_stats: expect.objectContaining({
+              values: expect.objectContaining({ armor_class: 18 }),
+            }),
+          })
+        );
+      },
+      { timeout: 3000 }
+    );
+  });
+
+  it("surfaces a server 400 when an edited stat value is rejected", async () => {
+    const user = userEvent.setup();
+    campaignsApi.patchLoreDraft.mockRejectedValue(
+      new Error("Unknown stat field 'armor_class'")
+    );
+    await renderReview({ draft: buildConvertDraft(), campaign: LINKED_CAMPAIGN });
+
+    const acInput = await screen.findByLabelText("Armor Class");
+    await user.clear(acInput);
+    await user.type(acInput, "18");
+
+    expect(await screen.findByText(/Autosave failed/, {}, { timeout: 3000 })).toBeInTheDocument();
   });
 
   it("approves a convert_stats draft and returns to the article", async () => {

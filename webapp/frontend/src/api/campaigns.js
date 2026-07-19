@@ -255,8 +255,9 @@ export const fetchLoreDraft = (campaignId, entryId, options = {}) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/draft`, options);
 
 // `data` is passed through verbatim, so it also accepts `current_sidebar_fields`
-// (a list of {label, value, visibility}) for generate_statblock drafts, in
-// addition to current_title/current_pronouns/current_body.
+// (a list of {label, value, visibility}) for generate_statblock drafts and
+// `current_stats` ({ values, visibility }) for the schema-targeted stat drafts
+// (#213), in addition to current_title/current_pronouns/current_body.
 export const patchLoreDraft = (campaignId, entryId, draftId, data) =>
   request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}`, {
     method: "PATCH",
