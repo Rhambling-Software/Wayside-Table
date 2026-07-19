@@ -315,6 +315,13 @@ async def import_campaign(
             player_private_notes=e.get("player_private_notes"),
             sidebar_fields=[],
             timeline_events=[],
+            # #139 structured stat envelope. Restored VERBATIM: the envelope
+            # self-describes its system key + schema_version, so we do NOT
+            # re-validate it against the destination campaign's linked system —
+            # a mismatch is surfaced by the dormant-state stat-block UI. Bundles
+            # from before #139 (or entries without stats) simply omit the key,
+            # leaving stats=None.
+            stats=e.get("stats"),
             summary=e.get("summary"),
             image_url=e.get("image_url"),
             proposed_by_bot=False,

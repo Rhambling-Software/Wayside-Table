@@ -17,6 +17,7 @@ The LLM is mocked at ``audio_service.generate_structured_text``.
 import json
 from unittest.mock import AsyncMock, patch
 
+from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -356,3 +357,87 @@ async def test_linked_creature_entry_also_targets_schema(
         "visibility": "gm",
     }
     assert llm.await_count == 1
+
+
+# ── Inline stat-value editing during review (#213) ──────────────────────────
+
+
+async def test_patch_draft_edits_staged_stat_value(
+    db: AsyncSession,
+    gm_client: AsyncClient,
+    dnd5e_campaign: Campaign,
+    gm_user: User,
+):
+    """The GM can correct a staged stat value (and its visibility) before
+    approving; the server re-validates and re-stamps the envelope (#213)."""
+    llm = AsyncMock(return_value=_VALID_LLM_JSON)
+    draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
+    assert draft.current_stats["values"]["armor_class"] == 15
+
+    edited = dict(_VALID_VALUES)
+    edited["armor_class"] = 18
+    resp = await gm_client.patch(
+        f"/api/campaigns/{dnd5e_campaign.id}/lore/{draft.lore_entry_id}"
+        f"/drafts/{draft.id}",
+        json={"current_stats": {"values": edited, "visibility": "public"}},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["current_stats"]["values"]["armor_class"] == 18
+    # system / schema_version are server-stamped, not taken from the client.
+    assert body["current_stats"]["system"] == "dnd5e"
+    assert body["current_stats"]["schema_version"] == 1
+    assert body["current_stats"]["visibility"] == "public"
+
+    await db.refresh(draft)
+    assert draft.current_stats["values"]["armor_class"] == 18
+    assert draft.current_stats["visibility"] == "public"
+
+
+async def test_patch_draft_rejects_invalid_stat_value(
+    db: AsyncSession,
+    gm_client: AsyncClient,
+    dnd5e_campaign: Campaign,
+    gm_user: User,
+):
+    """A GM edit that no longer validates against the schema is a 400, and the
+    previously staged envelope is left unchanged (#213)."""
+    llm = AsyncMock(return_value=_VALID_LLM_JSON)
+    draft = await _run_statblock_draft(db, dnd5e_campaign, gm_user, llm)
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{dnd5e_campaign.id}/lore/{draft.lore_entry_id}"
+        f"/drafts/{draft.id}",
+        json={"current_stats": {"values": {"armor_class": "very high"}}},
+    )
+    assert resp.status_code == 400
+
+    await db.refresh(draft)
+    assert draft.current_stats["values"]["armor_class"] == 15
+
+
+async def test_patch_draft_ignores_stats_on_prose_draft(
+    db: AsyncSession,
+    gm_client: AsyncClient,
+    dnd5e_campaign: Campaign,
+    gm_user: User,
+):
+    """A current_stats patch on a prose-only draft (rephrase) is ignored, not a
+    400 — those drafts never carry a stats envelope (#213)."""
+    from app.services import draft_service
+
+    entry = await _make_npc(db, dnd5e_campaign)
+    with patch("app.services.draft_service._enqueue_llm_task"):
+        draft = await draft_service.start_rephrase_draft(
+            db, entry, directives=None, requested_by=gm_user.id
+        )
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{dnd5e_campaign.id}/lore/{entry.id}/drafts/{draft.id}",
+        json={"current_stats": {"values": {"armor_class": 12}, "visibility": "gm"}},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["current_stats"] is None
+
+    await db.refresh(draft)
+    assert draft.current_stats is None
