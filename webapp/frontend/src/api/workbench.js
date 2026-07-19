@@ -43,3 +43,18 @@ export const deleteResult = (campaignId, resultId) =>
   request(`/api/campaigns/${campaignId}/workbench/history/${resultId}`, {
     method: "DELETE",
   });
+
+/**
+ * Poll a single generation result by id (#158 — the first ASYNC Workbench
+ * tool). Async tools return `pending` from `generateWorkbenchTool` and the
+ * caller polls this endpoint until `status` is `ready` (has `output`) or
+ * `failed` (has `error`). `cache: false` is required, not cosmetic — the
+ * shared client's GET dedup cache (15s TTL) would otherwise serve the same
+ * stale `pending` body back to every poll inside that window and the caller
+ * would never observe the transition to `ready`/`failed` (see `fetchMe` in
+ * auth.js for the same pattern).
+ */
+export const fetchWorkbenchResult = (campaignId, resultId) =>
+  request(`/api/campaigns/${campaignId}/workbench/history/${resultId}`, {
+    cache: false,
+  });
