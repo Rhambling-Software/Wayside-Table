@@ -17,6 +17,7 @@ import LootParcelGenerator from "../components/LootParcelGenerator.jsx";
 import SessionPrepGenerator from "../components/SessionPrepGenerator.jsx";
 import InstantNpcGenerator from "../components/InstantNpcGenerator.jsx";
 import NpcVoiceGenerator from "../components/NpcVoiceGenerator.jsx";
+import SeriesTitleSuggester from "../components/SeriesTitleSuggester.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
@@ -894,6 +895,7 @@ export default function CampaignPlanning() {
         <SessionPrepGenerator campaignId={campaignId} sessions={sessions} />
         <InstantNpcGenerator campaignId={campaignId} />
         <NpcVoiceGenerator campaignId={campaignId} />
+        <SeriesTitleSuggester campaignId={campaignId} sessions={sessions} />
         {/* GM Workbench generation scratchpad (#138). The full two-pane
             workbench with per-tool re-open wiring is #153; here we surface the
             history so runs (#136) are visible and manageable. */}
