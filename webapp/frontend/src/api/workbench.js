@@ -58,3 +58,18 @@ export const fetchWorkbenchResult = (campaignId, resultId) =>
   request(`/api/campaigns/${campaignId}/workbench/history/${resultId}`, {
     cache: false,
   });
+
+// ── Instant-draw tools (#155) — a prefetched Redis pool, zero-latency draws ────
+//
+// Some Workbench tools (e.g. "instant_npc") keep a small background-warmed
+// pool of pre-generated items so a GM can draw one instantly mid-session
+// instead of waiting on an LLM call. `drawWorkbenchItem` pops one item off
+// the pool (or triggers inline generation if the pool is cold — `item` may
+// come back `null` if that also produced nothing); `triggerWorkbenchPrefetch`
+// fires a background top-up and does not wait for it to finish.
+
+export const drawWorkbenchItem = (campaignId, toolId) =>
+  request(`/api/campaigns/${campaignId}/workbench/${toolId}/draw`, { method: "POST" });
+
+export const triggerWorkbenchPrefetch = (campaignId, toolId) =>
+  request(`/api/campaigns/${campaignId}/workbench/${toolId}/prefetch`, { method: "POST" });

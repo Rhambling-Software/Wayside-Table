@@ -236,6 +236,11 @@ class ToolDef:
                           (anything that can exceed a few seconds on local Ollama).
     ``prefetchable``      True → eligible for background pre-generation caching.
     ``json_mode``         request JSON output from the transport.
+    ``pool_field``        for prefetchable "instant" tools: the name of the list
+                          field in the tool's output that holds individually
+                          drawable items (e.g. ``"npcs"``). A background task
+                          runs the tool and pushes each item into a Redis pool;
+                          the draw endpoint pops one with no visible LLM wait.
     """
 
     tool_id: str
@@ -248,6 +253,7 @@ class ToolDef:
     sync_allowed: bool = False
     prefetchable: bool = False
     json_mode: bool = True
+    pool_field: str | None = None
 
 
 # ── Generic execution ─────────────────────────────────────────────────────────
@@ -1137,6 +1143,162 @@ def _parse_session_prep_output(raw: str) -> dict:
     }
 
 
+# ── Tool: instant_npc (improv NPC pool, #155 C1) ──────────────────────────────
+#
+# At-the-table improv: a fully-formed NPC on demand with zero visible latency.
+# ``prefetchable=True`` + ``pool_field="npcs"`` — a background task runs this
+# tool and pushes each generated NPC into a Redis pool the draw endpoint pops
+# from, so "conjure an NPC" never waits on the LLM.
+
+_INSTANT_NPC_SYSTEM_PROMPT = (
+    "You are a Game Master's improv-NPC assistant for a tabletop RPG. You "
+    "invent fully-formed, ready-to-play NPCs a GM can drop into a scene the "
+    "moment the players go somewhere unplanned. Each NPC needs a name, "
+    "pronouns, an occupation, a want (what they are after right now), a secret "
+    "(something they are hiding), and a voice cue (a one-line note on how to "
+    "perform them at the table). Make them distinct from one another and "
+    "consistent with the supplied campaign context. "
+    "Return ONLY a JSON object shaped exactly like "
+    '{"npcs": [{"name": "...", "pronouns": "...", "occupation": "...", '
+    '"want": "...", "secret": "...", "voice_cue": "..."}]}. '
+    "Do not include markdown, headings, or any keys other than these."
+)
+
+
+class InstantNpcParams(BaseModel):
+    """Params for the ``instant_npc`` improv generator (#155).
+
+    ``count`` is the batch size a single run produces — the prefetch task pushes
+    each into the pool, so this doubles as the pool refill size.
+    """
+
+    count: int = Field(default=5, ge=1, le=10)
+
+
+def _build_instant_npc_prompt(params: dict, context_text: str) -> str:
+    count = params.get("count", 5)
+    lines = [f"Invent {count} distinct, ready-to-play NPCs."]
+    if context_text:
+        lines.append("")
+        lines.append("Campaign context:")
+        lines.append(context_text)
+    lines.append("")
+    lines.append(
+        f"Return {count} NPCs now as a JSON object "
+        '{"npcs": [{"name": "...", "pronouns": "...", "occupation": "...", '
+        '"want": "...", "secret": "...", "voice_cue": "..."}]}.'
+    )
+    return "\n".join(lines)
+
+
+_NPC_FIELDS = ("name", "pronouns", "occupation", "want", "secret", "voice_cue")
+
+
+def _parse_instant_npc_output(raw: str) -> dict:
+    """Shape the model output into ``{"npcs": [{...6 fields...}]}`` (#155).
+
+    Tolerant by design — never raises; skips entries without a name and
+    normalises every NPC to the six string fields.
+    """
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+    raw_npcs: list = []
+    if isinstance(data, dict) and isinstance(data.get("npcs"), list):
+        raw_npcs = data["npcs"]
+    elif isinstance(data, list):
+        raw_npcs = data
+    npcs: list[dict] = []
+    for item in raw_npcs:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name:
+            continue
+        npc = {field: str(item.get(field) or "").strip() for field in _NPC_FIELDS}
+        npc["name"] = name
+        npcs.append(npc)
+    return {"npcs": npcs}
+
+
+# ── Tool: npc_voice (voice & mannerism cues, #155 C2) ─────────────────────────
+#
+# Performable voice/mannerism cues for an *existing* npc lore entry. Scoped
+# strictly to performance cues — backstory and statblocks stay owned by #130.
+
+_NPC_VOICE_SYSTEM_PROMPT = (
+    "You are a Game Master's performance coach for a tabletop RPG. Given an "
+    "existing NPC from the campaign wiki, you produce a few short, performable "
+    "voice and mannerism cues a GM can use to bring them to life at the table "
+    "— a speech pattern, a verbal tic, a physical mannerism, a catchphrase. "
+    "Keep each cue to a single actionable line. Stay consistent with who the "
+    "NPC is in the supplied context. Do NOT write backstory, history, or game "
+    "statistics — performance cues only. "
+    'Return ONLY a JSON object shaped exactly like {"cues": ["...", "..."]}. '
+    "Do not include markdown, headings, or any keys other than this."
+)
+
+
+class NpcVoiceParams(BaseModel):
+    """Params for the ``npc_voice`` generator (#155): an existing npc entry."""
+
+    entry_id: str = Field(min_length=1, max_length=64)
+
+    @field_validator("entry_id")
+    @classmethod
+    def _validate_entry_id(cls, v: str) -> str:
+        v = (v or "").strip()
+        try:
+            uuid.UUID(v)
+        except (ValueError, TypeError):
+            raise ValueError("entry_id must be a valid UUID")
+        return v
+
+
+async def _npc_voice_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    entry_id = params.get("entry_id")
+    if not entry_id or campaign is None:
+        return ""
+    return await lore_context(db, campaign.id, entry_ids=[uuid.UUID(str(entry_id))])
+
+
+def _build_npc_voice_prompt(params: dict, context_text: str) -> str:
+    lines: list[str] = []
+    if context_text:
+        lines.append("The NPC to characterise:")
+        lines.append(context_text)
+    else:
+        lines.append("Characterise the NPC described in the campaign context.")
+    lines.append("")
+    lines.append(
+        "Write three or four performable voice and mannerism cues now as a JSON "
+        'object {"cues": ["...", "..."]}.'
+    )
+    return "\n".join(lines)
+
+
+def _parse_npc_voice_output(raw: str) -> dict:
+    """Shape the model output into ``{"cues": [str]}`` (#155). Never raises."""
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+    cues: list[str] = []
+    candidate = data.get("cues") if isinstance(data, dict) else data
+    if isinstance(candidate, list):
+        for item in candidate:
+            if isinstance(item, dict):
+                text = str(item.get("text") or item.get("cue") or "").strip()
+            else:
+                text = str(item).strip()
+            if text:
+                cues.append(text)
+    return {"cues": cues}
+
+
 GENERATOR_TOOLS: dict[str, ToolDef] = {
     "names": ToolDef(
         tool_id="names",
@@ -1214,6 +1376,31 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         parse_output=_parse_session_prep_output,
         # Prose-heavy, multi-source context → queued to Celery, never inline.
         sync_allowed=False,
+        prefetchable=False,
+        json_mode=True,
+    ),
+    "instant_npc": ToolDef(
+        tool_id="instant_npc",
+        input_model=InstantNpcParams,
+        system_prompt=_INSTANT_NPC_SYSTEM_PROMPT,
+        context_builders=(campaign_context,),
+        build_prompt=_build_instant_npc_prompt,
+        parse_output=_parse_instant_npc_output,
+        # Small batch JSON — safe inline as the cold-pool fallback; the pool is
+        # kept warm in the background so draws normally never hit the LLM.
+        sync_allowed=True,
+        prefetchable=True,
+        json_mode=True,
+        pool_field="npcs",
+    ),
+    "npc_voice": ToolDef(
+        tool_id="npc_voice",
+        input_model=NpcVoiceParams,
+        system_prompt=_NPC_VOICE_SYSTEM_PROMPT,
+        context_builders=(campaign_context, _npc_voice_context),
+        build_prompt=_build_npc_voice_prompt,
+        parse_output=_parse_npc_voice_output,
+        sync_allowed=True,
         prefetchable=False,
         json_mode=True,
     ),
