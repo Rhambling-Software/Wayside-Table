@@ -10,7 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-## [3.10.0] — 2026-07-19
+## [3.10.0] — 2026-07-21
 
 _GM Workbench: campaign-grounded generation, right where you plan._
 
@@ -56,6 +56,16 @@ migrations beyond the Phase-0 scratchpad table.
   grouped tool palette, a center generation surface, and a persistent history
   rail, responsive down to a single mobile column. (#153)
 
+**Changed**
+
+- **[webapp] "GM Planning" is now the "GM Workbench"** — the page is renamed
+  throughout (nav link and header), and its eight generator tools share one
+  consistent, config-driven panel. (#234)
+- **[webapp] Searchable lore grounding** — the tools that ground generation in
+  your wiki (rumor mill, random tables, read-aloud, NPC voice) replace the flat
+  checkbox list with a searchable, type-grouped picker that scales to large
+  campaigns. (#234)
+
 **Fixed**
 
 - **[webapp] Reasoning LLMs no longer break structured generation** — when the
@@ -64,6 +74,10 @@ migrations beyond the Phase-0 scratchpad table.
   (`chat_template_kwargs.enable_thinking=false`) so reasoning tokens can't
   consume the whole output budget before any JSON is emitted; silently ignored
   by models that don't support the switch.
+- **[webapp] "Nothing to convert" is no longer an error** — running stat
+  conversion on an entry whose text has no mappable stats now shows a gentle
+  informational note (nudging you to generate a stat block from scratch) rather
+  than a red "the LLM failed to produce a draft" banner. (#233)
 
 ## [3.9.1] — 2026-07-18
 
