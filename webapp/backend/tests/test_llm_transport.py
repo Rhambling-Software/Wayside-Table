@@ -32,9 +32,7 @@ async def test_llamacpp_json_mode_disables_thinking():
     reasoning model does not burn the token budget on hidden thinking."""
     captured: dict = {}
     payload = {
-        "choices": [
-            {"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}
-        ]
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await llm_service.generate_structured_text(
