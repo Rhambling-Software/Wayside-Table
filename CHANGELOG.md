@@ -56,6 +56,15 @@ migrations beyond the Phase-0 scratchpad table.
   grouped tool palette, a center generation surface, and a persistent history
   rail, responsive down to a single mobile column. (#153)
 
+**Fixed**
+
+- **[webapp] Reasoning LLMs no longer break structured generation** — when the
+  configured model is a reasoning model served via llama.cpp / vLLM (e.g.
+  Qwen3), JSON generations now disable its think block
+  (`chat_template_kwargs.enable_thinking=false`) so reasoning tokens can't
+  consume the whole output budget before any JSON is emitted; silently ignored
+  by models that don't support the switch.
+
 ## [3.9.1] — 2026-07-18
 
 _Game-Aware Systems polish: round-trip your stat blocks, and fix them in review._

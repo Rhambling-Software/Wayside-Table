@@ -173,6 +173,14 @@ async def _structured_llamacpp(
     }
     if json_mode:
         body["response_format"] = {"type": "json_object"}
+        # Reasoning models (e.g. Qwen3 served via llama.cpp) otherwise spend the
+        # entire max_tokens budget on hidden reasoning_content before emitting a
+        # single character of JSON, yielding an empty/truncated response. Both
+        # llama.cpp and vLLM forward chat_template_kwargs into the chat template,
+        # which turns the think block off for models that honour it and is
+        # silently ignored by those that don't. Structured output never benefits
+        # from reasoning tokens, so disabling it is always safe under json_mode.
+        body["chat_template_kwargs"] = {"enable_thinking": False}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
     async with httpx.AsyncClient(timeout=timeout) as client:
