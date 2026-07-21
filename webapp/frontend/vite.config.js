@@ -83,6 +83,10 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: "./src/test/setup.js",
+    // Headroom for heavy page renders under loaded CI runners. The suite grew
+    // with the GM Workbench tests, and the 5s default intermittently timed out
+    // slow pages (e.g. Profile) that pass comfortably in isolation.
+    testTimeout: 15000,
   },
   server: {
     port: 5173,
