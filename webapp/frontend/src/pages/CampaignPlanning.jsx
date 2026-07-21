@@ -938,15 +938,14 @@ export default function CampaignPlanning() {
           </Link>
           <span className="text-gray-400 dark:text-gray-700 shrink-0">/</span>
           <h1 className="text-sm font-semibold text-gray-900 dark:text-white shrink-0">GM Workbench</h1>
+          {prefetchStatus === "queued" && (
+            <span className="hidden lg:inline text-xs text-gray-400 dark:text-gray-600 shrink-0 whitespace-nowrap">
+              Pre-generating name suggestions…
+            </span>
+          )}
         </div>
-        {prefetchStatus === "queued" && (
-          <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0 whitespace-nowrap">
-            Pre-generating name suggestions…
-          </span>
-        )}
+        <NavBar />
       </header>
-
-      <NavBar />
 
       <main className="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 gap-8 md:grid-cols-[210px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[210px_minmax(0,1fr)_320px] lg:gap-6">
         {/* Left rail: tool palette (md and up — mobile uses the <select> below). */}
