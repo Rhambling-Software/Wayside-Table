@@ -50,7 +50,13 @@ export default function LorePicker({
   placeholder = "Search lore…",
 }) {
   const selected = multiple ? (value ?? []) : value ? [value] : [];
-  const selectedIds = useMemo(() => new Set(selected.map((e) => e.id)), [selected]);
+  // `selected` is re-derived from value+multiple every render; key the memo on
+  // those so it stays stable instead of recomputing each render.
+  const selectedIds = useMemo(
+    () => new Set(selected.map((e) => e.id)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [value, multiple],
+  );
 
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);

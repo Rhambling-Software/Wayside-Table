@@ -129,8 +129,12 @@ function Field({ field, value, onChange, ctx }) {
           value={value}
           aria-label={field.label}
           onChange={(e) => {
-            const n = Number(e.target.value);
-            onChange(Number.isNaN(n) ? field.default ?? 0 : n);
+            // An emptied number input reads as "" (Number("") === 0, not NaN),
+            // so guard the empty case explicitly — clear-to-empty snaps back to
+            // the field's default rather than a possibly-invalid 0.
+            const raw = e.target.value;
+            const n = Number(raw);
+            onChange(raw === "" || Number.isNaN(n) ? field.default ?? 0 : n);
           }}
           className={`w-24 ${INPUT_CLS}`}
         />
