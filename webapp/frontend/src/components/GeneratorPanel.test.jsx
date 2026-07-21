@@ -1,0 +1,216 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import GeneratorPanel from "./GeneratorPanel.jsx";
+import * as workbenchApi from "../api/workbench.js";
+import * as campaignsApi from "../api/campaigns.js";
+
+vi.mock("../api/workbench.js", () => ({
+  generateWorkbenchTool: vi.fn(),
+  fetchWorkbenchResult: vi.fn(),
+  drawWorkbenchItem: vi.fn(),
+  triggerWorkbenchPrefetch: vi.fn(),
+}));
+
+vi.mock("../api/campaigns.js", () => ({
+  fetchLoreEntries: vi.fn(),
+}));
+
+// Minimal fixture configs — deliberately smaller than the real
+// WORKBENCH_TOOL_CONFIGS entries (see workbenchTools.jsx), just enough to
+// exercise each part of the schema documented at the top of GeneratorPanel.jsx.
+
+const SYNC_CONFIG = {
+  toolId: "sync_tool",
+  title: "Sync Tool",
+  description: "A sync mode test tool.",
+  generateLabel: "Generate",
+  busyLabel: "Generating…",
+  mode: "sync",
+  inputs: [{ name: "subject", label: "Subject", control: "text", default: "" }],
+  validate: (values) => (!values.subject?.trim() ? "Enter a subject." : null),
+  buildParams: (values) => ({ subject: values.subject.trim() }),
+  renderResult: (output) => <p>{output.text}</p>,
+};
+
+const ASYNC_CONFIG = {
+  toolId: "async_tool",
+  title: "Async Tool",
+  generateLabel: "Generate",
+  busyLabel: "Generating…",
+  mode: "async",
+  inputs: [],
+  buildParams: () => ({}),
+  renderResult: (output) => <p>{output.text}</p>,
+};
+
+const DRAW_CONFIG = {
+  toolId: "draw_tool",
+  title: "Draw Tool",
+  generateLabel: (result) => (result ? "Draw another" : "Draw"),
+  busyLabel: "Drawing…",
+  mode: "draw",
+  inputs: [],
+  emptyDrawMessage: "Nothing to draw.",
+  renderResult: (output) => <p>{output.name}</p>,
+};
+
+const EMPTY_STATE_CONFIG = {
+  toolId: "empty_tool",
+  title: "Empty Tool",
+  mode: "sync",
+  inputs: [],
+  emptyState: () => "Nothing to show.",
+  buildParams: () => ({}),
+  renderResult: () => null,
+};
+
+const NUMBER_CONFIG = {
+  toolId: "number_tool",
+  title: "Number Tool",
+  generateLabel: "Generate",
+  mode: "sync",
+  inputs: [{ name: "count", label: "Count", control: "number", default: 5, min: 1, max: 12 }],
+  buildParams: (values) => ({ count: values.count }),
+  renderResult: (output) => <p>{output.text}</p>,
+};
+
+describe("GeneratorPanel", () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.clearAllMocks();
+    workbenchApi.triggerWorkbenchPrefetch.mockResolvedValue({});
+    // None of this file's fixture configs set needsLoreEntries, but
+    // GeneratorPanel imports fetchLoreEntries unconditionally — default it so
+    // an accidental call never rejects.
+    campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
+
+  it("renders the title, description, and configured inputs", () => {
+    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+
+    expect(screen.getByText("Sync Tool")).toBeInTheDocument();
+    expect(screen.getByText("A sync mode test tool.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Subject")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate" })).toBeInTheDocument();
+  });
+
+  it("SYNC mode: generate calls generateWorkbenchTool with buildParams and renders renderResult", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({
+      status: "ready",
+      output: { text: "Hello world" },
+    });
+    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+
+    await user.type(screen.getByLabelText("Subject"), "hi there");
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    await waitFor(() =>
+      expect(workbenchApi.generateWorkbenchTool).toHaveBeenCalledWith("c1", "sync_tool", {
+        subject: "hi there",
+      }),
+    );
+    expect(await screen.findByText("Hello world")).toBeInTheDocument();
+  });
+
+  it("SYNC mode: a failed run surfaces run.error", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({
+      status: "failed",
+      error: "LLM offline",
+      output: null,
+    });
+    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+
+    await user.type(screen.getByLabelText("Subject"), "hi");
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    expect(await screen.findByText("LLM offline")).toBeInTheDocument();
+  });
+
+  it("validate() blocks generation with its message and makes no API call", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    expect(await screen.findByText("Enter a subject.")).toBeInTheDocument();
+    expect(workbenchApi.generateWorkbenchTool).not.toHaveBeenCalled();
+  });
+
+  it("ASYNC mode: a pending run polls fetchWorkbenchResult until ready", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult
+      .mockResolvedValueOnce({ id: "r1", status: "pending" })
+      .mockResolvedValueOnce({ id: "r1", status: "ready", output: { text: "Async done" } });
+    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    await waitFor(() =>
+      expect(workbenchApi.generateWorkbenchTool).toHaveBeenCalledWith("c1", "async_tool", {}),
+    );
+    expect(screen.getByRole("button", { name: "Generating…" })).toBeInTheDocument();
+
+    // First poll (1500ms interval) — still pending, so it schedules another.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await waitFor(() => expect(workbenchApi.fetchWorkbenchResult).toHaveBeenCalledTimes(1));
+
+    // Second poll — ready.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await waitFor(() => expect(workbenchApi.fetchWorkbenchResult).toHaveBeenCalledTimes(2));
+
+    expect(await screen.findByText("Async done")).toBeInTheDocument();
+  });
+
+  it("DRAW mode: drawWorkbenchItem renders the item and triggerWorkbenchPrefetch fires on mount", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: { name: "Drawn Thing" } });
+    render(<GeneratorPanel config={DRAW_CONFIG} campaignId="c1" />);
+
+    await waitFor(() =>
+      expect(workbenchApi.triggerWorkbenchPrefetch).toHaveBeenCalledWith("c1", "draw_tool"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Draw" }));
+
+    await waitFor(() =>
+      expect(workbenchApi.drawWorkbenchItem).toHaveBeenCalledWith("c1", "draw_tool"),
+    );
+    expect(await screen.findByText("Drawn Thing")).toBeInTheDocument();
+  });
+
+  it("emptyState swaps the whole body for a message", () => {
+    render(<GeneratorPanel config={EMPTY_STATE_CONFIG} campaignId="c1" />);
+
+    expect(screen.getByText("Empty Tool")).toBeInTheDocument();
+    expect(screen.getByText("Nothing to show.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
+  });
+
+  it("the number field clamps a NaN input back to the field's default", () => {
+    render(<GeneratorPanel config={NUMBER_CONFIG} campaignId="c1" />);
+    const input = screen.getByLabelText("Count");
+    expect(input).toHaveValue(5);
+
+    // jsdom (unlike a real browser) does not sanitize <input type="number">
+    // values at the DOM level, so this actually reaches the field's onChange
+    // with a non-numeric string, exercising the Number.isNaN(...) ? default : n
+    // clamp in GeneratorPanel's <Field> number handler. Flagging this as the
+    // one interaction in this file worth double-checking on CI, since it
+    // depends on that jsdom behavior rather than a real browser's.
+    fireEvent.change(input, { target: { value: "abc" } });
+
+    expect(input).toHaveValue(5);
+  });
+});
