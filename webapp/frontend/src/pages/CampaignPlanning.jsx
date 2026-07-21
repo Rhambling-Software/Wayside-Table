@@ -10,14 +10,8 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import GenerationHistory from "../components/GenerationHistory.jsx";
-import DescriptionGenerator from "../components/DescriptionGenerator.jsx";
-import RumorGenerator from "../components/RumorGenerator.jsx";
-import RandomTableGenerator from "../components/RandomTableGenerator.jsx";
-import LootParcelGenerator from "../components/LootParcelGenerator.jsx";
-import SessionPrepGenerator from "../components/SessionPrepGenerator.jsx";
-import InstantNpcGenerator from "../components/InstantNpcGenerator.jsx";
-import NpcVoiceGenerator from "../components/NpcVoiceGenerator.jsx";
-import SeriesTitleSuggester from "../components/SeriesTitleSuggester.jsx";
+import GeneratorPanel from "../components/GeneratorPanel.jsx";
+import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
@@ -883,6 +877,17 @@ export default function CampaignPlanning() {
 
   const campaignTimeZone = campaign?.timezone;
 
+  // Every generative tool is one config-driven GeneratorPanel (#234). key={id}
+  // so switching tools in the palette remounts with fresh state.
+  const genPanel = (id) => (
+    <GeneratorPanel
+      key={id}
+      config={WORKBENCH_TOOL_CONFIGS[id]}
+      campaignId={campaignId}
+      sessions={sessions}
+    />
+  );
+
   const WORKBENCH_TOOLS = [
     { id: "arcs", label: "Arc Board", group: "Campaign structure",
       render: () => <ArcBoard campaignId={campaignId} /> },
@@ -893,21 +898,21 @@ export default function CampaignPlanning() {
     { id: "names", label: "Names", group: "Entities",
       render: () => <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
     { id: "instant_npc", label: "Instant NPC", group: "Entities",
-      render: () => <InstantNpcGenerator campaignId={campaignId} /> },
+      render: () => genPanel("instant_npc") },
     { id: "npc_voice", label: "NPC Voice Cues", group: "Entities",
-      render: () => <NpcVoiceGenerator campaignId={campaignId} /> },
+      render: () => genPanel("npc_voice") },
     { id: "description", label: "Read-Aloud Description", group: "Story",
-      render: () => <DescriptionGenerator campaignId={campaignId} /> },
+      render: () => genPanel("description") },
     { id: "rumor", label: "Rumor Mill", group: "Story",
-      render: () => <RumorGenerator campaignId={campaignId} /> },
+      render: () => genPanel("rumor") },
     { id: "random_table", label: "Random Table", group: "Story",
-      render: () => <RandomTableGenerator campaignId={campaignId} /> },
+      render: () => genPanel("random_table") },
     { id: "session_prep", label: "Session Prep", group: "Story",
-      render: () => <SessionPrepGenerator campaignId={campaignId} sessions={sessions} /> },
+      render: () => genPanel("session_prep") },
     { id: "series_titles", label: "Series Titles", group: "Story",
-      render: () => <SeriesTitleSuggester campaignId={campaignId} sessions={sessions} /> },
+      render: () => genPanel("series_titles") },
     { id: "loot_parcel", label: "Loot Parcel", group: "Loot",
-      render: () => <LootParcelGenerator campaignId={campaignId} /> },
+      render: () => genPanel("loot_parcel") },
   ];
 
   // Group tools by their `group` field, preserving registry order — used by
@@ -923,19 +928,21 @@ export default function CampaignPlanning() {
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-4">
+      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3 min-w-0">
           <Link
             to={`/campaigns/${campaignId}`}
-            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm"
+            className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm truncate"
           >
             ← {campaign?.name ?? "Campaign"}
           </Link>
-          <span className="text-gray-400 dark:text-gray-700">/</span>
-          <h1 className="text-sm font-semibold text-gray-900 dark:text-white">GM Planning</h1>
+          <span className="text-gray-400 dark:text-gray-700 shrink-0">/</span>
+          <h1 className="text-sm font-semibold text-gray-900 dark:text-white shrink-0">GM Workbench</h1>
         </div>
         {prefetchStatus === "queued" && (
-          <span className="text-xs text-gray-400 dark:text-gray-600">Pre-generating name suggestions…</span>
+          <span className="text-xs text-gray-400 dark:text-gray-600 shrink-0 whitespace-nowrap">
+            Pre-generating name suggestions…
+          </span>
         )}
       </header>
 
