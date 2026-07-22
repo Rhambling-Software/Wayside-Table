@@ -14,6 +14,7 @@ import ReactMarkdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
+import AddToShelf from "../components/AddToShelf.jsx";
 import {
   fetchCampaign,
   fetchMembers,
@@ -1743,6 +1744,12 @@ export default function WikiArticle({ mode = "read" }) {
                 Edit article
               </Link>
             )
+          )}
+          {!isEditMode && isGm && (
+            <AddToShelf
+              sessions={allSessions}
+              card={{ card_kind: "lore", lore_entry_id: entry.id }}
+            />
           )}
           {!isEditMode && (isGm || entry.viewer_owner_role === "primary") && (
             <button

@@ -1,0 +1,84 @@
+/**
+ * AddToShelf — pin generated or wiki content onto a session's reference shelf (#241).
+ *
+ * A shelf belongs to a session, but the Workbench and wiki are campaign-scoped,
+ * so this control lets the GM choose which session's shelf to add to —
+ * defaulting to the campaign's current (in-progress, else next upcoming) session.
+ * `card` is the ShelfCardCreate payload, e.g.
+ *   { card_kind: "generation", generation_result_id }
+ *   { card_kind: "lore", lore_entry_id }
+ */
+
+import { useMemo, useState } from "react";
+import { addShelfCard } from "../api/shelf.js";
+
+const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
+
+function shelfSessions(sessions) {
+  return (sessions || []).filter((s) => UPCOMING_STATUSES.includes(s.status));
+}
+
+function defaultSessionId(sessions) {
+  const list = shelfSessions(sessions);
+  const inProgress = list.find((s) => s.status === "in_progress");
+  if (inProgress) return inProgress.id;
+  const dated = list
+    .filter((s) => s.confirmed_time)
+    .sort((a, b) => new Date(a.confirmed_time) - new Date(b.confirmed_time));
+  return (dated[0] || list[0])?.id ?? "";
+}
+
+export default function AddToShelf({ sessions, card, label = "Add to shelf" }) {
+  const options = useMemo(() => shelfSessions(sessions), [sessions]);
+  const [sessionId, setSessionId] = useState(() => defaultSessionId(sessions));
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState(null); // { kind, msg } | null
+
+  if (options.length === 0) return null;
+
+  const add = async () => {
+    if (!sessionId) return;
+    setBusy(true);
+    setStatus(null);
+    try {
+      await addShelfCard(sessionId, card);
+      setStatus({ kind: "ok", msg: "Added to the session's shelf." });
+    } catch (e) {
+      setStatus({ kind: "err", msg: e.message });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select
+        value={sessionId}
+        onChange={(e) => setSessionId(e.target.value)}
+        aria-label="Session shelf"
+        className="rounded bg-gray-100 dark:bg-gray-900 px-2 py-1 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-indigo-500"
+      >
+        {options.map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.title || "Untitled session"}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={add}
+        disabled={busy || !sessionId}
+        className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+      >
+        {busy ? "Adding…" : label}
+      </button>
+      {status && (
+        <span
+          className={`text-xs ${status.kind === "ok" ? "text-emerald-400" : "text-red-400"}`}
+        >
+          {status.msg}
+        </span>
+      )}
+    </div>
+  );
+}

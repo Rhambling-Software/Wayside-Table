@@ -28,6 +28,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import LorePicker from "./LorePicker.jsx";
+import AddToShelf from "./AddToShelf.jsx";
 import {
   drawWorkbenchItem,
   fetchWorkbenchResult,
@@ -177,6 +178,7 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
+  const [resultId, setResultId] = useState(null);
   const [loreEntries, setLoreEntries] = useState([]);
   const pollRef = useRef(null);
 
@@ -184,6 +186,7 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
   useEffect(() => {
     setValues(initialValues(config, ctx));
     setResult(null);
+    setResultId(null);
     setError(null);
     setBusy(false);
     return () => {
@@ -230,6 +233,7 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
   const runAsync = async () => {
     const params = config.buildParams(values, ctx);
     const run = await generateWorkbenchTool(campaignId, config.toolId, params);
+    setResultId(run.id);
     if (run.status === "ready") {
       setResult(run.output);
       return false;
@@ -287,6 +291,7 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
       return;
     }
     setResult(run.output);
+    setResultId(run.id);
   };
 
   const handleGenerate = async () => {
@@ -301,6 +306,7 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
     if (pollRef.current) clearTimeout(pollRef.current);
     setBusy(true);
     setResult(null);
+    setResultId(null);
     try {
       let stillPolling = false;
       if (config.mode === "async") stillPolling = await runAsync();
@@ -376,6 +382,13 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
       )}
 
       {result != null && config.renderResult(result, helpers)}
+
+      {result != null && resultId && (
+        <AddToShelf
+          sessions={sessions}
+          card={{ card_kind: "generation", generation_result_id: resultId }}
+        />
+      )}
 
       {config.renderFooter && config.renderFooter(helpers)}
     </section>
