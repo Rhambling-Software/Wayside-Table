@@ -1,4 +1,4 @@
-import { generationPreviewText } from "./generationPreview.js";
+import { generationPreviewText, npcGlance } from "./generationPreview.js";
 
 describe("generationPreviewText", () => {
   it("renders a description's one-liner and paragraph", () => {
@@ -74,5 +74,39 @@ describe("generationPreviewText", () => {
   it("returns an empty string for empty or nullish output", () => {
     expect(generationPreviewText(null)).toBe("");
     expect(generationPreviewText({})).toBe("");
+  });
+});
+
+describe("npcGlance", () => {
+  it("leads with the want and lists occupation + pronouns as facts", () => {
+    const g = npcGlance({
+      name: "Talia",
+      pronouns: "she/her",
+      occupation: "Innkeeper",
+      want: "a quiet night",
+      secret: "smuggler",
+      voice_cue: "clipped, wary",
+    });
+    expect(g).toEqual({
+      lead: "Wants a quiet night",
+      facts: ["Innkeeper", "she/her"],
+      cue: "clipped, wary",
+      secret: "smuggler",
+    });
+  });
+
+  it("falls back to occupation as the lead and drops it from the facts", () => {
+    const g = npcGlance({ name: "Garrick", occupation: "Blacksmith", pronouns: "he/him" });
+    expect(g.lead).toBe("Blacksmith");
+    expect(g.facts).toEqual(["he/him"]);
+  });
+
+  it("returns null when there is nothing beyond a name", () => {
+    expect(npcGlance({ name: "Nmeless" })).toBeNull();
+  });
+
+  it("returns null for non-NPC shapes and nullish input", () => {
+    expect(npcGlance({ rumors: [{ text: "x", truth: "true" }] })).toBeNull();
+    expect(npcGlance(null)).toBeNull();
   });
 });
