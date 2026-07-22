@@ -50,9 +50,16 @@ class ShelfCardOut(BaseModel):
     card_kind: str
     generation_result_id: uuid.UUID | None
     lore_entry_id: uuid.UUID | None
+    # For lore cards this is the *live* entry content; generated cards stay
+    # frozen to the snapshot captured at add time (#254).
     snapshot: dict
     position: dict
     tonight_notes: str | None
     scene: str | None
+    # Carry-forward state (#254): `pinned` is true while an open-ended pin is
+    # riding this card forward; `pin_origin_session_id` is the session it was
+    # pinned from (differs from this card's session when it was carried here).
+    pinned: bool = False
+    pin_origin_session_id: uuid.UUID | None = None
     created_at: datetime
     updated_at: datetime

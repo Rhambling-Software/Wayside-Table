@@ -14,11 +14,14 @@ import { addShelfCard } from "../api/shelf.js";
 
 const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
-function shelfSessions(sessions) {
+// Exported so other Workbench/session surfaces (e.g. the "Session Shelf"
+// launcher on CampaignPlanning) can pick the same default target session
+// without re-deriving the rule.
+export function shelfSessions(sessions) {
   return (sessions || []).filter((s) => UPCOMING_STATUSES.includes(s.status));
 }
 
-function defaultSessionId(sessions) {
+export function defaultSessionId(sessions) {
   const list = shelfSessions(sessions);
   const inProgress = list.find((s) => s.status === "in_progress");
   if (inProgress) return inProgress.id;

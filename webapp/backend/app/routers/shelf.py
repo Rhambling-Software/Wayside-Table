@@ -25,7 +25,8 @@ async def list_shelf(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
 ):
-    return await shelf_service.list_cards(db, session.id)
+    # Materializes any active carry-forward pins onto this session (#254).
+    return await shelf_service.list_shelf(db, session)
 
 
 @router.post(
@@ -40,11 +41,12 @@ async def add_shelf_card(
     user: User = Depends(get_current_user),
 ):
     try:
-        return await shelf_service.add_card(db, session, payload, user.id)
+        card = await shelf_service.add_card(db, session, payload, user.id)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
+    return await shelf_service.card_view(db, card)
 
 
 @router.patch("/sessions/{session_id}/shelf/{card_id}", response_model=ShelfCardOut)
@@ -59,7 +61,40 @@ async def update_shelf_card(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
         )
-    return card
+    return await shelf_service.card_view(db, card)
+
+
+@router.post("/sessions/{session_id}/shelf/{card_id}/pin", response_model=ShelfCardOut)
+async def pin_shelf_card(
+    card_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Carry this card forward from this session onto every later session."""
+    card = await shelf_service.pin_card(db, session, card_id, user.id)
+    if card is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
+        )
+    return await shelf_service.card_view(db, card)
+
+
+@router.post(
+    "/sessions/{session_id}/shelf/{card_id}/unpin", response_model=ShelfCardOut
+)
+async def unpin_shelf_card(
+    card_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+):
+    """End carry-forward at this session; later sessions lose the card."""
+    card = await shelf_service.unpin_card(db, session, card_id)
+    if card is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
+        )
+    return await shelf_service.card_view(db, card)
 
 
 @router.delete(
