@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
+import { generationPreviewText } from "../components/generationPreview.js";
 import { deleteShelfCard, fetchShelf, updateShelfCard } from "../api/shelf.js";
 
 const KIND_BADGES = {
@@ -32,10 +33,7 @@ function cardTitle(card) {
 function cardText(card) {
   const s = card.snapshot || {};
   if (s.kind === "lore") return s.summary || "";
-  if (s.kind === "generation") {
-    const o = s.output || {};
-    return o.paragraph || o.one_liner || o.flavor || o.strong_start || "";
-  }
+  if (s.kind === "generation") return generationPreviewText(s.output);
   return "";
 }
 
