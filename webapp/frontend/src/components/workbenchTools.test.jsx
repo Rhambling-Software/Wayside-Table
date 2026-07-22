@@ -11,6 +11,8 @@ import {
   instantNpcConfig,
   npcVoiceConfig,
   seriesTitlesConfig,
+  arcSuggesterConfig,
+  WORKBENCH_TOOL_CONFIGS,
 } from "./workbenchTools.jsx";
 import * as workbenchApi from "../api/workbench.js";
 import * as campaignsApi from "../api/campaigns.js";
@@ -787,5 +789,17 @@ describe("series_titles", () => {
         "No suggestions yet — needs a previous summarised session. Enter a title manually below.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+// ── arc_suggester ─────────────────────────────────────────────────────────────
+
+describe("arc_suggester config", () => {
+  it("is registered in WORKBENCH_TOOL_CONFIGS", () => {
+    expect(WORKBENCH_TOOL_CONFIGS.arc_suggester).toBe(arcSuggesterConfig);
+  });
+
+  it("coerces the count input to a number", () => {
+    expect(arcSuggesterConfig.buildParams({ count: "4" })).toEqual({ count: 4 });
   });
 });

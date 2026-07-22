@@ -812,7 +812,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
 // used by handleReopen below to switch the active tool on "Re-open".
 const WORKBENCH_REOPEN_TOOL_IDS = new Set([
   "names", "description", "rumor", "random_table", "loot_parcel",
-  "session_prep", "instant_npc", "npc_voice", "series_titles",
+  "session_prep", "instant_npc", "npc_voice", "series_titles", "arc_suggester",
 ]);
 
 // ── Page shell ────────────────────────────────────────────────────────────────
@@ -895,6 +895,8 @@ export default function CampaignPlanning() {
       render: () => <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
     { id: "threads", label: "Thread Tracker", group: "Campaign structure",
       render: () => <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
+    { id: "arc_suggester", label: "Arc Suggester", group: "Campaign structure",
+      render: () => genPanel("arc_suggester") },
     { id: "names", label: "Names", group: "Entities",
       render: () => <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
     { id: "instant_npc", label: "Instant NPC", group: "Entities",

@@ -23,7 +23,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { createLoreEntry } from "../api/campaigns.js";
 import { createLoot } from "../api/loot.js";
-import { createThread, updateBeatNotes } from "../api/planning.js";
+import { createArc, createThread, updateBeatNotes } from "../api/planning.js";
 import { updateSession } from "../api/sessions.js";
 import WorkbenchResultActions from "./WorkbenchResultActions.jsx";
 
@@ -1068,6 +1068,110 @@ export const seriesTitlesConfig = {
   renderFooter: ({ values }) => <SeriesManualForm sessionId={values.session_id} />,
 };
 
+// ── arc_suggester ─────────────────────────────────────────────────────────────
+
+const ARC_SUGGESTER_MIN_COUNT = 1;
+const ARC_SUGGESTER_MAX_COUNT = 6;
+const ARC_SUGGESTER_DEFAULT_COUNT = 3;
+
+function ArcSuggestionsResult({ output, campaignId }) {
+  const [rowBusy, setRowBusy] = useState(null); // idx | null
+  const [rowStatus, setRowStatus] = useState({}); // idx -> { kind, msg }
+
+  const handleAccept = async (arc, idx) => {
+    setRowBusy(idx);
+    setRowStatus((prev) => ({ ...prev, [idx]: null }));
+    try {
+      await createArc(campaignId, {
+        title: arc.title,
+        status: "planned",
+        notes: [arc.premise, (arc.hooks || []).map((h) => `- ${h}`).join("\n")]
+          .filter(Boolean)
+          .join("\n\n"),
+      });
+      setRowStatus((prev) => ({
+        ...prev,
+        [idx]: { kind: "ok", msg: "Added to the Arc Board." },
+      }));
+    } catch (err) {
+      setRowStatus((prev) => ({ ...prev, [idx]: { kind: "err", msg: err.message } }));
+    } finally {
+      setRowBusy(null);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      {(output.arcs || []).map((arc, idx) => {
+        const status = rowStatus[idx];
+        return (
+          <div
+            key={idx}
+            className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-3 space-y-2"
+          >
+            <p className="text-sm font-semibold text-gray-900 dark:text-white">
+              {arc.title}
+            </p>
+            {arc.premise && (
+              <p className="text-sm text-gray-700 dark:text-gray-300">{arc.premise}</p>
+            )}
+            {arc.hooks?.length > 0 && (
+              <ul className="list-disc list-inside text-sm text-gray-700 dark:text-gray-300 space-y-1">
+                {arc.hooks.map((hook, hookIdx) => (
+                  <li key={hookIdx}>{hook}</li>
+                ))}
+              </ul>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => handleAccept(arc, idx)}
+                disabled={rowBusy !== null}
+                className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+              >
+                {rowBusy === idx ? "Adding…" : "Accept"}
+              </button>
+            </div>
+            {status && (
+              <p
+                className={`text-xs ${
+                  status.kind === "ok" ? "text-emerald-400" : "text-red-400"
+                }`}
+              >
+                {status.msg}
+              </p>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export const arcSuggesterConfig = {
+  toolId: "arc_suggester",
+  title: "Story-Arc Suggester",
+  description:
+    "Propose candidate story arcs grounded in recent sessions, existing arcs, open plot threads, and the campaign wiki.",
+  generateLabel: "Suggest arcs",
+  busyLabel: "Suggesting…",
+  mode: "async",
+  inputs: [
+    {
+      name: "count",
+      label: "Count",
+      control: "number",
+      default: ARC_SUGGESTER_DEFAULT_COUNT,
+      min: ARC_SUGGESTER_MIN_COUNT,
+      max: ARC_SUGGESTER_MAX_COUNT,
+    },
+  ],
+  buildParams: (values) => ({ count: Number(values.count) }),
+  renderResult: (output, { campaignId }) => (
+    <ArcSuggestionsResult output={output} campaignId={campaignId} />
+  ),
+};
+
 // ── registry ──────────────────────────────────────────────────────────────────
 
 export const WORKBENCH_TOOL_CONFIGS = {
@@ -1079,4 +1183,5 @@ export const WORKBENCH_TOOL_CONFIGS = {
   instant_npc: instantNpcConfig,
   npc_voice: npcVoiceConfig,
   series_titles: seriesTitlesConfig,
+  arc_suggester: arcSuggesterConfig,
 };
