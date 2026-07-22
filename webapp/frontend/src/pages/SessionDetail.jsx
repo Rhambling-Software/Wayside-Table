@@ -787,6 +787,14 @@ export default function SessionDetail() {
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">{session.title ?? "Untitled Session"}</span>
+          {isGm && (
+            <Link
+              to={`/sessions/${session.id}/shelf`}
+              className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+            >
+              Shelf →
+            </Link>
+          )}
         </div>
         <NavBar />
       </header>

@@ -32,6 +32,7 @@ const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
+const SessionShelf = lazy(() => import("./pages/SessionShelf.jsx"));
 
 function LegacyWikiRedirect() {
   const { id } = useParams();
@@ -83,6 +84,14 @@ export default function App() {
             element={
               <AuthGuard>
                 <RecordingDashboard />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/sessions/:id/shelf"
+            element={
+              <AuthGuard>
+                <SessionShelf />
               </AuthGuard>
             }
           />
