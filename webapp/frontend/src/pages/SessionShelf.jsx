@@ -4,7 +4,8 @@
  * A per-session, full-screen surface a GM keeps open during play. Cards
  * (generated content or pinned wiki entries — added via #241) are laid out on a
  * freeform board; the GM drags each to a fixed position (never auto-reflowed),
- * jots tonight-notes on it, and removes it when done. GM-only (the API 403s a
+ * resizes it (drag the corner grip), jots tonight-notes on it, and removes it
+ * when done. Card body scrolls rather than truncating. GM-only (the API 403s a
  * non-GM). Later slices layer glance-compression, spotlight, scenes, etc.
  */
 
@@ -18,6 +19,11 @@ const KIND_BADGES = {
   lore: { label: "Wiki", color: "text-emerald-400" },
   note: { label: "Note", color: "text-amber-400" },
 };
+
+const DEFAULT_W = 240;
+const DEFAULT_H = 220;
+const MIN_W = 180;
+const MIN_H = 120;
 
 function cardTitle(card) {
   return card.snapshot?.title || "Untitled";
@@ -33,12 +39,15 @@ function cardText(card) {
   return "";
 }
 
-// A placed card uses its stored {x, y}; a never-placed one cascades by index so
-// cards don't stack at the origin.
+// A placed card uses its stored geometry; a never-placed one cascades by index
+// so cards don't stack at the origin. Width/height fall back to the defaults.
 function positionFor(card, index) {
   const p = card.position || {};
-  if (typeof p.x === "number" && typeof p.y === "number") return p;
-  return { x: 24 + (index % 4) * 260, y: 24 + Math.floor(index / 4) * 210 };
+  const x = typeof p.x === "number" ? p.x : 24 + (index % 4) * 280;
+  const y = typeof p.y === "number" ? p.y : 24 + Math.floor(index / 4) * 250;
+  const w = typeof p.w === "number" ? p.w : DEFAULT_W;
+  const h = typeof p.h === "number" ? p.h : DEFAULT_H;
+  return { x, y, w, h };
 }
 
 export default function SessionShelf() {
@@ -52,7 +61,8 @@ export default function SessionShelf() {
     cardsRef.current = cards;
   }, [cards]);
 
-  const dragRef = useRef(null); // { cardId, startX, startY, origX, origY }
+  // { mode: "move" | "resize", cardId, startX, startY, orig: {x,y,w,h} }
+  const dragRef = useRef(null);
 
   useEffect(() => {
     let aborted = false;
@@ -74,10 +84,20 @@ export default function SessionShelf() {
   const onPointerMove = useCallback((e) => {
     const d = dragRef.current;
     if (!d) return;
-    const x = Math.max(0, d.origX + (e.clientX - d.startX));
-    const y = Math.max(0, d.origY + (e.clientY - d.startY));
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
     setCards((prev) =>
-      prev.map((c) => (c.id === d.cardId ? { ...c, position: { x, y } } : c)),
+      prev.map((c) => {
+        if (c.id !== d.cardId) return c;
+        if (d.mode === "resize") {
+          const w = Math.max(MIN_W, d.orig.w + dx);
+          const h = Math.max(MIN_H, d.orig.h + dy);
+          return { ...c, position: { ...d.orig, w, h } };
+        }
+        const x = Math.max(0, d.orig.x + dx);
+        const y = Math.max(0, d.orig.y + dy);
+        return { ...c, position: { ...d.orig, x, y } };
+      }),
     );
   }, []);
 
@@ -89,20 +109,21 @@ export default function SessionShelf() {
     if (!d) return;
     const card = cardsRef.current.find((c) => c.id === d.cardId);
     if (card) {
-      // Best-effort persistence; the local placement stands even if it fails.
+      // Best-effort persistence; the local geometry stands even if it fails.
       updateShelfCard(sessionId, card.id, { position: card.position }).catch(() => {});
     }
   }, [onPointerMove, sessionId]);
 
-  const startDrag = (e, card, index) => {
+  // Shared pointer gesture for both moving (header) and resizing (corner grip).
+  const startGesture = (e, card, index, mode) => {
     e.preventDefault();
-    const pos = positionFor(card, index);
+    e.stopPropagation();
     dragRef.current = {
+      mode,
       cardId: card.id,
       startX: e.clientX,
       startY: e.clientY,
-      origX: pos.x,
-      origY: pos.y,
+      orig: positionFor(card, index),
     };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
@@ -174,12 +195,13 @@ export default function SessionShelf() {
               return (
                 <div
                   key={card.id}
-                  className="absolute w-60 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/90 shadow-md"
-                  style={{ left: pos.x, top: pos.y }}
+                  className="absolute flex flex-col overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/90 shadow-md"
+                  style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}
                 >
+                  {/* Header — drag to move */}
                   <div
-                    onPointerDown={(e) => startDrag(e, card, i)}
-                    className="flex items-center justify-between gap-2 cursor-grab active:cursor-grabbing rounded-t-lg bg-gray-100 dark:bg-gray-900/60 px-3 py-1.5 select-none"
+                    onPointerDown={(e) => startGesture(e, card, i, "move")}
+                    className="flex shrink-0 items-center justify-between gap-2 cursor-grab active:cursor-grabbing rounded-t-lg bg-gray-100 dark:bg-gray-900/60 px-3 py-1.5 select-none"
                   >
                     <span className="truncate text-sm font-semibold">
                       {cardTitle(card)}
@@ -193,17 +215,23 @@ export default function SessionShelf() {
                       ×
                     </button>
                   </div>
-                  <div className="p-3 space-y-2">
+
+                  {/* Body — scrolls when the content overflows the card */}
+                  <div className="flex-1 overflow-y-auto px-3 pt-3 space-y-2">
                     <span
                       className={`text-[10px] font-medium uppercase tracking-wide ${badge.color}`}
                     >
                       {badge.label}
                     </span>
                     {text && (
-                      <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-wrap line-clamp-6">
+                      <p className="text-xs text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
                         {text}
                       </p>
                     )}
+                  </div>
+
+                  {/* Notes — pinned below the scroll area */}
+                  <div className="shrink-0 px-3 pb-3 pt-2">
                     <textarea
                       defaultValue={card.tonight_notes || ""}
                       onBlur={(e) => saveNotes(card, e.target.value)}
@@ -212,6 +240,25 @@ export default function SessionShelf() {
                       aria-label="Tonight's notes"
                       className="w-full resize-none rounded bg-gray-100 dark:bg-gray-900 px-2 py-1 text-xs text-gray-700 dark:text-gray-300 placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
                     />
+                  </div>
+
+                  {/* Corner grip — drag to resize */}
+                  <div
+                    onPointerDown={(e) => startGesture(e, card, i, "resize")}
+                    className="absolute bottom-0 right-0 h-4 w-4 cursor-nwse-resize text-gray-400 dark:text-gray-600"
+                    style={{ touchAction: "none" }}
+                    title="Drag to resize"
+                    aria-hidden="true"
+                  >
+                    <svg
+                      viewBox="0 0 10 10"
+                      className="h-full w-full"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1"
+                    >
+                      <path d="M9 1 L1 9 M9 5 L5 9" />
+                    </svg>
                   </div>
                 </div>
               );
