@@ -1,0 +1,97 @@
+"""ORM model for carry-forward shelf pins (#254).
+
+A ``ShelfPin`` is a campaign-level "carry-forward" record: content the GM has
+pinned from one session so it rides forward onto every later session's shelf
+automatically. It is an **interval over the campaign's session timeline** —
+``start_session`` (where it was pinned) with an optional ``end_session`` (where
+it was unpinned; null means still carried). Coverage of a given session is
+computed live by scheduled-date order, so rescheduling a boundary session moves
+the interval naturally.
+
+The pin holds the same content reference as a card (a ``GenerationResult`` or a
+``LoreEntry``, plus a self-sufficient ``snapshot``). Materialized cards link
+back via ``ShelfCard.pin_id``. Deleting the origin session removes the pin
+(``start_session`` CASCADE); its already-materialized cards survive as plain
+one-off cards (``ShelfCard.pin_id`` is SET NULL).
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class ShelfPin(Base):
+    """A carry-forward pin: content that rides forward across sessions (#254)."""
+
+    __tablename__ = "shelf_pins"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    campaign_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("campaigns.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    card_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    generation_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("generation_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    lore_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # Frozen fallback content (generated cards render from this; lore cards
+    # render live from the entry and fall back here if it is gone).
+    snapshot: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    # Interval start: the session the pin was created from. CASCADE — losing the
+    # origin session removes the pin (materialized cards survive via SET NULL).
+    start_session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    # Interval end: the session it was unpinned from (inclusive). Null while the
+    # pin is still carried forward. SET NULL — if the boundary session is deleted
+    # the pin reverts to open-ended.
+    end_session_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "card_kind IN ('generation', 'lore', 'note')",
+            name="ck_shelf_pins_card_kind",
+        ),
+    )

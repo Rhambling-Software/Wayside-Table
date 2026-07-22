@@ -18,7 +18,7 @@ type migration.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Text, func, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, Text, func, text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -77,6 +77,18 @@ class ShelfCard(Base):
     )
     tonight_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     scene: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Set when this card was materialized from a carry-forward pin (#254). The
+    # card survives the pin (SET NULL) so unpinning/deletion keeps prior cards.
+    pin_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("shelf_pins.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    # Stamped when this card's tonight-notes were swept into the wiki (PR2).
+    notes_harvested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -96,5 +108,15 @@ class ShelfCard(Base):
         CheckConstraint(
             "card_kind IN ('generation', 'lore', 'note')",
             name="ck_shelf_cards_card_kind",
+        ),
+        # At most one card per wiki entry per session (#254) — manual adds and
+        # carry-forward both respect it. Generated cards (null lore_entry_id)
+        # are exempt via the partial predicate.
+        Index(
+            "uq_shelf_cards_session_lore",
+            "session_id",
+            "lore_entry_id",
+            unique=True,
+            postgresql_where=text("lore_entry_id IS NOT NULL"),
         ),
     )
