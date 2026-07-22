@@ -24,7 +24,10 @@ class ShelfCardCreate(BaseModel):
     def _require_source(self) -> "ShelfCardCreate":
         if self.card_kind not in SHELF_CARD_KINDS:
             raise ValueError(f"card_kind must be one of {sorted(SHELF_CARD_KINDS)}")
-        if self.card_kind == SHELF_CARD_KIND_GENERATION and not self.generation_result_id:
+        if (
+            self.card_kind == SHELF_CARD_KIND_GENERATION
+            and not self.generation_result_id
+        ):
             raise ValueError("generation cards require generation_result_id")
         if self.card_kind == SHELF_CARD_KIND_LORE and not self.lore_entry_id:
             raise ValueError("lore cards require lore_entry_id")
