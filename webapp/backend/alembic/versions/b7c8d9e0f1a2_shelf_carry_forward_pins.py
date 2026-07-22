@@ -26,9 +26,7 @@ def upgrade() -> None:
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("campaign_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("card_kind", sa.Text(), nullable=False),
-        sa.Column(
-            "generation_result_id", postgresql.UUID(as_uuid=True), nullable=True
-        ),
+        sa.Column("generation_result_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("lore_entry_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column(
             "snapshot",
