@@ -23,3 +23,14 @@ export const updateShelfCard = (sessionId, cardId, patch) =>
 
 export const deleteShelfCard = (sessionId, cardId) =>
   request(`/api/sessions/${sessionId}/shelf/${cardId}`, { method: "DELETE" });
+
+// ── Carry-forward pins (#254) ────────────────────────────────────────────────
+//
+// Pinning a card keeps it on the shelf across sessions; `pin_origin_session_id`
+// on the returned card tracks which session it was originally pinned from.
+
+export const pinShelfCard = (sessionId, cardId) =>
+  request(`/api/sessions/${sessionId}/shelf/${cardId}/pin`, { method: "POST" });
+
+export const unpinShelfCard = (sessionId, cardId) =>
+  request(`/api/sessions/${sessionId}/shelf/${cardId}/unpin`, { method: "POST" });

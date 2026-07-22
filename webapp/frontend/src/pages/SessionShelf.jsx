@@ -15,13 +15,15 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
 import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
 import { cardText, cardTitle } from "../components/shelfText.js";
-import { deleteShelfCard, fetchShelf, updateShelfCard } from "../api/shelf.js";
-import { fetchSession } from "../api/sessions.js";
+import {
+  deleteShelfCard, fetchShelf, pinShelfCard, unpinShelfCard, updateShelfCard,
+} from "../api/shelf.js";
+import { fetchSession, fetchSessions } from "../api/sessions.js";
 
 const KIND_BADGES = {
   generation: { label: "Generated", color: "text-indigo-400" },
@@ -47,7 +49,29 @@ function positionFor(card, index) {
   return { x, y, w, h };
 }
 
-function ShelfCard({ card, index, isSpotlit, onSpotlight, onStartGesture, onRemove, onSaveNotes }) {
+// Sessions for the header switcher, oldest first by scheduled time; sessions
+// with no confirmed_time (proposed, undated) sort after all dated ones —
+// mirrors AddToShelf's ordering intent for its target-session picker.
+function orderedForSwitcher(sessions) {
+  const dated = [];
+  const undated = [];
+  for (const s of sessions || []) {
+    (s.confirmed_time ? dated : undated).push(s);
+  }
+  dated.sort((a, b) => new Date(a.confirmed_time) - new Date(b.confirmed_time));
+  return [...dated, ...undated];
+}
+
+function switcherLabel(session) {
+  const base =
+    session.title ||
+    (session.confirmed_time ? new Date(session.confirmed_time).toLocaleDateString() : "Untitled session");
+  return session.status ? `${base} (${session.status})` : base;
+}
+
+function ShelfCard({
+  card, index, sessionId, isSpotlit, onSpotlight, onStartGesture, onRemove, onSaveNotes, onTogglePin,
+}) {
   const [expanded, setExpanded] = useState(false);
 
   const pos = positionFor(card, index);
@@ -74,6 +98,34 @@ function ShelfCard({ card, index, isSpotlit, onSpotlight, onStartGesture, onRemo
       >
         <span className="truncate text-sm font-semibold">{title}</span>
         <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onTogglePin(card)}
+            aria-label={card.pinned ? `Unpin ${title}` : `Pin ${title}`}
+            title={card.pinned ? "Unpin" : "Pin — carry forward to later sessions"}
+            className={`transition ${
+              card.pinned
+                ? "text-indigo-400 hover:text-indigo-300"
+                : "text-gray-400 hover:text-indigo-400"
+            }`}
+          >
+            {card.pinned ? (
+              <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" fill="currentColor">
+                <path d="M8 1.5c-1.93 0-3.5 1.57-3.5 3.5 0 2.43 3.5 6.5 3.5 6.5s3.5-4.07 3.5-6.5c0-1.93-1.57-3.5-3.5-3.5z" />
+              </svg>
+            ) : (
+              <svg
+                viewBox="0 0 16 16"
+                className="h-3.5 w-3.5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+              >
+                <path d="M8 1.5c-1.93 0-3.5 1.57-3.5 3.5 0 2.43 3.5 6.5 3.5 6.5s3.5-4.07 3.5-6.5c0-1.93-1.57-3.5-3.5-3.5z" />
+                <circle cx="8" cy="5" r="1.1" fill="currentColor" stroke="none" />
+              </svg>
+            )}
+          </button>
           <button
             type="button"
             onClick={() => onSpotlight(card.id)}
@@ -109,6 +161,14 @@ function ShelfCard({ card, index, isSpotlit, onSpotlight, onStartGesture, onRemo
         >
           {badge.label}
         </span>
+        {card.pin_origin_session_id && card.pin_origin_session_id !== sessionId && (
+          <span
+            title="Carried forward from an earlier session"
+            className="ml-1.5 text-[10px] font-normal normal-case tracking-normal text-gray-400 dark:text-gray-600"
+          >
+            · carried
+          </span>
+        )}
 
         {expanded ? (
           preview && (
@@ -272,10 +332,12 @@ function SpotlightStage({ card, position, total, onClose, onPrev, onNext, onSave
 
 export default function SessionShelf() {
   const { id: sessionId } = useParams();
+  const navigate = useNavigate();
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [campaignId, setCampaignId] = useState(null);
+  const [campaignSessions, setCampaignSessions] = useState([]);
   const [spotlightId, setSpotlightId] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
 
@@ -316,6 +378,20 @@ export default function SessionShelf() {
       aborted = true;
     };
   }, [sessionId]);
+
+  // Sibling sessions back the header's session switcher; best-effort.
+  useEffect(() => {
+    if (!campaignId) return undefined;
+    let aborted = false;
+    fetchSessions(campaignId)
+      .then((data) => {
+        if (!aborted) setCampaignSessions(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+  }, [campaignId]);
 
   // Reconcile the board with the server so cards added/removed in another tab
   // (Workbench/wiki "Add to shelf") appear without a manual reload. Known cards
@@ -427,6 +503,20 @@ export default function SessionShelf() {
     [sessionId],
   );
 
+  const togglePin = useCallback(
+    async (card) => {
+      try {
+        const updated = card.pinned
+          ? await unpinShelfCard(sessionId, card.id)
+          : await pinShelfCard(sessionId, card.id);
+        setCards((prev) => prev.map((c) => (c.id === card.id ? updated : c)));
+      } catch (e) {
+        setError(e.message);
+      }
+    },
+    [sessionId],
+  );
+
   const cycleSpotlight = useCallback(
     (dir) => {
       const list = cardsRef.current;
@@ -501,6 +591,23 @@ export default function SessionShelf() {
           </h1>
         </div>
         <div className="flex items-center gap-3">
+          {campaignSessions.length > 0 && (
+            <select
+              aria-label="Switch session"
+              value={sessionId}
+              onChange={(e) => {
+                const nextId = e.target.value;
+                if (nextId && nextId !== sessionId) navigate(`/sessions/${nextId}/shelf`);
+              }}
+              className="hidden sm:block max-w-[12rem] rounded border border-gray-300 dark:border-gray-700 bg-transparent px-2 py-1 text-xs text-gray-500 dark:text-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+            >
+              {orderedForSwitcher(campaignSessions).map((s) => (
+                <option key={s.id} value={s.id}>
+                  {switcherLabel(s)}
+                </option>
+              ))}
+            </select>
+          )}
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
@@ -540,11 +647,13 @@ export default function SessionShelf() {
                 key={card.id}
                 card={card}
                 index={i}
+                sessionId={sessionId}
                 isSpotlit={card.id === spotlightId}
                 onSpotlight={setSpotlightId}
                 onStartGesture={startGesture}
                 onRemove={removeCard}
                 onSaveNotes={saveNotes}
+                onTogglePin={togglePin}
               />
             ))}
           </div>

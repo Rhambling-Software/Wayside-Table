@@ -12,6 +12,7 @@ import NavBar from "../components/NavBar.jsx";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
+import { defaultSessionId as defaultShelfSessionId } from "../components/AddToShelf.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
@@ -928,6 +929,10 @@ export default function CampaignPlanning() {
 
   const activeTool = WORKBENCH_TOOLS.find((t) => t.id === activeToolId) ?? WORKBENCH_TOOLS[0];
 
+  // Same "which session" rule as AddToShelf: prefer in-progress, else the
+  // earliest upcoming session; hidden entirely if there's nowhere to send it.
+  const shelfTargetId = defaultShelfSessionId(sessions);
+
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
@@ -946,7 +951,17 @@ export default function CampaignPlanning() {
             </span>
           )}
         </div>
-        <NavBar />
+        <div className="flex items-center gap-3">
+          {shelfTargetId && (
+            <Link
+              to={`/sessions/${shelfTargetId}/shelf`}
+              className="hidden sm:flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+            >
+              Session Shelf
+            </Link>
+          )}
+          <NavBar />
+        </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 gap-8 md:grid-cols-[210px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[210px_minmax(0,1fr)_320px] lg:gap-6">
