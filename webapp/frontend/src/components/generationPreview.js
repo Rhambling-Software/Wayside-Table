@@ -35,6 +35,31 @@ function bullet(x) {
   return `• ${x?.text || x?.title || x?.name || ""}`;
 }
 
+/**
+ * npcGlance — a structured "glance face" for an instant-NPC generation output:
+ * a one-line lead (the want, else occupation), up to three quick facts, and a
+ * voice/mannerism cue. Returns null for any other shape, so the caller falls
+ * back to a clamped text gist. `secret` is returned separately so callers can
+ * hold it back until the card is expanded.
+ */
+export function npcGlance(output) {
+  const o = output && typeof output === "object" ? output : {};
+  if (!o.name) return null;
+  if (!(o.want || o.occupation || o.voice_cue || o.secret || o.pronouns)) return null;
+
+  const lead = o.want ? `Wants ${o.want}` : o.occupation || null;
+  const facts = [];
+  if (o.occupation && o.occupation !== lead) facts.push(o.occupation);
+  if (o.pronouns) facts.push(o.pronouns);
+
+  return {
+    lead,
+    facts: facts.slice(0, 3),
+    cue: o.voice_cue || null,
+    secret: o.secret || null,
+  };
+}
+
 export function generationPreviewText(output) {
   const o = output && typeof output === "object" ? output : {};
 
