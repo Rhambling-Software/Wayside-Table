@@ -317,6 +317,37 @@ export default function SessionShelf() {
     };
   }, [sessionId]);
 
+  // Reconcile the board with the server so cards added/removed in another tab
+  // (Workbench/wiki "Add to shelf") appear without a manual reload. Known cards
+  // keep their local state — an in-progress drag or unsaved notes is never
+  // clobbered — while new cards are added and removed ones drop off.
+  const refresh = useCallback(() => {
+    fetchShelf(sessionId)
+      .then((data) => {
+        if (!Array.isArray(data)) return;
+        setCards((prev) => {
+          const byId = new Map(prev.map((c) => [c.id, c]));
+          return data.map((sc) => byId.get(sc.id) ?? sc);
+        });
+      })
+      .catch(() => {});
+  }, [sessionId]);
+
+  // Refresh when the tab regains focus/visibility, plus a slow poll backstop.
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", onVisible);
+    const id = setInterval(refresh, 20000);
+    return () => {
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", onVisible);
+      clearInterval(id);
+    };
+  }, [refresh]);
+
   const onPointerMove = useCallback((e) => {
     const d = dragRef.current;
     if (!d) return;

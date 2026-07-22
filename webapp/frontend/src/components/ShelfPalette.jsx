@@ -7,7 +7,6 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
 import { fetchLoreEntries } from "../api/campaigns.js";
 import { cardText, cardTitle } from "./shelfText.js";
 
@@ -18,7 +17,6 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
   const [wiki, setWiki] = useState([]);
   const [selected, setSelected] = useState(0);
   const inputRef = useRef(null);
-  const navigate = useNavigate();
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -72,7 +70,12 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
     if (item.type === "shelf") {
       onPickCard(item.id);
     } else {
-      navigate(`/campaigns/${campaignId}/wiki/${item.id}`);
+      // Wiki hits open in a new tab so the live shelf stays put during play.
+      window.open(
+        `/campaigns/${campaignId}/wiki/${item.id}`,
+        "_blank",
+        "noopener,noreferrer",
+      );
     }
     onClose();
   };
