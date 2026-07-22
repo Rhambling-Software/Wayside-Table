@@ -12,6 +12,7 @@ from typing import Literal
 
 from fastapi import (
     APIRouter,
+    Body,
     Depends,
     File,
     HTTPException,
@@ -3210,6 +3211,61 @@ async def discard_lore_draft(
     await draft_service.discard_draft(db, draft)
 
 
+class LoreAppendDraftCreate(BaseModel):
+    """Body for ``POST /lore/{entry_id}/append-draft`` (#141).
+
+    The reusable "land a GM Workbench generator's text into an existing entry"
+    action. ``text`` is pre-generated prose (e.g. a read-aloud description); the
+    endpoint seeds a READY review draft whose body is the entry's current body
+    plus this text, so it lands in the wiki draft review rail for GM approval —
+    never auto-written to the entry.
+    """
+
+    text: str = Field(min_length=1, max_length=100000)
+
+
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/append-draft",
+    response_model=LoreDraftResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_lore_append_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    payload: LoreAppendDraftCreate,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreDraftResponse:
+    """Append pre-generated text to a lore entry as a review draft (GM only, #141).
+
+    Generic across GM Workbench generators: any tool's output text can be landed
+    into an existing entry this way. Creates a ``ready`` draft (no LLM call)
+    seeded with the entry's body + ``text``, reviewable/editable/approvable in
+    ``WikiDraftReview``. 409 if a draft already exists for the entry.
+    """
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if entry.proposed_by_bot:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="This entry is itself a pending proposal — approve or discard it first.",
+        )
+
+    try:
+        draft = await draft_service.start_append_draft(
+            db, entry, appended_text=payload.text, requested_by=current_user.id
+        )
+    except draft_service.DraftAlreadyExistsError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+    return _draft_response(draft)
+
+
 @router.post(
     "/{campaign_id}/lore/{entry_id}/regenerate-summary",
     status_code=status.HTTP_202_ACCEPTED,
@@ -4214,10 +4270,9 @@ async def get_cached_name_options(
     import json
 
     import redis.asyncio as aioredis
-    from sqlalchemy.orm import selectinload
 
     from app.config import settings
-    from app.services import audio_service, settings_service
+    from app.services import generation_service, settings_service
 
     if category not in _PLANNING_CATEGORIES:
         raise HTTPException(
@@ -4233,13 +4288,7 @@ async def get_cached_name_options(
     if cached:
         return {"options": json.loads(cached), "cached": True}
 
-    # Cache miss — generate synchronously as fallback.
-    campaign_result = await db.execute(
-        sel(Campaign)
-        .options(selectinload(Campaign.game_system_ref))
-        .where(Campaign.id == campaign_id)
-    )
-    campaign = campaign_result.scalar_one_or_none()
+    # Cache miss — generate synchronously via the workbench names tool.
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
         raise HTTPException(
@@ -4247,25 +4296,13 @@ async def get_cached_name_options(
             detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
         )
 
+    campaign = await generation_service.load_campaign(db, campaign_id)
+    tool = generation_service.get_tool("names")
     try:
-        options = await audio_service.generate_name_options(
-            category=category,
-            prompt=None,
-            campaign_name=campaign.name if campaign else "Quest Board",
-            game_system=(
-                await game_system_service.resolve_system_prompt_context(db, campaign)
-                if campaign
-                else None
-            ),
-            endpoint_url=llm_cfg.endpoint_url,
-            api_key=llm_cfg.api_key,
-            model=llm_cfg.model,
-            system_key=(
-                campaign.game_system_ref.key
-                if campaign and campaign.game_system_ref is not None
-                else None
-            ),
+        result = await generation_service.run_tool(
+            db, tool, campaign, {"category": category, "prompt": None}, llm_cfg
         )
+        options = result.output["options"]
     except RuntimeError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
@@ -5045,3 +5082,353 @@ async def get_ledger_totals(
 ) -> LedgerTotals:
     totals = await loot_service.compute_totals(db, campaign_id)
     return LedgerTotals.model_validate(totals)
+
+
+# ── GM Workbench generation history (#138) ─────────────────────────────────────
+#
+# The persistence + async-status layer the GM Workbench polls. Workbench tools
+# (#136) write generation runs here (pending → ready/failed); this router exposes
+# the history surface: list/filter, pin/unpin (pinned rows survive the daily
+# retention sweep), and delete. All GM-only and campaign-scoped; a result that
+# belongs to another campaign 404s rather than leaking across campaigns.
+
+
+class GenerationResultResponse(BaseModel):
+    id: uuid.UUID
+    tool_id: str
+    params: dict
+    output: dict | None
+    status: str
+    error: str | None
+    pinned: bool
+    session_id: uuid.UUID | None
+    created_at: datetime
+    token_usage: dict | None
+    model_config = {"from_attributes": True}
+
+
+async def _get_owned_generation_result(
+    db: AsyncSession, campaign_id: uuid.UUID, result_id: uuid.UUID
+):
+    """Fetch a generation result, 404ing unless it belongs to *campaign_id*."""
+    from app.services import generation_result_service
+
+    result = await generation_result_service.get_result(db, result_id)
+    if result is None or result.campaign_id != campaign_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Generation result not found.",
+        )
+    return result
+
+
+@router.get(
+    "/{campaign_id}/workbench/history",
+    response_model=list[GenerationResultResponse],
+)
+async def list_workbench_history(
+    campaign_id: uuid.UUID,
+    tool_id: str | None = Query(default=None),
+    pinned: bool | None = Query(default=None),
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[GenerationResultResponse]:
+    from app.services import generation_result_service
+
+    rows = await generation_result_service.list_results(
+        db, campaign_id, tool_id=tool_id, pinned=pinned
+    )
+    return [GenerationResultResponse.model_validate(r) for r in rows]
+
+
+@router.get(
+    "/{campaign_id}/workbench/history/{result_id}",
+    response_model=GenerationResultResponse,
+)
+async def get_workbench_result(
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> GenerationResultResponse:
+    """Fetch one generation result (GM only), 404 unless it belongs to the campaign.
+
+    The polling primitive for async tools (#158): the frontend POSTs a tool,
+    gets a ``pending`` row, then polls this until it flips to ``ready``/``failed``.
+    """
+    result = await _get_owned_generation_result(db, campaign_id, result_id)
+    return GenerationResultResponse.model_validate(result)
+
+
+@router.post(
+    "/{campaign_id}/workbench/history/{result_id}/pin",
+    response_model=GenerationResultResponse,
+)
+async def pin_workbench_result(
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> GenerationResultResponse:
+    from app.services import generation_result_service
+
+    await _get_owned_generation_result(db, campaign_id, result_id)
+    result = await generation_result_service.set_pinned(db, result_id, True)
+    return GenerationResultResponse.model_validate(result)
+
+
+@router.post(
+    "/{campaign_id}/workbench/history/{result_id}/unpin",
+    response_model=GenerationResultResponse,
+)
+async def unpin_workbench_result(
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> GenerationResultResponse:
+    from app.services import generation_result_service
+
+    await _get_owned_generation_result(db, campaign_id, result_id)
+    result = await generation_result_service.set_pinned(db, result_id, False)
+    return GenerationResultResponse.model_validate(result)
+
+
+@router.delete(
+    "/{campaign_id}/workbench/history/{result_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_workbench_result(
+    campaign_id: uuid.UUID,
+    result_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    from app.services import generation_result_service
+
+    await _get_owned_generation_result(db, campaign_id, result_id)
+    await generation_result_service.delete_result(db, result_id)
+
+
+# ── GM Workbench generation endpoint (#136) ────────────────────────────────────
+#
+# The single generalized entry point for every workbench tool. The tool is
+# resolved from the registry by `tool_id`; the endpoint never grows a branch per
+# tool — adding a tool is a registry entry (see services/generation_service.py).
+# Declared AFTER the literal `/workbench/history…` routes so those win their
+# exact paths (route-ordering convention).
+
+
+def _format_param_errors(exc) -> str:
+    """Render a Pydantic ValidationError into a compact human-readable detail."""
+    parts = []
+    for err in exc.errors():
+        loc = ".".join(str(item) for item in err.get("loc", ())) or "body"
+        parts.append(f"{loc}: {err.get('msg', 'invalid')}")
+    return "; ".join(parts) or "Invalid parameters."
+
+
+@router.post(
+    "/{campaign_id}/workbench/{tool_id}/generate",
+    response_model=GenerationResultResponse,
+)
+async def run_workbench_tool(
+    campaign_id: uuid.UUID,
+    tool_id: str,
+    params: dict | None = Body(default=None),
+    session_id: uuid.UUID | None = Query(default=None),
+    user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> GenerationResultResponse:
+    """Run a GM Workbench tool (GM only).
+
+    Validates the body against the tool's ``input_model`` (422 on failure; 404
+    for an unknown ``tool_id``). Sync-allowed tools run inline and return a
+    ``ready`` (or ``failed``) GenerationResult; async tools return a ``pending``
+    result and enqueue a Celery task, which the frontend polls for via
+    ``GET …/workbench/history``. ``session_id`` is optional metadata linking the
+    run to a session — it must belong to this campaign when supplied.
+    """
+    from pydantic import ValidationError
+
+    from app.services import (
+        generation_result_service,
+        generation_service,
+        settings_service,
+    )
+
+    tool = generation_service.get_tool(tool_id)
+    if tool is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Unknown workbench tool: {tool_id}",
+        )
+
+    try:
+        validated = tool.input_model(**(params or {}))
+    except ValidationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=_format_param_errors(exc),
+        )
+    tool_params = validated.model_dump()
+
+    if session_id is not None:
+        session = await db.get(Session, session_id)
+        if session is None or session.campaign_id != campaign_id:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Session not found for this campaign.",
+            )
+
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+
+    if tool.sync_allowed:
+        # Fast, small-JSON tools run inline: create the row, execute, then flip
+        # it to ready/failed. The transient pending state is never observed.
+        campaign = await generation_service.load_campaign(db, campaign_id)
+        row = await generation_result_service.create_result(
+            db,
+            campaign_id=campaign_id,
+            tool_id=tool_id,
+            params=tool_params,
+            session_id=session_id,
+            created_by=user.id,
+        )
+        try:
+            result = await generation_service.run_tool(
+                db, tool, campaign, tool_params, llm_cfg
+            )
+        except Exception as exc:
+            row = await generation_result_service.mark_failed(
+                db, row.id, error=str(exc)[:1000] or type(exc).__name__
+            )
+        else:
+            row = await generation_result_service.mark_ready(
+                db, row.id, output=result.output, token_usage=result.token_usage
+            )
+        return GenerationResultResponse.model_validate(row)
+
+    # Async tools are queued; the frontend polls the history surface.
+    row = await generation_result_service.create_result(
+        db,
+        campaign_id=campaign_id,
+        tool_id=tool_id,
+        params=tool_params,
+        session_id=session_id,
+        created_by=user.id,
+    )
+    from app.tasks.reminder_tasks import run_workbench_generation
+
+    run_workbench_generation.delay(str(row.id))
+    return GenerationResultResponse.model_validate(row)
+
+
+# ── Prefetch draw pool for "instant" tools (#155) ──────────────────────────────
+
+
+class WorkbenchDrawResponse(BaseModel):
+    item: dict | None
+    cached: bool
+
+
+def _require_prefetchable_tool(tool_id: str):
+    """Resolve a prefetchable+poolable tool or 404."""
+    from app.services import generation_service
+
+    tool = generation_service.get_tool(tool_id)
+    if tool is None or not tool.prefetchable or not tool.pool_field:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"No draw pool for tool: {tool_id}",
+        )
+    return tool
+
+
+@router.post(
+    "/{campaign_id}/workbench/{tool_id}/prefetch",
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def trigger_workbench_prefetch(
+    campaign_id: uuid.UUID,
+    tool_id: str,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Warm the draw pool for a prefetchable workbench tool in the background (GM only)."""
+    from app.services import settings_service
+
+    _require_prefetchable_tool(tool_id)
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+    from app.tasks.planning_tasks import prefetch_workbench_pool
+
+    prefetch_workbench_pool.delay(str(campaign_id), tool_id)
+    return {"detail": "Pool warm-up queued."}
+
+
+@router.post(
+    "/{campaign_id}/workbench/{tool_id}/draw",
+    response_model=WorkbenchDrawResponse,
+)
+async def draw_workbench_item(
+    campaign_id: uuid.UUID,
+    tool_id: str,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> WorkbenchDrawResponse:
+    """Draw one pre-generated item from a prefetchable tool's pool (GM only, #155).
+
+    Pops the next buffered item with no LLM wait; when the pool runs low it
+    queues a background refill. If the pool is cold, it generates a batch inline,
+    returns one, buffers the rest, and kicks off a refill.
+    """
+    from app.services import (
+        generation_service,
+        settings_service,
+        workbench_pool_service,
+    )
+    from app.tasks.planning_tasks import prefetch_workbench_pool
+
+    tool = _require_prefetchable_tool(tool_id)
+    cid = str(campaign_id)
+
+    item = await workbench_pool_service.draw_from_pool(cid, tool_id)
+    if item is not None:
+        remaining = await workbench_pool_service.pool_size(cid, tool_id)
+        if remaining <= workbench_pool_service.REFILL_THRESHOLD:
+            prefetch_workbench_pool.delay(cid, tool_id)
+        return WorkbenchDrawResponse(item=item, cached=True)
+
+    # Cold pool — generate a batch inline, return one, buffer the rest, refill.
+    llm_cfg = await settings_service.get_llm_config(db)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+    campaign = await generation_service.load_campaign(db, campaign_id)
+    params = tool.input_model().model_dump()
+    try:
+        result = await generation_service.run_tool(db, tool, campaign, params, llm_cfg)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc)[:200] or "Generation failed.",
+        )
+    items = result.output.get(tool.pool_field) or []
+    if not items:
+        return WorkbenchDrawResponse(item=None, cached=False)
+    if len(items) > 1:
+        await workbench_pool_service.fill_pool(cid, tool_id, items[1:])
+    prefetch_workbench_pool.delay(cid, tool_id)
+    return WorkbenchDrawResponse(item=items[0], cached=False)

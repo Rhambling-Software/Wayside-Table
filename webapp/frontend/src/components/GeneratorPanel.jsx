@@ -1,0 +1,383 @@
+/**
+ * GeneratorPanel — one config-driven panel for every GM Workbench tool (#234).
+ *
+ * Replaces the eight near-identical bespoke `*Generator.jsx` panels. It owns the
+ * shared shell — busy/error/result state, the generate flow across all three
+ * execution modes, the input fields, and the section/loading/error chrome — and
+ * defers only the genuinely per-tool parts to a `config`:
+ *
+ *   { toolId, title, description, generateLabel, busyLabel,
+ *     mode: "sync" | "async" | "draw",
+ *     inputs: [ FieldDef ],                 // rendered by <Field>; [] for draw
+ *     buildParams: (values, ctx) => object, // → generateWorkbenchTool params
+ *     validate?: (values, ctx) => string|null,   // pre-flight error message
+ *     canGenerate?: (values) => boolean,    // gates the button's disabled state
+ *     emptyState?: (ctx) => string|null,    // swaps the whole body for a message
+ *     renderResult: (output, helpers) => JSX,
+ *     renderFooter?: (helpers) => JSX,      // always rendered (e.g. a manual form)
+ *     emptyDrawMessage?: string }           // draw mode: cold-pool message
+ *
+ * A FieldDef is { name, label, control, default?, options?, min?, max?,
+ *   placeholder?, rows?, multiple?, entryType?, filter?, optionLabel?,
+ *   autoSelectFirst?, show? }. `values` are keyed by field name; lorePicker
+ * fields hold entry object(s), sessionSelect holds an id string.
+ *
+ * The shell must mount one GeneratorPanel per tool with `key={config.toolId}` so
+ * switching tools resets state; the toolId effect below is a belt-and-braces.
+ */
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import LorePicker from "./LorePicker.jsx";
+import {
+  drawWorkbenchItem,
+  fetchWorkbenchResult,
+  generateWorkbenchTool,
+  triggerWorkbenchPrefetch,
+} from "../api/workbench.js";
+import { fetchLoreEntries } from "../api/campaigns.js";
+
+const POLL_INTERVAL_MS = 1500;
+const MAX_POLLS = 40; // ~60s before giving up on an async run
+
+const INPUT_CLS =
+  "rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500";
+const LABEL_CLS = "flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-500";
+
+function sessionOptions(field, ctx) {
+  const all = ctx.sessions || [];
+  return field.filter ? field.filter(all) : all;
+}
+
+function initialValues(config, ctx) {
+  const values = {};
+  for (const field of config.inputs || []) {
+    if (field.control === "lorePicker") {
+      values[field.name] = field.multiple === false ? null : [];
+    } else if (field.control === "sessionSelect") {
+      const opts = sessionOptions(field, ctx);
+      values[field.name] =
+        field.autoSelectFirst && opts.length ? opts[0].id : field.default ?? "";
+    } else if (field.control === "number") {
+      values[field.name] = field.default ?? 0;
+    } else {
+      values[field.name] = field.default ?? "";
+    }
+  }
+  return values;
+}
+
+function Field({ field, value, onChange, ctx }) {
+  if (field.control === "lorePicker") {
+    return (
+      <LorePicker
+        campaignId={ctx.campaignId}
+        value={value}
+        onChange={onChange}
+        multiple={field.multiple !== false}
+        entryType={field.entryType || null}
+        label={field.label}
+      />
+    );
+  }
+  if (field.control === "sessionSelect") {
+    const opts = sessionOptions(field, ctx);
+    return (
+      <label className={LABEL_CLS}>
+        {field.label}
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={field.label}
+          className={`w-full ${INPUT_CLS}`}
+        >
+          {opts.map((s) => (
+            <option key={s.id} value={s.id}>
+              {field.optionLabel ? field.optionLabel(s) : s.title || s.id}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  if (field.control === "select") {
+    return (
+      <label className={LABEL_CLS}>
+        {field.label}
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          aria-label={field.label}
+          className={`w-full ${INPUT_CLS}`}
+        >
+          {field.options.map((o) => (
+            <option key={o.value} value={o.value}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+  if (field.control === "number") {
+    return (
+      <label className={LABEL_CLS}>
+        {field.label}
+        <input
+          type="number"
+          min={field.min}
+          max={field.max}
+          value={value}
+          aria-label={field.label}
+          onChange={(e) => {
+            // An emptied number input reads as "" (Number("") === 0, not NaN),
+            // so guard the empty case explicitly — clear-to-empty snaps back to
+            // the field's default rather than a possibly-invalid 0.
+            const raw = e.target.value;
+            const n = Number(raw);
+            onChange(raw === "" || Number.isNaN(n) ? field.default ?? 0 : n);
+          }}
+          className={`w-24 ${INPUT_CLS}`}
+        />
+      </label>
+    );
+  }
+  if (field.control === "textarea") {
+    return (
+      <label className={LABEL_CLS}>
+        {field.label}
+        <textarea
+          rows={field.rows || 2}
+          value={value}
+          placeholder={field.placeholder}
+          aria-label={field.label}
+          onChange={(e) => onChange(e.target.value)}
+          className={`w-full resize-none ${INPUT_CLS}`}
+        />
+      </label>
+    );
+  }
+  return (
+    <label className={LABEL_CLS}>
+      {field.label}
+      <input
+        type="text"
+        value={value}
+        placeholder={field.placeholder}
+        aria-label={field.label}
+        onChange={(e) => onChange(e.target.value)}
+        className={`w-full ${INPUT_CLS}`}
+      />
+    </label>
+  );
+}
+
+export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
+  const ctx = useMemo(() => ({ campaignId, sessions }), [campaignId, sessions]);
+  const [values, setValues] = useState(() => initialValues(config, ctx));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [result, setResult] = useState(null);
+  const [loreEntries, setLoreEntries] = useState([]);
+  const pollRef = useRef(null);
+
+  // Reset when the tool changes (the shell also keys us by toolId).
+  useEffect(() => {
+    setValues(initialValues(config, ctx));
+    setResult(null);
+    setError(null);
+    setBusy(false);
+    return () => {
+      if (pollRef.current) clearTimeout(pollRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.toolId]);
+
+  // Warm the prefetch pool on mount for draw-mode tools.
+  useEffect(() => {
+    if (config.mode === "draw") {
+      triggerWorkbenchPrefetch(campaignId, config.toolId).catch(() => {});
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.toolId, campaignId]);
+
+  // Load lore entries for tools that cross-reference them in their rendered
+  // output (e.g. session_prep links NPC names to matching wiki entries).
+  useEffect(() => {
+    if (!config.needsLoreEntries) return undefined;
+    let aborted = false;
+    fetchLoreEntries(campaignId)
+      .then((data) => {
+        if (!aborted) setLoreEntries(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.toolId, campaignId]);
+
+  const setField = (name, val) => {
+    setValues((v) => ({ ...v, [name]: val }));
+    // Some fields invalidate the shown result (e.g. changing the target session
+    // for session_prep / series_titles — the old panels reset on that change).
+    const field = (config.inputs || []).find((f) => f.name === name);
+    if (field?.clearsResultOnChange) {
+      setResult(null);
+      setError(null);
+    }
+  };
+
+  const runAsync = async () => {
+    const params = config.buildParams(values, ctx);
+    const run = await generateWorkbenchTool(campaignId, config.toolId, params);
+    if (run.status === "ready") {
+      setResult(run.output);
+      return false;
+    }
+    if (run.status === "failed") {
+      setError(run.error || "Generation failed. Try again.");
+      return false;
+    }
+    let attempts = 0;
+    const poll = async () => {
+      attempts += 1;
+      try {
+        const r = await fetchWorkbenchResult(campaignId, run.id);
+        if (r.status === "ready") {
+          setResult(r.output);
+          setBusy(false);
+          return;
+        }
+        if (r.status === "failed") {
+          setError(r.error || "Generation failed. Try again.");
+          setBusy(false);
+          return;
+        }
+        if (attempts >= MAX_POLLS) {
+          setError("This is taking longer than expected — check the history rail shortly.");
+          setBusy(false);
+          return;
+        }
+        pollRef.current = setTimeout(poll, POLL_INTERVAL_MS);
+      } catch (err) {
+        setError(err.message);
+        setBusy(false);
+      }
+    };
+    pollRef.current = setTimeout(poll, POLL_INTERVAL_MS);
+    return true; // still polling — leave busy set
+  };
+
+  const runDraw = async () => {
+    const drawn = await drawWorkbenchItem(campaignId, config.toolId);
+    const item = drawn?.item ?? null;
+    if (!item) {
+      setError(config.emptyDrawMessage || "Nothing available yet — try again in a moment.");
+      return;
+    }
+    setResult(item);
+    triggerWorkbenchPrefetch(campaignId, config.toolId).catch(() => {});
+  };
+
+  const runSync = async () => {
+    const params = config.buildParams(values, ctx);
+    const run = await generateWorkbenchTool(campaignId, config.toolId, params);
+    if (run.status === "failed") {
+      setError(run.error || "Generation failed. Try again.");
+      return;
+    }
+    setResult(run.output);
+  };
+
+  const handleGenerate = async () => {
+    setError(null);
+    if (config.validate) {
+      const msg = config.validate(values, ctx);
+      if (msg) {
+        setError(msg);
+        return;
+      }
+    }
+    if (pollRef.current) clearTimeout(pollRef.current);
+    setBusy(true);
+    setResult(null);
+    try {
+      let stillPolling = false;
+      if (config.mode === "async") stillPolling = await runAsync();
+      else if (config.mode === "draw") await runDraw();
+      else await runSync();
+      if (!stillPolling) setBusy(false);
+    } catch (err) {
+      setError(err.message);
+      setBusy(false);
+    }
+  };
+
+  const helpers = { campaignId, values, ctx, loreEntries, reset: () => setResult(null) };
+
+  if (config.emptyState) {
+    const msg = config.emptyState(ctx);
+    if (msg) {
+      return (
+        <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-2">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{config.title}</h2>
+          <p className="text-xs text-gray-500 dark:text-gray-600">{msg}</p>
+        </section>
+      );
+    }
+  }
+
+  const generateDisabled =
+    busy || (config.canGenerate ? !config.canGenerate(values) : false);
+
+  return (
+    <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
+      <div>
+        <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{config.title}</h2>
+        {config.description && (
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">{config.description}</p>
+        )}
+      </div>
+
+      <div className="space-y-3">
+        {(config.inputs || []).map((field) =>
+          field.show && !field.show(values) ? null : (
+            <Field
+              key={field.name}
+              field={field}
+              value={values[field.name]}
+              onChange={(v) => setField(field.name, v)}
+              ctx={ctx}
+            />
+          ),
+        )}
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={handleGenerate}
+            disabled={generateDisabled}
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+          >
+            {busy
+              ? (typeof config.busyLabel === "function"
+                  ? config.busyLabel(result)
+                  : config.busyLabel) || "Generating…"
+              : (typeof config.generateLabel === "function"
+                  ? config.generateLabel(result)
+                  : config.generateLabel) || "Generate"}
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
+          {error}
+        </p>
+      )}
+
+      {result != null && config.renderResult(result, helpers)}
+
+      {config.renderFooter && config.renderFooter(helpers)}
+    </section>
+  );
+}

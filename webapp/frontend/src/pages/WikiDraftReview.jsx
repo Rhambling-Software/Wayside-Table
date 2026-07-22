@@ -895,6 +895,29 @@ function DraftStatusBanner({ status, iteration, error }) {
     );
   }
   if (status === "failed") {
+    // The convert-stats tool reports a well-formed but empty mapping (an entry
+    // whose text has no stats to pull from) as a failure — but that is an
+    // expected outcome, not an LLM error, so surface it gently and steer the GM
+    // to the right tool. The message is unique to convert_lore_entry_stats on
+    // the backend; matching it keeps this frontend-only (no schema change).
+    const nothingToConvert =
+      typeof error === "string" && error.includes("did not contain any stats");
+    if (nothingToConvert) {
+      return (
+        <div className="mb-6 rounded-lg border border-amber-700 bg-amber-950/60 px-4 py-3 text-sm text-amber-200">
+          <p className="font-medium">Nothing to convert.</p>
+          <p className="mt-1">
+            This entry's text doesn't contain any stats that map to this game system's
+            schema — the AI ran fine, there just wasn't anything to convert.
+          </p>
+          <p className="mt-2">
+            To give this entry a stat block, <strong>generate one from scratch</strong>{" "}
+            instead of converting, or add stat details to the entry's text first and
+            convert again. You can discard this draft below.
+          </p>
+        </div>
+      );
+    }
     return (
       <div className="mb-6 rounded-lg border border-red-700 bg-red-950 px-4 py-3 text-sm text-red-200">
         <p className="font-medium">The LLM failed to produce a draft.</p>

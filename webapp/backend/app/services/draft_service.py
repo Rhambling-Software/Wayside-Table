@@ -259,6 +259,54 @@ async def start_merge_draft(
     return draft
 
 
+async def start_append_draft(
+    db: AsyncSession,
+    entry: LoreEntry,
+    *,
+    appended_text: str,
+    requested_by: uuid.UUID | None,
+) -> LoreEntryDraft:
+    """Seed a READY draft appending pre-generated text to an entry's body (#141).
+
+    The reusable "land a GM Workbench generator's text into an existing entry as
+    a review draft" path. Unlike every other flow here it runs NO LLM call — the
+    text is already in hand — so the draft is created directly in ``ready`` state
+    with ``current_body = existing body + appended_text`` and lands straight in
+    the wiki draft review rail (``WikiDraftReview``). Approve then persists it as
+    a new ``LoreEntryVersion`` via the ordinary rephrase write path; the entry is
+    NEVER auto-written. One draft per entry (409 via the router otherwise).
+
+    ``mode`` is ``rephrase`` deliberately: it is the existing prose-body mode
+    whose approve path writes exactly title/pronouns/body, which is what an
+    append needs — and it avoids a new ``LoreDraftMode`` enum value (no
+    migration). No worker is enqueued, so the ``rephrase`` generator never runs.
+    """
+    if await get_draft_for_entry(db, entry.id) is not None:
+        raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
+
+    existing = (entry.body or "").rstrip()
+    appended = (appended_text or "").strip()
+    new_body = f"{existing}\n\n{appended}" if existing else appended
+
+    draft = LoreEntryDraft(
+        lore_entry_id=entry.id,
+        source_proposal_id=None,
+        status=LoreDraftStatus.ready,
+        mode=LoreDraftMode.rephrase,
+        current_title=entry.title,
+        current_pronouns=entry.pronouns,
+        current_body=new_body,
+        current_linked_session_id=entry.linked_session_id,
+        requested_by=requested_by,
+    )
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+    # No _enqueue_llm_task: the text is pre-generated, so the draft is already
+    # `ready` for GM review.
+    return draft
+
+
 async def iterate_draft(
     db: AsyncSession,
     draft: LoreEntryDraft,
