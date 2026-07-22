@@ -97,6 +97,25 @@ async def unpin_shelf_card(
     return await shelf_service.card_view(db, card)
 
 
+@router.post(
+    "/sessions/{session_id}/shelf/copy-from/{source_id}",
+    response_model=list[ShelfCardOut],
+)
+async def copy_shelf_from(
+    source_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Copy another session's cards onto this shelf (same campaign, one-off)."""
+    try:
+        return await shelf_service.copy_cards_from(db, session, source_id, user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+
+
 @router.delete(
     "/sessions/{session_id}/shelf/{card_id}",
     status_code=status.HTTP_204_NO_CONTENT,

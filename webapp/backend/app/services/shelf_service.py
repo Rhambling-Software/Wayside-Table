@@ -13,6 +13,7 @@ notes on them into the entry's GM notes.
 """
 
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -425,3 +426,113 @@ async def unpin_card(
     await db.commit()
     await db.refresh(card)
     return card
+
+
+# ── Lifecycle: harvest / prune / copy (#254 PR 2) ────────────────────────────
+
+
+async def harvest_notes_on_complete(db: AsyncSession, session: Session) -> None:
+    """Copy each wiki card's tonight-notes into the entry's GM notes, once.
+
+    Fired when a session completes, so the shelf's live scratch notes become
+    durable canon. Idempotent per card via ``notes_harvested_at``. Mutates in
+    place — the caller commits within its own transaction.
+    """
+    cards = await list_cards(db, session.id)
+    label = _session_label(session)
+    entries: dict[uuid.UUID, LoreEntry] = {}
+    stamp = datetime.now(timezone.utc)
+    for card in cards:
+        if (
+            card.card_kind != SHELF_CARD_KIND_LORE
+            or not card.lore_entry_id
+            or not (card.tonight_notes or "").strip()
+            or card.notes_harvested_at is not None
+        ):
+            continue
+        entry = entries.get(card.lore_entry_id)
+        if entry is None:
+            entry = await db.get(LoreEntry, card.lore_entry_id)
+            entries[card.lore_entry_id] = entry
+        if entry is None:
+            continue
+        block = f"[Shelf notes — {label}]\n{card.tonight_notes.strip()}"
+        entry.gm_notes = (
+            f"{entry.gm_notes}\n\n{block}" if (entry.gm_notes or "").strip() else block
+        )
+        card.notes_harvested_at = stamp
+
+
+async def prune_shelf_on_cancel(db: AsyncSession, session: Session) -> None:
+    """Drop carried-forward cards with no notes when a session is cancelled.
+
+    Session-specific work is kept: a manually-added card, any card with notes,
+    and a card that *originated* here (pinned from this session). Anything that
+    merely rode in from an earlier session and was never touched is removed, so
+    a cancelled session doesn't retain a shelf it never used. Mutates in place —
+    the caller commits.
+    """
+    cards = await list_cards(db, session.id)
+    for card in cards:
+        if (card.tonight_notes or "").strip():
+            continue  # session-specific: keep
+        if card.pin_id is None:
+            continue  # manual card: keep
+        pin = await db.get(ShelfPin, card.pin_id)
+        if pin is not None and pin.start_session_id == session.id:
+            continue  # originated here: keep
+        await db.delete(card)
+
+
+async def copy_cards_from(
+    db: AsyncSession,
+    target_session: Session,
+    source_session_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> list[dict]:
+    """Copy a source session's cards onto *target_session* as one-off cards.
+
+    Same-campaign only. Respects the one-wiki-card-per-session rule and skips a
+    generation already present. Copies carry their notes but not their pin (a
+    copy is a fresh card — pin it again to carry it forward). Commits and returns
+    the target's enriched shelf.
+
+    Raises ``ValueError`` if the source is missing, in another campaign, or the
+    target itself.
+    """
+    source = await db.get(Session, source_session_id)
+    if source is None or source.campaign_id != target_session.campaign_id:
+        raise ValueError("Source session not found for this campaign.")
+    if source.id == target_session.id:
+        raise ValueError("Cannot copy a session's shelf onto itself.")
+
+    source_cards = await list_cards(db, source_session_id)
+    existing = await list_cards(db, target_session.id)
+    have_lore = {c.lore_entry_id for c in existing if c.lore_entry_id}
+    have_gen = {c.generation_result_id for c in existing if c.generation_result_id}
+
+    for sc in source_cards:
+        if sc.lore_entry_id and sc.lore_entry_id in have_lore:
+            continue
+        if sc.generation_result_id and sc.generation_result_id in have_gen:
+            continue
+        db.add(
+            ShelfCard(
+                session_id=target_session.id,
+                card_kind=sc.card_kind,
+                generation_result_id=sc.generation_result_id,
+                lore_entry_id=sc.lore_entry_id,
+                snapshot=sc.snapshot,
+                position=sc.position or {},
+                tonight_notes=sc.tonight_notes,
+                scene=sc.scene,
+                created_by=user_id,
+            )
+        )
+        if sc.lore_entry_id:
+            have_lore.add(sc.lore_entry_id)
+        if sc.generation_result_id:
+            have_gen.add(sc.generation_result_id)
+
+    await db.commit()
+    return await list_shelf(db, target_session)

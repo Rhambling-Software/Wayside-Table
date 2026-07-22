@@ -265,8 +265,11 @@ async def deactivate_series(
             .scalars()
             .all()
         )
+        from app.services import shelf_service
+
         for s in future:
             s.status = SessionStatus.cancelled
+            await shelf_service.prune_shelf_on_cancel(db, s)
 
     await db.commit()
 
