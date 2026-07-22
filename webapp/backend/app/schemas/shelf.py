@@ -1,0 +1,58 @@
+"""Pydantic schemas for the Session Reference Shelf (#239)."""
+
+import uuid
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, model_validator
+
+from app.models.shelf_card import (
+    SHELF_CARD_KIND_GENERATION,
+    SHELF_CARD_KIND_LORE,
+    SHELF_CARD_KINDS,
+)
+
+
+class ShelfCardCreate(BaseModel):
+    """Add a card to a session's shelf. The server captures the snapshot."""
+
+    card_kind: str
+    generation_result_id: uuid.UUID | None = None
+    lore_entry_id: uuid.UUID | None = None
+    position: dict | None = None
+
+    @model_validator(mode="after")
+    def _require_source(self) -> "ShelfCardCreate":
+        if self.card_kind not in SHELF_CARD_KINDS:
+            raise ValueError(f"card_kind must be one of {sorted(SHELF_CARD_KINDS)}")
+        if (
+            self.card_kind == SHELF_CARD_KIND_GENERATION
+            and not self.generation_result_id
+        ):
+            raise ValueError("generation cards require generation_result_id")
+        if self.card_kind == SHELF_CARD_KIND_LORE and not self.lore_entry_id:
+            raise ValueError("lore cards require lore_entry_id")
+        return self
+
+
+class ShelfCardUpdate(BaseModel):
+    """Reposition a card, edit its tonight-notes, or set its scene."""
+
+    position: dict | None = None
+    tonight_notes: str | None = None
+    scene: str | None = None
+
+
+class ShelfCardOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    session_id: uuid.UUID
+    card_kind: str
+    generation_result_id: uuid.UUID | None
+    lore_entry_id: uuid.UUID | None
+    snapshot: dict
+    position: dict
+    tonight_notes: str | None
+    scene: str | None
+    created_at: datetime
+    updated_at: datetime

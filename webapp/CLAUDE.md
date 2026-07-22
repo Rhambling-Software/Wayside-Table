@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `f0a1b2c3d4e5`** (GM Workbench generation results, #138).
+> **Current head: `5a6b7c8d9e0f`** (Session Reference Shelf — shelf_cards, #239).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
