@@ -38,6 +38,7 @@ from app.routers import (
     public,
     series,
     sessions,
+    shelf,
     timeslots,
     users,
     votes,
@@ -118,6 +119,7 @@ app.include_router(users.router, prefix="/api", tags=["users"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"])
 app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
 app.include_router(sessions.router, prefix="/api", tags=["sessions"])
+app.include_router(shelf.router, prefix="/api", tags=["shelf"])
 app.include_router(series.router, prefix="/api", tags=["series"])
 app.include_router(timeslots.router, prefix="/api", tags=["timeslots"])
 app.include_router(votes.router, prefix="/api", tags=["votes"])

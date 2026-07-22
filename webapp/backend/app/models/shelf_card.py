@@ -1,0 +1,100 @@
+"""ORM model for the Session Reference Shelf (#235 / #239).
+
+A ``ShelfCard`` is one card on a session's reference shelf — a per-session,
+glanceable surface a GM keeps open during live play. A card references either a
+GM Workbench ``GenerationResult`` or a wiki ``LoreEntry`` (or, later, a free
+``note``), and always carries a self-sufficient ``snapshot`` captured at add
+time. The source foreign keys are ``ON DELETE SET NULL`` (not CASCADE) so the
+card survives retention pruning of an unpinned ``GenerationResult`` or deletion
+of a ``LoreEntry`` — the snapshot keeps it renderable, the FK is a live link
+that degrades to null. The card owns its board ``position`` (never
+auto-reflowed), any ``tonight_notes``, and an optional ``scene`` tag.
+
+Follows the JSONB/UUID conventions in ``models/generation_result.py``.
+``card_kind`` is a TEXT column + CHECK (not a PG enum) so a new kind needs no
+type migration.
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Text, func, text
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+SHELF_CARD_KIND_GENERATION = "generation"
+SHELF_CARD_KIND_LORE = "lore"
+SHELF_CARD_KIND_NOTE = "note"
+SHELF_CARD_KINDS = (
+    SHELF_CARD_KIND_GENERATION,
+    SHELF_CARD_KIND_LORE,
+    SHELF_CARD_KIND_NOTE,
+)
+
+
+class ShelfCard(Base):
+    """One card on a session's reference shelf (#239)."""
+
+    __tablename__ = "shelf_cards"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    card_kind: Mapped[str] = mapped_column(Text, nullable=False)
+    # Live links to the source; SET NULL so retention pruning of an unpinned
+    # GenerationResult (or deletion of a LoreEntry) never deletes the card.
+    generation_result_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("generation_results.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    lore_entry_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("lore_entries.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # Self-sufficient content captured at add time (e.g. {title, summary, kind}).
+    snapshot: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    # The GM's board placement; never auto-reflowed.
+    position: Mapped[dict] = mapped_column(
+        JSONB(astext_type=Text()),
+        nullable=False,
+        default=dict,
+        server_default=text("'{}'::jsonb"),
+    )
+    tonight_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    scene: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "card_kind IN ('generation', 'lore', 'note')",
+            name="ck_shelf_cards_card_kind",
+        ),
+    )
