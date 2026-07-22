@@ -1,22 +1,27 @@
 /**
- * SessionShelf — the Session Reference Shelf board (#240, glance faces #242).
+ * SessionShelf — the Session Reference Shelf board (#240; glance faces #242;
+ * spotlight #243; fast retrieval #246).
  *
  * A per-session, full-screen surface a GM keeps open during play. Cards
  * (generated content or pinned wiki entries — added via #241) are laid out on a
  * freeform board; the GM drags each to a fixed position (never auto-reflowed),
  * resizes it (corner grip), jots tonight-notes on it, and removes it when done.
  *
- * Each card shows a compact *glance face* by default so it reads at arm's length
- * during play — a structured summary for NPC cards, a clamped gist otherwise —
- * with full detail one tap away (Show more/less). GM-only (the API 403s a
- * non-GM). Later slices layer spotlight, scenes, etc.
+ * Each card shows a compact glance face by default (structured for NPCs, a
+ * clamped gist otherwise) with full detail one tap away. One card can be put on
+ * a large "now playing" spotlight stage — number keys 1-9 or the card's stage
+ * button pick it, arrows/[ ] swap, Esc clears; the board card never moves.
+ * Ctrl-K opens a quick-switcher over tonight's shelf (then the wiki). GM-only.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
-import { generationPreviewText, npcGlance } from "../components/generationPreview.js";
+import ShelfPalette from "../components/ShelfPalette.jsx";
+import { npcGlance } from "../components/generationPreview.js";
+import { cardText, cardTitle } from "../components/shelfText.js";
 import { deleteShelfCard, fetchShelf, updateShelfCard } from "../api/shelf.js";
+import { fetchSession } from "../api/sessions.js";
 
 const KIND_BADGES = {
   generation: { label: "Generated", color: "text-indigo-400" },
@@ -31,17 +36,6 @@ const MIN_H = 120;
 // A gist shorter than this fits the glance with nothing hidden, so no toggle.
 const GIST_EXPAND_THRESHOLD = 140;
 
-function cardTitle(card) {
-  return card.snapshot?.title || "Untitled";
-}
-
-function cardText(card) {
-  const s = card.snapshot || {};
-  if (s.kind === "lore") return s.summary || "";
-  if (s.kind === "generation") return generationPreviewText(s.output);
-  return "";
-}
-
 // A placed card uses its stored geometry; a never-placed one cascades by index
 // so cards don't stack at the origin. Width/height fall back to the defaults.
 function positionFor(card, index) {
@@ -53,7 +47,7 @@ function positionFor(card, index) {
   return { x, y, w, h };
 }
 
-function ShelfCard({ card, index, onStartGesture, onRemove, onSaveNotes }) {
+function ShelfCard({ card, index, isSpotlit, onSpotlight, onStartGesture, onRemove, onSaveNotes }) {
   const [expanded, setExpanded] = useState(false);
 
   const pos = positionFor(card, index);
@@ -66,23 +60,46 @@ function ShelfCard({ card, index, onStartGesture, onRemove, onSaveNotes }) {
 
   return (
     <div
-      className="absolute flex flex-col overflow-hidden rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/90 shadow-md"
+      className={`absolute flex flex-col overflow-hidden rounded-lg border bg-white dark:bg-gray-800/90 shadow-md ${
+        isSpotlit
+          ? "border-indigo-500 ring-2 ring-indigo-500/60"
+          : "border-gray-300 dark:border-gray-700"
+      }`}
       style={{ left: pos.x, top: pos.y, width: pos.w, height: pos.h }}
     >
       {/* Header — drag to move */}
       <div
         onPointerDown={(e) => onStartGesture(e, card, index, "move")}
-        className="flex shrink-0 items-center justify-between gap-2 cursor-grab active:cursor-grabbing rounded-t-lg bg-gray-100 dark:bg-gray-900/60 px-3 py-1.5 select-none"
+        className="flex shrink-0 items-center justify-between gap-1.5 cursor-grab active:cursor-grabbing rounded-t-lg bg-gray-100 dark:bg-gray-900/60 px-3 py-1.5 select-none"
       >
         <span className="truncate text-sm font-semibold">{title}</span>
-        <button
-          type="button"
-          onClick={() => onRemove(card.id)}
-          aria-label={`Remove ${title}`}
-          className="shrink-0 text-gray-400 hover:text-red-400 transition"
-        >
-          ×
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSpotlight(card.id)}
+            aria-label={`Put ${title} on stage`}
+            title="Spotlight (or press its number)"
+            className="text-gray-400 hover:text-indigo-400 transition"
+          >
+            <svg
+              viewBox="0 0 16 16"
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <path d="M6 2H2v4M10 2h4v4M6 14H2v-4M10 14h4v-4" />
+            </svg>
+          </button>
+          <button
+            type="button"
+            onClick={() => onRemove(card.id)}
+            aria-label={`Remove ${title}`}
+            className="text-gray-400 hover:text-red-400 transition"
+          >
+            ×
+          </button>
+        </div>
       </div>
 
       {/* Body — glance face by default, full detail when expanded; scrolls */}
@@ -175,11 +192,92 @@ function ShelfCard({ card, index, onStartGesture, onRemove, onSaveNotes }) {
   );
 }
 
+function SpotlightStage({ card, position, total, onClose, onPrev, onNext, onSaveNotes }) {
+  const badge = KIND_BADGES[card.snapshot?.kind] ?? KIND_BADGES.note;
+  const title = cardTitle(card);
+  const text = cardText(card);
+
+  return (
+    <aside className="fixed right-4 top-20 bottom-4 z-40 flex w-[380px] max-w-[calc(100vw-2rem)] flex-col rounded-xl border-2 border-indigo-500/70 bg-white dark:bg-gray-900 shadow-2xl">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-gray-200 dark:border-gray-800 px-4 py-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="text-[10px] font-semibold uppercase tracking-wide text-indigo-500">
+            On stage
+          </span>
+          {total > 1 && (
+            <span className="text-[10px] text-gray-400 dark:text-gray-600">
+              {position} / {total}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1 text-gray-400">
+          {total > 1 && (
+            <>
+              <button
+                type="button"
+                onClick={onPrev}
+                aria-label="Previous card"
+                className="px-1 hover:text-gray-900 dark:hover:text-white transition"
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                onClick={onNext}
+                aria-label="Next card"
+                className="px-1 hover:text-gray-900 dark:hover:text-white transition"
+              >
+                ›
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Clear stage"
+            className="px-1 hover:text-red-400 transition"
+          >
+            ×
+          </button>
+        </div>
+      </header>
+
+      <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+        <span
+          className={`text-[10px] font-medium uppercase tracking-wide ${badge.color}`}
+        >
+          {badge.label}
+        </span>
+        <h2 className="text-lg font-bold text-gray-900 dark:text-white">{title}</h2>
+        {text && (
+          <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap break-words">
+            {text}
+          </p>
+        )}
+      </div>
+
+      <div className="shrink-0 border-t border-gray-200 dark:border-gray-800 px-4 py-2">
+        <textarea
+          defaultValue={card.tonight_notes || ""}
+          onBlur={(e) => onSaveNotes(card, e.target.value)}
+          placeholder="Tonight's notes…"
+          rows={2}
+          aria-label="Tonight's notes"
+          className="w-full resize-none rounded bg-gray-100 dark:bg-gray-900 px-2 py-1 text-xs text-gray-700 dark:text-gray-300 placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+        />
+      </div>
+    </aside>
+  );
+}
+
 export default function SessionShelf() {
   const { id: sessionId } = useParams();
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [campaignId, setCampaignId] = useState(null);
+  const [spotlightId, setSpotlightId] = useState(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const cardsRef = useRef(cards);
   useEffect(() => {
@@ -201,6 +299,19 @@ export default function SessionShelf() {
       .finally(() => {
         if (!aborted) setLoading(false);
       });
+    return () => {
+      aborted = true;
+    };
+  }, [sessionId]);
+
+  // Campaign id backs the palette's wiki search; best-effort (GM-only page).
+  useEffect(() => {
+    let aborted = false;
+    fetchSession(sessionId)
+      .then((s) => {
+        if (!aborted) setCampaignId(s.campaign_id);
+      })
+      .catch(() => {});
     return () => {
       aborted = true;
     };
@@ -259,6 +370,7 @@ export default function SessionShelf() {
 
   const removeCard = useCallback(
     async (cardId) => {
+      setSpotlightId((cur) => (cur === cardId ? null : cur));
       try {
         await deleteShelfCard(sessionId, cardId);
         setCards((prev) => prev.filter((c) => c.id !== cardId));
@@ -284,6 +396,64 @@ export default function SessionShelf() {
     [sessionId],
   );
 
+  const cycleSpotlight = useCallback(
+    (dir) => {
+      const list = cardsRef.current;
+      if (!list.length) return;
+      const cur = list.findIndex((c) => c.id === spotlightId);
+      const next = ((cur < 0 ? 0 : cur) + dir + list.length) % list.length;
+      setSpotlightId(list[next].id);
+    },
+    [spotlightId],
+  );
+
+  // Live-play hotkeys: Ctrl-K palette, 1-9 to spotlight, arrows/[ ] to swap,
+  // Esc to clear. Ignored while typing in a field (except Ctrl-K).
+  useEffect(() => {
+    const onKey = (e) => {
+      const k = e.key;
+      if ((e.ctrlKey || e.metaKey) && (k === "k" || k === "K")) {
+        e.preventDefault();
+        setPaletteOpen((v) => !v);
+        return;
+      }
+      if (paletteOpen) return;
+      const el = e.target;
+      const typing =
+        el && (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.isContentEditable);
+      if (typing) return;
+      if (k === "Escape") {
+        if (spotlightId) {
+          e.preventDefault();
+          setSpotlightId(null);
+        }
+        return;
+      }
+      if (/^[1-9]$/.test(k)) {
+        const c = cardsRef.current[Number(k) - 1];
+        if (c) {
+          e.preventDefault();
+          setSpotlightId(c.id);
+        }
+        return;
+      }
+      if (spotlightId && (k === "ArrowRight" || k === "]")) {
+        e.preventDefault();
+        cycleSpotlight(1);
+      } else if (spotlightId && (k === "ArrowLeft" || k === "[")) {
+        e.preventDefault();
+        cycleSpotlight(-1);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [paletteOpen, spotlightId, cycleSpotlight]);
+
+  const spotlightIndex = spotlightId
+    ? cards.findIndex((c) => c.id === spotlightId)
+    : -1;
+  const spotlightCard = spotlightIndex >= 0 ? cards[spotlightIndex] : null;
+
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
@@ -299,7 +469,19 @@ export default function SessionShelf() {
             Session Shelf
           </h1>
         </div>
-        <NavBar />
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            className="hidden sm:flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            Find
+            <kbd className="rounded bg-gray-100 dark:bg-gray-800 px-1 text-[10px]">
+              Ctrl K
+            </kbd>
+          </button>
+          <NavBar />
+        </div>
       </header>
 
       <main className="px-4 py-4">
@@ -327,6 +509,8 @@ export default function SessionShelf() {
                 key={card.id}
                 card={card}
                 index={i}
+                isSpotlit={card.id === spotlightId}
+                onSpotlight={setSpotlightId}
                 onStartGesture={startGesture}
                 onRemove={removeCard}
                 onSaveNotes={saveNotes}
@@ -335,6 +519,28 @@ export default function SessionShelf() {
           </div>
         )}
       </main>
+
+      {spotlightCard && (
+        <SpotlightStage
+          key={spotlightCard.id}
+          card={spotlightCard}
+          position={spotlightIndex + 1}
+          total={cards.length}
+          onClose={() => setSpotlightId(null)}
+          onPrev={() => cycleSpotlight(-1)}
+          onNext={() => cycleSpotlight(1)}
+          onSaveNotes={saveNotes}
+        />
+      )}
+
+      {paletteOpen && (
+        <ShelfPalette
+          cards={cards}
+          campaignId={campaignId}
+          onPickCard={(id) => setSpotlightId(id)}
+          onClose={() => setPaletteOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -167,6 +167,28 @@ async def threads_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
     return "Open plot threads:\n" + "\n".join(lines)
 
 
+async def arcs_context(db: AsyncSession, campaign_id: uuid.UUID) -> str:
+    """Return a text block of the campaign's existing named story arcs."""
+    from app.models.campaign_arc import CampaignArc
+
+    result = await db.execute(
+        select(CampaignArc)
+        .where(CampaignArc.campaign_id == campaign_id)
+        .order_by(CampaignArc.sort_order, CampaignArc.created_at)
+    )
+    arcs = list(result.scalars().all())
+    if not arcs:
+        return ""
+    lines = []
+    for arc in arcs:
+        status = arc.status.value if hasattr(arc.status, "value") else str(arc.status)
+        line = f"- [{status}] {arc.title}"
+        if arc.notes:
+            line += f": {_truncate(arc.notes, _DEFAULT_LORE_BODY_CHARS)}"
+        lines.append(line)
+    return "Existing story arcs:\n" + "\n".join(lines)
+
+
 async def recent_sessions_context(
     db: AsyncSession, campaign_id: uuid.UUID, *, n: int = _DEFAULT_RECENT_SESSIONS
 ) -> str:
@@ -1143,6 +1165,104 @@ def _parse_session_prep_output(raw: str) -> dict:
     }
 
 
+# ── Tool: arc_suggester (story-arc suggester, #236) ───────────────────────────
+#
+# Reads the campaign's recent session summaries, existing named arcs, open
+# plot threads, and wiki, then proposes candidate story arcs. Each candidate
+# is reviewed in the Workbench result panel and "accepted" via a per-row
+# button that calls the existing arc-board create endpoint — no new table,
+# no migration, no runner. Prose-heavy and multi-source, so it runs async
+# (``sync_allowed=False``) like ``session_prep``.
+
+_ARC_SUGGESTER_SYSTEM_PROMPT = (
+    "You are a Game Master's story-arc planning assistant for a tabletop RPG. "
+    "Using the supplied campaign context — recent session summaries, the existing "
+    "named story arcs, open plot threads, and the campaign wiki — you propose a "
+    "handful of candidate story arcs the campaign could pursue next. Each arc is a "
+    "multi-session throughline with a clear dramatic question. Do NOT duplicate arcs "
+    "that already exist; build on open threads and what recent sessions set up. Stay "
+    "grounded in established canon. Return ONLY a JSON object shaped exactly like "
+    '{"arcs": [{"title": "...", "premise": "...", "hooks": ["..."], '
+    '"related_threads": ["..."]}]}. Do not include markdown, headings, or any keys '
+    "other than these."
+)
+
+
+class ArcSuggesterParams(BaseModel):
+    """Params for the ``arc_suggester`` generator (#236)."""
+
+    count: int = Field(default=3, ge=1, le=6)
+
+
+async def _arc_suggester_recent_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await recent_sessions_context(db, campaign.id, n=3)
+
+
+async def _arc_suggester_arcs_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await arcs_context(db, campaign.id)
+
+
+async def _arc_suggester_threads_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await threads_context(db, campaign.id)
+
+
+async def _arc_suggester_lore_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    if campaign is None:
+        return ""
+    return await lore_context(db, campaign.id)
+
+
+def _build_arc_suggester_prompt(params: dict, context_text: str) -> str:
+    count = params.get("count", 3)
+    lines = [f"Propose {count} candidate story arcs for this campaign."]
+    if context_text:
+        lines.append("")
+        lines.append("Campaign context:")
+        lines.append(context_text)
+    lines.append("")
+    lines.append('Return the arcs now as a JSON object {"arcs": [...]}.')
+    return "\n".join(lines)
+
+
+def _parse_arc_suggester_output(raw: str) -> dict:
+    """Shape the model output into ``{"arcs": [...]}`` (#236). Never raises."""
+    try:
+        data = extract_json_object(raw)
+    except ValueError:
+        data = {}
+    candidate = data.get("arcs") if isinstance(data, dict) else data
+    arcs: list[dict] = []
+    for item in candidate if isinstance(candidate, list) else []:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        arcs.append(
+            {
+                "title": title,
+                "premise": str(item.get("premise") or item.get("notes") or "").strip(),
+                "hooks": _as_str_list(item.get("hooks")),
+                "related_threads": _as_str_list(item.get("related_threads")),
+            }
+        )
+    return {"arcs": arcs}
+
+
 # ── Tool: instant_npc (improv NPC pool, #155 C1) ──────────────────────────────
 #
 # At-the-table improv: a fully-formed NPC on demand with zero visible latency.
@@ -1520,6 +1640,24 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
         build_prompt=_build_series_titles_prompt,
         parse_output=_parse_series_titles_output,
         sync_allowed=True,
+        prefetchable=False,
+        json_mode=True,
+    ),
+    "arc_suggester": ToolDef(
+        tool_id="arc_suggester",
+        input_model=ArcSuggesterParams,
+        system_prompt=_ARC_SUGGESTER_SYSTEM_PROMPT,
+        context_builders=(
+            campaign_context,
+            _arc_suggester_recent_context,
+            _arc_suggester_arcs_context,
+            _arc_suggester_threads_context,
+            _arc_suggester_lore_context,
+        ),
+        build_prompt=_build_arc_suggester_prompt,
+        parse_output=_parse_arc_suggester_output,
+        # Prose-heavy, multi-source context → queued to Celery, never inline.
+        sync_allowed=False,
         prefetchable=False,
         json_mode=True,
     ),
