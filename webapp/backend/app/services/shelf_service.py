@@ -19,11 +19,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.generation_result import GenerationResult
-from app.models.lore_entry import LoreEntry
+from app.models.lore_entry import LoreEntry, LoreType
 from app.models.session import Session, SessionStatus
 from app.models.shelf_card import (
     SHELF_CARD_KIND_GENERATION,
     SHELF_CARD_KIND_LORE,
+    SHELF_CARD_KIND_NOTE,
     ShelfCard,
 )
 from app.models.shelf_pin import ShelfPin
@@ -536,3 +537,246 @@ async def copy_cards_from(
 
     await db.commit()
     return await list_shelf(db, target_session)
+
+
+# ── Promote a card to a wiki entry (#247) ────────────────────────────────────
+#
+# End-of-session sweep: turn a shelf card's live-play scratch content into a
+# clean, AI-drafted wiki entry. The draft rail is entirely per-entry, so a
+# brand-new subject gets an entry created immediately from the card's content (a
+# stub) which the promote draft then cleans; an existing subject is drafted into
+# in place (merging the card's material). No nullable-FK, no new review UI.
+
+# Maps a GM Workbench generation tool_id → a LoreType value string. The task
+# brief said loot_parcel→"item" and else→"other", but the real LoreType enum
+# (app/models/lore_entry.py) has neither: "artifact" is the item-like category
+# and "concept" is the catch-all, so those are the faithful mappings here.
+_TOOL_ID_TO_LORE_TYPE = {
+    "instant_npc": "npc",
+    "npc_voice": "npc",
+    "loot_parcel": "artifact",
+}
+
+
+def _bullet(x) -> str:
+    """Port of generationPreview.js `bullet`: a bulleted line for a list item."""
+    if isinstance(x, str):
+        return f"• {x}"
+    if isinstance(x, dict):
+        return f"• {x.get('text') or x.get('title') or x.get('name') or ''}"
+    return "• "
+
+
+def _format_prep(o: dict) -> str:
+    """Port of generationPreview.js `formatPrep` (session prep sheet shape)."""
+    parts: list[str] = []
+    if o.get("strong_start"):
+        parts.append(str(o["strong_start"]))
+    if o.get("scenes"):
+        parts.append(
+            "Scenes:\n" + "\n".join(f"{i + 1}. {s}" for i, s in enumerate(o["scenes"]))
+        )
+    if o.get("secrets_and_clues"):
+        parts.append(
+            "Secrets & clues:\n" + "\n".join(f"• {s}" for s in o["secrets_and_clues"])
+        )
+    if o.get("npcs"):
+        parts.append(
+            "NPCs:\n"
+            + "\n".join(
+                f"• {n.get('name', '')}" + (f": {n['note']}" if n.get("note") else "")
+                for n in o["npcs"]
+                if isinstance(n, dict)
+            )
+        )
+    if o.get("loose_ends"):
+        parts.append("Loose ends:\n" + "\n".join(f"• {s}" for s in o["loose_ends"]))
+    return "\n\n".join(parts)
+
+
+def _generation_preview_text(output) -> str:
+    """Reduce a generation `output` to readable prose.
+
+    A Python port of ``generationPreviewText`` in
+    ``webapp/frontend/src/components/generationPreview.js`` — keep the known
+    shapes in sync when a tool's output changes.
+    """
+    o = output if isinstance(output, dict) else {}
+
+    # description / read-aloud
+    if o.get("one_liner") or o.get("paragraph"):
+        return "\n\n".join(x for x in [o.get("one_liner"), o.get("paragraph")] if x)
+
+    # rumor mill — list of rumors, each with a truth tag
+    if isinstance(o.get("rumors"), list):
+        return "\n".join(
+            f"• {r.get('text', '')}" + (f" ({r['truth']})" if r.get("truth") else "")
+            for r in o["rumors"]
+            if isinstance(r, dict)
+        )
+
+    # random table — roll → result rows
+    if isinstance(o.get("entries"), list):
+        return "\n".join(
+            f"{e.get('roll')}. {e.get('text', '')}"
+            for e in o["entries"]
+            if isinstance(e, dict)
+        )
+
+    # loot parcel — optional flavor line, then items
+    if isinstance(o.get("items"), list):
+        lines = []
+        for it in o["items"]:
+            if not isinstance(it, dict):
+                continue
+            qty = f" ×{it['qty']}" if it.get("qty") else ""
+            value = ""
+            if it.get("est_value"):
+                value = f" — {it['est_value']} {it.get('currency', '')}".rstrip()
+            lines.append(f"• {it.get('name', '')}{qty}{value}")
+        flavor = [o["flavor"]] if o.get("flavor") else []
+        return "\n".join(flavor + lines)
+
+    # NPC voice cues — list of strings
+    if isinstance(o.get("cues"), list):
+        return "\n".join(f"• {c}" for c in o["cues"])
+
+    # session prep sheet
+    if (
+        o.get("strong_start")
+        or o.get("scenes")
+        or o.get("secrets_and_clues")
+        or o.get("npcs")
+        or o.get("loose_ends")
+    ):
+        return _format_prep(o)
+
+    # instant NPC — a single NPC object
+    if o.get("name") and (
+        o.get("occupation")
+        or o.get("want")
+        or o.get("secret")
+        or o.get("voice_cue")
+        or o.get("pronouns")
+    ):
+        return "\n".join(
+            x
+            for x in [
+                o.get("pronouns"),
+                f"Occupation: {o['occupation']}" if o.get("occupation") else None,
+                f"Wants: {o['want']}" if o.get("want") else None,
+                f"Secret: {o['secret']}" if o.get("secret") else None,
+                f"Voice: {o['voice_cue']}" if o.get("voice_cue") else None,
+            ]
+            if x
+        )
+
+    # read-aloud flavor-only
+    if o.get("flavor"):
+        return str(o["flavor"])
+
+    # generic fallback: the first list-shaped field, then any string fields
+    for v in o.values():
+        if isinstance(v, list) and v:
+            lines = [_bullet(x) for x in v]
+            return "\n".join(line for line in lines if line != "• ")
+    return "\n\n".join(str(v) for v in o.values() if isinstance(v, str) and v.strip())
+
+
+def _promote_text(card: ShelfCard) -> str:
+    """Readable text drawn from a card, used as the wiki entry's seed content.
+
+    Generation cards reduce their frozen ``output`` snapshot to prose (with the
+    snapshot title as a heading). Lore/note cards use the snapshot summary/title
+    (notes fall back to their own tonight-notes when the snapshot is thin).
+    """
+    snapshot = card.snapshot or {}
+    title = (snapshot.get("title") or "").strip()
+
+    if card.card_kind == SHELF_CARD_KIND_GENERATION:
+        body = _generation_preview_text(snapshot.get("output"))
+        heading = f"# {title}" if title else ""
+        return f"{heading}\n\n{body}".strip() if body else heading
+
+    # lore / note
+    parts: list[str] = []
+    if title:
+        parts.append(f"# {title}")
+    summary = (snapshot.get("summary") or "").strip()
+    if summary:
+        parts.append(summary)
+    elif card.card_kind == SHELF_CARD_KIND_NOTE and (card.tonight_notes or "").strip():
+        parts.append(card.tonight_notes.strip())
+    return "\n\n".join(parts).strip()
+
+
+def _infer_entry_type(card: ShelfCard) -> str:
+    """Infer a LoreType value string for the entry a card should promote into."""
+    snapshot = card.snapshot or {}
+    if card.card_kind == SHELF_CARD_KIND_GENERATION:
+        return _TOOL_ID_TO_LORE_TYPE.get(snapshot.get("tool_id") or "", "concept")
+    if card.card_kind == SHELF_CARD_KIND_LORE:
+        return snapshot.get("entry_type") or "concept"
+    return "concept"  # note
+
+
+async def promote_card(
+    db: AsyncSession, session: Session, card_id: uuid.UUID, user_id: uuid.UUID
+) -> dict | None:
+    """Promote a shelf card to a wiki entry via an AI-cleaned draft (#247).
+
+    Returns ``{"entry_id", "draft_id"}`` on success, or ``None`` if the card is
+    not on this session's shelf (the router turns that into a 404). Raises
+    ``ValueError`` when the target entry already has an open draft (422).
+
+    Decision:
+      * lore card → draft into its own entry (pure clean-up, no new material);
+      * generation/note card whose inferred (type, title) matches an existing
+        approved entry → draft into that entry, merging the card's derived text;
+      * otherwise → create a stub entry from the card's derived text and draft a
+        clean-up pass on it.
+    """
+    # Local imports: draft_service/lore_service don't import shelf_service, so a
+    # top-level import wouldn't cycle — but keep them local to stay robust to
+    # future import-order changes (draft_service pulls in the reminder task).
+    from app.services import draft_service, lore_service
+
+    card = await db.get(ShelfCard, card_id)
+    if card is None or card.session_id != session.id:
+        return None
+
+    if card.card_kind == SHELF_CARD_KIND_LORE and card.lore_entry_id:
+        target = await db.get(LoreEntry, card.lore_entry_id)
+        if target is None:
+            raise ValueError("This wiki card's entry no longer exists.")
+        source_text = ""
+    else:
+        entry_type = LoreType(_infer_entry_type(card))
+        title = (card.snapshot or {}).get("title") or ""
+        derived = _promote_text(card)
+        approved = await lore_service.list_lore_entries(db, session.campaign_id)
+        match = lore_service._find_existing_lore_match(approved, entry_type, title)
+        if match is not None:
+            target = match
+            source_text = derived
+        else:
+            target = await lore_service.create_lore_entry(
+                db,
+                session.campaign_id,
+                user_id,
+                entry_type,
+                title or "Untitled entry",
+                derived,
+                session.id,
+            )
+            source_text = ""
+
+    if await draft_service.get_draft_for_entry(db, target.id) is not None:
+        raise ValueError(
+            "This wiki entry already has an open draft. Resolve it before promoting."
+        )
+
+    draft = await draft_service.start_promote_draft(
+        db, target, source_text=source_text, requested_by=user_id
+    )
+    return {"entry_id": target.id, "draft_id": draft.id}

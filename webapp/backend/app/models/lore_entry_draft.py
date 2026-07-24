@@ -44,6 +44,9 @@ class LoreDraftMode(str, Enum):
     ``convert_stats`` (#145) MAPS an entry's existing free-form data (body +
     loose ``sidebar_fields``) into a schema-validated ``stats`` envelope for GM
     review — it never rewrites the prose or the loose sidebar rows.
+    ``promote`` (#247) turns a shelf card's live-play scratch content into a
+    clean, well-structured wiki entry body — merging any new material captured
+    this session (carried in ``last_directive``) into the entry's existing body.
     """
 
     rephrase = "rephrase"
@@ -51,6 +54,7 @@ class LoreDraftMode(str, Enum):
     expand_backstory = "expand_backstory"
     generate_statblock = "generate_statblock"
     convert_stats = "convert_stats"
+    promote = "promote"
 
 
 class LoreEntryDraft(Base):

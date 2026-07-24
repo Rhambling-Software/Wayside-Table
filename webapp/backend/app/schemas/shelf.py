@@ -42,6 +42,18 @@ class ShelfCardUpdate(BaseModel):
     scene: str | None = None
 
 
+class ShelfPromoteOut(BaseModel):
+    """Result of promoting a shelf card to a wiki entry (#247).
+
+    ``entry_id`` is the target entry (an existing match, or a freshly created
+    stub); ``draft_id`` is the AI clean/merge draft awaiting GM review at
+    ``/lore/{entry_id}/draft``.
+    """
+
+    entry_id: uuid.UUID
+    draft_id: uuid.UUID
+
+
 class ShelfCardOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

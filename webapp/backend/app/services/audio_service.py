@@ -159,6 +159,27 @@ _LORE_REPHRASE_SYSTEM_PROMPT = (
     + _WIKI_PRESERVATION_CLAUSES
 )
 
+# ── Shelf card → wiki entry "promote" prompt (#247) ───────────────────────────
+
+_LORE_PROMOTE_SYSTEM_PROMPT = (
+    "You are a campaign continuity editor turning a GM's live-play scratch "
+    "content into a clean, well-structured tabletop RPG wiki entry. "
+    "You are given the entry's existing body and, optionally, new material "
+    "captured during this session. Your job is to produce a SINGLE polished "
+    "entry body, written in the same clear prose/markdown style the other wiki "
+    "bodies use. "
+    "Rules: "
+    "(1) MERGE the new material into the existing body — integrate it into the "
+    "prose where it belongs, never just append it verbatim as a raw dump. "
+    "(2) If there is no new material, clean up and structure the existing body "
+    "without changing what it says. "
+    "(3) Stay grounded: do NOT invent facts, names, dates, or claims beyond what "
+    "the existing body and the new material state. "
+    "(4) Do not remove facts present in either input. "
+    "(5) Return only the finished body text with no preamble, explanation, or metadata. "
+    + _WIKI_PRESERVATION_CLAUSES
+)
+
 # ── NPC / creature "flesh out" prompts (#130) ─────────────────────────────────
 
 _BACKSTORY_EXPAND_SYSTEM_PROMPT = (
@@ -1389,6 +1410,56 @@ async def expand_lore_entry_backstory(
     if not expanded:
         raise RuntimeError("LLM returned an empty backstory result")
     return expanded
+
+
+async def promote_lore_entry_body(
+    existing_body: str,
+    new_material: str,
+    title: str,
+    entry_type: str,
+    system_context: str | None,
+    endpoint_url: str,
+    api_key: str = "",
+    model: str = "",
+) -> str:
+    """Turn a shelf card's scratch content into a clean wiki entry body (#247).
+
+    ``existing_body`` is the target entry's current body (which for a freshly
+    created stub is the card's derived text). ``new_material`` is the card's
+    derived text captured this session when merging into an existing entry (empty
+    when there is nothing new to merge — a pure clean-up pass). The result is the
+    FULL new body: the existing content merged with the new material and
+    re-structured, so the ordinary ``current_body``-replacement approval path
+    works. Raises RuntimeError if the LLM returns an empty result (mirrors
+    ``rephrase_lore_entry_body`` / ``expand_lore_entry_backstory`` — there is no
+    sensible silent fallback for a promote pass).
+    """
+    context = f"{entry_type} entry" + (
+        f" for {system_context}" if system_context else ""
+    )
+    sections = [
+        f"Entry title: {title}",
+        f"Context: {context}",
+        f"Existing entry body:\n{existing_body or '(empty)'}",
+    ]
+    if new_material and new_material.strip():
+        sections.append(f"New material captured this session:\n{new_material.strip()}")
+    prompt = "\n\n".join(sections)
+
+    promoted = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=_LORE_PROMOTE_SYSTEM_PROMPT,
+        json_mode=False,
+        # No cap — reasoning models may burn budget before visible output.
+        max_tokens=None,
+    )
+    promoted = promoted.strip()
+    if not promoted:
+        raise RuntimeError("LLM returned an empty promote result")
+    return promoted
 
 
 async def generate_lore_entry_statblock(
