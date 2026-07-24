@@ -44,3 +44,13 @@ export const copyShelfFrom = (sessionId, sourceId) =>
   request(`/api/sessions/${sessionId}/shelf/copy-from/${sourceId}`, {
     method: "POST",
   });
+
+// ── End-of-session sweep (#247) ──────────────────────────────────────────────
+//
+// Promotes a shelf card to the campaign wiki, creating/targeting an entry and
+// starting an AI clean-up draft on it. Returns `{ entry_id, draft_id }` — the
+// caller links to the draft review page. 404 if the card isn't on this
+// session's shelf; 422 if that entry already has an open draft.
+
+export const promoteShelfCard = (sessionId, cardId) =>
+  request(`/api/sessions/${sessionId}/shelf/${cardId}/promote`, { method: "POST" });
