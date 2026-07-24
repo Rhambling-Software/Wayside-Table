@@ -18,17 +18,24 @@ class ShelfCardCreate(BaseModel):
     card_kind: str
     generation_result_id: uuid.UUID | None = None
     lore_entry_id: uuid.UUID | None = None
+    # Inline generation content for #155 draw-pool items (e.g. Instant NPC),
+    # which have no persisted GenerationResult — added by raw output instead.
+    generation_tool_id: str | None = None
+    generation_output: dict | None = None
     position: dict | None = None
 
     @model_validator(mode="after")
     def _require_source(self) -> "ShelfCardCreate":
         if self.card_kind not in SHELF_CARD_KINDS:
             raise ValueError(f"card_kind must be one of {sorted(SHELF_CARD_KINDS)}")
-        if (
-            self.card_kind == SHELF_CARD_KIND_GENERATION
-            and not self.generation_result_id
+        if self.card_kind == SHELF_CARD_KIND_GENERATION and not (
+            self.generation_result_id
+            or (self.generation_tool_id and self.generation_output is not None)
         ):
-            raise ValueError("generation cards require generation_result_id")
+            raise ValueError(
+                "generation cards require generation_result_id, or "
+                "generation_tool_id + generation_output"
+            )
         if self.card_kind == SHELF_CARD_KIND_LORE and not self.lore_entry_id:
             raise ValueError("lore cards require lore_entry_id")
         return self

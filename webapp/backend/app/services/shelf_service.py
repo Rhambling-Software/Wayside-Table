@@ -43,19 +43,23 @@ async def list_cards(db: AsyncSession, session_id: uuid.UUID) -> list[ShelfCard]
     return list(result.scalars().all())
 
 
-def _generation_snapshot(gen: GenerationResult) -> dict:
-    output = gen.output if isinstance(gen.output, dict) else {}
+def _generation_snapshot_fields(tool_id: str | None, output) -> dict:
+    """Self-sufficient generation snapshot from a tool id + raw output dict.
+
+    Shared by results-backed cards and inline draw-pool cards (#155 draw tools
+    have no persisted GenerationResult, so they add to the shelf by snapshot).
+    """
+    data = output if isinstance(output, dict) else {}
     title = (
-        output.get("title")
-        or output.get("name")
-        or gen.tool_id.replace("_", " ").title()
+        data.get("title")
+        or data.get("name")
+        or (tool_id or "generation").replace("_", " ").title()
     )
-    return {
-        "kind": "generation",
-        "tool_id": gen.tool_id,
-        "title": title,
-        "output": gen.output,
-    }
+    return {"kind": "generation", "tool_id": tool_id, "title": title, "output": data}
+
+
+def _generation_snapshot(gen: GenerationResult) -> dict:
+    return _generation_snapshot_fields(gen.tool_id, gen.output)
 
 
 def _lore_snapshot(entry: LoreEntry) -> dict:
@@ -259,10 +263,18 @@ async def add_card(
     card per session).
     """
     if payload.card_kind == SHELF_CARD_KIND_GENERATION:
-        gen = await db.get(GenerationResult, payload.generation_result_id)
-        if gen is None or gen.campaign_id != session.campaign_id:
-            raise ValueError("Generation result not found for this campaign.")
-        snapshot = _generation_snapshot(gen)
+        if payload.generation_result_id is not None:
+            gen = await db.get(GenerationResult, payload.generation_result_id)
+            if gen is None or gen.campaign_id != session.campaign_id:
+                raise ValueError("Generation result not found for this campaign.")
+            snapshot = _generation_snapshot(gen)
+        else:
+            # Inline draw item — #155 draw tools (Instant NPC) have no persisted
+            # GenerationResult, so the card is added by its self-sufficient
+            # snapshot built from the raw output.
+            snapshot = _generation_snapshot_fields(
+                payload.generation_tool_id, payload.generation_output
+            )
     elif payload.card_kind == SHELF_CARD_KIND_LORE:
         entry = await db.get(LoreEntry, payload.lore_entry_id)
         if entry is None or entry.campaign_id != session.campaign_id:
@@ -745,11 +757,17 @@ async def promote_card(
     if card is None or card.session_id != session.id:
         return None
 
+    # Tonight's notes are the GM's live-play observations — the "what happened"
+    # that turns improv into canon. Fold them into whatever gets drafted (#247).
+    notes = (card.tonight_notes or "").strip()
+    session_notes = f"Notes from tonight's session:\n{notes}" if notes else ""
+
     if card.card_kind == SHELF_CARD_KIND_LORE and card.lore_entry_id:
         target = await db.get(LoreEntry, card.lore_entry_id)
         if target is None:
             raise ValueError("This wiki card's entry no longer exists.")
-        source_text = ""
+        # The entry is already canon; the new material to merge is tonight's notes.
+        source_text = session_notes
     else:
         entry_type = LoreType(_infer_entry_type(card))
         title = (card.snapshot or {}).get("title") or ""
@@ -758,15 +776,18 @@ async def promote_card(
         match = lore_service._find_existing_lore_match(approved, entry_type, title)
         if match is not None:
             target = match
-            source_text = derived
+            source_text = "\n\n".join(p for p in (derived, session_notes) if p)
         else:
+            # The stub carries both the card content and tonight's notes so
+            # nothing is lost if the clean-up draft is later discarded.
+            stub_body = "\n\n".join(p for p in (derived, session_notes) if p)
             target = await lore_service.create_lore_entry(
                 db,
                 session.campaign_id,
                 user_id,
                 entry_type,
                 title or "Untitled entry",
-                derived,
+                stub_body or "(promoted from the shelf)",
                 session.id,
             )
             source_text = ""

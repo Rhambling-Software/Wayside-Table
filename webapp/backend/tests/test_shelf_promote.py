@@ -335,3 +335,41 @@ async def test_promote_entry_with_open_draft_is_422(
         )
     assert resp.status_code == 422
     assert "open draft" in resp.json()["detail"]
+
+
+async def test_promote_folds_tonight_notes_into_entry(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """A card's tonight-notes are folded into the promoted entry (#247)."""
+    gen = await results_svc.create_result(
+        db,
+        campaign_id=campaign.id,
+        tool_id="instant_npc",
+        params={},
+        status=GENERATION_STATUS_READY,
+        output={"name": "Vex", "occupation": "fence"},
+    )
+    add = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={"card_kind": "generation", "generation_result_id": str(gen.id)},
+    )
+    card_id = add.json()["id"]
+    note = "Betrayed the party in the sewers."
+    await gm_client.patch(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}",
+        json={"tonight_notes": note},
+    )
+
+    with patch("app.services.draft_service._enqueue_llm_task"):
+        resp = await gm_client.post(
+            f"/api/sessions/{confirmed_session.id}/shelf/{card_id}/promote"
+        )
+    assert resp.status_code == 200, resp.text
+    entry = await db.get(LoreEntry, uuid.UUID(resp.json()["entry_id"]))
+    # The stub carries the tonight-notes so the wiki gets the GM's session notes,
+    # not just the card content — and they survive a discarded draft.
+    assert note in (entry.body or "")
