@@ -9,10 +9,16 @@ Carry-forward coverage (#254): idempotent lore add, pin/unpin state, date-order
 materialization across sessions, forward truncation + note migration on unpin,
 live lore rendering on carried cards, cancelled sessions skipping carry-forward,
 and the pin/unpin GM-only + 404 boundaries.
+
+Lifecycle coverage (#254 PR 2): completion harvests wiki tonight-notes into
+gm_notes (idempotently), cancellation prunes unused carried cards while keeping
+manual/noted/origin cards, and the copy-from endpoint clones another session's
+shelf onto this one.
 """
 
 import uuid
 from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,6 +30,7 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.shelf_card import SHELF_CARD_KIND_LORE, ShelfCard
 from app.models.user import User
 from app.services import generation_result_service as results_svc
+from app.services import shelf_service
 
 _NAMES = [
     {"name": "Blackwake", "description": "A drowned smuggler's cove."},
@@ -634,3 +641,400 @@ async def test_pin_unpin_404_for_unknown_card(
         f"/api/sessions/{confirmed_session.id}/shelf/{unknown_card_id}/unpin"
     )
     assert unpin_404.status_code == 404
+
+
+# ── Lifecycle: completion harvest (#254 PR 2) ────────────────────────────────
+
+
+async def test_complete_session_harvests_wiki_notes(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Old Maribel",
+        body="A retired sailor who now runs the harbourside tavern.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+    entry_id = entry.id
+
+    add_resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry_id)},
+    )
+    card_id = add_resp.json()["id"]
+    note = "Agreed to guide the party through the mines."
+    patch_resp = await gm_client.patch(
+        f"/api/sessions/{confirmed_session.id}/shelf/{card_id}",
+        json={"tonight_notes": note},
+    )
+    assert patch_resp.status_code == 200
+
+    complete_resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/complete"
+    )
+    assert complete_resp.status_code == 200
+    assert complete_resp.json()["status"] == "completed"
+
+    entry_row = await db.get(LoreEntry, entry_id)
+    assert entry_row.gm_notes is not None
+    assert note in entry_row.gm_notes
+    assert "[Shelf notes" in entry_row.gm_notes
+
+    card = await db.get(ShelfCard, uuid.UUID(card_id))
+    assert card.notes_harvested_at is not None
+
+    # Idempotency: calling the service function again does not double-append.
+    session_row = await db.get(Session, confirmed_session.id)
+    await shelf_service.harvest_notes_on_complete(db, session_row)
+    await db.commit()
+    entry_after = await db.get(LoreEntry, entry_id)
+    assert entry_after.gm_notes.count("[Shelf notes") == 1
+
+
+async def test_complete_session_harvest_skips_generation_and_empty_notes(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    gen = await results_svc.create_result(
+        db,
+        campaign_id=campaign.id,
+        tool_id="names",
+        params={"category": "settlement"},
+        status=GENERATION_STATUS_READY,
+        output={"title": "Blackwake Cove", "options": _NAMES},
+    )
+    gen_add = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={"card_kind": "generation", "generation_result_id": str(gen.id)},
+    )
+    gen_card_id = gen_add.json()["id"]
+    await gm_client.patch(
+        f"/api/sessions/{confirmed_session.id}/shelf/{gen_card_id}",
+        json={"tonight_notes": "Some scene notes on a generated card."},
+    )
+
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Quiet NPC",
+        body="Never touched tonight.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+    entry_id = entry.id
+    await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry_id)},
+    )
+    # No tonight_notes added to the wiki card.
+
+    complete_resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/complete"
+    )
+    assert complete_resp.status_code == 200
+
+    entry_row = await db.get(LoreEntry, entry_id)
+    assert entry_row.gm_notes is None
+
+
+# ── Lifecycle: cancellation prune (#254 PR 2) ────────────────────────────────
+
+
+@patch("app.tasks.reminder_tasks.send_session_cancelled")
+async def test_cancel_prunes_unused_carried_card_but_keeps_others(
+    mock_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """Cancelling B removes a carried card that was never touched, but keeps a
+    manually-added card and a carried card that picked up tonight-notes."""
+    mock_task.delay = lambda *a, **kw: None
+    base = datetime.now(timezone.utc)
+    session_a = _make_session(
+        campaign, gm_user, when=base + timedelta(days=1), title="A"
+    )
+    session_b = _make_session(
+        campaign, gm_user, when=base + timedelta(days=2), title="B"
+    )
+    db.add_all([session_a, session_b])
+    await db.flush()
+
+    entry_unused = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Unused NPC",
+        body="Body text.",
+        created_by=gm_user.id,
+    )
+    entry_noted = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Noted NPC",
+        body="Body text.",
+        created_by=gm_user.id,
+    )
+    db.add_all([entry_unused, entry_noted])
+    await db.flush()
+
+    for entry in (entry_unused, entry_noted):
+        add_resp = await gm_client.post(
+            f"/api/sessions/{session_a.id}/shelf",
+            json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+        )
+        card_id = add_resp.json()["id"]
+        pin_resp = await gm_client.post(
+            f"/api/sessions/{session_a.id}/shelf/{card_id}/pin"
+        )
+        assert pin_resp.status_code == 200
+
+    b_resp = await gm_client.get(f"/api/sessions/{session_b.id}/shelf")
+    assert b_resp.status_code == 200
+    b_cards = b_resp.json()
+    assert len(b_cards) == 2
+    by_lore = {c["lore_entry_id"]: c for c in b_cards}
+    unused_card_id = by_lore[str(entry_unused.id)]["id"]
+    noted_card_id = by_lore[str(entry_noted.id)]["id"]
+
+    patch_resp = await gm_client.patch(
+        f"/api/sessions/{session_b.id}/shelf/{noted_card_id}",
+        json={"tonight_notes": "Something happened here on B."},
+    )
+    assert patch_resp.status_code == 200
+
+    manual_resp = await gm_client.post(
+        f"/api/sessions/{session_b.id}/shelf",
+        json={"card_kind": "note"},
+    )
+    assert manual_resp.status_code == 201
+    manual_card_id = manual_resp.json()["id"]
+
+    cancel_resp = await gm_client.delete(f"/api/sessions/{session_b.id}")
+    assert cancel_resp.status_code == 204
+
+    after_resp = await gm_client.get(f"/api/sessions/{session_b.id}/shelf")
+    assert after_resp.status_code == 200
+    after_ids = {c["id"] for c in after_resp.json()}
+    assert unused_card_id not in after_ids
+    assert noted_card_id in after_ids
+    assert manual_card_id in after_ids
+
+
+@patch("app.tasks.reminder_tasks.send_session_cancelled")
+async def test_cancel_keeps_pin_origin_card_on_origin_session(
+    mock_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """Cancelling the session a pin *originated* on keeps that card, even
+    though it has no notes — it's session-specific work, not a mere carry."""
+    mock_task.delay = lambda *a, **kw: None
+    base = datetime.now(timezone.utc)
+    session_a = _make_session(
+        campaign, gm_user, when=base + timedelta(days=1), title="A"
+    )
+    db.add(session_a)
+    await db.flush()
+
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Origin NPC",
+        body="Body text.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    add_resp = await gm_client.post(
+        f"/api/sessions/{session_a.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+    )
+    card_id = add_resp.json()["id"]
+    pin_resp = await gm_client.post(f"/api/sessions/{session_a.id}/shelf/{card_id}/pin")
+    assert pin_resp.status_code == 200
+
+    cancel_resp = await gm_client.delete(f"/api/sessions/{session_a.id}")
+    assert cancel_resp.status_code == 204
+
+    after_resp = await gm_client.get(f"/api/sessions/{session_a.id}/shelf")
+    assert after_resp.status_code == 200
+    after_ids = {c["id"] for c in after_resp.json()}
+    assert card_id in after_ids
+
+
+# ── Lifecycle: copy-from (#254 PR 2) ─────────────────────────────────────────
+
+
+async def test_copy_shelf_from_session(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    base = datetime.now(timezone.utc)
+    source = _make_session(
+        campaign, gm_user, when=base + timedelta(days=1), title="Source"
+    )
+    target = _make_session(
+        campaign, gm_user, when=base + timedelta(days=2), title="Target"
+    )
+    db.add_all([source, target])
+    await db.flush()
+
+    gen = await results_svc.create_result(
+        db,
+        campaign_id=campaign.id,
+        tool_id="names",
+        params={"category": "settlement"},
+        status=GENERATION_STATUS_READY,
+        output={"title": "Blackwake Cove", "options": _NAMES},
+    )
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Copied NPC",
+        body="Body text.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    gen_add = await gm_client.post(
+        f"/api/sessions/{source.id}/shelf",
+        json={"card_kind": "generation", "generation_result_id": str(gen.id)},
+    )
+    assert gen_add.status_code == 201
+    lore_add = await gm_client.post(
+        f"/api/sessions/{source.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+    )
+    assert lore_add.status_code == 201
+
+    copy_resp = await gm_client.post(
+        f"/api/sessions/{target.id}/shelf/copy-from/{source.id}"
+    )
+    assert copy_resp.status_code == 200
+    body = copy_resp.json()
+    assert len(body) == 2
+    lore_entry_ids = {c["lore_entry_id"] for c in body}
+    gen_result_ids = {c["generation_result_id"] for c in body}
+    assert str(entry.id) in lore_entry_ids
+    assert str(gen.id) in gen_result_ids
+    # Copies are fresh one-off cards, not carried-forward pins.
+    assert all(c["pinned"] is False for c in body)
+
+
+async def test_copy_shelf_from_session_skips_existing_wiki_card(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    base = datetime.now(timezone.utc)
+    source = _make_session(
+        campaign, gm_user, when=base + timedelta(days=1), title="Source"
+    )
+    target = _make_session(
+        campaign, gm_user, when=base + timedelta(days=2), title="Target"
+    )
+    db.add_all([source, target])
+    await db.flush()
+
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Already There NPC",
+        body="Body text.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    await gm_client.post(
+        f"/api/sessions/{source.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+    )
+    target_add = await gm_client.post(
+        f"/api/sessions/{target.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+    )
+    target_card_id = target_add.json()["id"]
+
+    copy_resp = await gm_client.post(
+        f"/api/sessions/{target.id}/shelf/copy-from/{source.id}"
+    )
+    assert copy_resp.status_code == 200
+    body = copy_resp.json()
+    assert len(body) == 1
+    assert body[0]["id"] == target_card_id
+
+
+async def test_copy_shelf_from_cross_campaign_is_422(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    db: AsyncSession,
+):
+    other_campaign = Campaign(name="Other Campaign", game_system="D&D 5e")
+    db.add(other_campaign)
+    await db.flush()
+    other_session = Session(
+        campaign_id=other_campaign.id,
+        title="Other",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        confirmed_time=datetime.now(timezone.utc) + timedelta(days=1),
+        created_by=confirmed_session.created_by,
+    )
+    db.add(other_session)
+    await db.flush()
+
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/copy-from/{other_session.id}"
+    )
+    assert resp.status_code == 422
+
+
+async def test_copy_shelf_from_self_is_422(
+    gm_client: AsyncClient, confirmed_session: Session
+):
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/copy-from/{confirmed_session.id}"
+    )
+    assert resp.status_code == 422
+
+
+async def test_copy_shelf_from_unknown_source_is_422(
+    gm_client: AsyncClient, confirmed_session: Session
+):
+    unknown_source_id = uuid.uuid4()
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/copy-from/{unknown_source_id}"
+    )
+    assert resp.status_code == 422
+
+
+async def test_copy_shelf_from_is_gm_only(
+    player_client: AsyncClient,
+    confirmed_session: Session,
+    campaign_with_player: Campaign,
+):
+    unknown_source_id = uuid.uuid4()
+    resp = await player_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf/copy-from/{unknown_source_id}"
+    )
+    assert resp.status_code == 403

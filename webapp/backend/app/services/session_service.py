@@ -451,6 +451,9 @@ async def cancel_session(db: AsyncSession, session: Session) -> Session:
             bot_url,
             bot_key,
         )
+    from app.services import shelf_service
+
+    await shelf_service.prune_shelf_on_cancel(db, session)
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
@@ -503,6 +506,9 @@ async def complete_session(
             attended=attended_names,
             absent=absent_names,
         )
+    from app.services import shelf_service
+
+    await shelf_service.harvest_notes_on_complete(db, session)
     await db.commit()
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 

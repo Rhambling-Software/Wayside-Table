@@ -34,3 +34,13 @@ export const pinShelfCard = (sessionId, cardId) =>
 
 export const unpinShelfCard = (sessionId, cardId) =>
   request(`/api/sessions/${sessionId}/shelf/${cardId}/unpin`, { method: "POST" });
+
+// ── Copy from another session (#254 PR 2) ────────────────────────────────────
+//
+// Copies a source session's cards onto this one as one-off cards (respecting
+// one-wiki-card-per-session), returning this session's full merged shelf.
+
+export const copyShelfFrom = (sessionId, sourceId) =>
+  request(`/api/sessions/${sessionId}/shelf/copy-from/${sourceId}`, {
+    method: "POST",
+  });

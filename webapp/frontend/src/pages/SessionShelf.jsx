@@ -21,7 +21,7 @@ import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
 import { cardText, cardTitle } from "../components/shelfText.js";
 import {
-  deleteShelfCard, fetchShelf, pinShelfCard, unpinShelfCard, updateShelfCard,
+  copyShelfFrom, deleteShelfCard, fetchShelf, pinShelfCard, unpinShelfCard, updateShelfCard,
 } from "../api/shelf.js";
 import { fetchSession, fetchSessions } from "../api/sessions.js";
 
@@ -67,6 +67,34 @@ function switcherLabel(session) {
     session.title ||
     (session.confirmed_time ? new Date(session.confirmed_time).toLocaleDateString() : "Untitled session");
   return session.status ? `${base} (${session.status})` : base;
+}
+
+// "Copy from…" (#254 PR 2) — a placeholder-select of the *other* campaign
+// sessions, ordered/labeled the same as the header's session switcher.
+// Controlled and always reset to the placeholder: picking an option fires
+// `onPick` once, and the next render snaps the select back to "".
+function CopyFromSelect({ sessions, disabled, onPick, id, className = "" }) {
+  if (sessions.length === 0) return null;
+  return (
+    <select
+      id={id}
+      aria-label="Copy from…"
+      value=""
+      disabled={disabled}
+      onChange={(e) => {
+        const sourceId = e.target.value;
+        if (sourceId) onPick(sourceId);
+      }}
+      className={`rounded border border-gray-300 dark:border-gray-700 bg-transparent px-2 py-1 text-xs text-gray-500 dark:text-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 disabled:opacity-50 ${className}`}
+    >
+      <option value="">Copy from…</option>
+      {sessions.map((s) => (
+        <option key={s.id} value={s.id}>
+          {switcherLabel(s)}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 function ShelfCard({
@@ -340,6 +368,7 @@ export default function SessionShelf() {
   const [campaignSessions, setCampaignSessions] = useState([]);
   const [spotlightId, setSpotlightId] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [copying, setCopying] = useState(false);
 
   const cardsRef = useRef(cards);
   useEffect(() => {
@@ -503,6 +532,23 @@ export default function SessionShelf() {
     [sessionId],
   );
 
+  // Copy another session's shelf onto this one (#254 PR 2); the endpoint
+  // returns the full merged shelf, so the board is simply replaced with it.
+  const copyFrom = useCallback(
+    async (sourceId) => {
+      setCopying(true);
+      try {
+        const merged = await copyShelfFrom(sessionId, sourceId);
+        setCards(Array.isArray(merged) ? merged : []);
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setCopying(false);
+      }
+    },
+    [sessionId],
+  );
+
   const togglePin = useCallback(
     async (card) => {
       try {
@@ -575,6 +621,10 @@ export default function SessionShelf() {
     : -1;
   const spotlightCard = spotlightIndex >= 0 ? cards[spotlightIndex] : null;
 
+  const otherSessions = orderedForSwitcher(campaignSessions).filter(
+    (s) => s.id !== sessionId,
+  );
+
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
@@ -608,6 +658,13 @@ export default function SessionShelf() {
               ))}
             </select>
           )}
+          <CopyFromSelect
+            sessions={otherSessions}
+            disabled={copying}
+            onPick={copyFrom}
+            id="shelf-copy-from-header"
+            className="hidden sm:block max-w-[10rem]"
+          />
           <button
             type="button"
             onClick={() => setPaletteOpen(true)}
@@ -630,11 +687,29 @@ export default function SessionShelf() {
           </p>
         )}
         {!loading && !error && cards.length === 0 && (
-          <p className="max-w-md text-sm text-gray-500 dark:text-gray-600">
-            Nothing on the shelf yet. Generate content in the GM Workbench, or open a
-            wiki entry, and use <span className="font-medium">Add to shelf</span> to pin
-            it here for this session.
-          </p>
+          <div className="max-w-md space-y-3">
+            <p className="text-sm text-gray-500 dark:text-gray-600">
+              Nothing on the shelf yet. Generate content in the GM Workbench, or open a
+              wiki entry, and use <span className="font-medium">Add to shelf</span> to pin
+              it here for this session.
+            </p>
+            {otherSessions.length > 0 && (
+              <div className="flex items-center gap-2">
+                <label
+                  htmlFor="shelf-copy-from-empty"
+                  className="text-xs text-gray-500 dark:text-gray-600"
+                >
+                  Or copy an existing shelf:
+                </label>
+                <CopyFromSelect
+                  sessions={otherSessions}
+                  disabled={copying}
+                  onPick={copyFrom}
+                  id="shelf-copy-from-empty"
+                />
+              </div>
+            )}
+          </div>
         )}
 
         {cards.length > 0 && (

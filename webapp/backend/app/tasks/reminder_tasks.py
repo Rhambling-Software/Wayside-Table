@@ -1602,8 +1602,11 @@ async def _auto_complete_sessions_async() -> None:
             .all()
         )
 
+        from app.services import shelf_service
+
         for session in finishing:
             session.status = SessionStatus.completed
+            await shelf_service.harvest_notes_on_complete(db, session)
 
         if not starting and not finishing:
             return
