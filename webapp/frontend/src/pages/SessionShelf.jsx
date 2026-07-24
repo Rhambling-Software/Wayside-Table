@@ -21,7 +21,8 @@ import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
 import { cardText, cardTitle } from "../components/shelfText.js";
 import {
-  copyShelfFrom, deleteShelfCard, fetchShelf, pinShelfCard, unpinShelfCard, updateShelfCard,
+  copyShelfFrom, deleteShelfCard, fetchShelf, pinShelfCard, promoteShelfCard, unpinShelfCard,
+  updateShelfCard,
 } from "../api/shelf.js";
 import { fetchSession, fetchSessions } from "../api/sessions.js";
 
@@ -358,6 +359,170 @@ function SpotlightStage({ card, position, total, onClose, onPrev, onNext, onSave
   );
 }
 
+// End-of-session sweep (a.k.a. "Strike the set", #247) — a triage pass over
+// every card on tonight's shelf: promote it to the campaign wiki (kicks off an
+// AI clean-up draft the GM reviews later), carry it forward (pin), or discard
+// it. Follows the ShelfPalette overlay pattern (fixed inset, backdrop closes,
+// inner panel stops propagation). The row list is snapshotted at open time so
+// a discarded/promoted card's row keeps showing its outcome instead of
+// vanishing as the live `cards` state changes underneath it.
+function SweepPanel({ cards, sessionId, campaignId, setCards, setError, onClose }) {
+  const [rows] = useState(() => cards);
+  const [status, setStatus] = useState({});
+
+  const patchStatus = (cardId, patch) =>
+    setStatus((prev) => ({ ...prev, [cardId]: { ...prev[cardId], ...patch } }));
+
+  const promote = async (card) => {
+    patchStatus(card.id, { busy: true, error: null });
+    try {
+      const { entry_id } = await promoteShelfCard(sessionId, card.id);
+      patchStatus(card.id, { busy: false, done: "promoted", entryId: entry_id });
+    } catch (e) {
+      if (e.status === 422) {
+        patchStatus(card.id, { busy: false, error: e.message });
+      } else {
+        patchStatus(card.id, { busy: false });
+        setError(e.message);
+      }
+    }
+  };
+
+  const carryForward = async (card) => {
+    patchStatus(card.id, { busy: true, error: null });
+    try {
+      const updated = await pinShelfCard(sessionId, card.id);
+      setCards((prev) => prev.map((c) => (c.id === card.id ? updated : c)));
+      patchStatus(card.id, { busy: false, done: "carried" });
+    } catch (e) {
+      patchStatus(card.id, { busy: false });
+      setError(e.message);
+    }
+  };
+
+  const discard = async (card) => {
+    patchStatus(card.id, { busy: true, error: null });
+    try {
+      await deleteShelfCard(sessionId, card.id);
+      setCards((prev) => prev.filter((c) => c.id !== card.id));
+      patchStatus(card.id, { busy: false, done: "discarded" });
+    } catch (e) {
+      patchStatus(card.id, { busy: false });
+      setError(e.message);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[80vh] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="shrink-0 border-b border-gray-200 dark:border-gray-800 px-4 py-3">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
+            End-of-session sweep
+          </h2>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Triage tonight&rsquo;s cards: promote to canon, carry forward, or discard.
+          </p>
+        </header>
+
+        <ul className="flex-1 overflow-y-auto divide-y divide-gray-200 dark:divide-gray-800">
+          {rows.length === 0 && (
+            <li className="px-4 py-3 text-xs text-gray-500 dark:text-gray-600">
+              Nothing on the shelf.
+            </li>
+          )}
+          {rows.map((card) => {
+            const badge = KIND_BADGES[card.snapshot?.kind] ?? KIND_BADGES.note;
+            const title = cardTitle(card);
+            const st = status[card.id] || {};
+            const busy = Boolean(st.busy);
+            return (
+              <li key={card.id} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-gray-900 dark:text-white">
+                      {title}
+                    </p>
+                    <span
+                      className={`text-[10px] font-medium uppercase tracking-wide ${badge.color}`}
+                    >
+                      {badge.label}
+                    </span>
+                  </div>
+
+                  {st.done === "promoted" ? (
+                    <a
+                      href={`/campaigns/${campaignId}/wiki/${st.entryId}/draft`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 text-xs font-medium text-emerald-500 hover:text-emerald-400 transition"
+                    >
+                      ✓ Draft created — Review →
+                    </a>
+                  ) : st.done === "carried" ? (
+                    <span className="shrink-0 text-xs font-medium text-indigo-400">
+                      Carried ✓
+                    </span>
+                  ) : st.done === "discarded" ? (
+                    <span className="shrink-0 text-xs font-medium text-gray-400 dark:text-gray-600">
+                      Discarded ✓
+                    </span>
+                  ) : (
+                    <div className="flex shrink-0 items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => promote(card)}
+                        className="rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-indigo-500 disabled:opacity-50 transition"
+                      >
+                        Promote to wiki
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => carryForward(card)}
+                        className="rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-indigo-500 disabled:opacity-50 transition"
+                      >
+                        Carry forward
+                      </button>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => discard(card)}
+                        className="rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-red-400 disabled:opacity-50 transition"
+                      >
+                        Discard
+                      </button>
+                    </div>
+                  )}
+                </div>
+                {st.error && (
+                  <p className="mt-1 text-[11px] text-red-400">{st.error}</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        <div className="flex shrink-0 justify-end border-t border-gray-200 dark:border-gray-800 px-4 py-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border border-gray-300 dark:border-gray-700 px-3 py-1 text-xs text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SessionShelf() {
   const { id: sessionId } = useParams();
   const navigate = useNavigate();
@@ -368,6 +533,7 @@ export default function SessionShelf() {
   const [campaignSessions, setCampaignSessions] = useState([]);
   const [spotlightId, setSpotlightId] = useState(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [sweepOpen, setSweepOpen] = useState(false);
   const [copying, setCopying] = useState(false);
 
   const cardsRef = useRef(cards);
@@ -675,6 +841,14 @@ export default function SessionShelf() {
               Ctrl K
             </kbd>
           </button>
+          <button
+            type="button"
+            onClick={() => setSweepOpen(true)}
+            title="Triage tonight's cards: promote, carry forward, or discard"
+            className="hidden sm:flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            End-of-session sweep
+          </button>
           <NavBar />
         </div>
       </header>
@@ -754,6 +928,17 @@ export default function SessionShelf() {
           campaignId={campaignId}
           onPickCard={(id) => setSpotlightId(id)}
           onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {sweepOpen && (
+        <SweepPanel
+          cards={cards}
+          sessionId={sessionId}
+          campaignId={campaignId}
+          setCards={setCards}
+          setError={setError}
+          onClose={() => setSweepOpen(false)}
         />
       )}
     </div>

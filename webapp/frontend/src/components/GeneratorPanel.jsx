@@ -383,10 +383,20 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
 
       {result != null && config.renderResult(result, helpers)}
 
-      {result != null && resultId && (
+      {result != null && (
         <AddToShelf
           sessions={sessions}
-          card={{ card_kind: "generation", generation_result_id: resultId }}
+          card={
+            resultId
+              ? { card_kind: "generation", generation_result_id: resultId }
+              : {
+                  // Draw-pool items (#155) have no persisted result — add by
+                  // their raw output snapshot instead.
+                  card_kind: "generation",
+                  generation_tool_id: config.toolId,
+                  generation_output: result,
+                }
+          }
         />
       )}
 

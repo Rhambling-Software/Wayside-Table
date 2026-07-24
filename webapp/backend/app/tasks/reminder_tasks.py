@@ -3540,6 +3540,48 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             )
             # Review-only per-field provenance (not persisted to entry.stats).
             draft.current_stats_notes = result.get("notes") or []
+        elif mode_value == "promote":
+            # Shelf card → wiki entry (#247). Clean/merge the card's scratch
+            # content into a polished body. The new material captured this session
+            # rides in `last_directive` ("" for a pure clean-up: a lore card or a
+            # freshly created stub). Reads the entry's persisted body as the base
+            # (like the flesh-out flows) so iteration regenerates cleanly.
+            entry = await db.scalar(
+                select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id)
+            )
+            if entry is None:
+                raise RuntimeError("Draft references a missing lore entry")
+            from app.models.campaign import Campaign
+            from app.services import game_system_service
+            from sqlalchemy.orm import selectinload
+
+            campaign = await db.scalar(
+                select(Campaign)
+                .options(selectinload(Campaign.game_system_ref))
+                .where(Campaign.id == entry.campaign_id)
+            )
+            system_context = (
+                await game_system_service.resolve_system_prompt_context(db, campaign)
+                if campaign is not None
+                else None
+            )
+            entry_type = (
+                entry.entry_type.value
+                if hasattr(entry.entry_type, "value")
+                else str(entry.entry_type)
+            )
+            from app.services.audio_service import promote_lore_entry_body
+
+            draft.current_body = await promote_lore_entry_body(
+                entry.body or "",
+                draft.last_directive or "",
+                draft.current_title,
+                entry_type,
+                system_context,
+                llm_cfg.endpoint_url,
+                llm_cfg.api_key or "",
+                llm_cfg.model or "",
+            )
         elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
             # (source_proposal_id fallback keeps pre-#130 in-flight merge drafts

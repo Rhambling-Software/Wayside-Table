@@ -132,6 +132,45 @@ async def start_expand_backstory_draft(
     return draft
 
 
+async def start_promote_draft(
+    db: AsyncSession,
+    entry: LoreEntry,
+    *,
+    source_text: str | None,
+    requested_by: uuid.UUID | None,
+) -> LoreEntryDraft:
+    """Create a ``promote`` draft that cleans a shelf card into this entry (#247).
+
+    Seeds from the entry like a rephrase, but sets ``mode=promote`` so the worker
+    runs the promote generator (clean/merge the card's scratch content into a
+    polished body). ``source_text`` is the card's derived text — the new material
+    captured this session — carried to the worker via ``last_directive`` (empty
+    for a pure clean-up pass, e.g. a lore card or a freshly created stub). The
+    shelf-card resolution + stub creation live in ``shelf_service.promote_card``.
+    """
+    if await get_draft_for_entry(db, entry.id) is not None:
+        raise DraftAlreadyExistsError(f"Entry {entry.id} already has a draft")
+
+    draft = LoreEntryDraft(
+        lore_entry_id=entry.id,
+        source_proposal_id=None,
+        status=LoreDraftStatus.generating,
+        mode=LoreDraftMode.promote,
+        current_title=entry.title,
+        current_pronouns=entry.pronouns,
+        current_body=entry.body or "",
+        current_linked_session_id=entry.linked_session_id,
+        last_directive=source_text or None,
+        requested_by=requested_by,
+    )
+    db.add(draft)
+    await db.commit()
+    await db.refresh(draft)
+
+    _enqueue_llm_task(draft.id)
+    return draft
+
+
 async def start_generate_statblock_draft(
     db: AsyncSession,
     entry: LoreEntry,

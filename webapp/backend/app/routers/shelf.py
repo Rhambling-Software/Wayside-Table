@@ -14,7 +14,12 @@ from app.auth.dependencies import get_current_user, get_session_for_gm
 from app.database import get_db
 from app.models.session import Session
 from app.models.user import User
-from app.schemas.shelf import ShelfCardCreate, ShelfCardOut, ShelfCardUpdate
+from app.schemas.shelf import (
+    ShelfCardCreate,
+    ShelfCardOut,
+    ShelfCardUpdate,
+    ShelfPromoteOut,
+)
 from app.services import shelf_service
 
 router = APIRouter(tags=["shelf"])
@@ -114,6 +119,30 @@ async def copy_shelf_from(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
         )
+
+
+@router.post(
+    "/sessions/{session_id}/shelf/{card_id}/promote",
+    response_model=ShelfPromoteOut,
+)
+async def promote_shelf_card(
+    card_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Promote a card to a wiki entry via an AI-cleaned draft (#247)."""
+    try:
+        result = await shelf_service.promote_card(db, session, card_id, user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
+        )
+    return result
 
 
 @router.delete(

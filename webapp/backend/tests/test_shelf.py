@@ -1038,3 +1038,23 @@ async def test_copy_shelf_from_is_gm_only(
         f"/api/sessions/{confirmed_session.id}/shelf/copy-from/{unknown_source_id}"
     )
     assert resp.status_code == 403
+
+
+async def test_add_generation_card_inline_draw_item(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+):
+    """A draw-pool item with no persisted GenerationResult adds by snapshot (#155)."""
+    resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={
+            "card_kind": "generation",
+            "generation_tool_id": "instant_npc",
+            "generation_output": {"name": "Sella", "occupation": "smith"},
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    card = resp.json()
+    assert card["generation_result_id"] is None
+    assert card["snapshot"]["title"] == "Sella"
+    assert card["snapshot"]["tool_id"] == "instant_npc"
