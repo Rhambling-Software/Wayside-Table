@@ -49,9 +49,15 @@ jobs:
       # Merge gate: production dependencies only, high/critical only.
       # The full audit (incl. dev + all severities) runs daily in
       # dependency-audit.yml so it never blocks a green build.
-      - name: Audit production dependencies (high/critical)
+      # `npm audit` has no per-advisory allowlist, so we filter its JSON via
+      # scripts/audit-allowlist.mjs: a new high/critical vuln still blocks, but
+      # an allowlisted, non-applicable advisory (documented in the script) does
+      # not. Keep the allowlist empty of anything with an available fix.
+      - name: Audit production dependencies (high/critical, allowlisted)
         working-directory: webapp/frontend
-        run: npm audit --omit=dev --audit-level=high
+        run: |
+          npm audit --omit=dev --json > audit.json || true
+          node scripts/audit-allowlist.mjs
 
   backend:
     name: Backend migration, tests, and audit
