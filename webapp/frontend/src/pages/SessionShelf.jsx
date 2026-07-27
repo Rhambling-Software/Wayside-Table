@@ -16,6 +16,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import NavBar from "../components/NavBar.jsx";
 import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
@@ -1207,6 +1208,8 @@ export default function SessionShelf() {
           <NavBar />
         </div>
       </header>
+
+      <ColdOpenPanel sessionId={sessionId} />
 
       <SceneBar
         cards={cards}

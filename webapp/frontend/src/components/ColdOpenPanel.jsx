@@ -1,0 +1,147 @@
+/**
+ * ColdOpenPanel — the shelf's warm cold-open (#248).
+ *
+ * Session N+1 shouldn't start from a blank board. This is the "previously on"
+ * strip at the top of the shelf: the last session's recap, the loops still open,
+ * and a note of how many cards rode in from earlier.
+ *
+ * Dismissal is remembered per session in localStorage — once play starts the GM
+ * wants the board, not the preamble, and reloading mid-session shouldn't bring
+ * the panel back. A new session gets its own key, so next time it shows again.
+ */
+
+import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
+import { fetchShelfColdOpen } from "../api/shelf.js";
+
+const dismissKey = (sessionId) => `qb.coldopen.dismissed.${sessionId}`;
+
+function readDismissed(sessionId) {
+  try {
+    return window.localStorage.getItem(dismissKey(sessionId)) === "1";
+  } catch {
+    return false; // private mode / storage disabled — just show it
+  }
+}
+
+function writeDismissed(sessionId) {
+  try {
+    window.localStorage.setItem(dismissKey(sessionId), "1");
+  } catch {
+    /* not worth surfacing — dismissal simply won't persist */
+  }
+}
+
+function recapHeading(recap) {
+  const title = recap.title || "the last session";
+  if (!recap.confirmed_time) return title;
+  const when = new Date(recap.confirmed_time);
+  if (Number.isNaN(when.getTime())) return title;
+  return `${title} · ${when.toLocaleDateString()}`;
+}
+
+export default function ColdOpenPanel({ sessionId }) {
+  const [data, setData] = useState(null);
+  const [dismissed, setDismissed] = useState(() => readDismissed(sessionId));
+
+  useEffect(() => {
+    setDismissed(readDismissed(sessionId));
+  }, [sessionId]);
+
+  useEffect(() => {
+    let aborted = false;
+    // Best-effort: the board is the point, so a failure here stays silent
+    // rather than putting an error banner above a working shelf.
+    fetchShelfColdOpen(sessionId)
+      .then((d) => {
+        if (!aborted) setData(d);
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+  }, [sessionId]);
+
+  if (dismissed || !data) return null;
+
+  const { previously_on: recap, open_loops: loops = [], carried_count: carried } = data;
+  // Nothing to say — a first session with no threads yet. Stay out of the way.
+  if (!recap && loops.length === 0 && !carried) return null;
+
+  const dismiss = () => {
+    writeDismissed(sessionId);
+    setDismissed(true);
+  };
+
+  return (
+    <section
+      aria-label="Cold open"
+      className="border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/40 px-6 py-3"
+    >
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0 flex-1 space-y-3">
+          {recap && (
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-indigo-500">
+                Previously on
+              </h2>
+              <p className="mt-0.5 text-xs font-medium text-gray-700 dark:text-gray-300">
+                {recapHeading(recap)}
+              </p>
+              <p className="mt-1 whitespace-pre-wrap break-words text-xs text-gray-600 dark:text-gray-400">
+                {recap.summary}
+                {recap.truncated && (
+                  <>
+                    {"… "}
+                    <Link
+                      to={`/sessions/${recap.session_id}`}
+                      className="font-medium text-indigo-400 transition hover:text-indigo-300"
+                    >
+                      read the full recap
+                    </Link>
+                  </>
+                )}
+              </p>
+            </div>
+          )}
+
+          {loops.length > 0 && (
+            <div>
+              <h2 className="text-[11px] font-semibold uppercase tracking-wide text-amber-500">
+                Still open ({loops.length})
+              </h2>
+              <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                {loops.map((loop) => (
+                  <li
+                    key={loop.id}
+                    className="text-xs text-gray-600 dark:text-gray-400"
+                  >
+                    {loop.title}
+                    <span className="ml-1 text-gray-400 dark:text-gray-600">
+                      ({loop.status})
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {carried > 0 && (
+            <p className="text-[11px] text-gray-500 dark:text-gray-500">
+              {carried} card{carried === 1 ? "" : "s"} carried forward onto this shelf.
+            </p>
+          )}
+        </div>
+
+        <button
+          type="button"
+          onClick={dismiss}
+          aria-label="Dismiss cold open"
+          className="shrink-0 text-gray-400 transition hover:text-gray-900 dark:hover:text-white"
+        >
+          ×
+        </button>
+      </div>
+    </section>
+  );
+}

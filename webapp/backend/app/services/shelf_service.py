@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.generation_result import GenerationResult
 from app.models.lore_entry import LoreEntry, LoreType
+from app.models.plot_thread import PlotThread, QuestStatus
 from app.models.session import Session, SessionStatus
 from app.models.shelf_card import (
     SHELF_CARD_KIND_GENERATION,
@@ -587,6 +588,103 @@ async def copy_cards_from(
 
     await db.commit()
     return await list_shelf(db, target_session)
+
+
+# ── Warm cold-open (#248) ────────────────────────────────────────────────────
+#
+# Session N+1 should not start from a blank board. Three things make it start
+# warm, and all three are *derived*, never materialized: the shelf's carried
+# cards (already handled by the pins in #254), the loops still open, and a
+# "previously on" line from the last session that actually happened.
+#
+# Deriving rather than snapshotting means the panel can't drift out of date if
+# the GM resolves a thread or edits a summary between sessions.
+
+_RECAP_MAX = 1200
+_OPEN_LOOP_STATUSES = (QuestStatus.rumored, QuestStatus.active)
+
+
+async def _previous_played_session(
+    db: AsyncSession, session: Session
+) -> Session | None:
+    """The most recent session before *session* that actually has a recap.
+
+    Walks back in play order rather than taking "the previous row": a cancelled
+    session, or one that was never summarised, has nothing to say, so the recap
+    skips it and reaches for the last session that does.
+    """
+    sessions = await _campaign_sessions(db, session.campaign_id)
+    key_here = next((_sort_key(s) for s in sessions if s.id == session.id), None)
+    if key_here is None:
+        return None
+
+    earlier = [
+        s
+        for s in sessions
+        if s.id != session.id
+        and _sort_key(s) < key_here
+        and s.status != SessionStatus.cancelled
+        and (s.summary or "").strip()
+    ]
+    if not earlier:
+        return None
+    return max(earlier, key=_sort_key)
+
+
+async def cold_open(db: AsyncSession, session: Session) -> dict:
+    """What the GM needs to start this session warm (#248).
+
+    Returns the previous session's recap, the campaign's still-open loops, and
+    how many cards on this shelf rode in from an earlier session. Read-only —
+    it materializes nothing and mutates nothing.
+    """
+    previous = await _previous_played_session(db, session)
+    previously_on = None
+    if previous is not None:
+        summary = (previous.summary or "").strip()
+        previously_on = {
+            "session_id": previous.id,
+            "title": previous.title,
+            "confirmed_time": previous.confirmed_time,
+            "summary": summary[:_RECAP_MAX],
+            "truncated": len(summary) > _RECAP_MAX,
+        }
+
+    rows = await db.execute(
+        select(PlotThread)
+        .where(
+            PlotThread.campaign_id == session.campaign_id,
+            PlotThread.status.in_(_OPEN_LOOP_STATUSES),
+        )
+        .order_by(PlotThread.updated_at.desc())
+    )
+    open_loops = [
+        {
+            "id": t.id,
+            "title": t.title,
+            "status": t.status.value if hasattr(t.status, "value") else str(t.status),
+            "player_visible": t.player_visible,
+        }
+        for t in rows.scalars()
+    ]
+
+    # Cards that rode in from an earlier session — a card pinned *here* doesn't
+    # count as carried, it originated tonight.
+    cards = await list_cards(db, session.id)
+    pin_ids = {c.pin_id for c in cards if c.pin_id}
+    carried = 0
+    if pin_ids:
+        rows = await db.execute(select(ShelfPin).where(ShelfPin.id.in_(pin_ids)))
+        origin = {p.id: p.start_session_id for p in rows.scalars()}
+        carried = sum(
+            1 for c in cards if c.pin_id and origin.get(c.pin_id) != session.id
+        )
+
+    return {
+        "previously_on": previously_on,
+        "open_loops": open_loops,
+        "carried_count": carried,
+    }
 
 
 # ── Reveal to table (#245) ───────────────────────────────────────────────────

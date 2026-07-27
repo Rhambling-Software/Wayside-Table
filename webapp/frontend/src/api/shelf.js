@@ -55,6 +55,15 @@ export const copyShelfFrom = (sessionId, sourceId) =>
 export const promoteShelfCard = (sessionId, cardId) =>
   request(`/api/sessions/${sessionId}/shelf/${cardId}/promote`, { method: "POST" });
 
+// ── Warm cold-open (#248) ────────────────────────────────────────────────────
+//
+// What makes session N+1 start warm: the previous session's recap, the loops
+// still open, and how many cards rode in from earlier. All derived server-side
+// on read, so it never goes stale against the campaign.
+
+export const fetchShelfColdOpen = (sessionId) =>
+  request(`/api/sessions/${sessionId}/shelf/cold-open`, { cache: false });
+
 // ── Reveal to table (#245) ───────────────────────────────────────────────────
 //
 // A card is GM-only until revealed. Revealing shows its *player-safe layer*
