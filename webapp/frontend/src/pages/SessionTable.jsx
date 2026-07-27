@@ -1,0 +1,123 @@
+/**
+ * SessionTable — the players' view of what the GM has revealed (#245).
+ *
+ * The mirror of SessionShelf: where the shelf is the GM's private board, this
+ * shows *only* what has been explicitly revealed, and only its player-safe
+ * layer. It is readable by any campaign member (the backend enforces that), so
+ * players can keep it open on a second screen or a tablet at the table.
+ *
+ * Newest reveal first, so the thing just shown is at the top. Polls rather than
+ * streams: a reveal is a deliberate, low-frequency act, and a short poll keeps
+ * this page free of any socket/session plumbing.
+ */
+
+import { useCallback, useEffect, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import NavBar from "../components/NavBar.jsx";
+import { fetchSessionReveals } from "../api/shelf.js";
+
+const POLL_MS = 8000;
+
+function revealedAtLabel(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleTimeString();
+}
+
+export default function SessionTable() {
+  const { id: sessionId } = useParams();
+  const [reveals, setReveals] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+
+  const load = useCallback(
+    ({ initial = false } = {}) =>
+      fetchSessionReveals(sessionId)
+        .then((data) => {
+          setReveals(Array.isArray(data) ? data : []);
+          setError(null);
+        })
+        // A failed poll is left silent — the last good list stays on screen
+        // rather than replacing the table's reference with an error mid-scene.
+        .catch((e) => {
+          if (initial) setError(e.message);
+        })
+        .finally(() => {
+          if (initial) setLoading(false);
+        }),
+    [sessionId],
+  );
+
+  useEffect(() => {
+    load({ initial: true });
+  }, [load]);
+
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    const tick = setInterval(load, POLL_MS);
+    window.addEventListener("focus", load);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(tick);
+      window.removeEventListener("focus", load);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [load]);
+
+  return (
+    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+      <header className="flex items-center justify-between gap-4 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
+        <div className="flex min-w-0 items-center gap-3">
+          <Link
+            to={`/sessions/${sessionId}`}
+            className="truncate text-sm text-gray-500 transition hover:text-gray-900 dark:hover:text-white"
+          >
+            ← Session
+          </Link>
+          <span className="shrink-0 text-gray-400 dark:text-gray-700">/</span>
+          <h1 className="shrink-0 text-sm font-semibold">At the table</h1>
+        </div>
+        <NavBar />
+      </header>
+
+      <main className="mx-auto max-w-3xl px-4 py-6">
+        {loading && <p className="text-sm text-gray-500">Loading…</p>}
+        {error && (
+          <p className="mb-4 rounded-lg border border-red-800 bg-red-900/40 px-3 py-2 text-xs text-red-300">
+            {error}
+          </p>
+        )}
+
+        {!loading && !error && reveals.length === 0 && (
+          <p className="text-sm text-gray-500 dark:text-gray-600">
+            Nothing has been shown to the table yet. Anything your GM reveals this
+            session will appear here.
+          </p>
+        )}
+
+        <ul className="space-y-4">
+          {reveals.map((reveal) => (
+            <li
+              key={reveal.id}
+              className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/60 px-5 py-4"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <h2 className="text-base font-semibold text-gray-900 dark:text-white">
+                  {reveal.title}
+                </h2>
+                <span className="shrink-0 text-[11px] text-gray-400 dark:text-gray-600">
+                  {revealedAtLabel(reveal.revealed_at)}
+                </span>
+              </div>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm text-gray-700 dark:text-gray-300">
+                {reveal.player_text}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </main>
+    </div>
+  );
+}

@@ -54,3 +54,29 @@ export const copyShelfFrom = (sessionId, sourceId) =>
 
 export const promoteShelfCard = (sessionId, cardId) =>
   request(`/api/sessions/${sessionId}/shelf/${cardId}/promote`, { method: "POST" });
+
+// ── Reveal to table (#245) ───────────────────────────────────────────────────
+//
+// A card is GM-only until revealed. Revealing shows its *player-safe layer*
+// (`player_text`) on the chosen surfaces and records what was shown, frozen at
+// that moment. `targets` is a list of surface names — currently "players" (the
+// logged-in table view) and "discord"; the backend registry is what decides the
+// full set, so a future surface needs no change here beyond passing its name.
+//
+// 422 if the card has no player-safe text yet, or a target can't be dispatched
+// to (e.g. Discord without a channel configured) — dispatch is all-or-nothing.
+
+export const revealShelfCard = (sessionId, cardId, { playerText, targets }) =>
+  request(`/api/sessions/${sessionId}/shelf/${cardId}/reveal`, {
+    method: "POST",
+    body: JSON.stringify({ player_text: playerText ?? null, targets }),
+  });
+
+// Readable by every campaign member — this is the players' surface, not the GM's.
+export const fetchSessionReveals = (sessionId) =>
+  request(`/api/sessions/${sessionId}/revealed`, { cache: false });
+
+export const revokeSessionReveal = (sessionId, revealId) =>
+  request(`/api/sessions/${sessionId}/revealed/${revealId}/revoke`, {
+    method: "POST",
+  });
