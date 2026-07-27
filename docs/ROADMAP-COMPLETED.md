@@ -187,6 +187,47 @@ It is intentionally selective.
   show a dedicated draft review page, support inline edits, feedback iterations,
   approval with `LoreEntryVersion` snapshots, and discard.
 
+### Live-Play Tooling
+
+- GM Workbench (v3.10.0): GM Planning became a unified generation surface — a tool
+  registry behind one generalized `POST …/workbench/{tool}/generate` endpoint (sync
+  or async via Celery), a persistent per-campaign `GenerationResult` scratchpad with
+  retention pruning, and eight campaign-grounded tools (read-aloud descriptions,
+  rumor mill, random tables, loot parcels, instant NPCs with a background-warmed
+  pool, NPC voice cues, session prep sheets, recurring-series title suggestions).
+  Every result routes through the existing draft-review rail, so nothing
+  auto-overwrites canon.
+- Session Reference Shelf (v3.11.0): a per-session, GM-only board of reference cards
+  — GM Workbench output and pinned wiki entries — that a GM keeps open during play.
+  Cards hold the position they are dropped in and are never auto-reflowed; they show
+  a glance-compressed face with detail one tap away, accrue "tonight" notes, and can
+  be promoted to a large "now playing" spotlight. Ctrl-K opens a fuzzy quick-switcher
+  over the shelf then the wiki, and number keys stage the cards on screen.
+- Scene packs: cards carry a free-text scene tag, and the board swaps between named
+  scenes in one tap. Swapping *hides* cards rather than moving them, so each scene
+  keeps the exact layout the GM left it in.
+- Reveal-to-table: each card carries a player-safe layer distinct from its GM-only
+  content, shown to players in Quest Board (`/sessions/:id/table`) or as a Discord
+  embed. When the GM has not authored one, the server derives a conservative default
+  from read-aloud fields and public summaries only — never GM notes or secrets — and
+  refuses to reveal rather than guess. Reveals are frozen at the moment of showing,
+  can be revoked, and survive their card being discarded. Surfaces are a dispatch
+  registry, so a future one (a Foundry scene) is an entry rather than a branch.
+- Carry-forward pins: a pinned card rides forward onto every later session as an
+  interval over the campaign's session timeline. Wiki cards render live; generated
+  cards stay frozen. Completing a session harvests each wiki card's notes into that
+  entry's GM notes; cancelling prunes untouched carried cards; unpinning migrates
+  notes off the dropped cards rather than losing them.
+- End-of-session sweep: one triage pass over every card touched tonight — promote to
+  the wiki through an AI clean-up draft, carry forward, or discard.
+- Warm cold-open: the shelf opens with the previous session's recap, the plot threads
+  still open, and a count of cards carried in. All derived on read, and the recap
+  steps over cancelled and unsummarised sessions to find the last one with something
+  to say.
+- AI story-arc suggester: reads recent sessions, arcs, threads, and wiki entries to
+  propose candidate campaign arcs in the Workbench result rail; accepting one creates
+  a `CampaignArc`.
+
 ### Admin and Operations
 
 - Notification settings UI, SMTP configuration, and recap email opt-ins

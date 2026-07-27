@@ -324,9 +324,14 @@ The bot is a thin Discord I/O layer. All business logic, transcription, and summ
 
 ### Adding a new notification event
 
-1. Add a handler method `_handle_<event_type>` in `cogs/notifications.py`.
-2. Add the event type key to the `_HANDLERS` dispatch dict in `NotificationsCog`.
-3. Add a corresponding Celery task in `webapp/backend/app/tasks/reminder_tasks.py` that calls `POST <bot_url>/notify` with the new `event_type`.
+1. Add a handler method `_handle_<event_type>` in `cogs/notifications.py`, taking `(channel, session_id, extra)`.
+2. Register it in the `_handlers` dispatch dict inside `NotificationsCog.on_bot_notify`.
+3. Publish from the backend with `publish_bot_event` (sync, from Celery tasks) or `publish_bot_event_async` (from async handlers), both in `app/services/bot_pubsub.py`. The payload is `{event_type, session_id, campaign_id, guild_id, channel_id, extra}`.
+4. Document it in the event table in `docs/INTEGRATIONS.md`.
+
+Events go onto a **durable Redis stream** (`qb:bot:events`), with the HTTP `/notify` endpoint as an optional fast path — both are deduplicated by `event_id`, so an event raised while the bot is down is delivered on restart rather than lost. Do not write a new event as a direct `POST <bot_url>/notify` only; that path alone is lossy.
+
+Adding an event is **additive** and does not need a `BOT_CONTRACT_VERSION` bump — that governs `/api/bot/*` request/response shapes, not the event vocabulary. An older bot logs and ignores an unknown event type.
 
 ---
 
@@ -370,7 +375,26 @@ pytest
 
 ### Frontend
 
-The frontend currently has no automated test suite. Manual testing via the Vite dev server is the primary approach.
+Vitest with jsdom and Testing Library. Setup lives in `src/test/setup.js`; config is the `test` block in `vite.config.js`.
+
+```bash
+# Full suite (what CI runs)
+npm test
+
+# Watch mode
+npm run test:watch
+
+# A single file
+npx vitest run src/pages/SessionShelf.test.jsx
+```
+
+Tests sit next to the code they cover as `*.test.jsx`. Page tests mock the `src/api/*` modules and `react-router-dom`'s `useParams`/`useNavigate` rather than hitting a server — see `src/pages/SessionShelf.test.jsx` for the pattern.
+
+Lint runs separately and is gated in CI:
+
+```bash
+npm run lint
+```
 
 ---
 
@@ -393,6 +417,16 @@ Configured hooks (see `.pre-commit-config.yaml`):
 | `ruff` | Python linting (PEP 8, import sorting, common errors) |
 | `ruff-format` | Python code formatting |
 | `pip-audit` | Known vulnerabilities in `requirements.txt` |
+
+CI additionally runs a cross-component check that the backend and bot version
+constants agree — `BOT_CONTRACT_VERSION` on both sides, and `APP_VERSION` against
+the bot's `BOT_EXPECTED_APP_VERSION`. Run it locally with:
+
+```bash
+make check-versions
+```
+
+See `docs/OPERATIONS.md` → "Cutting a Release" for when each constant moves.
 
 ---
 

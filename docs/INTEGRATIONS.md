@@ -109,6 +109,38 @@ Some commands require a linked account.
 
 ---
 
+## What the Bot Posts
+
+Quest Board sends the bot an event, and the bot renders it as an embed in the
+campaign's notification channel. Events travel over a durable Redis stream with an
+HTTP `/notify` fast path, deduplicated by event id, so an event raised while the
+bot is down is delivered when it comes back rather than lost.
+
+| Event | Posted when |
+|---|---|
+| `session_proposed` | A vote-mode session is created; the bot seeds reaction emoji for each time slot |
+| `session_confirmed` | The GM confirms a time |
+| `session_reminder` | Each configured reminder offset falls due |
+| `session_vote_reminder` | A vote-mode session still has non-responders |
+| `session_cancelled` | A session is cancelled |
+| `session_completed` | A session auto-transitions to completed |
+| `session_at_risk` | A confirmed session is likely below quorum |
+| `session_summarised` | Transcription and summarisation finish; carries 👍/⚠️/❌ accuracy reactions |
+| `session_summary_approved` | The GM approves the transcript |
+| `vote_update` | A vote is cast, or all members have voted |
+| `shelf_reveal` | The GM reveals a Session Reference Shelf card to the table |
+
+`shelf_reveal` carries **only the card's player-safe layer**. The GM-only side of a
+shelf card never leaves Quest Board, and the bot posts the text verbatim without
+enriching it from any other source. See the
+[Session Shelf API](API.md#session-shelf) for how that layer is derived.
+
+Adding an event is additive and does **not** require a `BOT_CONTRACT_VERSION` bump —
+that version governs the `/api/bot/*` request/response shapes, not the event
+vocabulary. An older bot simply logs and ignores an event type it does not know.
+
+---
+
 ## Webhook-Only Notifications
 
 If you do not want the full bot, Discord webhook notifications can still be used.
