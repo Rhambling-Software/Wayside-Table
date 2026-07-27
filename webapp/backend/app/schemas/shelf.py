@@ -3,13 +3,14 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.models.shelf_card import (
     SHELF_CARD_KIND_GENERATION,
     SHELF_CARD_KIND_LORE,
     SHELF_CARD_KINDS,
 )
+from app.models.shelf_reveal import REVEAL_TARGET_PLAYERS, REVEAL_TARGETS
 
 
 class ShelfCardCreate(BaseModel):
@@ -51,6 +52,7 @@ class ShelfCardUpdate(BaseModel):
     position: dict | None = None
     tonight_notes: str | None = None
     scene: str | None = None
+    player_text: str | None = None
 
 
 class ShelfPromoteOut(BaseModel):
@@ -63,6 +65,45 @@ class ShelfPromoteOut(BaseModel):
 
     entry_id: uuid.UUID
     draft_id: uuid.UUID
+
+
+class ShelfRevealCreate(BaseModel):
+    """Show a card to the players (#245).
+
+    ``player_text`` overrides (and is saved back onto) the card's player-safe
+    layer; omit it to reveal whatever the card already carries. ``targets`` names
+    the surfaces to dispatch to — see ``REVEAL_TARGETS``.
+    """
+
+    player_text: str | None = None
+    targets: list[str] = Field(default_factory=lambda: [REVEAL_TARGET_PLAYERS])
+
+    @model_validator(mode="after")
+    def _check_targets(self) -> "ShelfRevealCreate":
+        if not self.targets:
+            raise ValueError("At least one reveal target is required.")
+        unknown = [t for t in self.targets if t not in REVEAL_TARGETS]
+        if unknown:
+            raise ValueError(
+                f"Unknown reveal target(s): {', '.join(sorted(unknown))}. "
+                f"Known targets: {', '.join(sorted(REVEAL_TARGETS))}."
+            )
+        return self
+
+
+class ShelfRevealOut(BaseModel):
+    """A showing of a card to the table. Readable by every campaign member."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    session_id: uuid.UUID
+    shelf_card_id: uuid.UUID | None
+    title: str
+    player_text: str
+    targets: list[str]
+    revealed_at: datetime
+    revoked_at: datetime | None
 
 
 class ShelfCardOut(BaseModel):
@@ -79,6 +120,10 @@ class ShelfCardOut(BaseModel):
     position: dict
     tonight_notes: str | None
     scene: str | None
+    # The player-safe layer (#245); null until the GM authors one. `revealed` is
+    # true while this card has a live (un-revoked) reveal on this session.
+    player_text: str | None = None
+    revealed: bool = False
     # Carry-forward state (#254): `pinned` is true while an open-ended pin is
     # riding this card forward; `pin_origin_session_id` is the session it was
     # pinned from (differs from this card's session when it was carried here).

@@ -77,6 +77,11 @@ class ShelfCard(Base):
     )
     tonight_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     scene: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The player-safe layer (#245): what the table may see, as against the rest
+    # of the card, which is GM-only. Null means "never authored" — a reveal then
+    # falls back to a conservative server-derived default (read-aloud fields
+    # only), and refuses rather than guessing if that comes out empty.
+    player_text: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Set when this card was materialized from a carry-forward pin (#254). The
     # card survives the pin (SET NULL) so unpinning/deletion keeps prior cards.
     pin_id: Mapped[uuid.UUID | None] = mapped_column(

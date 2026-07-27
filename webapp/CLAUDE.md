@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `c8d9e0f1a2b3`** (lore draft `promote` mode for the shelf end-of-session sweep, #247).
+> **Current head: `d9e0f1a2b3c4`** (shelf reveal-to-table: `shelf_reveals` + `shelf_cards.player_text`, #245).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
