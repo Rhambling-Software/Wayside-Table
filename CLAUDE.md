@@ -42,6 +42,14 @@ changes do not need a bump. The bot fetches `GET /api/bot/meta` once at startup
 and refuses to start if the contract versions differ, so a self-hoster who
 upgrades only one image gets a clear error instead of undefined behaviour.
 
+The bot also carries `BOT_EXPECTED_APP_VERSION` — the backend release it was cut
+alongside. It never blocks startup (a mismatch only logs a warning), but it must
+be set to the backend's `APP_VERSION` in every release commit.
+
+**Both invariants are enforced by CI** (`scripts/check_version_sync.py`, run by
+the "Bot/backend version sync" job). Run `make check-versions` locally before a
+release commit. See `docs/OPERATIONS.md` → "Cutting a Release".
+
 ## Shared infrastructure
 
 | Service | Purpose |

@@ -89,6 +89,50 @@ After first sign-in:
 
 ---
 
+## Cutting a Release
+
+Releases are tagged from `main`. Pushing a `v*.*.*` tag fires
+`.forgejo/workflows/release.yml`, which extracts that version's section from
+`CHANGELOG.md` and publishes a Forgejo release — so **the changelog entry must
+land before the tag**, or the release body comes out empty.
+
+1. **Update the version constants — both of them.**
+
+   | file | constant | rule |
+   |---|---|---|
+   | `webapp/backend/app/version.py` | `APP_VERSION` | the new semantic version |
+   | `bot/questboard_bot/api_client.py` | `BOT_EXPECTED_APP_VERSION` | set equal to `APP_VERSION` |
+   | both files | `BOT_CONTRACT_VERSION` | **only** on a backwards-incompatible `/api/bot/*` change, and then on both sides in the same commit |
+
+   Verify before committing:
+
+   ```bash
+   make check-versions
+   ```
+
+   CI runs the same check as the "Bot/backend version sync" job, so a missed
+   bump fails the release PR rather than reaching a deploy.
+
+2. **Write the changelog entry** — add a `## [X.Y.Z] — YYYY-MM-DD` section at the
+   top of `CHANGELOG.md`, under `[Unreleased]`. Note in the preamble whether
+   there are migrations and whether `BOT_CONTRACT_VERSION` changed; self-hosters
+   read that to decide whether they can upgrade one image at a time.
+
+3. **Open a `chore(release): vX.Y.Z` PR** and merge it once CI is green.
+
+4. **Tag and push:**
+
+   ```bash
+   git checkout main && git pull --ff-only
+   git tag -a vX.Y.Z -m "vX.Y.Z — <milestone name>"
+   git push origin vX.Y.Z
+   ```
+
+5. **Confirm the release published** with the changelog body, then deploy —
+   dev first, then production (see below).
+
+---
+
 ## Updating Production
 
 Routine updates:
@@ -582,6 +626,8 @@ Useful targets:
 - `make migrate-safe` - preflight, backup, migrate
 - `make backup-now` - write a manual `pg_dump` snapshot
 - `make set-admin EMAIL=user@example.com` - grant admin to a user
+- `make check-versions` - verify the bot and backend version constants agree
+  (same check CI runs; see "Cutting a Release")
 
 ---
 
