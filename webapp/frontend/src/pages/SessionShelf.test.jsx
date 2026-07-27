@@ -28,6 +28,7 @@ vi.mock("../api/shelf.js", () => ({
   copyShelfFrom: vi.fn(),
   promoteShelfCard: vi.fn(),
   revealShelfCard: vi.fn(),
+  fetchShelfColdOpen: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -75,6 +76,13 @@ const CARDS = [
 
 async function renderShelf(cards = CARDS) {
   shelfApi.fetchShelf.mockResolvedValue(cards);
+  // Nothing to open cold with, so the panel renders nothing and stays out of
+  // the way of the board assertions below. Covered in ColdOpenPanel.test.jsx.
+  shelfApi.fetchShelfColdOpen.mockResolvedValue({
+    previously_on: null,
+    open_loops: [],
+    carried_count: 0,
+  });
   sessionsApi.fetchSession.mockResolvedValue({ id: "session-1", campaign_id: "camp-1" });
   sessionsApi.fetchSessions.mockResolvedValue([]);
   render(
