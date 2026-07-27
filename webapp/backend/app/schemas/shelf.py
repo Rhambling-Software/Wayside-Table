@@ -42,7 +42,11 @@ class ShelfCardCreate(BaseModel):
 
 
 class ShelfCardUpdate(BaseModel):
-    """Reposition a card, edit its tonight-notes, or set its scene."""
+    """Reposition a card, edit its tonight-notes, or set its scene.
+
+    Every field is optional and ``None`` means "leave unchanged". Scene packs
+    (#244) therefore clear a card's scene by sending an empty string, not null.
+    """
 
     position: dict | None = None
     tonight_notes: str | None = None

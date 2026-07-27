@@ -321,7 +321,10 @@ async def update_card(
     if payload.tonight_notes is not None:
         card.tonight_notes = payload.tonight_notes
     if payload.scene is not None:
-        card.scene = payload.scene
+        # `None` already means "leave unchanged", so an empty/blank string is the
+        # only way to take a card back out of its scene (#244). Names are stored
+        # stripped so " Docks" and "Docks" are the same scene on the board.
+        card.scene = payload.scene.strip() or None
     await db.commit()
     await db.refresh(card)
     return card

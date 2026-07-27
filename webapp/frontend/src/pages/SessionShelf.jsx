@@ -14,7 +14,7 @@
  * Ctrl-K opens a quick-switcher over tonight's shelf (then the wiki). GM-only.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import NavBar from "../components/NavBar.jsx";
 import ShelfPalette from "../components/ShelfPalette.jsx";
@@ -98,8 +98,152 @@ function CopyFromSelect({ sessions, disabled, onPick, id, className = "" }) {
   );
 }
 
+// ── Scene packs (#244) ───────────────────────────────────────────────────────
+//
+// A "scene" is just a free-text tag on a card (`card.scene`) — there is no scene
+// table. Creating one is tagging a card; a scene stops existing when its last
+// card leaves it. The bar swaps which scene the board shows.
+//
+// Filtering hides cards, it never moves them: a hidden card's stored x/y is
+// untouched, so swapping back restores the exact layout the GM left. That is the
+// spatial-memory guardrail from #235 ("never auto-move the GM's cards").
+
+const ALL_SCENES = null; // the "All" chip — every card, whatever its tag
+// Sentinels for select/chip values that aren't real scene names. NUL can't
+// appear in a name the GM types, so neither can collide with one.
+const UNFILED = "\u0000unfiled";
+const NEW_SCENE = "\u0000new";
+
+function sceneNames(cards) {
+  return [...new Set(cards.map((c) => c.scene).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b),
+  );
+}
+
+function matchesScene(card, activeScene) {
+  if (activeScene === ALL_SCENES) return true;
+  if (activeScene === UNFILED) return !card.scene;
+  return card.scene === activeScene;
+}
+
+function SceneBar({ cards, scenes, active, onPick }) {
+  // Nothing to swap between until the GM has tagged something.
+  if (scenes.length === 0) return null;
+
+  const unfiled = cards.filter((c) => !c.scene).length;
+  const chips = [
+    { key: ALL_SCENES, label: "All", count: cards.length },
+    ...scenes.map((s) => ({
+      key: s,
+      label: s,
+      count: cards.filter((c) => c.scene === s).length,
+    })),
+  ];
+  if (unfiled > 0) chips.push({ key: UNFILED, label: "Unfiled", count: unfiled });
+
+  return (
+    <div
+      role="tablist"
+      aria-label="Scenes"
+      className="flex flex-wrap items-center gap-1.5 border-b border-gray-200 dark:border-gray-800 px-6 py-2"
+    >
+      {chips.map(({ key, label, count }) => {
+        const isActive = key === active;
+        return (
+          <button
+            key={key ?? "all"}
+            type="button"
+            role="tab"
+            aria-selected={isActive}
+            onClick={() => onPick(key)}
+            className={`rounded-full px-2.5 py-1 text-xs transition ${
+              isActive
+                ? "bg-indigo-500 text-white"
+                : "border border-gray-300 dark:border-gray-700 text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+            }`}
+          >
+            {label}
+            <span
+              className={`ml-1.5 ${
+                isActive ? "text-indigo-100" : "text-gray-400 dark:text-gray-600"
+              }`}
+            >
+              {count}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// Per-card scene control. A native select over the known scenes (matching
+// CopyFromSelect's idiom, and keyboard-reachable on a card) plus "New scene…",
+// which swaps in a text input. Clearing sends "" — the API's sentinel for "no
+// scene", since null there means "leave unchanged".
+function SceneSelect({ card, scenes, onAssign }) {
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState("");
+
+  const commit = () => {
+    const name = draft.trim();
+    setCreating(false);
+    setDraft("");
+    if (name && name !== card.scene) onAssign(card, name);
+  };
+
+  if (creating) {
+    return (
+      <input
+        autoFocus
+        value={draft}
+        aria-label={`New scene for ${cardTitle(card)}`}
+        placeholder="Scene name…"
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            commit();
+          } else if (e.key === "Escape") {
+            e.preventDefault();
+            setCreating(false);
+            setDraft("");
+          }
+        }}
+        className="w-full rounded bg-gray-100 dark:bg-gray-900 px-2 py-1 text-[11px] text-gray-700 dark:text-gray-300 placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+      />
+    );
+  }
+
+  return (
+    <select
+      value={card.scene || ""}
+      aria-label={`Scene for ${cardTitle(card)}`}
+      onChange={(e) => {
+        const next = e.target.value;
+        if (next === NEW_SCENE) {
+          setCreating(true);
+        } else if (next !== (card.scene || "")) {
+          onAssign(card, next);
+        }
+      }}
+      className="w-full rounded border border-gray-200 dark:border-gray-700 bg-transparent px-1.5 py-1 text-[11px] text-gray-500 dark:text-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+    >
+      <option value="">No scene</option>
+      {scenes.map((s) => (
+        <option key={s} value={s}>
+          {s}
+        </option>
+      ))}
+      <option value={NEW_SCENE}>+ New scene…</option>
+    </select>
+  );
+}
+
 function ShelfCard({
-  card, index, sessionId, isSpotlit, onSpotlight, onStartGesture, onRemove, onSaveNotes, onTogglePin,
+  card, index, sessionId, scenes, isSpotlit, onSpotlight, onStartGesture, onRemove, onSaveNotes,
+  onTogglePin, onAssignScene,
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -247,8 +391,9 @@ function ShelfCard({
         </div>
       )}
 
-      {/* Notes — pinned below the scroll area */}
-      <div className="shrink-0 px-3 pb-3 pt-2">
+      {/* Scene tag + notes — pinned below the scroll area */}
+      <div className="shrink-0 space-y-1.5 px-3 pb-3 pt-2">
+        <SceneSelect card={card} scenes={scenes} onAssign={onAssignScene} />
         <textarea
           defaultValue={card.tonight_notes || ""}
           onBlur={(e) => onSaveNotes(card, e.target.value)}
@@ -293,7 +438,9 @@ function SpotlightStage({ card, position, total, onClose, onPrev, onNext, onSave
           <span className="text-[10px] font-semibold uppercase tracking-wide text-indigo-500">
             On stage
           </span>
-          {total > 1 && (
+          {/* `position` is 0 when the staged card sits outside the active scene
+              — it stays on stage, but there is no position to count off. */}
+          {total > 1 && position > 0 && (
             <span className="text-[10px] text-gray-400 dark:text-gray-600">
               {position} / {total}
             </span>
@@ -535,11 +682,31 @@ export default function SessionShelf() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [sweepOpen, setSweepOpen] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [activeScene, setActiveScene] = useState(ALL_SCENES);
 
   const cardsRef = useRef(cards);
   useEffect(() => {
     cardsRef.current = cards;
   }, [cards]);
+
+  const scenes = useMemo(() => sceneNames(cards), [cards]);
+
+  // The cards the active scene shows, each carrying its index in the *full*
+  // list. That index feeds positionFor's cascade fallback, so a never-placed
+  // card keeps the same default spot no matter which scene is on screen.
+  const visible = useMemo(
+    () =>
+      cards
+        .map((card, index) => ({ card, index }))
+        .filter(({ card }) => matchesScene(card, activeScene)),
+    [cards, activeScene],
+  );
+
+  // Hotkeys and stage cycling run over what's on screen, not the whole shelf.
+  const visibleRef = useRef([]);
+  useEffect(() => {
+    visibleRef.current = visible.map((v) => v.card);
+  }, [visible]);
 
   // { mode: "move" | "resize", cardId, startX, startY, orig: {x,y,w,h} }
   const dragRef = useRef(null);
@@ -715,6 +882,20 @@ export default function SessionShelf() {
     [sessionId],
   );
 
+  // Tag a card into a scene, or out of one (`scene` is "" to clear). Creating a
+  // scene is just the first card tagged with that name (#244).
+  const assignScene = useCallback(
+    async (card, scene) => {
+      try {
+        const updated = await updateShelfCard(sessionId, card.id, { scene });
+        setCards((prev) => prev.map((c) => (c.id === card.id ? updated : c)));
+      } catch (e) {
+        setError(e.message);
+      }
+    },
+    [sessionId],
+  );
+
   const togglePin = useCallback(
     async (card) => {
       try {
@@ -731,7 +912,7 @@ export default function SessionShelf() {
 
   const cycleSpotlight = useCallback(
     (dir) => {
-      const list = cardsRef.current;
+      const list = visibleRef.current;
       if (!list.length) return;
       const cur = list.findIndex((c) => c.id === spotlightId);
       const next = ((cur < 0 ? 0 : cur) + dir + list.length) % list.length;
@@ -763,7 +944,9 @@ export default function SessionShelf() {
         return;
       }
       if (/^[1-9]$/.test(k)) {
-        const c = cardsRef.current[Number(k) - 1];
+        // Numbered against the scene on screen, so 1-9 always means "the Nth
+        // card I can see" rather than an offset into the whole shelf.
+        const c = visibleRef.current[Number(k) - 1];
         if (c) {
           e.preventDefault();
           setSpotlightId(c.id);
@@ -782,10 +965,13 @@ export default function SessionShelf() {
     return () => window.removeEventListener("keydown", onKey);
   }, [paletteOpen, spotlightId, cycleSpotlight]);
 
-  const spotlightIndex = spotlightId
-    ? cards.findIndex((c) => c.id === spotlightId)
-    : -1;
-  const spotlightCard = spotlightIndex >= 0 ? cards[spotlightIndex] : null;
+  // Resolved against every card, not just the visible ones: swapping the board
+  // to another scene leaves whatever is on stage on stage. Its position counter
+  // comes from the visible list and reads 0 when it isn't among them.
+  const spotlightCard = spotlightId
+    ? (cards.find((c) => c.id === spotlightId) ?? null)
+    : null;
+  const spotlightIndex = visible.findIndex(({ card }) => card.id === spotlightId);
 
   const otherSessions = orderedForSwitcher(campaignSessions).filter(
     (s) => s.id !== sessionId,
@@ -853,6 +1039,13 @@ export default function SessionShelf() {
         </div>
       </header>
 
+      <SceneBar
+        cards={cards}
+        scenes={scenes}
+        active={activeScene}
+        onPick={setActiveScene}
+      />
+
       <main className="px-4 py-4">
         {loading && <p className="text-sm text-gray-500">Loading…</p>}
         {error && (
@@ -886,23 +1079,32 @@ export default function SessionShelf() {
           </div>
         )}
 
-        {cards.length > 0 && (
+        {cards.length > 0 && visible.length === 0 && (
+          <p className="text-sm text-gray-500 dark:text-gray-600">
+            Nothing in this scene yet. Tag a card with it from the card&rsquo;s scene
+            picker, or pick <span className="font-medium">All</span> above.
+          </p>
+        )}
+
+        {visible.length > 0 && (
           <div
             className="relative min-h-[calc(100vh-9rem)] rounded-lg border border-dashed border-gray-200 dark:border-gray-800"
             style={{ touchAction: "none" }}
           >
-            {cards.map((card, i) => (
+            {visible.map(({ card, index }) => (
               <ShelfCard
                 key={card.id}
                 card={card}
-                index={i}
+                index={index}
                 sessionId={sessionId}
+                scenes={scenes}
                 isSpotlit={card.id === spotlightId}
                 onSpotlight={setSpotlightId}
                 onStartGesture={startGesture}
                 onRemove={removeCard}
                 onSaveNotes={saveNotes}
                 onTogglePin={togglePin}
+                onAssignScene={assignScene}
               />
             ))}
           </div>
@@ -914,7 +1116,7 @@ export default function SessionShelf() {
           key={spotlightCard.id}
           card={spotlightCard}
           position={spotlightIndex + 1}
-          total={cards.length}
+          total={visible.length}
           onClose={() => setSpotlightId(null)}
           onPrev={() => cycleSpotlight(-1)}
           onNext={() => cycleSpotlight(1)}
@@ -926,7 +1128,17 @@ export default function SessionShelf() {
         <ShelfPalette
           cards={cards}
           campaignId={campaignId}
-          onPickCard={(id) => setSpotlightId(id)}
+          onPickCard={(id) => {
+            // The palette searches the whole shelf, so a hit can live in a scene
+            // that isn't on screen. Swap the board to its scene, otherwise the
+            // staged card has no board card behind it.
+            const picked = cards.find((c) => c.id === id);
+            if (picked && activeScene !== ALL_SCENES) {
+              const target = picked.scene || UNFILED;
+              if (target !== activeScene) setActiveScene(target);
+            }
+            setSpotlightId(id);
+          }}
           onClose={() => setPaletteOpen(false)}
         />
       )}
