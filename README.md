@@ -25,6 +25,10 @@ Quest Board is a self-hosted TTRPG campaign hub for groups who want scheduling, 
 - A campaign wiki with article pages, relationships, structured sidebar fields, timeline events, aliases, version history, and search
 - Player-character wiki support with owner roles, private character notes, campaign-page linking, and player-editable public character pages
 - Lore pipeline automation that turns approved session recordings into reviewable wiki proposals, relationship updates, and campaign-memory tooling
+- A GM Workbench of campaign-grounded AI tools — read-aloud descriptions, rumor mills, random tables, loot parcels, instant NPCs, session prep sheets, and story-arc suggestions — all reviewed before anything reaches your canon
+- A Session Reference Shelf for live play: a spatial board of generated content and pinned wiki entries that holds the positions you drop them in, with glance-readable cards, a "now playing" spotlight, Ctrl-K retrieval, named scenes you swap between, and per-card notes for tonight
+- Reveal-to-table, which shows a card's player-safe layer to your players in Quest Board or as a Discord embed while the rest of the card stays GM-only
+- An end-of-session sweep that turns tonight's improv into canon deliberately — promote to the wiki via an AI draft, carry forward to next session, or discard — and a warm cold-open that starts the next session with a recap, the loops still open, and the cards you carried
 
 ## Production Quick Start
 

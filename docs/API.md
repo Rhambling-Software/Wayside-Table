@@ -18,6 +18,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Sessions](#sessions)
 - [Recurring Series](#recurring-series)
 - [Session Notes](#session-notes)
+- [Session Shelf](#session-shelf)
 - [Attendance](#attendance)
 - [Time Slots](#time-slots)
 - [Votes](#votes)
@@ -970,6 +971,272 @@ Players can only save `private` notes. GMs may set `visibility: "public"` to sha
 ```
 
 **Response `200`:** Updated `SessionNoteResponse`.
+
+---
+
+## Session Shelf
+
+The Session Reference Shelf (v3.11.0) is a per-session board of reference cards a
+GM keeps open during play. **Every endpoint here is GM-only** except
+`GET /api/sessions/{session_id}/revealed`, which is the players' surface and is
+open to any campaign member.
+
+A card references a GM Workbench `GenerationResult`, a wiki `LoreEntry`, or a
+free note, and always carries a self-sufficient `snapshot` captured at add time,
+so it stays renderable if the source is later pruned or deleted.
+
+### `GET /api/sessions/{session_id}/shelf`
+
+Returns the session's cards, oldest first. Reading the shelf also materialises
+any active carry-forward pins onto it (idempotent).
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "session_id": "uuid",
+    "card_kind": "generation | lore | note",
+    "generation_result_id": "uuid | null",
+    "lore_entry_id": "uuid | null",
+    "snapshot": {},
+    "position": { "x": 0, "y": 0, "w": 240, "h": 220 },
+    "tonight_notes": "string | null",
+    "scene": "string | null",
+    "player_text": "string | null",
+    "revealed": false,
+    "pinned": false,
+    "pin_origin_session_id": "uuid | null",
+    "created_at": "datetime",
+    "updated_at": "datetime"
+  }
+]
+```
+
+For `lore` cards `snapshot` is rendered **live** from the current wiki entry;
+`generation` cards stay frozen to the snapshot captured when they were added.
+`pinned` is true while an open-ended carry-forward pin is riding the card
+forward, and `pin_origin_session_id` differs from `session_id` when the card was
+carried in from an earlier session.
+
+---
+
+### `POST /api/sessions/{session_id}/shelf`
+
+Adds a card. The server captures the snapshot; clients never supply one.
+
+**Request body:**
+```json
+{
+  "card_kind": "generation | lore | note",
+  "generation_result_id": "uuid | null",
+  "lore_entry_id": "uuid | null",
+  "generation_tool_id": "string | null",
+  "generation_output": {},
+  "position": { "x": 0, "y": 0 }
+}
+```
+
+`generation` cards need either a `generation_result_id`, or
+`generation_tool_id` + `generation_output` for draw-pool items that have no
+persisted result. `lore` cards need a `lore_entry_id`.
+
+Adding a wiki entry already on this session's shelf is idempotent — the existing
+card is returned, since a session may hold at most one card per wiki entry.
+
+**Response `201`:** `ShelfCard`.
+
+**Error responses:**
+- `422` — Missing source id, or the source belongs to a different campaign
+
+---
+
+### `PATCH /api/sessions/{session_id}/shelf/{card_id}`
+
+Repositions a card, edits its tonight-notes, sets its scene, or edits its
+player-safe layer. Every field is optional; **`null` means "leave unchanged"**,
+so `scene` and `player_text` are cleared by sending an empty string.
+
+**Request body:**
+```json
+{
+  "position": { "x": 0, "y": 0, "w": 240, "h": 220 },
+  "tonight_notes": "string",
+  "scene": "string",
+  "player_text": "string"
+}
+```
+
+Scene names are stored stripped, so `" Docks"` and `"Docks"` are one scene.
+
+**Response `200`:** Updated `ShelfCard`.
+
+---
+
+### `DELETE /api/sessions/{session_id}/shelf/{card_id}`
+
+Removes a card from the shelf. Any reveals of it survive (see below).
+
+**Response `204`.**
+
+---
+
+### `POST /api/sessions/{session_id}/shelf/{card_id}/pin`
+
+Carries the card forward from this session onto every later session
+automatically. A pin is an interval over the campaign's session timeline ordered
+by scheduled date, so sessions created later are covered too.
+
+**Response `200`:** Updated `ShelfCard` with `pinned: true`.
+
+---
+
+### `POST /api/sessions/{session_id}/shelf/{card_id}/unpin`
+
+Ends carry-forward at this session. Later sessions lose the card; any tonight-notes
+on those dropped cards are appended to the wiki entry's GM notes rather than lost.
+
+**Response `200`:** Updated `ShelfCard`.
+
+---
+
+### `POST /api/sessions/{session_id}/shelf/copy-from/{source_id}`
+
+Copies another session's cards onto this shelf as one-off cards. Same campaign
+only. Respects one-wiki-card-per-session and skips generations already present.
+Copies carry their notes but not their pin — a copy is a fresh card.
+
+**Response `200`:** This session's full merged shelf (`ShelfCard[]`).
+
+**Error responses:**
+- `422` — Source missing, in another campaign, or the target itself
+
+---
+
+### `POST /api/sessions/{session_id}/shelf/{card_id}/promote`
+
+End-of-session sweep: promotes a card to the campaign wiki via an AI-cleaned
+draft. A card matching an existing approved entry drafts into it, merging the
+card's material and tonight-notes; otherwise a stub entry is created and the
+draft cleans it up. Nothing is written to canon without the GM approving the
+draft.
+
+**Response `200`:**
+```json
+{ "entry_id": "uuid", "draft_id": "uuid" }
+```
+
+Link the GM to `/campaigns/{campaign_id}/wiki/{entry_id}/draft` to review.
+
+**Error responses:**
+- `422` — That wiki entry already has an open draft
+
+---
+
+### `GET /api/sessions/{session_id}/shelf/cold-open`
+
+What the GM needs to start the session warm. Entirely derived on read — nothing
+is materialised, so it never goes stale against the campaign.
+
+**Response `200`:**
+```json
+{
+  "previously_on": {
+    "session_id": "uuid",
+    "title": "string | null",
+    "confirmed_time": "datetime | null",
+    "summary": "string",
+    "truncated": false
+  },
+  "open_loops": [
+    {
+      "id": "uuid",
+      "title": "string",
+      "status": "rumored | active",
+      "player_visible": true
+    }
+  ],
+  "carried_count": 0
+}
+```
+
+`previously_on` is `null` when no earlier session has a recap; it walks back in
+play order, stepping over cancelled and unsummarised sessions to find the last
+one that has something to say. `summary` is capped at 1200 characters with
+`truncated` flagging the cut. `carried_count` counts only cards that rode in from
+an *earlier* session — a card pinned from this one originated here.
+
+---
+
+### `POST /api/sessions/{session_id}/shelf/{card_id}/reveal`
+
+Shows a card's **player-safe layer** to the table. The rest of the card stays
+GM-only.
+
+**Request body:**
+```json
+{
+  "player_text": "string | null",
+  "targets": ["players", "discord"]
+}
+```
+
+Omit `player_text` (or send `null`) to use the card's saved player-safe layer,
+falling back to a conservative server-derived default: a wiki entry's public
+`summary` (never `gm_notes`), or a generation card's read-aloud fields only. That
+derivation is a strict allowlist — when it yields nothing, the reveal is
+**refused** rather than guessed at. Whatever is shown is saved back onto the card
+as its `player_text`.
+
+`targets` names the surfaces to dispatch to and must be non-empty. Dispatch is
+all-or-nothing: if any target fails, no reveal is recorded.
+
+| target | effect |
+|---|---|
+| `players` | Appears in `GET …/revealed` for every campaign member |
+| `discord` | Posts an embed to the campaign's notification channel via the bot |
+
+**Response `201`:**
+```json
+{
+  "id": "uuid",
+  "session_id": "uuid",
+  "shelf_card_id": "uuid | null",
+  "title": "string",
+  "player_text": "string",
+  "targets": ["players"],
+  "revealed_at": "datetime",
+  "revoked_at": "datetime | null"
+}
+```
+
+**Error responses:**
+- `422` — No player-safe text to show, an unknown target, or a target that
+  cannot be dispatched to (e.g. `discord` with no channel configured)
+
+---
+
+### `GET /api/sessions/{session_id}/revealed`
+
+This session's live reveals, newest first. **Requires campaign membership, not
+GM** — this is the players' surface, backing the "At the table" view. Only
+explicitly revealed, un-revoked content appears; the shelf itself stays GM-only.
+
+**Response `200`:** `ShelfReveal[]`.
+
+The shown `title` and `player_text` are frozen at reveal time, so later edits to
+the card never rewrite what the table has already read. A reveal also outlives
+its card — discarding the card in the sweep sets `shelf_card_id` to `null` and
+leaves the record standing.
+
+---
+
+### `POST /api/sessions/{session_id}/revealed/{reveal_id}/revoke`
+
+Takes a reveal back down. The row stays as history of it having been shown.
+Idempotent — revoking again keeps the original timestamp. Requires GM role.
+
+**Response `200`:** Updated `ShelfReveal` with `revoked_at` set.
 
 ---
 

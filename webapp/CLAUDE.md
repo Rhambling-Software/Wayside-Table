@@ -192,7 +192,11 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 67. `c7d8e9f0a1b2` — versioned stat schemas (#139): game_system_schemas table (seeded dnd5e/pf2e v1 from app/game_systems/*/schema_v1.json); lore_entries.stats / lore_entry_versions.stats JSONB
 68. `d8e9f0a1b2c3` — lore draft staged stats envelope (#142): lore_entry_drafts.current_stats JSONB (schema-targeted stat-block generation stages the validated stats envelope for GM review)
 69. `e9f0a1b2c3d4` — lore draft convert_stats mode + review notes (#145): adds 'convert_stats' to the loredraftmode enum (via autocommit ADD VALUE IF NOT EXISTS) and lore_entry_drafts.current_stats_notes JSONB (review-only per-field confidence/source for the opt-in free-form → schema stat conversion wizard)
-70. `f0a1b2c3d4e5` — **(head)** GM Workbench generation results (#138): generation_results table (TEXT status + CHECK pending/ready/failed, params/output/token_usage JSONB, campaign_id FK CASCADE, session_id/created_by FK SET NULL, indexes on campaign_id and (campaign_id, tool_id)) — the persistence + async-status layer the Workbench polls
+70. `f0a1b2c3d4e5` — GM Workbench generation results (#138): generation_results table (TEXT status + CHECK pending/ready/failed, params/output/token_usage JSONB, campaign_id FK CASCADE, session_id/created_by FK SET NULL, indexes on campaign_id and (campaign_id, tool_id)) — the persistence + async-status layer the Workbench polls
+71. `5a6b7c8d9e0f` — Session Reference Shelf (#239): shelf_cards table (TEXT card_kind + CHECK generation/lore/note, snapshot/position JSONB, session_id FK CASCADE, generation_result_id/lore_entry_id/created_by FK SET NULL so a card survives retention pruning of its source)
+72. `b7c8d9e0f1a2` — shelf carry-forward pins (#254): shelf_pins table (campaign-scoped interval over the session timeline), shelf_cards.pin_id / .notes_harvested_at, and the partial unique index enforcing one wiki card per session
+73. `c8d9e0f1a2b3` — lore draft `promote` mode (#247): adds 'promote' to the loredraftmode enum for the shelf's end-of-session sweep
+74. `d9e0f1a2b3c4` — **(head)** shelf reveal-to-table (#245): shelf_reveals table (frozen title/player_text, JSONB targets, revoked_at, shelf_card_id FK SET NULL so a reveal outlives a discarded card) + shelf_cards.player_text
 
 Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
 `j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)
@@ -220,6 +224,10 @@ is the merge point. Single linear head thereafter.
 | `UserWeeklyAvailability` | `user_weekly_availability` | Standing weekly availability window (#104), in the **user's own** timezone. |
 | `UserAbsence` | `user_absences` | Date-range absence (#104), with optional note. |
 | `SessionAtRiskNotified` | `session_at_risk_notified` | Sent-marker (#104) keyed on `(session_id, confirmed_time)`; one at-risk warning per session, re-arms on reschedule. |
+| `GenerationResult` | `generation_results` | GM Workbench output + async status (#138). TEXT `status` + CHECK, not a PG enum. Carries `session_id`, which is what let the shelf reference it. |
+| `ShelfCard` | `shelf_cards` | One card on a session's shelf (#239). Always holds a self-sufficient `snapshot`, so it stays renderable when its source is pruned. Source FKs are SET NULL, not CASCADE. `position` is the GM's placement and is **never** auto-reflowed. |
+| `ShelfPin` | `shelf_pins` | Campaign-level carry-forward interval over the session timeline (#254): `start_session_id` with optional `end_session_id`. Coverage is computed live by scheduled date, so rescheduling a boundary session moves the interval. |
+| `ShelfReveal` | `shelf_reveals` | One showing of a card to the players (#245). `title`/`player_text` are **frozen at reveal time**; `shelf_card_id` is SET NULL so the record outlives a discarded card. `revoked_at` takes it down without deleting the history. |
 
 v3.6.0 also added columns: `sessions.series_id`/`series_occurrence_date`/`updated_at`,
 `campaigns.quorum_min_players`, `users.calendar_feed_token` (#107) and
@@ -272,6 +280,7 @@ Routers are mounted in `main.py`:
 | `/api` | `routers/votes.py` | Frontend |
 | `/api` | `routers/series.py` | Frontend — recurring series CRUD + detach (#98) |
 | `/calendar` | `routers/calendar.py` | **Unauthenticated** per-user iCal feed by token (#107) |
+| `/api` | `routers/shelf.py` | Frontend — Session Reference Shelf (#239); GM-only except `GET /sessions/{id}/revealed`, which any member reads (#245) |
 | `/api` | `routers/bot.py` | Discord bot only (`X-Bot-Key`) |
 
 Availability endpoints (#104) live on the existing `campaigns.py`
