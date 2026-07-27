@@ -23,6 +23,7 @@ from app.database import get_db
 from app.models.session import Session
 from app.models.user import User
 from app.schemas.shelf import (
+    ColdOpenOut,
     ShelfCardCreate,
     ShelfCardOut,
     ShelfCardUpdate,
@@ -153,6 +154,15 @@ async def promote_shelf_card(
             status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
         )
     return result
+
+
+@router.get("/sessions/{session_id}/shelf/cold-open", response_model=ColdOpenOut)
+async def shelf_cold_open(
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+):
+    """Recap, open loops, and carried-card count for starting this session warm."""
+    return await shelf_service.cold_open(db, session)
 
 
 # ── Reveal to table (#245) ───────────────────────────────────────────────────

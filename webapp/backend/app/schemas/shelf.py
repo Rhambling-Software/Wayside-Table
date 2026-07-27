@@ -106,6 +106,37 @@ class ShelfRevealOut(BaseModel):
     revoked_at: datetime | None
 
 
+class ColdOpenRecap(BaseModel):
+    """The last session that actually has something to recap."""
+
+    session_id: uuid.UUID
+    title: str | None
+    confirmed_time: datetime | None
+    summary: str
+    truncated: bool
+
+
+class ColdOpenLoop(BaseModel):
+    """A plot thread still open going into this session."""
+
+    id: uuid.UUID
+    title: str
+    status: str
+    player_visible: bool
+
+
+class ColdOpenOut(BaseModel):
+    """What makes session N+1 start warm instead of cold (#248).
+
+    Entirely derived on read — nothing here is materialized, so resolving a
+    thread or editing a summary between sessions is reflected immediately.
+    """
+
+    previously_on: ColdOpenRecap | None
+    open_loops: list[ColdOpenLoop]
+    carried_count: int
+
+
 class ShelfCardOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
