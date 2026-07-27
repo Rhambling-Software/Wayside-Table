@@ -28,7 +28,12 @@ from app.models.shelf_card import (
     ShelfCard,
 )
 from app.models.shelf_pin import ShelfPin
-from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate
+from app.models.shelf_reveal import (
+    REVEAL_TARGET_DISCORD,
+    REVEAL_TARGET_PLAYERS,
+    ShelfReveal,
+)
+from app.schemas.shelf import ShelfCardCreate, ShelfCardUpdate, ShelfRevealCreate
 
 _SUMMARY_MAX = 500
 
@@ -110,7 +115,12 @@ def _session_label(session: Session | None) -> str:
 # ── Response views (live lore + carry-forward state) ─────────────────────────
 
 
-def _view(card: ShelfCard, pin: ShelfPin | None, entry: LoreEntry | None) -> dict:
+def _view(
+    card: ShelfCard,
+    pin: ShelfPin | None,
+    entry: LoreEntry | None,
+    revealed: bool = False,
+) -> dict:
     """Build the API view for a card: live lore snapshot + carry-forward flags."""
     if card.card_kind == SHELF_CARD_KIND_LORE and entry is not None:
         snapshot = _lore_snapshot(entry)
@@ -126,11 +136,27 @@ def _view(card: ShelfCard, pin: ShelfPin | None, entry: LoreEntry | None) -> dic
         "position": card.position,
         "tonight_notes": card.tonight_notes,
         "scene": card.scene,
+        "player_text": card.player_text,
+        "revealed": revealed,
         "pinned": pin is not None and pin.end_session_id is None,
         "pin_origin_session_id": pin.start_session_id if pin is not None else None,
         "created_at": card.created_at,
         "updated_at": card.updated_at,
     }
+
+
+async def _live_reveal_card_ids(
+    db: AsyncSession, session_id: uuid.UUID
+) -> set[uuid.UUID]:
+    """Card ids with an un-revoked reveal on this session (#245)."""
+    rows = await db.execute(
+        select(ShelfReveal.shelf_card_id).where(
+            ShelfReveal.session_id == session_id,
+            ShelfReveal.revoked_at.is_(None),
+            ShelfReveal.shelf_card_id.is_not(None),
+        )
+    )
+    return set(rows.scalars().all())
 
 
 async def card_view(db: AsyncSession, card: ShelfCard) -> dict:
@@ -139,7 +165,8 @@ async def card_view(db: AsyncSession, card: ShelfCard) -> dict:
     entry = None
     if card.card_kind == SHELF_CARD_KIND_LORE and card.lore_entry_id:
         entry = await db.get(LoreEntry, card.lore_entry_id)
-    return _view(card, pin, entry)
+    revealed = card.id in await _live_reveal_card_ids(db, card.session_id)
+    return _view(card, pin, entry, revealed)
 
 
 async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
@@ -163,7 +190,12 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
         rows = await db.execute(select(LoreEntry).where(LoreEntry.id.in_(lore_ids)))
         entries = {e.id: e for e in rows.scalars()}
 
-    return [_view(c, pins.get(c.pin_id), entries.get(c.lore_entry_id)) for c in cards]
+    revealed = await _live_reveal_card_ids(db, session.id)
+
+    return [
+        _view(c, pins.get(c.pin_id), entries.get(c.lore_entry_id), c.id in revealed)
+        for c in cards
+    ]
 
 
 # ── Carry-forward materialization ────────────────────────────────────────────
@@ -325,6 +357,9 @@ async def update_card(
         # only way to take a card back out of its scene (#244). Names are stored
         # stripped so " Docks" and "Docks" are the same scene on the board.
         card.scene = payload.scene.strip() or None
+    if payload.player_text is not None:
+        # Same sentinel as scene: blank clears the player-safe layer (#245).
+        card.player_text = payload.player_text.strip() or None
     await db.commit()
     await db.refresh(card)
     return card
@@ -552,6 +587,187 @@ async def copy_cards_from(
 
     await db.commit()
     return await list_shelf(db, target_session)
+
+
+# ── Reveal to table (#245) ───────────────────────────────────────────────────
+#
+# A card is GM-only by default. Revealing it shows the *player-safe layer* — the
+# card's `player_text` — on one or more surfaces, and records what was shown as
+# a frozen ShelfReveal row.
+#
+# Surfaces are a registry, not a branch, so the Foundry pillar (v4.x) can add
+# "push into the live scene" as one more entry without touching this flow.
+# A dispatcher takes (db, session, reveal) and raises to fail the reveal.
+
+# Generation output fields that are safe to read aloud. Deliberately a strict
+# allowlist rather than a denylist: an unknown tool's output contributes nothing
+# instead of leaking whatever it happens to call its secret. Never includes
+# `secret`, `want`, `truth`, GM notes, or stat blocks.
+_PLAYER_SAFE_GENERATION_FIELDS = ("read_aloud", "one_liner", "paragraph", "flavor")
+
+
+def default_player_text(card: ShelfCard) -> str:
+    """Conservative player-safe text derived from a card, for seeding a reveal.
+
+    Wiki cards fall back to the entry summary (the public-facing blurb — never
+    `gm_notes`); generation cards to their read-aloud fields only. Returns "" when
+    nothing is confidently safe, which the caller turns into a refusal rather
+    than guessing.
+    """
+    snapshot = card.snapshot or {}
+    if card.card_kind == SHELF_CARD_KIND_LORE:
+        return (snapshot.get("summary") or "").strip()
+    if card.card_kind == SHELF_CARD_KIND_GENERATION:
+        output = snapshot.get("output")
+        output = output if isinstance(output, dict) else {}
+        parts = [
+            str(output[field]).strip()
+            for field in _PLAYER_SAFE_GENERATION_FIELDS
+            if str(output.get(field) or "").strip()
+        ]
+        return "\n\n".join(parts)
+    return ""  # note cards carry GM scratch text; never auto-safe
+
+
+async def _dispatch_players(
+    db: AsyncSession, session: Session, reveal: ShelfReveal
+) -> None:
+    """Show to logged-in campaign members. The row itself is the surface."""
+    return None
+
+
+async def _dispatch_discord(
+    db: AsyncSession, session: Session, reveal: ShelfReveal
+) -> None:
+    """Post the player-safe layer to the campaign's Discord channel via the bot.
+
+    Additive event on the durable bot-event stream, so no BOT_CONTRACT_VERSION
+    bump (that governs the `/api/bot/*` shape, not the event vocabulary).
+    """
+    from app.models.campaign import Campaign
+    from app.services.bot_pubsub import publish_bot_event_async
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if (
+        campaign is None
+        or not campaign.guild_id
+        or not campaign.notification_channel_id
+    ):
+        raise ValueError(
+            "This campaign has no Discord channel configured, so it cannot be "
+            "revealed to Discord."
+        )
+
+    await publish_bot_event_async(
+        {
+            "event_type": "shelf_reveal",
+            "session_id": str(session.id),
+            "campaign_id": str(session.campaign_id),
+            "guild_id": campaign.guild_id,
+            "channel_id": campaign.notification_channel_id,
+            "extra": {
+                "title": reveal.title,
+                "player_text": reveal.player_text,
+                "campaign_name": campaign.name,
+            },
+        }
+    )
+
+
+# Surface name → dispatcher. Adding a surface is one entry here plus the name in
+# `REVEAL_TARGETS` (models/shelf_reveal.py) — no schema change.
+_REVEAL_DISPATCH = {
+    REVEAL_TARGET_PLAYERS: _dispatch_players,
+    REVEAL_TARGET_DISCORD: _dispatch_discord,
+}
+
+
+async def reveal_card(
+    db: AsyncSession,
+    session: Session,
+    card_id: uuid.UUID,
+    payload: ShelfRevealCreate,
+    user_id: uuid.UUID,
+) -> ShelfReveal | None:
+    """Show a card's player-safe layer to the table (#245).
+
+    ``None`` if the card is not on this session's shelf (the router turns that
+    into a 404). Raises ``ValueError`` (422) when there is no player-safe text to
+    show, or when a target can't be dispatched to.
+
+    An explicit ``player_text`` is saved back onto the card, so the GM's redaction
+    is authored once and reused by later reveals.
+    """
+    card = await db.get(ShelfCard, card_id)
+    if card is None or card.session_id != session.id:
+        return None
+
+    if payload.player_text is not None:
+        text = payload.player_text.strip()
+    else:
+        text = (card.player_text or "").strip() or default_player_text(card)
+
+    if not text:
+        raise ValueError(
+            "This card has no player-safe text yet. Write what the players "
+            "should see before revealing it."
+        )
+
+    # Whatever was shown becomes the card's player-safe layer — including a
+    # server-derived default. The GM then sees exactly what the table saw and can
+    # edit it for next time, rather than revealing blind on every showing.
+    card.player_text = text
+
+    reveal = ShelfReveal(
+        session_id=session.id,
+        shelf_card_id=card.id,
+        title=(card.snapshot or {}).get("title") or "Untitled",
+        player_text=text,
+        targets=list(payload.targets),
+        revealed_by=user_id,
+    )
+
+    # Dispatch is all-or-nothing, and happens before the row exists: a surface
+    # that refuses (no Discord channel wired up) must not leave behind a reveal
+    # claiming the table was shown something it never saw. Dispatchers read the
+    # in-memory object, so none of them needs it persisted first.
+    for target in payload.targets:
+        await _REVEAL_DISPATCH[target](db, session, reveal)
+
+    db.add(reveal)
+    await db.commit()
+    await db.refresh(reveal)
+    return reveal
+
+
+async def list_reveals(db: AsyncSession, session_id: uuid.UUID) -> list[ShelfReveal]:
+    """This session's live reveals, newest first. Readable by every member."""
+    rows = await db.execute(
+        select(ShelfReveal)
+        .where(
+            ShelfReveal.session_id == session_id,
+            ShelfReveal.revoked_at.is_(None),
+        )
+        .order_by(ShelfReveal.revealed_at.desc())
+    )
+    return list(rows.scalars().all())
+
+
+async def revoke_reveal(
+    db: AsyncSession, session_id: uuid.UUID, reveal_id: uuid.UUID
+) -> ShelfReveal | None:
+    """Take a reveal back down. The row stays as history of it having been shown.
+
+    Idempotent — revoking an already-revoked reveal keeps the original stamp.
+    """
+    reveal = await db.get(ShelfReveal, reveal_id)
+    if reveal is None or reveal.session_id != session_id:
+        return None
+    if reveal.revoked_at is None:
+        reveal.revoked_at = datetime.now(timezone.utc)
+        await db.commit()
+        await db.refresh(reveal)
+    return reveal
 
 
 # ── Promote a card to a wiki entry (#247) ────────────────────────────────────

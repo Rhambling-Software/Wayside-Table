@@ -27,6 +27,7 @@ vi.mock("../api/shelf.js", () => ({
   unpinShelfCard: vi.fn(),
   copyShelfFrom: vi.fn(),
   promoteShelfCard: vi.fn(),
+  revealShelfCard: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -146,5 +147,91 @@ describe("SessionShelf scene packs (#244)", () => {
         scene: "",
       }),
     );
+  });
+});
+
+describe("SessionShelf reveal to table (#245)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const openReveal = async (title = "Ravenshade") => {
+    await userEvent.click(
+      screen.getByRole("button", { name: `Reveal ${title} to the table` }),
+    );
+    return screen.getByLabelText("What the players see");
+  };
+
+  it("reveals to players by default, sending null for the server's safe default", async () => {
+    await renderShelf();
+    shelfApi.revealShelfCard.mockResolvedValue({
+      id: "r1",
+      player_text: "Salt air and rope.",
+    });
+
+    await openReveal();
+    await userEvent.click(screen.getByRole("button", { name: "Reveal" }));
+
+    await waitFor(() =>
+      expect(shelfApi.revealShelfCard).toHaveBeenCalledWith("session-1", "c1", {
+        playerText: null,
+        targets: ["players"],
+      }),
+    );
+  });
+
+  it("sends the GM's edited text and the picked surfaces", async () => {
+    await renderShelf();
+    shelfApi.revealShelfCard.mockResolvedValue({
+      id: "r1",
+      player_text: "A lantern swings over the door.",
+    });
+
+    const box = await openReveal();
+    await userEvent.type(box, "A lantern swings over the door.");
+    await userEvent.click(screen.getByRole("checkbox", { name: /Discord/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Reveal" }));
+
+    await waitFor(() =>
+      expect(shelfApi.revealShelfCard).toHaveBeenCalledWith("session-1", "c1", {
+        playerText: "A lantern swings over the door.",
+        targets: ["players", "discord"],
+      }),
+    );
+  });
+
+  it("keeps a 422 in the modal so the GM can fix it in place", async () => {
+    await renderShelf();
+    const err = new Error("This card has no player-safe text yet.");
+    err.status = 422;
+    shelfApi.revealShelfCard.mockRejectedValue(err);
+
+    await openReveal();
+    await userEvent.click(screen.getByRole("button", { name: "Reveal" }));
+
+    expect(
+      await screen.findByText("This card has no player-safe text yet."),
+    ).toBeInTheDocument();
+    // Still open, so the GM can write the text and retry.
+    expect(screen.getByLabelText("What the players see")).toBeInTheDocument();
+  });
+
+  it("cannot reveal with no surface selected", async () => {
+    await renderShelf();
+    await openReveal();
+    await userEvent.click(screen.getByRole("checkbox", { name: /Players/ }));
+    expect(screen.getByRole("button", { name: "Reveal" })).toBeDisabled();
+  });
+
+  it("pre-fills the box with what the table was last shown", async () => {
+    await renderShelf([
+      buildCard({
+        ...CARDS[0],
+        player_text: "Already shown to the table.",
+        revealed: true,
+      }),
+    ]);
+    const box = await openReveal();
+    expect(box).toHaveValue("Already shown to the table.");
   });
 });

@@ -1,8 +1,12 @@
-"""Session Reference Shelf endpoints (#239) — per-session, GM-only.
+"""Session Reference Shelf endpoints (#239).
 
-Mounted under ``/api``; every route is scoped to a session and guarded by
-``get_session_for_gm`` (404 if the session is missing, 403 if the caller is not
-the campaign's GM).
+Mounted under ``/api``; every route is scoped to a session. The shelf itself is
+GM-only, guarded by ``get_session_for_gm`` (404 if the session is missing, 403
+if the caller is not the campaign's GM).
+
+The one exception is ``GET /sessions/{id}/revealed`` (#245) — the players'
+surface, showing only what the GM has explicitly revealed — which is open to any
+campaign member via ``get_session_for_member``.
 """
 
 import uuid
@@ -10,7 +14,11 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.dependencies import get_current_user, get_session_for_gm
+from app.auth.dependencies import (
+    get_current_user,
+    get_session_for_gm,
+    get_session_for_member,
+)
 from app.database import get_db
 from app.models.session import Session
 from app.models.user import User
@@ -19,6 +27,8 @@ from app.schemas.shelf import (
     ShelfCardOut,
     ShelfCardUpdate,
     ShelfPromoteOut,
+    ShelfRevealCreate,
+    ShelfRevealOut,
 )
 from app.services import shelf_service
 
@@ -143,6 +153,66 @@ async def promote_shelf_card(
             status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
         )
     return result
+
+
+# ── Reveal to table (#245) ───────────────────────────────────────────────────
+#
+# Revealing is GM-only, but *reading* the reveals is open to every campaign
+# member — that endpoint is the players' surface, so it uses
+# `get_session_for_member` rather than `get_session_for_gm`.
+
+
+@router.post(
+    "/sessions/{session_id}/shelf/{card_id}/reveal",
+    response_model=ShelfRevealOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def reveal_shelf_card(
+    card_id: uuid.UUID,
+    payload: ShelfRevealCreate,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Show a card's player-safe layer to the table on the given surfaces."""
+    try:
+        reveal = await shelf_service.reveal_card(db, session, card_id, payload, user.id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(exc)
+        )
+    if reveal is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Shelf card not found"
+        )
+    return reveal
+
+
+@router.get("/sessions/{session_id}/revealed", response_model=list[ShelfRevealOut])
+async def list_session_reveals(
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+):
+    """What the GM has shown the table this session, newest first. Members only."""
+    return await shelf_service.list_reveals(db, session.id)
+
+
+@router.post(
+    "/sessions/{session_id}/revealed/{reveal_id}/revoke",
+    response_model=ShelfRevealOut,
+)
+async def revoke_session_reveal(
+    reveal_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+):
+    """Take a reveal back down; the row stays as history of it having been shown."""
+    reveal = await shelf_service.revoke_reveal(db, session.id, reveal_id)
+    if reveal is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Reveal not found"
+        )
+    return reveal
 
 
 @router.delete(

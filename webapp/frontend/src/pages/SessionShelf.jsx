@@ -21,10 +21,19 @@ import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
 import { cardText, cardTitle } from "../components/shelfText.js";
 import {
-  copyShelfFrom, deleteShelfCard, fetchShelf, pinShelfCard, promoteShelfCard, unpinShelfCard,
-  updateShelfCard,
+  copyShelfFrom, deleteShelfCard, fetchShelf, pinShelfCard, promoteShelfCard, revealShelfCard,
+  unpinShelfCard, updateShelfCard,
 } from "../api/shelf.js";
 import { fetchSession, fetchSessions } from "../api/sessions.js";
+
+// Reveal surfaces (#245). The backend registry is authoritative about which
+// exist; these are the ones with a control here. A new surface (a Foundry scene)
+// becomes another entry once the backend accepts its name.
+const REVEAL_PLAYERS = "players";
+const REVEAL_TARGET_OPTIONS = [
+  { value: REVEAL_PLAYERS, label: "Players", hint: "in Quest Board" },
+  { value: "discord", label: "Discord", hint: "the campaign channel" },
+];
 
 const KIND_BADGES = {
   generation: { label: "Generated", color: "text-indigo-400" },
@@ -241,9 +250,123 @@ function SceneSelect({ card, scenes, onAssign }) {
   );
 }
 
+// ── Reveal to table (#245) ───────────────────────────────────────────────────
+//
+// A card is GM-only until revealed. This composes what the table will see and
+// picks the surfaces to send it to. The player-safe text is deliberately NOT
+// derived here: leaving the box blank asks the server for its conservative
+// default (read-aloud fields / the wiki summary, never GM notes), so the
+// redaction rule lives in exactly one place. Whatever gets shown is saved back
+// onto the card, so the next reveal opens pre-filled with what the table saw.
+function RevealModal({ card, sessionId, onRevealed, onError, onClose }) {
+  const [playerText, setPlayerText] = useState(card.player_text || "");
+  const [targets, setTargets] = useState([REVEAL_PLAYERS]);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(null);
+
+  const toggleTarget = (name) =>
+    setTargets((prev) =>
+      prev.includes(name) ? prev.filter((t) => t !== name) : [...prev, name],
+    );
+
+  const submit = async () => {
+    setBusy(true);
+    setFailed(null);
+    try {
+      const reveal = await revealShelfCard(sessionId, card.id, {
+        // Blank means "use the server's safe default" rather than "show nothing".
+        playerText: playerText.trim() ? playerText : null,
+        targets,
+      });
+      onRevealed(card, reveal);
+      onClose();
+    } catch (e) {
+      // 422 is the expected, actionable case (nothing safe to show, or a target
+      // that can't be dispatched to) — keep it in the modal next to the fix.
+      if (e.status === 422) setFailed(e.message);
+      else onError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 px-4"
+      onClick={onClose}
+    >
+      <div
+        className="flex w-full max-w-md flex-col overflow-hidden rounded-xl border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="shrink-0 border-b border-gray-200 dark:border-gray-800 px-4 py-3">
+          <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
+            Reveal to the table
+          </h2>
+          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+            Only this text is shown. The rest of{" "}
+            <span className="font-medium">{cardTitle(card)}</span> stays GM-only.
+          </p>
+        </header>
+
+        <div className="space-y-3 px-4 py-3">
+          <textarea
+            value={playerText}
+            onChange={(e) => setPlayerText(e.target.value)}
+            rows={5}
+            aria-label="What the players see"
+            placeholder="Leave blank to use the card's read-aloud text…"
+            className="w-full resize-none rounded bg-gray-100 dark:bg-gray-900 px-2 py-1.5 text-xs text-gray-700 dark:text-gray-300 placeholder-gray-400 dark:placeholder-gray-600 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+          />
+
+          <fieldset className="space-y-1.5">
+            <legend className="text-[11px] font-medium uppercase tracking-wide text-gray-400 dark:text-gray-600">
+              Show on
+            </legend>
+            {REVEAL_TARGET_OPTIONS.map(({ value, label, hint }) => (
+              <label key={value} className="flex items-start gap-2 text-xs">
+                <input
+                  type="checkbox"
+                  checked={targets.includes(value)}
+                  onChange={() => toggleTarget(value)}
+                  className="mt-0.5 accent-indigo-500"
+                />
+                <span>
+                  <span className="text-gray-700 dark:text-gray-300">{label}</span>
+                  <span className="ml-1.5 text-gray-400 dark:text-gray-600">{hint}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+
+          {failed && <p className="text-[11px] text-red-400">{failed}</p>}
+        </div>
+
+        <div className="flex shrink-0 items-center justify-end gap-2 border-t border-gray-200 dark:border-gray-800 px-4 py-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded border border-gray-300 dark:border-gray-700 px-3 py-1 text-xs text-gray-600 dark:text-gray-300 transition hover:text-gray-900 dark:hover:text-white"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={submit}
+            disabled={busy || targets.length === 0}
+            className="rounded bg-indigo-500 px-3 py-1 text-xs font-medium text-white transition hover:bg-indigo-400 disabled:opacity-50"
+          >
+            {busy ? "Revealing…" : "Reveal"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ShelfCard({
   card, index, sessionId, scenes, isSpotlit, onSpotlight, onStartGesture, onRemove, onSaveNotes,
-  onTogglePin, onAssignScene,
+  onTogglePin, onAssignScene, onReveal,
 }) {
   const [expanded, setExpanded] = useState(false);
 
@@ -298,6 +421,32 @@ function ShelfCard({
                 <circle cx="8" cy="5" r="1.1" fill="currentColor" stroke="none" />
               </svg>
             )}
+          </button>
+          <button
+            type="button"
+            onClick={() => onReveal(card)}
+            aria-label={`Reveal ${title} to the table`}
+            title={
+              card.revealed
+                ? "Shown to the table — reveal again to update it"
+                : "Reveal to the table"
+            }
+            className={`transition ${
+              card.revealed
+                ? "text-emerald-400 hover:text-emerald-300"
+                : "text-gray-400 hover:text-emerald-400"
+            }`}
+          >
+            <svg
+              viewBox="0 0 16 16"
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+            >
+              <path d="M1 8s2.5-4 7-4 7 4 7 4-2.5 4-7 4-7-4-7-4z" />
+              <circle cx="8" cy="8" r="1.75" />
+            </svg>
           </button>
           <button
             type="button"
@@ -683,6 +832,7 @@ export default function SessionShelf() {
   const [sweepOpen, setSweepOpen] = useState(false);
   const [copying, setCopying] = useState(false);
   const [activeScene, setActiveScene] = useState(ALL_SCENES);
+  const [revealCard, setRevealCard] = useState(null);
 
   const cardsRef = useRef(cards);
   useEffect(() => {
@@ -896,6 +1046,18 @@ export default function SessionShelf() {
     [sessionId],
   );
 
+  // The reveal saves the shown text back onto the card, so reflect both that and
+  // the revealed flag locally instead of refetching the whole board mid-scene.
+  const onRevealed = useCallback((card, reveal) => {
+    setCards((prev) =>
+      prev.map((c) =>
+        c.id === card.id
+          ? { ...c, player_text: reveal.player_text, revealed: true }
+          : c,
+      ),
+    );
+  }, []);
+
   const togglePin = useCallback(
     async (card) => {
       try {
@@ -1027,6 +1189,13 @@ export default function SessionShelf() {
               Ctrl K
             </kbd>
           </button>
+          <Link
+            to={`/sessions/${sessionId}/table`}
+            title="What the players see — only what you've revealed"
+            className="hidden sm:flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            Table view
+          </Link>
           <button
             type="button"
             onClick={() => setSweepOpen(true)}
@@ -1105,6 +1274,7 @@ export default function SessionShelf() {
                 onSaveNotes={saveNotes}
                 onTogglePin={togglePin}
                 onAssignScene={assignScene}
+                onReveal={setRevealCard}
               />
             ))}
           </div>
@@ -1140,6 +1310,17 @@ export default function SessionShelf() {
             setSpotlightId(id);
           }}
           onClose={() => setPaletteOpen(false)}
+        />
+      )}
+
+      {revealCard && (
+        <RevealModal
+          key={revealCard.id}
+          card={revealCard}
+          sessionId={sessionId}
+          onRevealed={onRevealed}
+          onError={setError}
+          onClose={() => setRevealCard(null)}
         />
       )}
 

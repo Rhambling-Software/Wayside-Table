@@ -33,6 +33,7 @@ const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
 const SessionShelf = lazy(() => import("./pages/SessionShelf.jsx"));
+const SessionTable = lazy(() => import("./pages/SessionTable.jsx"));
 
 function LegacyWikiRedirect() {
   const { id } = useParams();
@@ -92,6 +93,16 @@ export default function App() {
             element={
               <AuthGuard>
                 <SessionShelf />
+              </AuthGuard>
+            }
+          />
+          {/* The players' side of the shelf — any campaign member, not just the
+              GM, so this is the one session surface a player can open (#245). */}
+          <Route
+            path="/sessions/:id/table"
+            element={
+              <AuthGuard>
+                <SessionTable />
               </AuthGuard>
             }
           />

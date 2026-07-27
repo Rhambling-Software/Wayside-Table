@@ -477,3 +477,36 @@ def test_reminder_label_days():
 def test_reminder_label_two_days():
     # 48 hours → days branch: round(48/24) = 2
     assert _reminder_label(48) == "2 days"
+
+
+# ── _handle_shelf_reveal (#245) ───────────────────────────────────────────────
+
+
+async def test_handle_shelf_reveal_posts_the_player_safe_layer(cog, channel):
+    await cog.on_bot_notify(
+        _base_payload(
+            "shelf_reveal",
+            {
+                "title": "The Whispering Lantern",
+                "player_text": "A lantern swings over the door.",
+                "campaign_name": "Westmarch",
+            },
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "The Whispering Lantern" in embed.title
+    # Posted verbatim — the bot must not enrich a reveal from any other source.
+    assert embed.description == "A lantern swings over the door."
+    assert embed.footer.text == "Westmarch"
+
+
+async def test_handle_shelf_reveal_without_player_text_posts_nothing(cog, channel):
+    """An empty player-safe layer is a bug upstream; never fall back to the title."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "shelf_reveal",
+            {"title": "The Whispering Lantern", "campaign_name": "Westmarch"},
+        )
+    )
+    channel.send.assert_not_called()

@@ -44,6 +44,9 @@ extra fields by event_type:
     session_summary_approved — title: str, campaign_name: str, summary: str,
                                summary_discord_message_id: str | None
     vote_update             — (no extra fields required; bot fetches from API)
+    shelf_reveal            — title: str, campaign_name: str, player_text: str
+                              (the card's player-safe layer only — the GM-only
+                              side of a shelf card never leaves Quest Board)
 """
 
 import asyncio
@@ -87,6 +90,7 @@ _COLOR_CANCELLED = 0xED4245   # Red
 _COLOR_COMPLETED = 0x99AAB5   # Grey
 _COLOR_SUMMARISED = 0x57F287  # Green — summary ready
 _COLOR_AT_RISK = 0xE67E22     # Orange — session at risk (below quorum)
+_COLOR_REVEAL = 0x9B59B6      # Purple — shelf card revealed to the table
 
 # Transcript accuracy feedback reactions seeded on session_summarised embeds.
 _FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
@@ -260,6 +264,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_summarised": self._handle_session_summarised,
             "session_summary_approved": self._handle_summary_approved,
             "vote_update": self._handle_vote_update,
+            "shelf_reveal": self._handle_shelf_reveal,
             "test": self._handle_test,
         }
         handler = _handlers.get(event_type)
@@ -620,6 +625,41 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             session_id,
             likely,
             quorum,
+        )
+
+    async def _handle_shelf_reveal(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post a shelf card the GM has revealed to the table (#245).
+
+        The backend sends only the card's player-safe layer — the GM-only side of
+        the card never leaves Quest Board — so this handler posts `player_text`
+        verbatim and must not try to enrich it from any other source.
+        """
+        title = extra.get("title") or "Untitled"
+        player_text = extra.get("player_text") or ""
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+
+        if not player_text:
+            log.warning(
+                "Skipping shelf_reveal with empty player_text (session_id=%s)",
+                session_id,
+            )
+            return
+
+        embed = discord.Embed(
+            title=f"🔎 {title}",
+            description=player_text,
+            color=_COLOR_REVEAL,
+        )
+        embed.set_footer(text=campaign_name)
+
+        await channel.send(embed=embed)
+        # Never log the revealed text itself — same rule as transcripts/summaries.
+        log.info(
+            "Posted shelf_reveal (session_id=%s chars=%d)",
+            session_id,
+            len(player_text),
         )
 
     async def _handle_session_summarised(
