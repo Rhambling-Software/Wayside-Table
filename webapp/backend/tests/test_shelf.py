@@ -166,6 +166,50 @@ async def test_update_card(
     assert body["scene"] == "Ambush"
 
 
+# ── Scene packs (#244) ───────────────────────────────────────────────────────────
+
+
+async def test_scene_is_stripped_and_cleared_by_empty_string(
+    gm_client: AsyncClient,
+    confirmed_session: Session,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """Blank clears the tag; omitting the field still means "leave unchanged"."""
+    entry = LoreEntry(
+        campaign_id=campaign.id,
+        entry_type=LoreType.npc,
+        title="Harbour Watch",
+        body="Keeps the peace along the docks.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+
+    create_resp = await gm_client.post(
+        f"/api/sessions/{confirmed_session.id}/shelf",
+        json={"card_kind": "lore", "lore_entry_id": str(entry.id)},
+    )
+    card_id = create_resp.json()["id"]
+    url = f"/api/sessions/{confirmed_session.id}/shelf/{card_id}"
+
+    # Surrounding whitespace is trimmed, so " Docks" and "Docks" are one scene.
+    resp = await gm_client.patch(url, json={"scene": "  Docks  "})
+    assert resp.status_code == 200
+    assert resp.json()["scene"] == "Docks"
+
+    # Patching something else leaves the scene alone.
+    resp = await gm_client.patch(url, json={"tonight_notes": "still tagged"})
+    assert resp.status_code == 200
+    assert resp.json()["scene"] == "Docks"
+
+    # An empty string is the only way to take the card back out of its scene.
+    resp = await gm_client.patch(url, json={"scene": ""})
+    assert resp.status_code == 200
+    assert resp.json()["scene"] is None
+
+
 # ── Delete ───────────────────────────────────────────────────────────────────────
 
 
