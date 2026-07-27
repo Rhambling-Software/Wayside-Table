@@ -184,14 +184,43 @@ jobs:
       - name: Install ruff
         run: pip install ruff==0.4.4
 
+      # scripts/ is included so repo-level tooling (e.g. check_version_sync.py)
+      # is held to the same lint bar as application code.
       - name: Ruff check
-        run: ruff check webapp/backend/
+        run: ruff check webapp/backend/ scripts/
 
       # Formatting gate. The tree was reformatted with ruff 0.4.4 in #20; keep
       # this ruff version in lockstep with .pre-commit-config.yaml and
       # requirements-dev.txt so CI, the hook, and local runs never disagree.
       - name: Ruff format check
-        run: ruff format --check webapp/backend/
+        run: ruff format --check webapp/backend/ scripts/
+
+  # Cross-component gate: the backend and bot each carry version constants that
+  # CLAUDE.md requires be bumped on both sides in the same commit. Nothing
+  # enforced that, and BOT_EXPECTED_APP_VERSION silently drifted across six
+  # releases as a result (#268). BOT_CONTRACT_VERSION drifting is worse — the
+  # bot's startup handshake exits non-zero on a mismatch, so an unguarded bump
+  # would go green here and then fail the deploy.
+  #
+  # Its own job rather than a step inside a component job, so a failure names
+  # the actual problem instead of showing up as "Backend lint failed".
+  version-sync:
+    name: Bot/backend version sync
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v4
+
+      - name: Set up Python
+        uses: https://data.forgejo.org/actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Deliberately dependency-free (stdlib ast only), so this needs no install
+      # step and cannot be broken by either component's dependency resolution.
+      - name: Check version constants agree
+        run: python scripts/check_version_sync.py
 
   docker:
     name: Docker image build

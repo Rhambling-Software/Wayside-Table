@@ -26,8 +26,11 @@ BOT_CONTRACT_VERSION = 1
 
 # The backend app_version this bot build was released alongside.  A differing
 # backend app_version is only informational when the contract still matches; it
-# never blocks startup.
-BOT_EXPECTED_APP_VERSION = "3.6.1"
+# never blocks startup.  Keep it equal to the backend's APP_VERSION
+# (webapp/backend/app/version.py) — bump it in the release commit.  CI enforces
+# this via scripts/check_version_sync.py, because it silently drifted across six
+# releases when nothing did (#268).
+BOT_EXPECTED_APP_VERSION = "3.11.0"
 
 
 # ── Response models ───────────────────────────────────────────────────────────

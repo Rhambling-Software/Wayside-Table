@@ -98,6 +98,14 @@ differing backend `app_version` alone only logs a warning. A 404 (older backend
 without the endpoint) or a briefly unreachable backend logs a warning and
 proceeds.
 
+`BOT_EXPECTED_APP_VERSION` (same file) is the backend release this bot build was
+cut alongside. It never blocks startup, but it must be set to the backend's
+`APP_VERSION` in every release commit — it silently drifted across six releases
+when nothing checked it (#268).
+
+**CI enforces both**, via `scripts/check_version_sync.py` ("Bot/backend version
+sync" job). Run `make check-versions` from the repo root before a release commit.
+
 ## Key conventions
 
 - Full async/await — no blocking I/O on the event loop
