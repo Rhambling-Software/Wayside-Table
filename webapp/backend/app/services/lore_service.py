@@ -405,6 +405,89 @@ async def count_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> int:
     )
 
 
+# How long to coalesce relationship-proposal runs after an approval (#286).
+# A GM approving a batch of proposals clicks through them one at a time; without
+# this, each click would fire its own LLM pass over a nearly-identical entry set.
+_RELATIONSHIP_DEBOUNCE_SECONDS = 120
+
+
+async def schedule_relationship_proposals(session_id) -> None:
+    """Schedule a debounced relationship-proposal pass for a session.
+
+    Relationship proposals used to fire when the lore *pipeline* finished — but
+    the task only considers entries with ``proposed_by_bot == False``, and
+    everything the pipeline had just produced was still an unapproved proposal.
+    It therefore ran at the exact moment new material appeared and structurally
+    could not see any of it (#286). Approval is the correct trigger: that is
+    when an entry becomes one of the entries this task reasons about.
+
+    Debounced through a Redis marker so a GM approving eight proposals in a row
+    causes one pass over the final set, not eight over successive prefixes. The
+    first approval schedules the run; later ones inside the window are no-ops
+    and are picked up by the already-scheduled pass.
+
+    Never raises — a relationship suggestion is a nice-to-have and must not fail
+    the approval that triggered it.
+    """
+    import logging
+
+    if session_id is None:
+        return
+    try:
+        import redis.asyncio as aioredis
+
+        from app.config import settings
+        from app.tasks.reminder_tasks import propose_lore_relationships
+
+        key = f"lore_rel_pending:{session_id}"
+        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+            first = await r.set(key, "1", nx=True, ex=_RELATIONSHIP_DEBOUNCE_SECONDS)
+        if not first:
+            return  # a pass is already scheduled and will see this approval too
+        propose_lore_relationships.apply_async(
+            args=[str(session_id)], countdown=_RELATIONSHIP_DEBOUNCE_SECONDS
+        )
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "could not schedule relationship proposals for session %s: %s",
+            session_id,
+            exc,
+        )
+
+
+def enqueue_lore_entry_summary(entry: LoreEntry) -> None:
+    """Queue the one-line summary for an entry whose body has just become canon.
+
+    ``generate_lore_entry_summary`` used to have exactly one caller — the manual
+    regenerate-summary endpoint — despite its docstring claiming it also fired on
+    entry creation (#285). Everything created automatically therefore had
+    ``summary = NULL`` permanently, and since bot proposals are how the wiki
+    mostly gets populated after a session, that was most of the wiki.
+
+    Deliberately *not* fired when a bot proposal is first written: a proposal may
+    never be approved, and summarising rejected proposals burns tokens for
+    content that never becomes canon. The trigger is the moment an entry becomes
+    real — created directly, approved, or its body edited.
+
+    Fire-and-forget: a broker failure must not fail the write that just
+    succeeded. The task itself no-ops when no LLM is configured.
+    """
+    import logging
+
+    if entry is None or not (entry.body or "").strip():
+        return
+    if getattr(entry, "proposed_by_bot", False):
+        return
+    try:
+        from app.tasks.reminder_tasks import generate_lore_entry_summary
+
+        generate_lore_entry_summary.delay(str(entry.id))
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "could not enqueue lore entry summary for %s: %s", entry.id, exc
+        )
+
+
 async def create_lore_entry(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -448,6 +531,7 @@ async def create_lore_entry(
         )
         .where(LoreEntry.id == entry.id)
     )
+    enqueue_lore_entry_summary(entry)
     return entry
 
 
@@ -609,11 +693,17 @@ async def approve_lore_proposal(
             )
             await db.delete(entry)
             await db.commit()
+            await schedule_relationship_proposals(updated.linked_session_id)
             return await get_lore_entry(db, updated.id, updated.campaign_id) or updated
     entry.proposed_by_bot = False
     entry.bot_proposed_at = None
     entry.proposed_for_entry_id = None
     await db.commit()
+    # The common approval path: the body is unchanged, but the entry has only
+    # now become canon, so this is its first eligible moment for a summary
+    # (#285). The merge branch above goes through update_lore_entry instead.
+    enqueue_lore_entry_summary(entry)
+    await schedule_relationship_proposals(entry.linked_session_id)
     return await get_lore_entry(db, entry.id, entry.campaign_id) or entry
 
 
@@ -643,6 +733,11 @@ async def update_lore_entry(
     from app.models.lore_entry_version import LoreEntryVersion
 
     old_title = entry.title
+    # Captured before the update is applied so the summary is only regenerated
+    # when the body genuinely changed (#285) — renaming an entry or editing its
+    # GM notes should not spend an LLM call on a summary that would come out the
+    # same.
+    body_changed = "body" in updates and (updates["body"] or "") != (entry.body or "")
 
     snapshot_fields = {
         "body",
@@ -722,6 +817,8 @@ async def update_lore_entry(
                 )
             )
     await db.commit()
+    if body_changed:
+        enqueue_lore_entry_summary(entry)
     # Expire relationship collections so the reload query fetches fresh rows
     # rather than returning the already-initialized (possibly stale) list from
     # the SQLAlchemy identity map.

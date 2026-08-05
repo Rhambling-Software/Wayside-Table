@@ -464,7 +464,13 @@ def generate_lore_proposals(self, session_id: str) -> None:
                         session.lore_generation_status = LoreGenerationStatus.ready
                         session.lore_generation_error = None
                         await db.commit()
-                        propose_lore_relationships.delay(session_id)
+                        # Relationship proposals are NOT fired here (#286).
+                        # This task only considers entries with
+                        # proposed_by_bot == False, and everything just written
+                        # is an unapproved proposal — firing now would run over
+                        # a set that structurally excludes the new material.
+                        # lore_service.approve_lore_proposal schedules it
+                        # instead, debounced, when entries actually become canon.
                     except Exception as exc:
                         logger.error(
                             "generate_lore_proposals (single-pass) failed: session=%s error=%s",
@@ -1003,8 +1009,8 @@ def lore_consolidate_proposals(
                     proposal_stats["skipped_invalid"],
                 )
 
-                # Fire relationship proposal task after entry proposals are ready.
-                propose_lore_relationships.delay(session_id)
+                # Relationship proposals are deliberately not fired here —
+                # see the note on the single-pass branch above (#286).
 
         asyncio.run(_run())
 
@@ -3306,8 +3312,13 @@ async def _run_backup_async(*, force: bool = False) -> None:
 def generate_lore_entry_summary(self, entry_id: str) -> None:
     """Generate a short LLM summary for a lore entry and store it on the record.
 
-    Triggered after body changes (via the regenerate-summary endpoint) or
-    after a new entry is created with a non-empty body.
+    Enqueued by ``lore_service.enqueue_lore_entry_summary`` whenever an entry's
+    body becomes canon — on direct creation, on approval of a bot proposal, and
+    on a body edit — plus manually via the regenerate-summary endpoint.
+
+    Not fired when a bot proposal is first written: a proposal may never be
+    approved, and summarising rejected proposals spends tokens on content that
+    never becomes canon.
     """
     import asyncio
 

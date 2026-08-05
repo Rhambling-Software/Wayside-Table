@@ -130,7 +130,13 @@ async def test_lore_consolidate_finds_match_rows_written_by_helper(engine):
                 str(session_id),
                 ["npc", "location"],
             )
-        mock_rel.delay.assert_called_once_with(str(session_id))
+        # Relationship proposals are deliberately NOT fired here any more
+        # (#286). This task only considers entries with proposed_by_bot=False,
+        # and everything it has just written is an unapproved proposal — firing
+        # now ran over a set that structurally excluded the new material.
+        # lore_service.approve_lore_proposal schedules it instead, when entries
+        # actually become canon.
+        mock_rel.delay.assert_not_called()
 
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)
