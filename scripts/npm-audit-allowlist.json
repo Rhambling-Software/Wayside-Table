@@ -1,0 +1,46 @@
+{
+  "$comment": [
+    "Advisories that npm audit reports but which have been reviewed and judged",
+    "not to apply to Quest Board. Read by scripts/check_npm_audit.mjs, which",
+    "fails on anything NOT listed here.",
+    "",
+    "Adding an entry is a security decision. Each one needs a reason that says",
+    "why the vulnerable code path cannot be reached in this application - not",
+    "'not exploitable in practice' or 'low risk'. If the reason stops being",
+    "true (e.g. we adopt the feature the advisory depends on), delete the entry",
+    "and the audit goes red again, which is the point.",
+    "",
+    "review_by is a prompt to re-check, not an expiry - the script does not",
+    "enforce it."
+  ],
+  "allow": [
+    {
+      "id": "GHSA-qwww-vcr4-c8h2",
+      "package": "react-router",
+      "title": "RSC Mode CSRF Bypass Allows Action Execution Before 400 Response",
+      "severity": "high",
+      "vulnerable_range": "7.12.0 - 8.2.0",
+      "fixed_in": "8.3.0",
+      "added": "2026-08-05",
+      "review_by": "2026-11-05",
+      "issue": "https://git.rhoving.com/rbrooks/Quest-Board/issues/282",
+      "reason": [
+        "Applies to React Router's unstable RSC APIs only. The advisory states:",
+        "'This only affects your application if you are using the unstable RSC APIs'.",
+        "Quest Board's frontend is a plain Vite SPA using client-side routing via",
+        "react-router-dom - no React Server Components, no server-side route module",
+        "rendering, no @vitejs/plugin-rsc. The vulnerable code path is not reachable.",
+        "",
+        "There is also no fixed version available on our line: react-router-dom's",
+        "latest is 7.18.2 and no 8.x was ever published - in v8 the package was",
+        "folded into react-router itself. The real fix is migrating off",
+        "react-router-dom to react-router@8.3.0, which is a breaking framework",
+        "migration tracked separately. npm audit fix --force proposes a DOWNGRADE",
+        "to 7.11.0, which is not an upgrade path.",
+        "",
+        "DELETE THIS ENTRY if the frontend ever adopts RSC, or once the v8",
+        "migration lands."
+      ]
+    }
+  ]
+}

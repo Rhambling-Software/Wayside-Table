@@ -23,6 +23,8 @@
     "labels": ["dependencies", "security"],
     "schedule": ["at any time"]
   },
+  "osvVulnerabilityAlertsDescription": "vulnerabilityAlerts above only fires on platform-supplied advisory data (GitHub Dependabot alerts). Forgejo does not provide that, so on this host it was inert — Renovate happily automerged react-router-dom deeper into a range with an open high-severity advisory (#282). osvVulnerabilityAlerts makes Renovate query the OSV database itself, so vulnerability-driven PRs work independently of the platform.",
+  "osvVulnerabilityAlerts": true,
   "packageRules": [
     {
       "description": "Automerge patch/minor for dev dependencies (npm). CI covers them; they never ship to prod.",
