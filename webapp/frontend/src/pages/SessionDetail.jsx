@@ -26,7 +26,7 @@ import {
 } from "../utils/datetime.js";
 import {
   applyAttendanceProposals,
-  approveAudio,
+  approveSessionContent,
   cancelSession,
   completeSession,
   confirmSession,
@@ -49,6 +49,7 @@ import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import NavBar from "../components/NavBar.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
+import TitleSuggestions from "../components/TitleSuggestions.jsx";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
@@ -123,11 +124,15 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const statusMeta = AUDIO_STATUS_LABELS[status] ?? null;
 
   const handleApprove = async () => {
-    if (!confirm("Approve the transcript? The audio file will be moved to trash (recoverable for 7 days).")) return;
+    const confirmMsg =
+      status === "ready"
+        ? "Approve the transcript? The audio file will be moved to trash (recoverable for 7 days)."
+        : "Approve this summary? It will be posted to Discord and any quotes will be published to players.";
+    if (!confirm(confirmMsg)) return;
     setBusy("approve");
     setActionError(null);
     try {
-      await approveAudio(session.id);
+      await approveSessionContent(session.id);
       onAction();
     } catch (e) {
       setActionError(e.message);
@@ -245,8 +250,8 @@ function AudioStatusSection({ session, isGm, onAction }) {
         </p>
       )}
 
-      {/* Feedback tally — GM only, shown when ready */}
-      {isGm && status === "ready" && hasFeedback && (
+      {/* Feedback tally — GM only, shown while content approval is pending */}
+      {isGm && session.summary && !session.content_approved_at && hasFeedback && (
         <div className="flex items-center gap-4 text-sm">
           <span className="text-xs text-gray-500 dark:text-gray-500 uppercase tracking-wide font-medium">Party feedback:</span>
           <span title="Accurate">👍 {counts.accurate}</span>
@@ -257,15 +262,24 @@ function AudioStatusSection({ session, isGm, onAction }) {
 
       {/* GM actions */}
       {isGm && (
-        <div className="flex gap-2 flex-wrap">
-          {status === "ready" && (
+        <div className="flex items-center gap-2 flex-wrap">
+          {session.summary && !session.content_approved_at && (
             <button
               onClick={handleApprove}
               disabled={busy === "approve"}
               className="rounded-lg bg-green-700 px-3 py-1.5 text-xs font-medium hover:bg-green-600 disabled:opacity-50 transition"
             >
-              {busy === "approve" ? "Approving…" : "Approve transcript"}
+              {busy === "approve" ? "Approving…" : "Approve summary"}
             </button>
+          )}
+          {session.content_approved_at && (
+            <span className="text-xs text-gray-500 dark:text-gray-600">
+              ✓ Approved{" "}
+              {new Date(session.content_approved_at).toLocaleString(undefined, {
+                month: "short", day: "numeric", year: "numeric",
+                hour: "2-digit", minute: "2-digit",
+              })}
+            </span>
           )}
           {status === "failed" && (
             <button
@@ -354,7 +368,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
               <span>{transcriptOpen ? "▾" : "▸"}</span>
               {transcriptOpen ? "Hide full transcript" : "Show full transcript"}
             </button>
-            {isGm && status === "ready" && transcriptOpen && !editingTranscript && (
+            {isGm && session.transcript && !session.content_approved_at && transcriptOpen && !editingTranscript && (
               <button
                 onClick={() => { setTranscriptDraft(session.transcript); setEditingTranscript(true); }}
                 className="text-xs text-gray-500 hover:text-gray-300 transition"
@@ -826,6 +840,11 @@ export default function SessionDetail() {
                     value={editForm.title}
                     onChange={(e) => setEditForm((f) => ({ ...f, title: e.target.value }))}
                     className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  />
+                  <TitleSuggestions
+                    campaignId={session.campaign_id}
+                    isGm={isGm}
+                    onSelect={(title) => setEditForm((f) => ({ ...f, title }))}
                   />
                   <textarea
                     placeholder="Description (optional)"

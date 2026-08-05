@@ -139,6 +139,11 @@ export const dismissAttendanceProposals = (sessionId, options = {}) =>
 export const approveAudio = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/approve`, { method: "POST" });
 
+// ── Content approval — independent of audio retention state ───────────────
+
+export const approveSessionContent = (sessionId) =>
+  request(`/api/sessions/${sessionId}/approve`, { method: "POST" });
+
 export const retryAudio = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/retry`, { method: "POST" });
 

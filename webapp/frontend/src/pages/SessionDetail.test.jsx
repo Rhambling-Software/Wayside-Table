@@ -44,6 +44,8 @@ vi.mock("../components/VotingGrid.jsx", () => ({
 vi.mock("../api/campaigns.js", () => ({
   fetchMembers: vi.fn(),
   fetchCampaign: vi.fn(),
+  fetchSessionTitleSuggestions: vi.fn(),
+  regenerateSessionTitleSuggestions: vi.fn(),
 }));
 
 vi.mock("../api/loot.js", () => ({
@@ -62,6 +64,7 @@ vi.mock("../api/highlights.js", () => ({
 vi.mock("../api/sessions.js", () => ({
   applyAttendanceProposals: vi.fn(),
   approveAudio: vi.fn(),
+  approveSessionContent: vi.fn(),
   cancelSession: vi.fn(),
   completeSession: vi.fn(),
   confirmSession: vi.fn(),
@@ -105,6 +108,8 @@ function buildSession(status, overrides = {}) {
     audio_processing_error: null,
     transcript_feedback_counts: null,
     erasure_notes: null,
+    content_approved_at: null,
+    content_approved_by_id: null,
     ...overrides,
   };
 }
@@ -122,6 +127,9 @@ async function renderPage(status, overrides = {}) {
   sessionsApi.fetchVotes.mockResolvedValue([]);
   sessionsApi.fetchMyNotes.mockResolvedValue([]);
   sessionsApi.fetchAttendance.mockResolvedValue([]);
+  // TitleSuggestions only mounts inside the (opt-in) GM edit form; default to
+  // no suggestions so tests that don't open the edit form never touch this.
+  campaignsApi.fetchSessionTitleSuggestions.mockResolvedValue({ suggestions: [], generated_at: null });
   // Loot/XP/gold default to unresolved-but-tolerated (Promise.all wraps a
   // plain `undefined` fine, and the component falls back to `?? []`); tests
   // that care about the section set lootApi mocks explicitly before calling
@@ -482,6 +490,67 @@ describe("SessionDetail", () => {
 
     expect(await screen.findByText("Recordings erased")).toBeInTheDocument();
     expect(screen.getByText(/Recordings for Departed Player were erased by the GM\./)).toBeInTheDocument();
+  });
+
+  // ── Content approval, decoupled from audio retention state ────────────────
+
+  it("shows the approve-summary button when a summary exists and content isn't approved yet, even though audio_processing_status is 'approved' (regression: default retention no longer hides Approve)", async () => {
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      audio_processing_status: "approved",
+      content_approved_at: null,
+    });
+
+    expect(await screen.findByRole("button", { name: "Approve summary" })).toBeInTheDocument();
+  });
+
+  it("hides the approve-summary button and shows the approved indicator once content_approved_at is set", async () => {
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      audio_processing_status: "approved",
+      content_approved_at: "2026-05-02T15:30:00Z",
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Approve summary" })).not.toBeInTheDocument();
+    expect(screen.getByText(/✓ Approved/)).toBeInTheDocument();
+  });
+
+  it("keeps the transcript Edit control available when audio_processing_status is 'approved' and content isn't approved yet", async () => {
+    const user = userEvent.setup();
+    await renderPage("completed", {
+      transcript: "Full transcript text here.",
+      audio_processing_status: "approved",
+      content_approved_at: null,
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    // Only the session-header "Edit" button exists until the transcript panel opens.
+    expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(1);
+
+    // The toggle's accessible name includes the ▸/▾ arrow span, so match loosely.
+    await user.click(screen.getByRole("button", { name: /Show full transcript/ }));
+
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Edit" })).toHaveLength(2));
+  });
+
+  // ── Title suggestions on the GM edit form (#23 follow-up: series occurrences
+  // never go through the new-session form, so this is their only titling path) ──
+
+  it("renders title suggestion chips in the GM edit form and populates the title field on click", async () => {
+    const user = userEvent.setup();
+    await renderPage("confirmed");
+    campaignsApi.fetchSessionTitleSuggestions.mockResolvedValue({
+      suggestions: [{ title: "The Shattered Crown", description: "A tense confrontation." }],
+      generated_at: "2026-07-01T00:00:00Z",
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+
+    const chip = await screen.findByRole("button", { name: "The Shattered Crown" });
+    await user.click(chip);
+
+    expect(screen.getByPlaceholderText("Session title (optional)")).toHaveValue("The Shattered Crown");
   });
 
 });
