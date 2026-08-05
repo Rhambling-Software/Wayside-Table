@@ -706,15 +706,22 @@ async def test_approve_audio_bot_event_extra_shape(
     }, "'title' must not appear at the top level of the payload"
 
 
-async def test_approve_audio_wrong_status_rejected(
+async def test_approve_audio_without_summary_rejected(
     gm_client: AsyncClient,
     campaign: Campaign,
     failed_audio_session: Session,
 ):
+    """A session with nothing to approve is still rejected.
+
+    The 409 now comes from "no summary", NOT from the audio being in the
+    wrong state — approval is deliberately no longer gated on audio status
+    (that gate made approval unreachable under the default retention mode).
+    """
     resp = await gm_client.post(
         f"/api/sessions/{failed_audio_session.id}/audio/approve"
     )
     assert resp.status_code == 409
+    assert resp.json()["detail"] == "Session has no summary to approve."
 
 
 async def test_approve_audio_player_forbidden(
@@ -737,6 +744,110 @@ async def test_approve_audio_player_forbidden(
 
     resp = await player_client.post(f"/api/sessions/{s.id}/audio/approve")
     assert resp.status_code == 403
+
+
+# ── Content approval (POST /sessions/{id}/approve) ─────────────────────────────
+
+
+async def test_approve_content_works_when_audio_already_deleted(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    approved_audio_session: Session,
+    db: AsyncSession,
+):
+    """Regression: approval must be reachable even under delete_after_processing,
+    where audio_processing_status jumps straight to 'approved' (deleted) and
+    never passes through 'ready'."""
+    resp = await gm_client.post(f"/api/sessions/{approved_audio_session.id}/approve")
+    assert resp.status_code == 200
+    assert resp.json() == {"detail": "Session content approved."}
+
+    await db.refresh(approved_audio_session)
+    assert approved_audio_session.content_approved_at is not None
+    # Audio state must be left completely alone — it was already deleted.
+    assert (
+        approved_audio_session.audio_processing_status == AudioProcessingStatus.approved
+    )
+    assert approved_audio_session.audio_trashed_at is None
+    assert approved_audio_session.audio_trashed_by_id is None
+
+
+async def test_approve_content_trashes_audio_when_ready(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+    gm_user: User,
+):
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+    assert resp.status_code == 200
+
+    await db.refresh(ready_audio_session)
+    assert ready_audio_session.content_approved_at is not None
+    assert ready_audio_session.audio_processing_status == AudioProcessingStatus.trashed
+    assert ready_audio_session.audio_trashed_at is not None
+    assert ready_audio_session.audio_trashed_by_id == gm_user.id
+
+
+async def test_approve_content_publishes_highlights_and_fires_bot_event(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+    db: AsyncSession,
+):
+    from app.models.session_highlight import HighlightKind, SessionHighlight
+
+    highlight = SessionHighlight(
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        kind=HighlightKind.quote,
+        speaker="Grog",
+        text="I attack the darkness.",
+        approved=False,
+    )
+    db.add(highlight)
+    await db.flush()
+
+    campaign.guild_id = "111222333444555666"
+    campaign.notification_channel_id = "999888777666555444"
+    await db.flush()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as mock_publish:
+        resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+
+    assert resp.status_code == 200
+    mock_publish.assert_called_once()
+    payload = mock_publish.call_args[0][0]
+    assert payload["event_type"] == "session_summary_approved"
+
+    await db.refresh(highlight)
+    assert highlight.approved is True
+
+
+async def test_approve_content_double_approve_rejected(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+    assert resp.status_code == 200
+
+    resp = await gm_client.post(f"/api/sessions/{ready_audio_session.id}/approve")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Session content was already approved."
+
+
+async def test_approve_content_no_summary_rejected(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    # confirmed_session has no summary set.
+    resp = await gm_client.post(f"/api/sessions/{confirmed_session.id}/approve")
+    assert resp.status_code == 409
+    assert resp.json()["detail"] == "Session has no summary to approve."
 
 
 # ── Audio pipeline — retry ─────────────────────────────────────────────────────

@@ -509,6 +509,32 @@ async def failed_audio_session(
     return s
 
 
+@pytest_asyncio.fixture
+async def approved_audio_session(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+) -> Session:
+    """A session whose audio was already deleted (delete_after_processing mode).
+
+    audio_processing_status=approved is the terminal "MP3 permanently deleted"
+    state — the regression case where content approval must still be reachable
+    even though there is no more audio to trash.
+    """
+    s = Session(
+        campaign_id=campaign.id,
+        title="Audio Already Deleted Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        audio_file_path=None,
+        audio_processing_status=AudioProcessingStatus.approved,
+        summary="AI-generated summary.",
+        transcript="Full transcript text.",
+    )
+    db.add(s)
+    await db.flush()
+    return s
+
+
 # ── Linked Discord user fixture ────────────────────────────────────────────────
 
 

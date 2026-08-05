@@ -359,9 +359,14 @@ async def update_session(
     await db.commit()
 
     if "summary" in updates:
-        from app.tasks.reminder_tasks import update_campaign_storyline
+        # Summary changed after the fact (GM hand-edit) — not the initial
+        # transcription, so first_time=False skips the once-only side effects
+        # (recap email, lore proposals).
+        from app.services.summary_events import on_session_summary_available
 
-        update_campaign_storyline.delay(str(session.id))
+        on_session_summary_available(
+            str(session.id), str(session.campaign_id), first_time=False
+        )
 
     if rescheduled:
         campaign = await db.get(Campaign, session.campaign_id)
