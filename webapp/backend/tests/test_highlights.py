@@ -104,6 +104,82 @@ async def test_malformed_json_returns_empty_list():
     assert await _run("Sorry, I could not comply.") == []
 
 
+# ── Structurally-damaged responses (#279) ─────────────────────────────────────
+#
+# The prod llama.cpp endpoint does not enforce its JSON grammar and returns a
+# truncated or over-closed object on ~2/3 of large prompts. Before the tolerant
+# parser these all yielded [] — silently, and indistinguishably from "the model
+# found nothing memorable", which is how the empty quote board went unnoticed.
+
+
+async def test_truncated_response_missing_closing_brace_is_recovered():
+    raw = (
+        '{"quotes": [{"speaker": "Alice", '
+        '"quote": "I rolled a natural twenty on the door.", '
+        '"timestamp_ref": "[00:00:05]"}]'
+    )
+    results = await _run(raw)
+    assert len(results) == 1
+    assert results[0]["text"] == "I rolled a natural twenty on the door."
+
+
+async def test_truncated_response_missing_bracket_and_brace_is_recovered():
+    raw = (
+        '{"quotes": [{"speaker": "Alice", '
+        '"quote": "We should not have opened that chest."}'
+    )
+    results = await _run(raw)
+    assert len(results) == 1
+    assert results[0]["text"] == "We should not have opened that chest."
+
+
+async def test_response_with_one_extra_closing_brace_is_recovered():
+    raw = (
+        '{"quotes": [{"speaker": "Bob", '
+        '"quote": "Then the whole tavern goes quiet."}], "moments": []}}'
+    )
+    results = await _run(raw)
+    assert len(results) == 1
+    assert results[0]["text"] == "Then the whole tavern goes quiet."
+
+
+async def test_extract_highlights_drops_a_repaired_half_object():
+    """Repair can leave an object missing the key that was being written.
+
+    This is the documented contract of ``repair_json_object`` — the guarantee
+    lives here, in the caller, which validates required fields rather than
+    trusting shape. The complete leading quote survives; the half-built trailing
+    one is dropped rather than written as a highlight with empty text.
+    """
+    raw = (
+        '{"quotes": [{"speaker": "Alice", '
+        '"quote": "I rolled a natural twenty on the door."}, '
+        '{"speaker": "Bob", "quote": "Then the whole tav'
+    )
+    results = await _run(raw)
+    assert [r["text"] for r in results] == ["I rolled a natural twenty on the door."]
+
+
+async def test_parse_failure_is_logged_distinguishably_from_an_empty_result(caplog):
+    """The bug that hid #279 for a release: a parse failure looked like success.
+
+    A genuinely-empty extraction must stay quiet; an unparseable response must
+    warn — and must never write the response itself to the log, since it
+    contains table talk.
+    """
+    with caplog.at_level("WARNING"):
+        assert await _run(json.dumps({"quotes": [], "moments": []})) == []
+    assert "not parseable" not in caplog.text
+
+    caplog.clear()
+    with caplog.at_level("WARNING"):
+        assert (
+            await _run('{"quotes": [{"speaker": "Bob", "quote": "secret plot det') == []
+        )
+    assert "not parseable" in caplog.text or "structurally invalid" in caplog.text
+    assert "secret plot det" not in caplog.text
+
+
 async def test_json_fenced_response_is_parsed():
     inner = json.dumps(
         {

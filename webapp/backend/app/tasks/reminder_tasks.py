@@ -2111,30 +2111,46 @@ def process_audio(
                         llm_cfg.model,
                         max_quotes=max_quotes,
                     )
-                    # Delete-then-reinsert: clear any highlights from a prior run
-                    # of this session before writing the fresh set.
-                    await db.execute(
-                        _delete(SessionHighlight).where(
-                            SessionHighlight.session_id == session.id
+                    if not highlights:
+                        # Extraction yielded nothing. Deliberately do NOT run the
+                        # delete below: extract_highlights returns [] both when
+                        # the model genuinely found nothing AND when the response
+                        # failed to parse (#279), so wiping here would destroy a
+                        # good set from an earlier successful run on every retry.
+                        # extract_highlights logs the parse-failure case at
+                        # WARNING, which distinguishes the two.
+                        logger.warning(
+                            "process_audio: extracted 0 highlights (session=%s) — "
+                            "keeping any existing highlights rather than clearing "
+                            "them; see preceding log line for whether this was a "
+                            "parse failure or a genuinely empty result",
+                            session_id_str,
                         )
-                    )
-                    for h in highlights:
-                        db.add(
-                            SessionHighlight(
-                                session_id=session.id,
-                                campaign_id=session.campaign_id,
-                                kind=HighlightKind(h["kind"]),
-                                speaker=h.get("speaker"),
-                                text=h["text"],
-                                timestamp_ref=h.get("timestamp_ref"),
-                                approved=False,
+                    else:
+                        # Delete-then-reinsert: clear any highlights from a prior
+                        # run of this session before writing the fresh set.
+                        await db.execute(
+                            _delete(SessionHighlight).where(
+                                SessionHighlight.session_id == session.id
                             )
                         )
-                    logger.info(
-                        "process_audio: extracted %d highlights (session=%s)",
-                        len(highlights),
-                        session_id_str,
-                    )
+                        for h in highlights:
+                            db.add(
+                                SessionHighlight(
+                                    session_id=session.id,
+                                    campaign_id=session.campaign_id,
+                                    kind=HighlightKind(h["kind"]),
+                                    speaker=h.get("speaker"),
+                                    text=h["text"],
+                                    timestamp_ref=h.get("timestamp_ref"),
+                                    approved=False,
+                                )
+                            )
+                        logger.info(
+                            "process_audio: extracted %d highlights (session=%s)",
+                            len(highlights),
+                            session_id_str,
+                        )
                 except Exception as hl_exc:
                     logger.warning(
                         "process_audio: highlight extraction failed (session=%s): %s",
