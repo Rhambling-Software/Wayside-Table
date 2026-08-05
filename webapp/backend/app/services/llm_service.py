@@ -15,7 +15,8 @@ from endpoint_url:
     anything else            → llama.cpp (OpenAI-compatible /v1/chat/completions)
 
 extract_json_object() tolerantly parses a JSON object out of a raw model
-response (handles markdown code fences and leading/trailing prose).
+response (handles markdown code fences, leading/trailing prose, and structural
+damage such as a truncated tail — see repair_json_object and #279).
 
 This module must not import from ``audio_service`` — it is the lower layer.
 
@@ -31,6 +32,11 @@ import httpx
 log = logging.getLogger(__name__)
 
 _LLM_TIMEOUT = 300.0  # 5 minutes
+
+# Upper bound on truncate-and-close attempts in repair_json_object. Each attempt
+# is a full json.loads of the (already small) response, so this only exists to
+# keep a pathological response from turning into quadratic work.
+_MAX_JSON_REPAIR_ATTEMPTS = 200
 
 
 def _is_ollama_url(url: str) -> bool:
@@ -280,24 +286,184 @@ async def _structured_openai(
     return choices[0]["message"]["content"].strip()
 
 
-def extract_json_object(text: str) -> dict:
-    """Extract and parse the first top-level JSON object from a model response."""
+def _scan_json_structure(
+    text: str,
+) -> tuple[list[str], bool, list[tuple[int, tuple, bool]]]:
+    """Walk a JSON prefix, tracking bracket depth outside string literals.
+
+    Returns ``(stack, in_string, cuts)`` where ``stack`` is the list of still-open
+    closing characters (outermost first), ``in_string`` is True if the scan ended
+    inside a string literal, and ``cuts`` is a list of ``(index_exclusive,
+    stack_at_that_point, is_element_boundary)`` marking positions where the text
+    could be truncated.
+
+    ``is_element_boundary`` distinguishes a cut that drops a whole element
+    (a comma, or a closed container) from one that merely ends a value inside a
+    still-open object (a closing quote). Only the former can be trusted not to
+    leave a half-populated object behind, so callers should prefer them.
+    """
+    stack: list[str] = []
+    cuts: list[tuple[int, tuple, bool]] = []
+    in_str = False
+    esc = False
+    for i, ch in enumerate(text):
+        if in_str:
+            if esc:
+                esc = False
+            elif ch == "\\":
+                esc = True
+            elif ch == '"':
+                in_str = False
+                # A closed string ends a *value*, but if we are inside an object
+                # that object may still be missing keys — not an element boundary.
+                cuts.append((i + 1, tuple(stack), False))
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            stack.append("}")
+        elif ch == "[":
+            stack.append("]")
+        elif ch in "}]":
+            if stack and stack[-1] == ch:
+                stack.pop()
+                cuts.append((i + 1, tuple(stack), True))
+            else:
+                # Unbalanced close — the structure is broken from here on.
+                break
+        elif ch == ",":
+            # Truncating *before* the comma drops the element that follows it.
+            cuts.append((i, tuple(stack), True))
+    return stack, in_str, cuts
+
+
+def repair_json_object(text: str) -> tuple[dict | None, bool]:
+    """Parse a JSON object from a model response, repairing structural damage.
+
+    Returns ``(parsed, repaired)``. ``repaired`` is True when the response did
+    not parse as-is and structural repair was required — callers that cannot
+    tolerate a partially-truncated object (e.g. schema-targeted stat blocks)
+    should treat that flag as a reason to reject rather than accept. Returns
+    ``(None, False)`` when even the repairs fail. Never raises.
+
+    **Contract, and the one thing to be careful about:** repair preserves the
+    longest prefix that parses, so a repaired result can contain an element that
+    is *structurally* valid but *semantically* incomplete — e.g. a truncation
+    inside ``{"speaker": "B", "quote": "half a sen`` recovers as
+    ``{"speaker": "B"}``, an object silently missing the key that mattered.
+    There is no general way to tell that apart from an object that legitimately
+    omits an optional key, so **callers must validate required fields, not just
+    shape** (``extract_highlights`` does: a quote without a non-empty ``quote``
+    string is dropped). Where that is not practical, use ``strict=True`` on
+    ``extract_json_object`` and reject repaired parses outright.
+
+    Necessary because a JSON-mode endpoint may not actually enforce the grammar
+    (#279): a llama.cpp router was observed returning ``finish_reason=stop``
+    with a truncated or over-closed object on ~2/3 of large prompts. Every
+    repair candidate is validated with ``json.loads`` before being returned, so
+    this can only ever return something that genuinely parses.
+    """
+    if not text or not text.strip():
+        return None, False
     candidate = text.strip()
     # Strip markdown code fences (```json ... ``` or ``` ... ```)
     fenced = re.sub(r"^```[a-zA-Z]*\s*", "", candidate)
     fenced = re.sub(r"\s*```$", "", fenced).strip()
     if fenced:
         candidate = fenced
+
+    # 1. Clean parse — the overwhelmingly common case.
     try:
-        return json.loads(candidate)
-    except json.JSONDecodeError:
-        start = candidate.find("{")
-        end = candidate.rfind("}")
-        if start == -1 or end == -1 or end <= start:
-            log.warning("LLM response not parseable as JSON: %r", text[:500])
-            raise ValueError("LLM did not return a JSON object") from None
+        parsed = json.loads(candidate)
+    except ValueError:
+        pass
+    else:
+        if isinstance(parsed, dict):
+            return parsed, False
+        # Well-formed JSON that simply isn't an object (most often a bare
+        # ``[...]`` where the caller expected ``{"key": [...]}``). This is NOT
+        # damage, so it must NOT be repaired: digging the first ``{`` out of a
+        # valid array would silently discard every element after the first and
+        # present the fragment as if it were the whole response. Report failure
+        # and let the caller apply its own shape-coercion fallback.
+        return None, False
+
+    start = candidate.find("{")
+    if start == -1:
+        return None, False
+    body = candidate[start:]
+
+    # 2. raw_decode consumes the first complete object and ignores whatever
+    #    trails it — this covers both surrounding prose and the observed
+    #    "one extra closing brace" shape.
+    try:
+        parsed, _ = json.JSONDecoder().raw_decode(body)
+        if isinstance(parsed, dict):
+            return parsed, True
+    except ValueError:
+        pass
+
+    # 3. Structural repair: close what is still open. If the response was cut
+    #    mid-string we cannot just append closers, so fall back to truncating
+    #    at successively earlier completed elements (newest first, to preserve
+    #    as much content as possible) and closing from there.
+    stack, in_str, cuts = _scan_json_structure(body)
+    attempts: list[str] = []
+    if not in_str and stack:
+        attempts.append(body + "".join(reversed(stack)))
+
+    # Latest cut first, so we keep as much real content as possible. We
+    # deliberately do NOT prefer element boundaries (commas / closed
+    # containers) over value boundaries: the nearest element boundary is
+    # often much earlier and would discard a complete trailing element for
+    # no benefit. The cost is that a repair can leave an object missing keys
+    # it was about to receive — see the contract note in repair_json_object.
+    for cut_idx, cut_stack, _is_boundary in reversed(cuts):
+        if not cut_stack:
+            continue
+        attempts.append(body[:cut_idx] + "".join(reversed(list(cut_stack))))
+        if len(attempts) >= _MAX_JSON_REPAIR_ATTEMPTS:
+            break
+
+    for attempt in attempts:
         try:
-            return json.loads(candidate[start : end + 1])
-        except json.JSONDecodeError as exc:
-            log.warning("LLM response not parseable as JSON: %r", text[:500])
-            raise ValueError(f"LLM returned invalid JSON: {exc}") from exc
+            parsed = json.loads(attempt)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            return parsed, True
+
+    return None, False
+
+
+def extract_json_object(text: str, *, strict: bool = False) -> dict:
+    """Extract and parse the first top-level JSON object from a model response.
+
+    Tolerates markdown fences, surrounding prose, and (unless ``strict``)
+    structural damage such as a truncated tail or an extra closing brace —
+    see ``repair_json_object``. A repaired parse is logged at WARNING so the
+    endpoint's misbehaviour is visible rather than silent.
+
+    Pass ``strict=True`` to reject a repaired (possibly truncated) object —
+    appropriate where a partial result would be written as if it were complete.
+    """
+    parsed, repaired = repair_json_object(text)
+    if parsed is None:
+        # The response itself is never logged — only its size.
+        log.warning("LLM response not parseable as JSON (%d chars)", len(text or ""))
+        raise ValueError("LLM did not return a JSON object")
+    if repaired:
+        if strict:
+            log.warning(
+                "LLM returned structurally invalid JSON (%d chars); "
+                "repair succeeded but strict=True — rejecting",
+                len(text),
+            )
+            raise ValueError("LLM returned invalid JSON (repair rejected under strict)")
+        log.warning(
+            "LLM returned structurally invalid JSON (%d chars); "
+            "recovered by structural repair — the endpoint is not enforcing "
+            "its JSON grammar (see #279)",
+            len(text),
+        )
+    return parsed

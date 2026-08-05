@@ -40,6 +40,7 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
     _is_ollama_url,
     extract_json_object,
     generate_structured_text,
+    repair_json_object,
 )
 
 log = logging.getLogger(__name__)
@@ -963,31 +964,38 @@ def _normalize_for_match(s: str) -> str:
 def _parse_highlights_json(raw: str) -> dict:
     """Parse the model's highlights response defensively.
 
-    The model may wrap the JSON in prose or ```json fences. Strip those and
-    json.loads. Returns ``{}`` on any parse failure — never raises.
+    Delegates to the shared tolerant parser (``llm_service.repair_json_object``),
+    which handles markdown fences, surrounding prose, and structural damage such
+    as a truncated tail or an extra closing brace. Returns ``{}`` on total parse
+    failure — never raises.
+
+    A truncated response is *accepted* here (repaired), because a partial list of
+    quotes is still useful and every quote is independently substring-validated
+    against the transcript downstream. That is why this caller does not use
+    ``strict=True``.
+
+    Both outcomes are logged at WARNING (#279): before this, a parse failure was
+    indistinguishable from "the model found nothing memorable", which is how an
+    endpoint that silently ignores its JSON grammar went unnoticed for a full
+    release cycle. The response itself is never logged — only its size.
     """
     if not raw:
         return {}
-    text = raw.strip()
-    # Strip a leading/trailing markdown code fence if present.
-    if text.startswith("```"):
-        text = text.split("```", 2)
-        text = text[1] if len(text) > 1 else ""
-        if text.startswith("json"):
-            text = text[4:]
-        text = text.strip()
-    # Fall back to slicing the outermost JSON object if there is surrounding prose.
-    if not text.startswith("{"):
-        start = text.find("{")
-        end = text.rfind("}")
-        if start == -1 or end == -1 or end <= start:
-            return {}
-        text = text[start : end + 1]
-    try:
-        parsed = json.loads(text)
-    except (ValueError, TypeError):
+    parsed, repaired = repair_json_object(raw)
+    if parsed is None:
+        log.warning(
+            "extract_highlights: response was not parseable as JSON (%d chars) — "
+            "this is a parse failure, NOT an empty result",
+            len(raw),
+        )
         return {}
-    return parsed if isinstance(parsed, dict) else {}
+    if repaired:
+        log.warning(
+            "extract_highlights: response was structurally invalid (%d chars) and "
+            "was recovered by repair; some highlights may have been truncated away",
+            len(raw),
+        )
+    return parsed
 
 
 async def extract_highlights(
@@ -1185,7 +1193,6 @@ async def deduplicate_extracts(
     """
     if not extracts:
         return []
-    import json
 
     prompt = "Candidate extracts:\n" + json.dumps(extracts, ensure_ascii=False)
     try:
@@ -1246,7 +1253,6 @@ async def match_extracts_to_lore(
     """
     if not candidates:
         return []
-    import json
 
     prompt = (
         "Candidates:\n"

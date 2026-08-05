@@ -17,6 +17,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
+from app.models.session import SchedulingMode, Session, SessionStatus
 from app.services import audio_service
 
 # ── Generator: audio_service.generate_session_titles ─────────────────────────
@@ -275,3 +276,86 @@ async def test_task_is_noop_when_llm_not_configured(
     await db.refresh(campaign)
     assert campaign.next_session_title_suggestions is None
     assert campaign.next_session_title_suggestions_generated_at is None
+
+
+async def test_confirmed_session_with_summary_is_included_in_context(
+    campaign: Campaign, gm_user, db: AsyncSession
+):
+    """A 'confirmed' (not just 'completed') summarised session must feed the
+    context — process_audio fires before auto_complete_sessions, so a
+    just-summarised session is often still 'confirmed'."""
+    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+
+    s = Session(
+        campaign_id=campaign.id,
+        title="The Obsidian Keep",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.confirmed,
+        created_by=gm_user.id,
+        summary="The party stormed the Obsidian Keep and freed the prisoners.",
+    )
+    db.add(s)
+    await db.flush()
+
+    fake_llm_cfg = type(
+        "FakeLLMConfig",
+        (),
+        {"endpoint_url": "http://llm.local", "api_key": "", "model": "m"},
+    )()
+
+    captured_context = {}
+
+    async def _fake_generate_session_titles(context, *args, **kwargs):
+        captured_context["value"] = context
+        return [{"title": "Fake Title", "description": "d"}]
+
+    with (
+        patch("app.database.task_session", lambda: _same_task_session(db)),
+        patch(
+            "app.services.settings_service.get_llm_config",
+            new=AsyncMock(return_value=fake_llm_cfg),
+        ),
+        patch(
+            "app.services.audio_service.generate_session_titles",
+            new=_fake_generate_session_titles,
+        ),
+    ):
+        await _generate_session_title_suggestions_async(str(campaign.id))
+
+    assert "The Obsidian Keep" in captured_context["value"]
+    assert "stormed the Obsidian Keep" in captured_context["value"]
+
+
+async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
+    campaign: Campaign, db: AsyncSession
+):
+    from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
+
+    prior_suggestions = [{"title": "Old Title", "description": "kept"}]
+    prior_generated_at = datetime(2020, 1, 1, tzinfo=timezone.utc)
+    campaign.next_session_title_suggestions = prior_suggestions
+    campaign.next_session_title_suggestions_generated_at = prior_generated_at
+    await db.flush()
+
+    fake_llm_cfg = type(
+        "FakeLLMConfig",
+        (),
+        {"endpoint_url": "http://llm.local", "api_key": "", "model": "m"},
+    )()
+
+    with (
+        patch("app.database.task_session", lambda: _same_task_session(db)),
+        patch(
+            "app.services.settings_service.get_llm_config",
+            new=AsyncMock(return_value=fake_llm_cfg),
+        ),
+        patch(
+            "app.services.audio_service.generate_session_titles",
+            new=AsyncMock(side_effect=RuntimeError("LLM timeout")),
+        ),
+    ):
+        await _generate_session_title_suggestions_async(str(campaign.id))
+
+    await db.refresh(campaign)
+    assert campaign.next_session_title_suggestions == prior_suggestions
+    assert campaign.next_session_title_suggestions_generated_at == prior_generated_at

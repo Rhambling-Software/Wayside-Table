@@ -882,6 +882,8 @@ function RetentionSection() {
         {form.audio_mode === "delete_after_processing" && (
           <p className="rounded-lg bg-yellow-900/30 border border-yellow-700 px-3 py-2 text-xs text-yellow-300">
             Raw audio is deleted right after transcription — you won't be able to re-process the recording.
+            Review and correct the transcript before approving, since there's no audio left to re-transcribe from
+            once it's gone.
           </p>
         )}
       </div>

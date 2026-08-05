@@ -160,6 +160,10 @@ class SessionResponse(BaseModel):
     # Audio pipeline status (null = no recording ever submitted)
     audio_processing_status: str | None = None
     audio_processing_error: str | None = None
+    # GM sign-off on the transcript/summary content — independent of
+    # audio_processing_status (see app.models.session.Session).
+    content_approved_at: datetime | None = None
+    content_approved_by_id: uuid.UUID | None = None
     transcript_feedback_counts: TranscriptFeedbackCounts | None = None
     # Lore generation pipeline status (null = never triggered)
     lore_generation_status: str | None = None

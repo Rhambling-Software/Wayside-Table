@@ -2111,30 +2111,46 @@ def process_audio(
                         llm_cfg.model,
                         max_quotes=max_quotes,
                     )
-                    # Delete-then-reinsert: clear any highlights from a prior run
-                    # of this session before writing the fresh set.
-                    await db.execute(
-                        _delete(SessionHighlight).where(
-                            SessionHighlight.session_id == session.id
+                    if not highlights:
+                        # Extraction yielded nothing. Deliberately do NOT run the
+                        # delete below: extract_highlights returns [] both when
+                        # the model genuinely found nothing AND when the response
+                        # failed to parse (#279), so wiping here would destroy a
+                        # good set from an earlier successful run on every retry.
+                        # extract_highlights logs the parse-failure case at
+                        # WARNING, which distinguishes the two.
+                        logger.warning(
+                            "process_audio: extracted 0 highlights (session=%s) — "
+                            "keeping any existing highlights rather than clearing "
+                            "them; see preceding log line for whether this was a "
+                            "parse failure or a genuinely empty result",
+                            session_id_str,
                         )
-                    )
-                    for h in highlights:
-                        db.add(
-                            SessionHighlight(
-                                session_id=session.id,
-                                campaign_id=session.campaign_id,
-                                kind=HighlightKind(h["kind"]),
-                                speaker=h.get("speaker"),
-                                text=h["text"],
-                                timestamp_ref=h.get("timestamp_ref"),
-                                approved=False,
+                    else:
+                        # Delete-then-reinsert: clear any highlights from a prior
+                        # run of this session before writing the fresh set.
+                        await db.execute(
+                            _delete(SessionHighlight).where(
+                                SessionHighlight.session_id == session.id
                             )
                         )
-                    logger.info(
-                        "process_audio: extracted %d highlights (session=%s)",
-                        len(highlights),
-                        session_id_str,
-                    )
+                        for h in highlights:
+                            db.add(
+                                SessionHighlight(
+                                    session_id=session.id,
+                                    campaign_id=session.campaign_id,
+                                    kind=HighlightKind(h["kind"]),
+                                    speaker=h.get("speaker"),
+                                    text=h["text"],
+                                    timestamp_ref=h.get("timestamp_ref"),
+                                    approved=False,
+                                )
+                            )
+                        logger.info(
+                            "process_audio: extracted %d highlights (session=%s)",
+                            len(highlights),
+                            session_id_str,
+                        )
                 except Exception as hl_exc:
                     logger.warning(
                         "process_audio: highlight extraction failed (session=%s): %s",
@@ -2197,12 +2213,15 @@ def process_audio(
 
                 await db.commit()
 
-                # Fire recap email for opted-in attendees.
-                send_recap_email.delay(session_id_str)
-                # Fire async lore proposal generation.
-                generate_lore_proposals.delay(session_id_str)
-                # Append a new chapter to the campaign storyline.
-                update_campaign_storyline.delay(session_id_str)
+                # Single fan-out point for "summary is now available": recap
+                # email, lore proposals, storyline chapter, journal entry, and
+                # title suggestions. This is the initial transcription, so
+                # first_time=True fires the once-only side effects too.
+                from app.services.summary_events import on_session_summary_available
+
+                on_session_summary_available(
+                    session_id_str, str(session.campaign_id), first_time=True
+                )
 
                 word_count = len(transcript.split())
                 title = session.title or "Untitled Session"
@@ -4284,7 +4303,12 @@ async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
                     select(Session)
                     .where(
                         Session.campaign_id == cid,
-                        Session.status == SessionStatus.completed,
+                        # Include confirmed — process_audio fires before
+                        # auto_complete_sessions, so a just-summarised session
+                        # is often still 'confirmed' rather than 'completed'.
+                        Session.status.in_(
+                            [SessionStatus.completed, SessionStatus.confirmed]
+                        ),
                         Session.summary.isnot(None),
                     )
                     .order_by(
@@ -4305,7 +4329,6 @@ async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
 
         context = "\n\n".join(context_parts)
 
-        suggestions: list[dict] = []
         try:
             from app.services.audio_service import generate_session_titles
 
@@ -4317,13 +4340,16 @@ async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
                 count=_SESSION_TITLE_SUGGESTION_COUNT,
             )
         except Exception as exc:
+            # Return early without writing anything on failure — a transient
+            # LLM timeout must not overwrite a previously-good suggestion set
+            # (or its generated_at) with an empty one.
             logger.error(
                 "generate_session_title_suggestions: generation failed for "
                 "campaign %s: %s",
                 campaign_id,
                 type(exc).__name__,
             )
-            suggestions = []
+            return
 
         campaign.next_session_title_suggestions = suggestions
         campaign.next_session_title_suggestions_generated_at = datetime.now(

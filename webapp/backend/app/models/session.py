@@ -40,8 +40,8 @@ class AudioProcessingStatus(str, enum.Enum):
     processing = "processing"  # Celery task running
     ready = "ready"  # Transcript saved; MP3 on disk; awaiting GM approval
     failed = "failed"  # Processing error; MP3 on disk; can be retried
-    trashed = "trashed"  # GM approved; MP3 on disk; within grace-period
-    approved = "approved"  # Grace period elapsed; MP3 permanently deleted
+    trashed = "trashed"  # MP3 in trash; within grace-period
+    approved = "approved"  # MP3 permanently deleted (terminal)
 
 
 class LoreGenerationStatus(str, enum.Enum):
@@ -191,6 +191,22 @@ class Session(Base):
     # The GM (or admin-GM) who approved; kept for the admin audit trail.
     audio_trashed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+
+    # ── Content approval (GM sign-off on transcript/summary) ───────────────────
+    # Deliberately independent of audio_processing_status, which tracks only
+    # where the audio file physically is. A default install jumps straight to
+    # audio_processing_status=approved (audio deleted) right after processing,
+    # so approval of the *content* — publishing highlights, journal generation,
+    # title suggestions, the Discord summary re-post — cannot be gated on the
+    # audio state without becoming permanently unreachable.
+    content_approved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    content_approved_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
     )
 
     # Discord message ID of the session_summarised embed posted by the bot.

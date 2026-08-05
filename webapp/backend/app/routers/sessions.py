@@ -353,6 +353,15 @@ async def select_canonical_name(
                     llm_cfg.model,
                     session.canonical_names or [],
                 )
+                await db.commit()
+
+                # Summary was regenerated — fan out. Not the initial
+                # transcription, so first_time=False.
+                from app.services.summary_events import on_session_summary_available
+
+                on_session_summary_available(
+                    str(session.id), str(session.campaign_id), first_time=False
+                )
             except RuntimeError:
                 pass
 
@@ -585,40 +594,46 @@ async def dismiss_attendance_proposals(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-# ── Audio pipeline — GM actions ───────────────────────────────────────────────
+# ── Content approval — GM actions ─────────────────────────────────────────────
 
 
-@router.post("/sessions/{session_id}/audio/approve", status_code=status.HTTP_200_OK)
-async def approve_audio(
+@router.post("/sessions/{session_id}/approve", status_code=status.HTTP_200_OK)
+async def approve_session_content(
     session_id: uuid.UUID,
     session: Session = Depends(get_session_for_gm),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """GM approves the transcript — moves audio to trash for the grace period.
+    """GM signs off on the session's transcript/summary content.
 
-    The MP3 is NOT deleted immediately.  It stays on disk until the
-    enforce_retention Celery Beat task removes it after the configured
-    retention period (default 7 days, configurable in Admin → Settings).
+    This is a publication event, independent of where the audio file
+    physically is (see ``Session.content_approved_at`` /
+    ``AudioProcessingStatus``): it publishes the session's highlights to
+    players and reposts the approved summary to Discord. It does NOT fire the
+    summary-availability fan-out (journal/title/storyline/etc.) — those already
+    ran when the summary was first generated or last edited; see
+    ``app.services.summary_events``.
     """
     from datetime import datetime, timezone
     from app.models.session import AudioProcessingStatus
 
-    if session.audio_processing_status != AudioProcessingStatus.ready:
+    if not session.summary:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"Session audio is in '{session.audio_processing_status}' state; "
-                "only 'ready' sessions can be approved."
-            ),
+            detail="Session has no summary to approve.",
+        )
+    if session.content_approved_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Session content was already approved.",
         )
 
-    session.audio_processing_status = AudioProcessingStatus.trashed
-    session.audio_trashed_at = datetime.now(timezone.utc)
-    session.audio_trashed_by_id = current_user.id
+    session.content_approved_at = datetime.now(timezone.utc)
+    session.content_approved_by_id = current_user.id
 
-    # Approval gate for session highlights (#116): approving the audio publishes
-    # the session's extracted quotes/moments to players in a single UPDATE.
+    # Approval gate for session highlights (#116): approving the content
+    # publishes the session's extracted quotes/moments to players in a
+    # single UPDATE.
     from sqlalchemy import update as _update
     from app.models.session_highlight import SessionHighlight
 
@@ -627,6 +642,15 @@ async def approve_audio(
         .where(SessionHighlight.session_id == session_id)
         .values(approved=True)
     )
+
+    # Audio-retention side effect, deliberately conditional: only move the
+    # audio to trash if it's still sitting in 'ready' (a retain-mode install).
+    # Under delete_after_processing the audio is already 'approved' (deleted)
+    # by the time content approval happens, so there's nothing to trash.
+    if session.audio_processing_status == AudioProcessingStatus.ready:
+        session.audio_processing_status = AudioProcessingStatus.trashed
+        session.audio_trashed_at = datetime.now(timezone.utc)
+        session.audio_trashed_by_id = current_user.id
 
     # Snapshot fields needed for the bot notify before commit clears lazy state.
     summary_msg_id = session.summary_discord_message_id
@@ -686,15 +710,26 @@ async def approve_audio(
                 exc,
             )
 
-    from app.tasks.reminder_tasks import (
-        generate_journal_entry,
-        generate_session_title_suggestions,
+    return {"detail": "Session content approved."}
+
+
+@router.post("/sessions/{session_id}/audio/approve", status_code=status.HTTP_200_OK)
+async def approve_audio(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Deprecated: use POST /sessions/{id}/approve instead.
+
+    Kept as a thin shim so existing clients/bookmarks keep working. Approving
+    content is no longer gated on audio state — the old
+    ``audio_processing_status != ready`` 409 guard was the bug that made
+    approval unreachable on a default (delete_after_processing) install.
+    """
+    return await approve_session_content(
+        session_id, session=session, current_user=current_user, db=db
     )
-
-    generate_journal_entry.delay(str(session_id))
-    generate_session_title_suggestions.delay(str(campaign_id))
-
-    return {"detail": "Audio approved and moved to trash."}
 
 
 # ── Session highlights / quote board (#116) ───────────────────────────────────
