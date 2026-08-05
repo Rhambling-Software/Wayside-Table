@@ -37,6 +37,23 @@ celery_app.conf.update(
     # must exceed that delay or duplicate reminder executions can occur.
     broker_transport_options={
         "visibility_timeout": 8 * 24 * 3600,
+        # Bound how long publishing a task can block. Several enqueues happen
+        # inline on user-facing request paths (approving a lore proposal, for
+        # one), and with Celery's defaults an unreachable broker made a single
+        # .delay() take ~2 minutes to fail — measured, not estimated. That turns
+        # "Redis is down" into an HTTP request that appears to hang.
+        "socket_connect_timeout": 2,
+        "socket_timeout": 2,
+        "retry_on_timeout": False,
+    },
+    # Fire-and-forget enqueues would rather fail fast and be logged than stall
+    # the request that triggered them; the callers all treat a failed enqueue as
+    # non-fatal.
+    task_publish_retry_policy={
+        "max_retries": 2,
+        "interval_start": 0,
+        "interval_step": 0.2,
+        "interval_max": 0.5,
     },
     result_backend_transport_options={
         "visibility_timeout": 8 * 24 * 3600,
