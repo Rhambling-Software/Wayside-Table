@@ -267,6 +267,7 @@ async def generate_name_options(
     session_id: uuid.UUID,
     data: NameGenerationRequest,
     session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> NameGenerationResponse:
     """Generate candidate names for a session-scoped concept (GM only).
@@ -275,7 +276,8 @@ async def generate_name_options(
     workbench endpoint is the new home, but this session-scoped route is kept so
     the existing frontend keeps working until #153 migrates it.
     """
-    from app.services import generation_service
+    from app.models.generation_result import GENERATION_STATUS_READY
+    from app.services import generation_result_service, generation_service
 
     llm_cfg = await settings_service.get_llm_config(db)
     if llm_cfg is None:
@@ -286,20 +288,27 @@ async def generate_name_options(
 
     campaign = await generation_service.load_campaign(db, session.campaign_id)
     tool = generation_service.get_tool("names")
-    try:
-        result = await generation_service.run_tool(
-            db,
-            tool,
-            campaign,
-            {"category": data.category, "prompt": data.prompt, "count": data.count},
-            llm_cfg,
-        )
-    except RuntimeError as exc:
+    # Recorded like every other inline tool run (#288). This previously called
+    # run_tool directly and returned the options without persisting anything, so
+    # the generation was invisible to Workbench history and its tokens went
+    # uncounted — the session_id is carried through so the row is attributed to
+    # the session the GM was planning.
+    row = await generation_result_service.run_and_record(
+        db,
+        campaign=campaign,
+        tool=tool,
+        params={"category": data.category, "prompt": data.prompt, "count": data.count},
+        llm_cfg=llm_cfg,
+        session_id=session_id,
+        created_by=current_user.id,
+    )
+    if row.status != GENERATION_STATUS_READY:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=row.error or "Name generation failed.",
         )
 
-    return NameGenerationResponse(options=result.output["options"])
+    return NameGenerationResponse(options=(row.output or {}).get("options", []))
 
 
 @router.post("/sessions/{session_id}/canonical-names", response_model=SessionResponse)

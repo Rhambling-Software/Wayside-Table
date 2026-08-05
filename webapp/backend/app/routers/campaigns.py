@@ -4263,7 +4263,7 @@ async def trigger_name_prefetch(
 async def get_cached_name_options(
     campaign_id: uuid.UUID,
     category: str,
-    _user: User = Depends(require_gm),
+    user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Return cached name options for a category, generating synchronously if the cache is cold (GM only)."""
@@ -4272,7 +4272,12 @@ async def get_cached_name_options(
     import redis.asyncio as aioredis
 
     from app.config import settings
-    from app.services import generation_service, settings_service
+    from app.services import (
+        generation_result_service,
+        generation_service,
+        settings_service,
+    )
+    from app.models.generation_result import GENERATION_STATUS_READY
 
     if category not in _PLANNING_CATEGORIES:
         raise HTTPException(
@@ -4298,15 +4303,25 @@ async def get_cached_name_options(
 
     campaign = await generation_service.load_campaign(db, campaign_id)
     tool = generation_service.get_tool("names")
-    try:
-        result = await generation_service.run_tool(
-            db, tool, campaign, {"category": category, "prompt": None}, llm_cfg
-        )
-        options = result.output["options"]
-    except RuntimeError as exc:
+    # Recorded like every other inline tool run (#288): this used to call
+    # run_tool directly and keep the output only in Redis, so the generation
+    # never appeared in Workbench history and its tokens went uncounted. The
+    # Redis cache stays — it is a latency optimisation in front of the system of
+    # record, not a replacement for it.
+    row = await generation_result_service.run_and_record(
+        db,
+        campaign=campaign,
+        tool=tool,
+        params={"category": category, "prompt": None},
+        llm_cfg=llm_cfg,
+        created_by=user.id,
+    )
+    if row.status != GENERATION_STATUS_READY:
         raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=row.error or "Name generation failed.",
         )
+    options = (row.output or {}).get("options", [])
 
     async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
         await r.set(cache_key, json.dumps(options), ex=_NAME_CACHE_TTL_SECONDS)
@@ -5292,26 +5307,15 @@ async def run_workbench_tool(
         # Fast, small-JSON tools run inline: create the row, execute, then flip
         # it to ready/failed. The transient pending state is never observed.
         campaign = await generation_service.load_campaign(db, campaign_id)
-        row = await generation_result_service.create_result(
+        row = await generation_result_service.run_and_record(
             db,
-            campaign_id=campaign_id,
-            tool_id=tool_id,
+            campaign=campaign,
+            tool=tool,
             params=tool_params,
+            llm_cfg=llm_cfg,
             session_id=session_id,
             created_by=user.id,
         )
-        try:
-            result = await generation_service.run_tool(
-                db, tool, campaign, tool_params, llm_cfg
-            )
-        except Exception as exc:
-            row = await generation_result_service.mark_failed(
-                db, row.id, error=str(exc)[:1000] or type(exc).__name__
-            )
-        else:
-            row = await generation_result_service.mark_ready(
-                db, row.id, output=result.output, token_usage=result.token_usage
-            )
         return GenerationResultResponse.model_validate(row)
 
     # Async tools are queued; the frontend polls the history surface.
@@ -5383,7 +5387,7 @@ async def trigger_workbench_prefetch(
 async def draw_workbench_item(
     campaign_id: uuid.UUID,
     tool_id: str,
-    _user: User = Depends(require_gm),
+    user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> WorkbenchDrawResponse:
     """Draw one pre-generated item from a prefetchable tool's pool (GM only, #155).
@@ -5392,7 +5396,9 @@ async def draw_workbench_item(
     queues a background refill. If the pool is cold, it generates a batch inline,
     returns one, buffers the rest, and kicks off a refill.
     """
+    from app.models.generation_result import GENERATION_STATUS_READY
     from app.services import (
+        generation_result_service,
         generation_service,
         settings_service,
         workbench_pool_service,
@@ -5418,14 +5424,23 @@ async def draw_workbench_item(
         )
     campaign = await generation_service.load_campaign(db, campaign_id)
     params = tool.input_model().model_dump()
-    try:
-        result = await generation_service.run_tool(db, tool, campaign, params, llm_cfg)
-    except Exception as exc:
+    # Recorded like every other inline tool run (#288). A cold-pool draw
+    # generates a whole batch and buffers the remainder in Redis; without this
+    # the batch — and its token cost — never appeared in Workbench history.
+    row = await generation_result_service.run_and_record(
+        db,
+        campaign=campaign,
+        tool=tool,
+        params=params,
+        llm_cfg=llm_cfg,
+        created_by=user.id,
+    )
+    if row.status != GENERATION_STATUS_READY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=str(exc)[:200] or "Generation failed.",
+            detail=(row.error or "Generation failed.")[:200],
         )
-    items = result.output.get(tool.pool_field) or []
+    items = (row.output or {}).get(tool.pool_field) or []
     if not items:
         return WorkbenchDrawResponse(item=None, cached=False)
     if len(items) > 1:

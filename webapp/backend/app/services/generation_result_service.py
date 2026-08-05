@@ -53,6 +53,49 @@ async def create_result(
     return result
 
 
+async def run_and_record(
+    db: AsyncSession,
+    *,
+    campaign,
+    tool,
+    params: dict,
+    llm_cfg,
+    session_id: uuid.UUID | None = None,
+    created_by: uuid.UUID | None = None,
+) -> GenerationResult:
+    """Run a Workbench tool inline and record the attempt in ``generation_results``.
+
+    Returns the row in its terminal state — ``ready`` with output and
+    token_usage, or ``failed`` with the error. Callers that surface failures as
+    HTTP errors should check ``row.status``.
+
+    Exists because the create → run → mark pattern was open-coded in the
+    Workbench endpoint while two other endpoints skipped it entirely, running
+    the same tools and dropping the output outside the system of record (#288).
+    Every inline tool run should go through here so history and token accounting
+    stay complete.
+    """
+    from app.services import generation_service
+
+    row = await create_result(
+        db,
+        campaign_id=campaign.id,
+        tool_id=tool.tool_id,
+        params=params,
+        session_id=session_id,
+        created_by=created_by,
+    )
+    try:
+        result = await generation_service.run_tool(db, tool, campaign, params, llm_cfg)
+    except Exception as exc:
+        return await mark_failed(
+            db, row.id, error=str(exc)[:1000] or type(exc).__name__
+        )
+    return await mark_ready(
+        db, row.id, output=result.output, token_usage=result.token_usage
+    )
+
+
 async def get_result(db: AsyncSession, result_id: uuid.UUID) -> GenerationResult | None:
     """Return a result by id, or None if it does not exist."""
     return await db.get(GenerationResult, result_id)
