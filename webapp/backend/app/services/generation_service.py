@@ -54,7 +54,21 @@ from app.services.llm_service import extract_json_object, generate_structured_te
 _DEFAULT_LORE_LIMIT = 40
 _DEFAULT_LORE_BODY_CHARS = 400
 _DEFAULT_RECENT_SESSIONS = 3
-_DEFAULT_RECENT_SUMMARY_CHARS = 800
+
+# Recent-session summaries are budgeted per position, not with one flat cap
+# (#271). A single 800-char cap meant the prep sheet saw roughly the first
+# paragraph of the previous session — real summaries on a live instance run
+# 1700-2900 chars — so it drafted prep from the opening scene and never saw
+# where the party actually ended up.
+#
+# The most recent session gets a near-full budget because "what happened last
+# time" is the whole point of a prep sheet; older sessions only need to supply
+# the gist. Kept bounded rather than unlimited because prompt size is not free:
+# oversized prompts are what drive the endpoint to emit malformed JSON (#279).
+# Worst case here is 3000 + 2×1000 = 5000 chars (~1.2k tokens) of recent-session
+# context, against the ~33k-token prompt that provoked #279.
+_RECENT_SUMMARY_CHARS_LATEST = 3000
+_RECENT_SUMMARY_CHARS_OLDER = 1000
 
 
 # ── Context builders ──────────────────────────────────────────────────────────
@@ -77,6 +91,32 @@ def _truncate(text: str | None, limit: int) -> str:
         return ""
     text = text.strip()
     return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+def _truncate_keeping_ends(text: str | None, limit: int) -> str:
+    """Truncate from the *middle*, keeping both the opening and the closing.
+
+    Plain head-truncation is wrong for a session summary used as prep context
+    (#271): the end of a summary is where the party actually left off — the
+    cliffhanger, the unresolved threat, the door they just opened — and that is
+    the single most useful sentence for planning the next session. But the
+    opening usually establishes who and where, which is also worth keeping.
+
+    So when a summary is over budget, keep roughly the first third and the last
+    two thirds and mark the gap, rather than silently dropping the ending.
+    """
+    if not text:
+        return ""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    marker = "\n  […]\n"
+    budget = limit - len(marker)
+    if budget <= 0:
+        return text[:limit].rstrip() + "…"
+    head = budget // 3
+    tail = budget - head
+    return text[:head].rstrip() + marker + text[-tail:].lstrip()
 
 
 async def campaign_context(
@@ -208,11 +248,15 @@ async def recent_sessions_context(
     if not sessions:
         return ""
     lines = []
-    for session in sessions:
+    for position, session in enumerate(sessions):
         title = session.title or "Untitled session"
-        lines.append(
-            f"- {title}: {_truncate(session.summary, _DEFAULT_RECENT_SUMMARY_CHARS)}"
-        )
+        # sessions is ordered newest-first, so position 0 is the session the
+        # group just played — the one a prep sheet is actually reasoning from.
+        if position == 0:
+            body = _truncate_keeping_ends(session.summary, _RECENT_SUMMARY_CHARS_LATEST)
+        else:
+            body = _truncate(session.summary, _RECENT_SUMMARY_CHARS_OLDER)
+        lines.append(f"- {title}: {body}")
     return "Recent sessions:\n" + "\n".join(lines)
 
 
