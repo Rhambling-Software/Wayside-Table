@@ -533,8 +533,103 @@ def generate_lore_proposals(self, session_id: str) -> None:
 # ── Multi-pass lore pipeline tasks ────────────────────────────────────────────
 
 
+async def _mark_lore_generation_failed_async(session_id: str, message: str) -> None:
+    """Move a session's lore generation to the terminal ``failed`` state."""
+    import uuid as _uuid
+
+    from app.database import task_session
+    from app.models.session import LoreGenerationStatus, Session
+
+    try:
+        sid = _uuid.UUID(session_id)
+    except (ValueError, AttributeError, TypeError):
+        logger.error("_mark_lore_generation_failed: invalid session_id %r", session_id)
+        return
+
+    async with task_session() as db:
+        session = await db.get(Session, sid)
+        if session is None:
+            return
+        # Don't clobber a terminal state a later phase already reached. The
+        # phases fan out, so a slow match task can fail after consolidate has
+        # already written `ready` — marking that session failed would be a lie.
+        if session.lore_generation_status in (
+            LoreGenerationStatus.ready,
+            LoreGenerationStatus.failed,
+        ):
+            return
+        session.lore_generation_status = LoreGenerationStatus.failed
+        session.lore_generation_error = message
+        await db.commit()
+
+
+def _mark_lore_generation_failed(session_id: str, message: str) -> None:
+    """Sync wrapper for the Celery failure hook.
+
+    Swallows everything and never re-raises — a failure handler that itself
+    fails would leave the very state it exists to clean up.
+    """
+    import asyncio
+
+    try:
+        asyncio.run(_mark_lore_generation_failed_async(session_id, message))
+    except Exception as exc:  # pragma: no cover — defensive
+        logger.error(
+            "could not mark lore generation failed for session %s: %s",
+            session_id,
+            type(exc).__name__,
+        )
+
+
+class LoreGenerationTask(celery_app.Task):
+    """Base for the multi-pass lore tasks — never leave a session mid-flight.
+
+    Each phase sets ``lore_generation_status`` to ``extracting`` or ``matching``
+    before doing work, but nothing used to clear it when a task ran out of
+    retries: Celery raised MaxRetriesExceededError, the task died, and the
+    session sat in a non-terminal state forever, showing "generating…" in the UI
+    with no error and no way to tell it had stopped (#287).
+
+    ``on_failure`` fires once, after the final retry is exhausted, so this marks
+    the session failed exactly when the pipeline has genuinely given up. Every
+    task using this base takes ``session_id`` as its first positional argument.
+    """
+
+    def on_failure(self, exc, task_id, args, kwargs, einfo):  # noqa: D102
+        session_id = args[0] if args else kwargs.get("session_id")
+        if not session_id:
+            return
+        logger.error(
+            "%s permanently failed for session %s: %s",
+            self.name,
+            session_id,
+            type(exc).__name__,
+        )
+        _mark_lore_generation_failed(
+            str(session_id), f"Lore generation failed: {type(exc).__name__}"
+        )
+
+
+def _retry_unless_permanent(task, exc):
+    """Retry transient failures; let permanent ones fail straight through.
+
+    An unconfigured LLM will still be unconfigured after every backoff, so
+    retrying it just delays the inevitable by minutes and makes the eventual
+    failure look like a timeout rather than a configuration problem (#287).
+    Raising here reaches ``on_failure``, which records a terminal status.
+    """
+    from app.services.settings_service import LlmNotConfiguredError
+
+    if isinstance(exc, LlmNotConfiguredError):
+        raise exc
+    raise task.retry(
+        exc=exc, countdown=task.default_retry_delay * (2**task.request.retries)
+    )
+
+
 @celery_app.task(
     bind=True,
+    base=LoreGenerationTask,
     max_retries=2,
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.lore_chunk_extract",
@@ -560,7 +655,9 @@ def lore_chunk_extract(
             async with task_session() as db:
                 llm_cfg = await settings_service.get_llm_config(db)
                 if llm_cfg is None:
-                    raise RuntimeError("LLM endpoint not configured.")
+                    raise settings_service.LlmNotConfiguredError(
+                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
+                    )
                 extracts = await audio_service.extract_lore_from_chunk(
                     chunk_text,
                     llm_cfg.endpoint_url,
@@ -586,13 +683,15 @@ def lore_chunk_extract(
         asyncio.run(_run())
 
     except Exception as exc:
-        raise self.retry(
-            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
-        )
+        # Permanent conditions (an unconfigured LLM) must not burn retries;
+        # they fail straight through to on_failure, which records a terminal
+        # status instead of leaving the session mid-flight (#287).
+        _retry_unless_permanent(self, exc)
 
 
 @celery_app.task(
     bind=True,
+    base=LoreGenerationTask,
     max_retries=1,
     default_retry_delay=60,
     name="app.tasks.reminder_tasks.lore_deduplicate_extracts",
@@ -645,7 +744,9 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
 
                 llm_cfg = await settings_service.get_llm_config(db)
                 if llm_cfg is None:
-                    raise RuntimeError("LLM endpoint not configured.")
+                    raise settings_service.LlmNotConfiguredError(
+                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
+                    )
 
                 deduped = await audio_service.deduplicate_extracts(
                     all_extracts,
@@ -687,13 +788,15 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
         asyncio.run(_run())
 
     except Exception as exc:
-        raise self.retry(
-            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
-        )
+        # Permanent conditions (an unconfigured LLM) must not burn retries;
+        # they fail straight through to on_failure, which records a terminal
+        # status instead of leaving the session mid-flight (#287).
+        _retry_unless_permanent(self, exc)
 
 
 @celery_app.task(
     bind=True,
+    base=LoreGenerationTask,
     max_retries=2,
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.lore_match_category",
@@ -744,7 +847,9 @@ def lore_match_category(
 
                 llm_cfg = await settings_service.get_llm_config(db)
                 if llm_cfg is None:
-                    raise RuntimeError("LLM endpoint not configured.")
+                    raise settings_service.LlmNotConfiguredError(
+                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
+                    )
 
                 proposals = await audio_service.match_extracts_to_lore(
                     candidates,
@@ -783,13 +888,15 @@ def lore_match_category(
         asyncio.run(_run())
 
     except Exception as exc:
-        raise self.retry(
-            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
-        )
+        # Permanent conditions (an unconfigured LLM) must not burn retries;
+        # they fail straight through to on_failure, which records a terminal
+        # status instead of leaving the session mid-flight (#287).
+        _retry_unless_permanent(self, exc)
 
 
 @celery_app.task(
     bind=True,
+    base=LoreGenerationTask,
     max_retries=3,
     default_retry_delay=30,
     name="app.tasks.reminder_tasks.lore_consolidate_proposals",
@@ -920,9 +1027,10 @@ def lore_consolidate_proposals(
         asyncio.run(_fail())
 
     except Exception as exc:
-        raise self.retry(
-            exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
-        )
+        # Permanent conditions (an unconfigured LLM) must not burn retries;
+        # they fail straight through to on_failure, which records a terminal
+        # status instead of leaving the session mid-flight (#287).
+        _retry_unless_permanent(self, exc)
 
 
 @celery_app.task(

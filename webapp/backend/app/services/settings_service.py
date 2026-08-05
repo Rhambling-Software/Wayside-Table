@@ -21,6 +21,19 @@ from app.services.url_policy_service import normalize_service_url
 from app.crypto import decrypt_setting, encrypt_setting
 from app.models.app_setting import AppSetting
 
+
+class LlmNotConfiguredError(RuntimeError):
+    """Raised when an LLM is required but none is configured.
+
+    Distinct from a transport failure on purpose (#287). A missing endpoint is a
+    *permanent* condition — it will still be missing after 30s, 60s and 120s of
+    exponential backoff — so callers that retry on transient errors must not
+    retry on this one. Burning the retry budget on it turns a clear
+    "configure an LLM" state into a task that dies silently several minutes
+    later, having left its session mid-flight.
+    """
+
+
 # ── Setting keys ───────────────────────────────────────────────────────────────
 
 KEY_SMTP = "smtp_config"
