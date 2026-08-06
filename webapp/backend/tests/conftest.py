@@ -61,6 +61,22 @@ os.environ.setdefault("MEDIA_ROOT", "/tmp/questboard-media-test")
 os.environ.setdefault("BACKUP_ROOT", "/tmp/questboard-backups-test")
 os.environ["ALLOW_PRIVATE_SERVICE_URLS"] = "false"
 
+# Point Celery at kombu's in-memory transport for the whole suite.
+#
+# There is no broker in the test environment, so every unmocked `.delay()` used
+# to attempt a real Redis connection and burn the publish timeout before
+# failing. That was tolerable while enqueues were rare, but service-layer code
+# now fires them on ordinary writes (a lore entry becoming canon queues its
+# summary, #285), so hundreds of tests were paying for it — the suite went from
+# ~16 minutes to ~60. `memory://` accepts the publish instantly and never
+# touches the network.
+#
+# This does NOT execute the task (that would be `task_always_eager`); it only
+# makes publishing free. Tests that assert on enqueues still patch the task and
+# check `.delay`, exactly as before.
+os.environ["CELERY_BROKER_URL"] = "memory://"
+os.environ["CELERY_RESULT_BACKEND"] = "cache+memory://"
+
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
