@@ -12,7 +12,9 @@ never becomes real.
 """
 
 import uuid
-from unittest.mock import patch
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +25,12 @@ from app.models.user import User
 from app.services import lore_service
 
 _TASK = "app.tasks.reminder_tasks.generate_lore_entry_summary"
+
+
+@asynccontextmanager
+async def _same_session(db):
+    """Yield the test transaction in place of the task's own connection."""
+    yield db
 
 
 @pytest.fixture
@@ -190,3 +198,59 @@ def test_broker_failure_does_not_propagate():
     with patch(_TASK) as task:
         task.delay.side_effect = RuntimeError("broker down")
         lore_service.enqueue_lore_entry_summary(entry)  # must not raise
+
+
+# ── the summary must be prose, not JSON (#285 follow-up) ─────────────────────
+
+
+async def test_summary_generation_requests_prose_not_json(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Found on a live deploy: entries came out with a summary of
+    `{"proposals":[]}`.
+
+    `generate_structured_text` defaults to json_mode=True with the lore-proposal
+    system prompt, so calling it bare asked the model for "plain prose only"
+    while simultaneously instructing it to emit proposal JSON — and it obliged.
+    Latent while only the manual button reached this task; not latent once every
+    approval does.
+    """
+    from app.tasks.reminder_tasks import _generate_lore_entry_summary_async
+
+    entry = await lore_service.create_lore_entry(
+        db,
+        campaign_id=campaign.id,
+        creator_id=gm_user.id,
+        entry_type=LoreType.npc,
+        title="Bram",
+        body="A ferryman who reads the river's moods.",
+        linked_session_id=None,
+    )
+
+    captured = {}
+
+    async def _fake(prompt, endpoint_url, api_key, model, **kwargs):
+        captured.update(kwargs)
+        return "Bram ferries travellers across the Ashfen. He reads the river well."
+
+    with (
+        patch(
+            "app.services.settings_service.get_llm_config",
+            new=AsyncMock(
+                return_value=SimpleNamespace(
+                    endpoint_url="http://llm.local", api_key="", model="m"
+                )
+            ),
+        ),
+        patch("app.services.audio_service.generate_structured_text", new=_fake),
+        patch("app.database.task_session", lambda: _same_session(db)),
+    ):
+        await _generate_lore_entry_summary_async(str(entry.id))
+
+    assert captured.get("json_mode") is False, "a prose summary must not be json_mode"
+    assert captured.get("system_prompt"), "must not fall back to the proposal prompt"
+    assert "prose" in captured["system_prompt"].lower()
+
+    await db.refresh(entry)
+    assert entry.summary.startswith("Bram ferries")
+    assert not entry.summary.lstrip().startswith("{"), "never store raw JSON"

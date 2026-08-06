@@ -3303,6 +3303,18 @@ async def _run_backup_async(*, force: bool = False) -> None:
         logger.info("run_scheduled_backup: status=%s", log.status.value)
 
 
+# Prose, explicitly. generate_structured_text defaults to json_mode=True with the
+# lore-proposal system prompt, so calling it bare — as this task used to — asks a
+# model for "plain prose only" while simultaneously instructing it to emit lore
+# proposals as JSON. It obliged: entries came out with a summary of
+# `{"proposals":[]}`. Harmless while only the manual regenerate button reached
+# this task; not harmless once every approval does (#285).
+_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT = (
+    "You are a campaign wiki editor. Write a 2-3 sentence summary of the entry "
+    "you are given. Plain prose only — no headings, no bullet points, no JSON."
+)
+
+
 @celery_app.task(
     name="app.tasks.reminder_tasks.generate_lore_entry_summary",
     bind=True,
@@ -3381,6 +3393,8 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
                 llm_cfg.endpoint_url,
                 llm_cfg.api_key,
                 llm_cfg.model,
+                system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
+                json_mode=False,
             )
             summary = raw.strip()
             if summary:
