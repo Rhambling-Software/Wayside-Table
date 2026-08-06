@@ -25,13 +25,17 @@ jobs:
         working-directory: webapp/frontend
         run: npm ci
 
+      # npm audit has no native ignore mechanism, so these go through a wrapper
+      # that drops advisories explicitly allowlisted in
+      # scripts/npm-audit-allowlist.json and fails on everything else. Blunting
+      # this with --audit-level would hide real findings; see #282.
       - name: Audit production dependencies
         working-directory: webapp/frontend
-        run: npm audit --omit=dev
+        run: node ../../scripts/check_npm_audit.mjs --omit=dev
 
       - name: Audit all dependencies
         working-directory: webapp/frontend
-        run: npm audit
+        run: node ../../scripts/check_npm_audit.mjs
 
   backend:
     name: Backend pip-audit
