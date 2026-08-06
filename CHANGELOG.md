@@ -10,6 +10,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.11.3] — 2026-08-06
+
+_Wiki entry summaries came out as JSON._
+
+**v3.11.2 was tagged but never deployed to production** — this bug was caught on
+the dev deploy and supersedes it. Upgrade straight to 3.11.3. No migrations;
+`BOT_CONTRACT_VERSION` stays 1.
+
+**Fixed**
+
+- **[webapp] Wiki entry summaries were generated as JSON instead of prose.** The
+  summary generator asked the model for "plain prose only" while the underlying
+  transport was still in JSON mode with the lore-proposal instructions attached,
+  so entries came out with a summary of `{"proposals":[]}`. The bug predates
+  v3.11.2, but was only reachable through the manual "regenerate summary" button;
+  v3.11.2 made summaries generate automatically on every approval, which would
+  have written JSON into the summary of every entry a GM approved. (#285)
+
+  Existing installs are unlikely to be affected — the generator had no automatic
+  trigger before v3.11.2, so only entries where the manual button was used could
+  carry a JSON summary. Re-running "regenerate summary" on such an entry now
+  produces prose.
+
 ## [3.11.2] — 2026-08-05
 
 _The rest of the LLM trigger audit, and a test suite that stops waiting on a
