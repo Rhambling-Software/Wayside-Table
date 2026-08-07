@@ -10,6 +10,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.11.4] — 2026-08-07
+
+_Silent failures made visible, and a frontend toolchain that had been building
+on an end-of-life runtime._
+
+No migrations; `BOT_CONTRACT_VERSION` stays 1, so the backend and bot images can
+be upgraded independently. Self-hosters who build their own images will pick up
+Node 22 for the frontend stages automatically — nothing to change by hand.
+
 **Changed**
 
 - **[webapp] Migrated the router from `react-router-dom` 7 to `react-router` 8.**
