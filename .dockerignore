@@ -1,0 +1,50 @@
+# Build context hygiene.
+#
+# Every stage installs its own dependencies (`npm ci` / `pip install`), so no
+# dependency directory ever needs to enter the build context. Without this file
+# the context carried ~226 MB of webapp/frontend/node_modules plus the whole
+# .git history on every build of every target.
+#
+# On a Windows host it was not merely slow: npm's symlinks under
+# node_modules/.bin do not survive the bind mount, so `docker build` aborted
+# with "invalid file request webapp/frontend/node_modules/.bin/acorn" before
+# reaching a single instruction. CI never saw it, because a fresh checkout has
+# no node_modules.
+#
+# Keep this conservative. The Dockerfile copies webapp/backend/,
+# webapp/frontend/ and bot/questboard_bot/ wholesale, so anything excluded here
+# is genuinely absent from the image.
+
+.git
+.gitattributes
+.gitignore
+.forgejo
+
+# Node — reinstalled by `npm ci`; dist is rebuilt by `npm run build`
+**/node_modules
+webapp/frontend/dist
+
+# Python — reinstalled by `pip install`
+**/__pycache__
+**/*.py[cod]
+**/venv
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
+**/.mypy_cache
+
+# Local environment and secrets — must never be baked into an image
+.env
+.env.*
+!.env.example
+
+# Editor / OS noise
+.vscode
+.idea
+.DS_Store
+Thumbs.db
+
+# Docs and local scratch — not needed by any stage
+docs
+*.md
+!README.md

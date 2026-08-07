@@ -10,7 +10,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Changed**
+
+- **[webapp] The frontend is now built and tested on Node 22 instead of Node 20.**
+  Node 20 reached end-of-life on 2026-04-30 and no longer receives security
+  patches, so the production frontend image was being built on an unsupported
+  runtime. CI and both Dockerfile frontend stages move together, deliberately —
+  testing on one major while building the image with another is how a
+  runtime-only break ships green. This also unblocks #284, since react-router v8
+  requires Node ≥ 22.22.0. (#284)
+
 **Fixed**
+
+- **[ops] Docker builds no longer ship the whole working tree as build context.**
+  The repository had no `.dockerignore`, so every build of every target sent
+  ~226 MB of `node_modules` plus the full `.git` history to the daemon. On a
+  Windows host it also failed outright, because npm's symlinks under
+  `node_modules/.bin` do not survive the bind mount — making it impossible to
+  build the production image locally to verify a change. CI never saw it, since
+  a fresh checkout has no `node_modules`.
 
 - **[webapp] A response the model cut short was silently turned into a partial
   result.** When an LLM stopped because it hit its output budget, the transport

@@ -17,7 +17,8 @@ jobs:
       - name: Set up Node
         uses: https://data.forgejo.org/actions/setup-node@v4
         with:
-          node-version: "20"
+          # Keep in step with ci.yml and the Dockerfile frontend stages (#284).
+          node-version: "22"
           cache: npm
           cache-dependency-path: webapp/frontend/package-lock.json
 

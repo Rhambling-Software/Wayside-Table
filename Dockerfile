@@ -60,9 +60,14 @@ USER appuser
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
 
 
-# ── Frontend (Node 20 → Nginx) ────────────────────────────────────────────────
+# ── Frontend (Node 22 → Nginx) ────────────────────────────────────────────────
+#
+# Node 22, not 20: Node 20 reached end-of-life on 2026-04-30 and no longer gets
+# security patches. Keep this in step with `node-version` in the CI workflows —
+# building on one major and testing on another is how a runtime-only break
+# reaches production green. See #284.
 
-FROM node:20-alpine AS frontend-dev
+FROM node:22-alpine AS frontend-dev
 
 WORKDIR /app
 
@@ -78,7 +83,7 @@ EXPOSE 5173
 CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
 
 
-FROM node:20-alpine AS frontend-builder
+FROM node:22-alpine AS frontend-builder
 
 WORKDIR /app
 

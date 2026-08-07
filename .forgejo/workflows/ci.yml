@@ -26,7 +26,10 @@ jobs:
       - name: Set up Node
         uses: https://data.forgejo.org/actions/setup-node@v4
         with:
-          node-version: "20"
+          # Keep in step with the frontend stages in the root Dockerfile.
+          # Node 20 went end-of-life on 2026-04-30; testing on a major the
+          # image does not build with is how a runtime break ships green (#284).
+          node-version: "22"
           cache: npm
           cache-dependency-path: webapp/frontend/package-lock.json
 
