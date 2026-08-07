@@ -659,11 +659,8 @@ def lore_chunk_extract(
 
         async def _run():
             async with task_session() as db:
-                llm_cfg = await settings_service.get_llm_config(db)
-                if llm_cfg is None:
-                    raise settings_service.LlmNotConfiguredError(
-                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
-                    )
+                # Policy 1 (require it) — see settings_service's module docstring.
+                llm_cfg = await settings_service.require_llm_config(db)
                 extracts = await audio_service.extract_lore_from_chunk(
                     chunk_text,
                     llm_cfg.endpoint_url,
@@ -748,11 +745,8 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                         await db.commit()
                     return
 
-                llm_cfg = await settings_service.get_llm_config(db)
-                if llm_cfg is None:
-                    raise settings_service.LlmNotConfiguredError(
-                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
-                    )
+                # Policy 1 (require it) — see settings_service's module docstring.
+                llm_cfg = await settings_service.require_llm_config(db)
 
                 deduped = await audio_service.deduplicate_extracts(
                     all_extracts,
@@ -851,11 +845,8 @@ def lore_match_category(
                     for e in same_type
                 ]
 
-                llm_cfg = await settings_service.get_llm_config(db)
-                if llm_cfg is None:
-                    raise settings_service.LlmNotConfiguredError(
-                        "LLM endpoint not configured. Set it in Admin → Bot Settings."
-                    )
+                # Policy 1 (require it) — see settings_service's module docstring.
+                llm_cfg = await settings_service.require_llm_config(db)
 
                 proposals = await audio_service.match_extracts_to_lore(
                     candidates,
@@ -3364,6 +3355,9 @@ async def _generate_lore_entry_summary_async(entry_id: str) -> None:
         if not entry.body or not entry.body.strip():
             return
 
+        # Policy 3 (skip, with a warning) — optional enrichment nobody requested
+        # directly. The entry keeps a NULL summary and can be filled in later;
+        # failing the task would be noise. See settings_service's module docstring.
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
             logger.warning(
@@ -3928,6 +3922,8 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
             )
             return
 
+        # Policy 3 (skip, with a warning) — suggestions are enrichment on top of
+        # already-approved lore; absent an LLM the wiki is simply unlinked.
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
             logger.warning(
@@ -4253,6 +4249,8 @@ async def _generate_journal_entry_async(session_id: str) -> None:
             )
             return
 
+        # Policy 3 (skip, with a warning) — the journal entry is an optional
+        # narrative extra, gated separately by campaign.journal_entry_enabled.
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
             logger.warning(
@@ -4406,6 +4404,10 @@ async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
             )
             return
 
+        # Policy 3 (skip, with a warning) — suggestions are a convenience; the
+        # GM can always title a session by hand. Logged at INFO rather than
+        # WARNING because this fires on a schedule, not on user action, so on an
+        # install with no LLM it would otherwise warn forever.
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
             logger.info(

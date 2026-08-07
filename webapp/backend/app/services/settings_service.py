@@ -7,8 +7,39 @@ webhook fallback URL.
 Sensitive keys (those containing passwords or API keys) are stored encrypted
 via app.crypto.  The encryption is transparent to callers — get_setting /
 set_setting handle it automatically for keys in _ENCRYPTED_KEYS.
+
+Resolving the LLM config — pick a policy on purpose (#287)
+----------------------------------------------------------
+"No LLM is configured" was handled independently at two dozen call sites, which
+produced eight different behaviours for one condition: some raised, some logged
+and returned, some recorded a failure, one silently degraded to a worse result.
+A GM could not predict what any given feature would do.  There are only four
+defensible policies, and a call site should choose one visibly:
+
+1. **Require it** — ``require_llm_config``.  The feature cannot work without an
+   LLM, so raise ``LlmNotConfiguredError``.  In a router, wrap it in a 503; in
+   a Celery task, it is excluded from retry (see the exception's docstring) and
+   reaches ``on_failure``, which records a terminal status.  The default for
+   anything a user explicitly asked for.
+2. **Record the failure on the domain row** — resolve with ``get_llm_config``
+   and, on ``None``, write the reason where the user will see it (a draft's
+   ``last_error``, a generation result's failure).  Right when a row already
+   exists to carry the state.
+3. **Skip, with a warning** — for optional enrichment nobody requested
+   directly (a generated summary, a journal entry, title suggestions).  The
+   feature simply does not happen.  The log line is what makes this legitimate
+   rather than silent; without it this collapses into the anti-pattern below.
+4. **Report configuration status** — ``get_llm_config`` and treat ``None`` as
+   data, not an error.  Only for endpoints whose job is to *describe*
+   configuration (``/api/bot/meta``, the admin connectivity test).
+
+What is *not* acceptable is producing a worse result and saying nothing —
+falling back to a cruder algorithm, or skipping silently, so the outcome is
+indistinguishable from success.  That is the failure mode behind #279 and #285.
+If a degraded fallback genuinely beats failing, take it *and log it*.
 """
 
+import logging
 import os
 from dataclasses import dataclass
 
@@ -20,6 +51,8 @@ from app.services.backup_path_service import normalize_backup_destination
 from app.services.url_policy_service import normalize_service_url
 from app.crypto import decrypt_setting, encrypt_setting
 from app.models.app_setting import AppSetting
+
+log = logging.getLogger(__name__)
 
 
 class LlmNotConfiguredError(RuntimeError):
@@ -236,7 +269,18 @@ async def get_whisper_config(db: AsyncSession) -> WhisperConfig | None:
 
 
 async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
-    """Return LLM config, or None if endpoint_url is not set."""
+    """Return LLM config, or None if it is unset or unusable.
+
+    ``None`` means two different things and the caller cannot tell them apart:
+    nothing has been configured, or an endpoint *was* configured but fails URL
+    policy (malformed, or pointing somewhere this deployment refuses to call).
+    The second is a misconfiguration a GM would want to know about, so it is
+    logged here — previously the ``ValueError`` was swallowed without trace and
+    a typo'd endpoint was indistinguishable from an empty one (#287).
+
+    Prefer ``require_llm_config`` unless you are deliberately treating "not
+    configured" as data — see the policy list in the module docstring.
+    """
     value = await get_setting(db, KEY_LLM)
     if not value or not value.get("endpoint_url"):
         return None
@@ -246,15 +290,47 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
             allowed_internal_hosts=allowed_ai_internal_hosts(),
             allow_private_ip_targets=settings.allow_private_service_urls,
         )
-    except ValueError:
+    except ValueError as exc:
+        # The URL itself is never logged — it is admin-supplied and may embed
+        # credentials. The reason is enough to act on.
+        log.warning(
+            "LLM endpoint is configured but rejected by URL policy (%s); "
+            "treating as not configured",
+            exc,
+        )
         return None
     if not endpoint_url:
+        log.warning(
+            "LLM endpoint is configured but normalised to an empty URL; "
+            "treating as not configured"
+        )
         return None
     return LLMConfig(
         endpoint_url=endpoint_url,
         api_key=value.get("api_key", ""),
         model=value.get("model", ""),
     )
+
+
+async def require_llm_config(db: AsyncSession) -> LLMConfig:
+    """Return the LLM config, or raise ``LlmNotConfiguredError``.
+
+    The default way to resolve an LLM for a feature that cannot work without
+    one. Using this instead of a hand-written ``if cfg is None`` branch means
+    the not-configured path is the same everywhere: a typed, non-retryable
+    error carrying a message that tells the GM what to do about it.
+
+    Routers may let it surface (FastAPI turns it into a 500, so wrap it in a
+    503 where the distinction matters to the client); Celery tasks get
+    fail-fast-without-retry for free, because the retry handler special-cases
+    this type.
+    """
+    cfg = await get_llm_config(db)
+    if cfg is None:
+        raise LlmNotConfiguredError(
+            "LLM endpoint not configured. Set it in Admin → Bot Settings."
+        )
+    return cfg
 
 
 async def get_bot_api_key(db: AsyncSession) -> str | None:

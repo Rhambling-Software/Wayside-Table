@@ -30,6 +30,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Approving a wiki proposal with no working LLM quietly produced a
+  worse entry.** When an LLM was unavailable, approving a proposal that updates
+  an existing entry pasted both versions together instead of merging them, and
+  said nothing — the result was indistinguishable from a successful merge. It
+  still falls back to appending, since that beats refusing the approval, but it
+  now records that it did. This also covers a *misconfigured* endpoint rather
+  than merely an unconfigured one: a malformed URL was silently treated as "no
+  LLM configured", sending GMs to a settings page that already had a value in
+  it. That case is now logged too. (#287)
+
 - **[ops] Docker builds no longer ship the whole working tree as build context.**
   The repository had no `.dockerignore`, so every build of every target sent
   ~226 MB of `node_modules` plus the full `.git` history to the daemon. On a

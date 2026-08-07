@@ -1,5 +1,6 @@
 """Campaign lore entry business logic."""
 
+import logging
 import re
 import uuid
 from collections import defaultdict
@@ -676,6 +677,18 @@ async def approve_lore_proposal(
                     llm_cfg.model or "",
                 )
             elif existing_body and new_body:
+                # Degraded merge: a blind append instead of an LLM merge. Better
+                # than refusing the approval, but the GM gets a visibly worse
+                # entry, so it must not pass unremarked (#287). Note llm_cfg is
+                # also None when the endpoint is *configured but invalid*, so
+                # this covers a typo'd URL, not just an unconfigured install.
+                if llm_cfg is None:
+                    logging.getLogger(__name__).warning(
+                        "approve_lore_proposal: no usable LLM config; appending "
+                        "proposal to entry %s instead of merging. The entry will "
+                        "contain both bodies verbatim.",
+                        target.id,
+                    )
                 merged_body = existing_body + "\n\n" + new_body
             else:
                 merged_body = new_body or existing_body
@@ -882,11 +895,9 @@ async def generate_session_lore_proposals(
             "This session does not have a summary or transcript to analyse yet."
         )
 
-    llm_cfg = await settings_service.get_llm_config(db)
-    if llm_cfg is None:
-        raise RuntimeError(
-            "LLM endpoint not configured. Set it in Admin → Bot Settings."
-        )
+    # Policy 1 (require it) — see settings_service's module docstring. Typed so
+    # a task that retries transport errors does not also retry this (#287).
+    llm_cfg = await settings_service.require_llm_config(db)
 
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign is None:
