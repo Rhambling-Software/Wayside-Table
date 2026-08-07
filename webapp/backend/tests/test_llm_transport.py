@@ -104,7 +104,12 @@ async def test_llamacpp_rejects_truncated_json():
 async def test_llamacpp_truncated_prose_is_returned():
     """Prose is cut short, not corrupted — log it, but hand it back."""
     payload = {
-        "choices": [{"message": {"content": "a tale that stops mid-"}, "finish_reason": "length"}],
+        "choices": [
+            {
+                "message": {"content": "a tale that stops mid-"},
+                "finish_reason": "length",
+            }
+        ],
         "usage": {"completion_tokens": 2048},
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
