@@ -18,6 +18,11 @@ extract_json_object() tolerantly parses a JSON object out of a raw model
 response (handles markdown code fences, leading/trailing prose, and structural
 damage such as a truncated tail — see repair_json_object and #279).
 
+A response the model cut short at max_tokens is rejected before it ever reaches
+that parser when json_mode is set — see _reject_if_truncated and #293. The
+tolerant parser cannot tell a truncated object from a legitimately short one,
+so letting one through would silently discard results.
+
 This module must not import from ``audio_service`` — it is the lower layer.
 
 Neither the prompt nor the raw model response is ever written to logs.
@@ -45,6 +50,46 @@ def _is_ollama_url(url: str) -> bool:
     Ollama's default port is 11434 and its hostname often contains 'ollama'.
     """
     return ":11434" in url or "ollama" in url.lower()
+
+
+def _reject_if_truncated(
+    *,
+    truncated: bool,
+    json_mode: bool,
+    provider: str,
+    completion_tokens: int | None = None,
+) -> None:
+    """Fail loudly when the model stopped because it ran out of output budget.
+
+    A response cut off at ``max_tokens`` is not a short answer. Under
+    ``json_mode`` it is a structurally incomplete object, and
+    ``repair_json_object`` will faithfully salvage the longest parsing prefix
+    from it — turning "12 proposals, 9 of them lost" into "3 proposals", with
+    nothing to distinguish that from a session which genuinely had 3 (#293).
+    Rejecting is the only honest option: the caller can retry with a larger
+    budget, but it cannot detect the loss on its own.
+
+    Prose output (``json_mode=False``) is merely cut short rather than
+    corrupted, so it is logged and returned.
+
+    Neither the prompt nor the response is logged — only the token count.
+    """
+    if not truncated:
+        return
+    log.warning(
+        "%s hit the output cap (completion_tokens=%s); response is truncated — %s",
+        provider,
+        completion_tokens if completion_tokens is not None else "unknown",
+        "rejecting, structured output cannot be partial"
+        if json_mode
+        else "returning the prose as-is",
+    )
+    if json_mode:
+        raise RuntimeError(
+            f"{provider} truncated its response at the output cap (max_tokens). "
+            "A partial JSON object cannot be trusted — retry with a higher "
+            "max_tokens, or send less context."
+        )
 
 
 _LORE_PROPOSAL_SYSTEM_PROMPT = (
@@ -150,7 +195,14 @@ async def _structured_ollama(
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    return resp.json().get("response", "").strip()
+    data = resp.json()
+    _reject_if_truncated(
+        truncated=data.get("done_reason") == "length",
+        json_mode=json_mode,
+        provider="Ollama",
+        completion_tokens=data.get("eval_count"),
+    )
+    return data.get("response", "").strip()
 
 
 async def _structured_llamacpp(
@@ -209,6 +261,12 @@ async def _structured_llamacpp(
             f"LLM returned an empty response (finish_reason={choice.get('finish_reason')!r}). "
             "The prompt may be too long or the model may not support json_object mode."
         )
+    _reject_if_truncated(
+        truncated=choice.get("finish_reason") == "length",
+        json_mode=json_mode,
+        provider="llama.cpp",
+        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
+    )
     return content.strip()
 
 
@@ -246,10 +304,17 @@ async def _structured_anthropic(
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
         )
-    content = resp.json().get("content", [])
+    data = resp.json()
+    content = data.get("content", [])
     text = "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
+    _reject_if_truncated(
+        truncated=data.get("stop_reason") == "max_tokens",
+        json_mode=json_mode,
+        provider="Anthropic",
+        completion_tokens=(data.get("usage") or {}).get("output_tokens"),
+    )
     return ("{" + text) if json_mode else text
 
 
@@ -280,9 +345,16 @@ async def _structured_openai(
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
+    _reject_if_truncated(
+        truncated=choices[0].get("finish_reason") == "length",
+        json_mode=json_mode,
+        provider="OpenAI",
+        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
+    )
     return choices[0]["message"]["content"].strip()
 
 

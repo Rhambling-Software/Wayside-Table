@@ -10,6 +10,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[webapp] A response the model cut short was silently turned into a partial
+  result.** When an LLM stopped because it hit its output budget, the transport
+  returned the half-finished body as though it were complete. The tolerant JSON
+  parser then salvaged the longest valid prefix from it, so a reply that should
+  have carried twelve wiki proposals could arrive as three — indistinguishable
+  from a session that genuinely produced three, and logged as a successful
+  recovery. Truncated structured responses are now rejected so the caller fails
+  loudly and can retry, rather than persisting a quietly incomplete result.
+  Truncated *prose* is still returned, since it is shortened rather than
+  corrupted. Covers all four providers — llama.cpp, OpenAI, Anthropic and
+  Ollama, each of which signals this condition differently. (#293)
+
 ## [3.11.3] — 2026-08-06
 
 _Wiki entry summaries came out as JSON._
