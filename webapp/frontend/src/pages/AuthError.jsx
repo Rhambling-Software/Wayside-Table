@@ -1,4 +1,4 @@
-import { useSearchParams, Link } from "react-router-dom";
+import { useSearchParams, Link } from "react-router";
 
 /**
  * Shown when the OIDC auth flow fails (bad state, provider error, invite code

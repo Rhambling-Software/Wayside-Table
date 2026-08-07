@@ -16,7 +16,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import {

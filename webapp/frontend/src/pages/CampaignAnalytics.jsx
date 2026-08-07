@@ -4,7 +4,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router";
 import { fetchCampaign, fetchCampaignAnalytics, generateAnalyticsShareToken, revokeAnalyticsShareToken } from "../api/campaigns.js";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";

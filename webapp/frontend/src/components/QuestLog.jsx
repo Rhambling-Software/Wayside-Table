@@ -9,7 +9,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { fetchQuests } from "../api/planning.js";
 
 const QUEST_STATUS_LABELS = {

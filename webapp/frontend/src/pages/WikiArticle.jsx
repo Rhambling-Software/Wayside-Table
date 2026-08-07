@@ -11,7 +11,7 @@
 
 import { useEffect, useState, useCallback, useRef } from "react";
 import ReactMarkdown from "react-markdown";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import AddToShelf from "../components/AddToShelf.jsx";

@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import Admin from "./Admin.jsx";
 import * as authApi from "../api/auth.js";
 import * as sessionsApi from "../api/sessions.js";
@@ -8,8 +8,8 @@ import * as sessionsApi from "../api/sessions.js";
 const mockNavigate = vi.fn();
 let mockUser = { id: "admin-1", display_name: "Admin", is_admin: true };
 
-vi.mock("react-router-dom", async () => {
-  const actual = await vi.importActual("react-router-dom");
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual("react-router");
   return {
     ...actual,
     useNavigate: () => mockNavigate,

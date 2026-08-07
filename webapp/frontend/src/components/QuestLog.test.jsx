@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import QuestLog from "./QuestLog.jsx";
 import * as planningApi from "../api/planning.js";
 

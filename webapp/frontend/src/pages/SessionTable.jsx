@@ -12,7 +12,7 @@
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router";
 import NavBar from "../components/NavBar.jsx";
 import { fetchSessionReveals } from "../api/shelf.js";
 

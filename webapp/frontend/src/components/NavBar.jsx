@@ -4,7 +4,7 @@
  * Renders: display name · Profile · Admin (if admin) · theme toggle · Sign out
  */
 
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useTheme } from "../hooks/useTheme.jsx";
 

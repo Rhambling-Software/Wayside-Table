@@ -20,7 +20,7 @@
  */
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { createLoreEntry } from "../api/campaigns.js";
 import { createLoot } from "../api/loot.js";
 import { createArc, createThread, updateBeatNotes } from "../api/planning.js";

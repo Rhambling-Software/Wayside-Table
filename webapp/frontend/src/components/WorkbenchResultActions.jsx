@@ -16,7 +16,7 @@
  */
 
 import { useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { createLoreEntry, startAppendDraft } from "../api/campaigns.js";
 
 // The 13 LoreType values (see backend LoreType). Kept here so the Save form is

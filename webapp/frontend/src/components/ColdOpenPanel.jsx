@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import { fetchShelfColdOpen } from "../api/shelf.js";
 
 const dismissKey = (sessionId) => `qb.coldopen.dismissed.${sessionId}`;

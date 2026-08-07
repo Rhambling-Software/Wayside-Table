@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import Profile from "./Profile.jsx";
 import * as authApi from "../api/auth.js";
 import * as usersApi from "../api/users.js";

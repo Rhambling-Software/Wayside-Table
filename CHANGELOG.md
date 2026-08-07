@@ -12,6 +12,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] Migrated the router from `react-router-dom` 7 to `react-router` 8.**
+  In v8 the `react-router-dom` package was folded into `react-router` itself and
+  is no longer published, so staying on 7.x meant staying on a line that will
+  receive no further fixes. This also clears the last allowlisted advisory
+  (`GHSA-qwww-vcr4-c8h2`): the allowlist is now empty, so the audit gate is a
+  real check rather than a formality. No behaviour change — every routing API in
+  use is exported unchanged from the new package. (#284)
+
 - **[webapp] The frontend is now built and tested on Node 22 instead of Node 20.**
   Node 20 reached end-of-life on 2026-04-30 and no longer receives security
   patches, so the production frontend image was being built on an unsupported

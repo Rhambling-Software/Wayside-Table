@@ -8,7 +8,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import WikiDraftReview from "./WikiDraftReview.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as gameSystemsApi from "../api/gameSystems.js";
@@ -16,8 +16,8 @@ import * as gameSystemsApi from "../api/gameSystems.js";
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
 
-vi.mock("react-router-dom", async () => {
-  const actual = await vi.importActual("react-router-dom");
+vi.mock("react-router", async () => {
+  const actual = await vi.importActual("react-router");
   return {
     ...actual,
     useNavigate: () => mockNavigate,

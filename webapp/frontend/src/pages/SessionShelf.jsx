@@ -15,7 +15,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import NavBar from "../components/NavBar.jsx";
 import ShelfPalette from "../components/ShelfPalette.jsx";

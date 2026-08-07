@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link } from "react-router";
 import NavBar from "../components/NavBar.jsx";
 import GameSystemSelect from "../components/GameSystemSelect.jsx";
 import {

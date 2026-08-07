@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams } from "react-router";
 import { fetchCampaign } from "../api/campaigns.js";
 import { fetchCampaignQuotes } from "../api/highlights.js";
 import NavBar from "../components/NavBar.jsx";

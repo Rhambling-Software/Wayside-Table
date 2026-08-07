@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter } from "react-router";
 import Dashboard from "./Dashboard.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as gameSystemsApi from "../api/gameSystems.js";
