@@ -194,6 +194,30 @@ async def test_get_session_gm_sees_transcript(
     assert data["canonical_names"][0]["selected_name"] == "Blackwake"
 
 
+async def test_session_defaults_to_a_trusted_timeline(
+    gm_client: AsyncClient, ready_audio_session: Session
+):
+    # Only sessions transcribed before the recording-clock fix are flagged;
+    # everything produced afterwards is on a real session clock (#328).
+    resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
+    assert resp.status_code == 200
+    assert resp.json()["pre_timeline_fix"] is False
+
+
+async def test_pre_timeline_fix_marker_is_exposed(
+    gm_client: AsyncClient, ready_audio_session: Session, db: AsyncSession
+):
+    # Set by a one-shot migration for every session that already had a
+    # transcript. Those recordings cannot be repaired — the audio is gone — so
+    # the marker is how a reader knows not to trust the ordering.
+    ready_audio_session.pre_timeline_fix = True
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
+    assert resp.status_code == 200
+    assert resp.json()["pre_timeline_fix"] is True
+
+
 async def test_get_session_player_sees_summary_not_transcript(
     player_client: AsyncClient,
     campaign_with_player: Campaign,

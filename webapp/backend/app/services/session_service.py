@@ -255,6 +255,7 @@ async def build_session_response(
         summary=session.summary,
         canonical_names=session.canonical_names or [],
         transcript_updated_at=session.transcript_updated_at,
+        pre_timeline_fix=session.pre_timeline_fix,
         audio_processing_status=(
             session.audio_processing_status.value
             if session.audio_processing_status is not None

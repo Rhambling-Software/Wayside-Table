@@ -157,6 +157,10 @@ class SessionResponse(BaseModel):
     summary: str | None = None
     canonical_names: list[SessionCanonicalName] = Field(default_factory=list)
     transcript_updated_at: datetime | None = None
+    # True when this session was transcribed before the recording-clock fix
+    # (#320/#328): its event ordering and speaker attribution are unreliable and
+    # it cannot be repaired, because the source audio is gone.
+    pre_timeline_fix: bool = False
     # Audio pipeline status (null = no recording ever submitted)
     audio_processing_status: str | None = None
     audio_processing_error: str | None = None
