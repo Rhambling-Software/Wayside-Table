@@ -18,6 +18,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     Computed,
     Date,
     DateTime,
@@ -174,6 +175,20 @@ class Session(Base):
     )
     transcript_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    # True for sessions transcribed before the recording-clock fix (#320/#328).
+    # Those recordings were captured before per-speaker tracks shared a session
+    # clock, so their event ordering and speaker attribution are unreliable —
+    # the transcript reads coherently but interleaves speakers by cumulative
+    # talk time rather than wall time.
+    #
+    # They cannot be repaired: the source audio is long gone, and reprocessing
+    # would only re-derive the same scrambled merge. The marker exists so a
+    # reader knows not to trust the ordering, and so provenance survives into
+    # everything downstream — these summaries have already fed the lore pipeline
+    # into campaign canon.
+    pre_timeline_fix: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
     )
 
     # ── Audio pipeline fields (recording refactor) ─────────────────────────────

@@ -230,7 +230,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
             )}
             {session.lore_generation_status === "ready" && (
               <Link
-                to={`/campaigns/${session.campaign_id}/wiki`}
+                to={`/campaigns/${session.campaign_id}/wiki/proposals`}
                 className="text-xs text-emerald-400 underline hover:text-emerald-300"
               >
                 Review proposals →
@@ -304,6 +304,23 @@ function AudioStatusSection({ session, isGm, onAction }) {
                 : "Generate lore proposals"}
             </button>
           )}
+        </div>
+      )}
+
+      {/* Recorded before per-speaker tracks shared a session clock (#320/#328).
+          The content is still substantially useful — the events happened — but
+          their order and some attributions are wrong, and the source audio is
+          gone so it cannot be reprocessed. Shown to everyone, not just GMs:
+          players read these recaps too. */}
+      {session.pre_timeline_fix && (session.summary || session.transcript) && (
+        <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20">
+          <p className="text-xs text-amber-800 dark:text-amber-300">
+            <span className="font-medium">Recorded before a timeline fix.</span>{" "}
+            This session was captured before per-speaker audio shared a common
+            clock, so the order of events and some action attributions in the
+            summary and transcript may be wrong. The original audio is no longer
+            available, so it cannot be re-processed.
+          </p>
         </div>
       )}
 

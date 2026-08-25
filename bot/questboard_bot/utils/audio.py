@@ -1,8 +1,9 @@
 """Audio utilities for the Discord bot recording pipeline.
 
 ``mix_to_mp3`` — mixes one or more per-user WAV files into a single mono MP3.
-``convert_to_whisper_wav`` — resamples a WAV to 16 kHz mono PCM, the format
-    Whisper ASR expects.  Used for per-speaker attributed transcription.
+``convert_to_whisper_wav`` — resamples a WAV, or a headerless s16le capture
+    track, to 16 kHz mono PCM, the format Whisper ASR expects.  Used for
+    per-speaker attributed transcription.
 
 FFmpeg is invoked as a subprocess and must be on PATH (it is installed in the
 Docker image via apt-get).
@@ -74,17 +75,34 @@ async def mix_to_mp3(wav_paths: list[Path], output_path: Path) -> None:
     log.info("Mixed %d file(s) → %s (%d KB)", len(wav_paths), output_path.name, size_kb)
 
 
-async def convert_to_whisper_wav(input_path: Path, output_path: Path) -> None:
+async def convert_to_whisper_wav(
+    input_path: Path, output_path: Path, *, raw_s16le: bool = False
+) -> None:
     """Resample *input_path* to a 16 kHz mono WAV at *output_path*.
 
     Whisper ASR works natively at 16 kHz mono; resampling here avoids
     server-side conversion overhead and ensures consistent quality.
 
+    Set *raw_s16le* when the input is a headerless 48 kHz stereo s16le capture
+    track, which is what the recording sink now produces — gap-filled tracks run
+    the full wall clock of the session and would overflow WAV's 4 GB RIFF size
+    field at the 6-hour cap, so they carry no header and their format has to be
+    declared on the command line.
+
     Raises RuntimeError if FFmpeg exits with a non-zero code.
     """
+    input_args = ["-i", str(input_path)]
+    if raw_s16le:
+        input_args = [
+            "-f", "s16le",
+            "-ar", "48000",
+            "-ac", "2",
+            *input_args,
+        ]
+
     cmd = [
         "ffmpeg", "-y",
-        "-i", str(input_path),
+        *input_args,
         "-ar", "16000",   # 16 kHz — Whisper's native sample rate
         "-ac", "1",       # mono
         str(output_path),

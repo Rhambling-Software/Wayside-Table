@@ -257,11 +257,16 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
 # ── Settings service + admin API wiring ────────────────────────────────────────
 
 
-async def test_get_vad_config_defaults_disabled(db: AsyncSession):
+async def test_get_vad_config_defaults_enabled(db: AsyncSession):
+    # Enabled by default since #323. With per-speaker tracks correctly spanning
+    # the full session, each one is mostly silence — Whisper's documented worst
+    # case for hallucinated phantom text. The floor is -45, not -30, because
+    # Discord per-user tracks are digitally silent when nobody is transmitting,
+    # and -30 clips genuinely quiet speech.
     cfg = await settings_service.get_vad_config(db)
-    assert cfg.enabled is False
+    assert cfg.enabled is True
     assert cfg.min_silence_ms == 2000
-    assert cfg.noise_floor_db == -30
+    assert cfg.noise_floor_db == -45
 
 
 async def test_get_vad_config_reads_stored_values(db: AsyncSession):
@@ -280,27 +285,28 @@ async def test_admin_bot_settings_vad_roundtrip(admin_client: AsyncClient):
     resp = await admin_client.get("/api/admin/settings/bot")
     assert resp.status_code == 200
     body = resp.json()
-    assert body["vad_trim_enabled"] is False
+    assert body["vad_trim_enabled"] is True
     assert body["vad_min_silence_ms"] == 2000
-    assert body["vad_noise_floor_db"] == -30
+    assert body["vad_noise_floor_db"] == -45
 
     resp = await admin_client.put(
         "/api/admin/settings/bot",
         json={
-            "vad_trim_enabled": True,
+            "vad_trim_enabled": False,
             "vad_min_silence_ms": 1500,
             "vad_noise_floor_db": -25,
         },
     )
     assert resp.status_code == 200
     body = resp.json()
-    assert body["vad_trim_enabled"] is True
+    assert body["vad_trim_enabled"] is False
     assert body["vad_min_silence_ms"] == 1500
     assert body["vad_noise_floor_db"] == -25
 
-    # Persisted and returned on a fresh GET.
+    # Persisted and returned on a fresh GET — an explicit opt-out still wins
+    # over the new default.
     resp = await admin_client.get("/api/admin/settings/bot")
-    assert resp.json()["vad_trim_enabled"] is True
+    assert resp.json()["vad_trim_enabled"] is False
 
 
 async def test_admin_bot_settings_vad_partial_update_preserves(

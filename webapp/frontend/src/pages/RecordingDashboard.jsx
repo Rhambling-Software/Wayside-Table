@@ -243,6 +243,19 @@ export default function RecordingDashboard() {
   const isLive      = live?.active === true;
   const speakers    = live?.speakers ?? [];
   const uncapturedMembers = live?.uncaptured_members ?? [];
+  // Live capture tripwire (#327). Every track is placed against one session
+  // wall clock and padded through silence, so track_seconds must stay level
+  // with elapsed_seconds for everyone. When per-speaker tracks lost their
+  // shared clock (#320), this pair diverged on screen for months with nothing
+  // comparing them. Tolerate a minute of slack for jitter and rounding, and
+  // only judge once there is enough elapsed time for the ratio to mean anything.
+  const laggingSpeakers = isLive && (live?.elapsed_seconds ?? 0) > 120
+    ? speakers.filter(
+        (s) =>
+          typeof s.track_seconds === "number" &&
+          s.track_seconds < live.elapsed_seconds - 60,
+      )
+    : [];
 
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
@@ -317,6 +330,19 @@ export default function RecordingDashboard() {
                   </div>
                 )}
               </div>
+
+              {laggingSpeakers.length > 0 && (
+                <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20">
+                  <p className="text-xs text-amber-800 dark:text-amber-300">
+                    <span className="font-medium">Recording timeline is falling behind.</span>{" "}
+                    {laggingSpeakers.map((s) => s.display_name).join(", ")}{" "}
+                    {laggingSpeakers.length === 1 ? "has" : "have"} less audio on
+                    the timeline than the session has been running. Every track
+                    should stay level with the elapsed time — if this persists,
+                    stop and report it before relying on the transcript.
+                  </p>
+                </div>
+              )}
 
               {speakers.length > 0 && (
                 <div>

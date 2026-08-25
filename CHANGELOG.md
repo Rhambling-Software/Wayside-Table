@@ -10,6 +10,103 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [3.11.5] — 2026-08-25
+
+_Per-speaker recordings never shared a session clock, so every multi-speaker
+transcript ever produced was scrambled._
+
+**Upgrade the backend and the bot together.** `BOT_CONTRACT_VERSION` stays 1, so
+nothing refuses to start — but the two halves of this fix depend on each other.
+A new backend with an old bot will now **reject** recordings outright, because
+the old bot still produces tracks that cannot yield a correct transcript. A new
+bot with an old backend is worse and quieter: tracks correctly span the whole
+session, but the old backend has silence trimming off, so it sends roughly nine
+times more audio to Whisper and invites hallucinated speech in the silence.
+
+**One migration** (`f1a2b3c4d5e7`). It adds `sessions.pre_timeline_fix` and sets
+it on every session that already has a transcript — those were recorded under
+the bug and cannot be repaired, so they are marked rather than fixed.
+
+**Silence trimming is now on by default**, at a `-45 dB` noise floor rather than
+`-30 dB`. An explicit setting in Admin → Bot Settings still wins. If your group
+has a very quiet speaker, check one recording after upgrading: trimming is
+invisible by nature, and cut audio is simply never transcribed.
+
+**Fixed**
+
+- **[bot] Per-speaker audio tracks were never on a shared timeline.** The sink
+  appended decoded PCM as packets arrived, and Discord clients stop transmitting
+  entirely during silence — so every pause was deleted from every track. A track
+  ended up as long as its speaker's total talk time rather than the session, and
+  because Whisper timestamps are relative to the file it is given, each speaker
+  carried a private, compressed clock. Merging them interleaved speakers by
+  talk-time rank instead of wall time, which is why summaries came out with
+  events in the wrong order and actions credited to the wrong player. The
+  transcripts read coherently, which is why it went unnoticed.
+
+  Confirmed against a real session: a three-hour recording whose transcript
+  ended at 00:54:47, with per-speaker spans summing to roughly the session
+  length. **Every multi-speaker recording produced before this release is
+  affected**; those sessions are now marked in the UI. Packets are now placed
+  against one session wall clock and gaps filled with silence, so placement
+  error is bounded per talk spurt and cannot accumulate. Mutes, leaves, rejoins,
+  reconnects and packet loss all become silence rather than deleted time.
+  (#320, #321, #322)
+
+- **[bot] Audio was garbled for a few frames after a player rejoined voice.**
+  Opus is stateful and a rejoin gets a new SSRC; the decoder is now reset.
+  (#322)
+
+- **[webapp] Real dialogue and speaker names were written to the logs.** The
+  transcription response was logged at INFO including its first segments, in
+  direct violation of the invariant stated in that module. Only metadata is
+  logged now. Operators may want to scrub retained logs. (#325)
+
+- **[webapp] Seven fields the session API declares were never actually sent.**
+  Among them `lore_generation_status`, which the session page gates its entire
+  lore-generation block on — so the progress display, the failure message with
+  its re-run button, and the only link the product offers to the wiki proposals
+  queue could never appear. GM content-approval state and per-member erasure
+  notices were invisible for the same reason. A test now asserts the response
+  builder cannot silently drop a field again. (#417)
+
+- **[webapp] Erasure notices no longer carry the erased member's user id.** The
+  notice text is deliberately anonymous and is shown to every member; the
+  payload beside it was not. (#417)
+
+- **[webapp] "Review proposals" opened the wiki home instead of the proposals
+  queue.** (#375, partial)
+
+**Changed**
+
+- **[webapp] Transcription now refuses a recording whose tracks do not span the
+  session**, rather than producing a confidently wrong transcript from it. The
+  wall-clock duration was already being passed to the pipeline and compared
+  against nothing. Checked before any audio is sent for transcription, so a bad
+  recording costs no GPU time, and again before the merge. (#324)
+
+- **[webapp] Silence trimming enabled by default at a −45 dB floor** — see the
+  note above. Discord per-user tracks are digitally silent when nobody is
+  speaking, so the previous −30 dB floor had no quiet-room noise to clear and
+  could cut genuinely quiet speech. (#323)
+
+- **[bot] Raw capture files are headerless `.s16le` rather than WAV.** Tracks now
+  run the full length of the session, which would overflow WAV's 4 GB size field
+  at the six-hour recording cap — and only at `close()`, after capturing the
+  whole session. (#321)
+
+- **[bot] Recording diagnostics now compare captured audio against elapsed
+  time.** The bot logs a per-speaker captured/expected ratio at stop, and the
+  recording dashboard warns during play if a track falls behind. The dashboard
+  had been displaying both numbers side by side since the feature shipped
+  without anything comparing them. (#327)
+
+- **[webapp] Sessions recorded before this release are marked in the UI** with
+  an explanation that their event order and speaker attribution may be wrong.
+  Shown to players as well as GMs. The content is not hidden — the events did
+  happen — and it cannot be reprocessed, because the source audio is gone.
+  (#328)
+
 ## [3.11.4] — 2026-08-07
 
 _Silent failures made visible, and a frontend toolchain that had been building

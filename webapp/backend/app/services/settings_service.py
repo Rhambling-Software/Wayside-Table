@@ -130,12 +130,24 @@ _DEFAULT_AUDIO_RETENTION_DAYS = 7
 _DEFAULT_TRANSCRIPT_RETENTION_MODE = TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY
 _DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
 
-# VAD (voice-activity-detection) silence trimming defaults.  Disabled by default
-# so the transcribe path is byte-identical to the untrimmed behaviour until an
-# admin opts in.
-VAD_DEFAULT_ENABLED = False
+# VAD (voice-activity-detection) silence trimming defaults.
+#
+# Enabled by default since #323.  It was previously off, which was survivable
+# only because a capture bug (#320) deleted every silence before the audio ever
+# reached Whisper.  With per-speaker tracks correctly spanning the full session,
+# each one is mostly silence — Whisper's documented worst case, where it
+# hallucinates repeated phantom text and attributes it to that track's speaker.
+# The VAD pre-pass also cuts what is sent for transcription by roughly 70%.
+#
+# The noise floor is -45 rather than -30 because Discord per-user tracks are
+# *digitally* silent (-inf dB) whenever that user is not transmitting, so there
+# is no real quiet-room floor to clear.  At -30, a soft-spoken player or a
+# whispered in-character aside can fall below the threshold and be cut entirely
+# — silently.  Cutting real speech would be a new way to lose data, so this
+# value should be validated against a real recording before it is trusted.
+VAD_DEFAULT_ENABLED = True
 VAD_DEFAULT_MIN_SILENCE_MS = 2000
-VAD_DEFAULT_NOISE_FLOOR_DB = -30
+VAD_DEFAULT_NOISE_FLOOR_DB = -45
 _ALLOWED_BOT_INTERNAL_HOSTS = {"bot"}
 _ALLOWED_AI_INTERNAL_HOSTS = {"whisper", "ollama", "llamacpp"}
 
