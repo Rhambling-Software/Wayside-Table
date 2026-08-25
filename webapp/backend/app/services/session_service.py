@@ -249,6 +249,8 @@ async def build_session_response(
         session_notes=session.session_notes,
         created_by=session.created_by,
         created_at=session.created_at,
+        series_id=session.series_id,
+        series_occurrence_date=session.series_occurrence_date,
         time_slots=list(session.time_slots),
         recording_url=session.recording_url,
         transcript=session.transcript if is_gm else None,
@@ -262,6 +264,24 @@ async def build_session_response(
             else None
         ),
         audio_processing_error=session.audio_processing_error,
+        content_approved_at=session.content_approved_at,
+        content_approved_by_id=session.content_approved_by_id,
+        lore_generation_status=(
+            session.lore_generation_status.value
+            if session.lore_generation_status is not None
+            else None
+        ),
+        lore_generation_error=session.lore_generation_error,
+        # #118 erasure notices are a transparency notice for every member, and
+        # the note text is deliberately anonymous ("Contributions from a former
+        # member were removed on ..."). The stored dict also carries the erased
+        # member's id, which would undo that anonymity for anyone reading the
+        # API directly. Nothing renders it, so it does not leave the server.
+        erasure_notes=[
+            {k: v for k, v in note.items() if k != "member_user_id"}
+            for note in (session.erasure_notes or [])
+            if isinstance(note, dict)
+        ],
         transcript_feedback_counts=counts,
         at_risk=at_risk,
     )

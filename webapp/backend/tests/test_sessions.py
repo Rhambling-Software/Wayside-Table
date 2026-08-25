@@ -15,6 +15,7 @@ from app.models.app_setting import AppSetting
 from app.models.campaign import Campaign
 from app.models.session import (
     AudioProcessingStatus,
+    LoreGenerationStatus,
     SchedulingMode,
     Session,
     SessionStatus,
@@ -216,6 +217,68 @@ async def test_pre_timeline_fix_marker_is_exposed(
     resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
     assert resp.status_code == 200
     assert resp.json()["pre_timeline_fix"] is True
+
+
+async def test_lore_generation_status_reaches_the_client(
+    gm_client: AsyncClient, ready_audio_session: Session, db: AsyncSession
+):
+    # It never did (#417): the response builder declared the field and never
+    # populated it, so the session page's lore progress block — and the only
+    # link it offers to the proposals queue — could not render at all.
+    ready_audio_session.lore_generation_status = LoreGenerationStatus.ready
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
+    assert resp.status_code == 200
+    assert resp.json()["lore_generation_status"] == "ready"
+
+
+async def test_content_approval_state_reaches_the_client(
+    gm_client: AsyncClient, ready_audio_session: Session, db: AsyncSession
+):
+    approved_at = datetime.now(timezone.utc)
+    ready_audio_session.content_approved_at = approved_at
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
+    assert resp.status_code == 200
+    assert resp.json()["content_approved_at"] is not None
+
+
+async def test_erasure_notes_are_returned_without_re_identifying_the_member(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    gm_user: User,
+    db: AsyncSession,
+):
+    # #118 erasure notices are a transparency notice for every member, and the
+    # note text is deliberately anonymous. The stored dict also carries the
+    # erased member's id, which would undo that — so it must not be served.
+    # Asserted from a *player's* view, since that is who the anonymity protects.
+    session = Session(
+        campaign_id=campaign_with_player.id,
+        title="Erased Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        erasure_notes=[
+            {
+                "note": "Contributions from a former member were removed on 2026-08-01",
+                "member_user_id": "11111111-2222-3333-4444-555555555555",
+                "erased_at": "2026-08-01T00:00:00+00:00",
+            }
+        ],
+    )
+    db.add(session)
+    await db.flush()
+
+    resp = await player_client.get(f"/api/sessions/{session.id}")
+    assert resp.status_code == 200
+    notes = resp.json()["erasure_notes"]
+    assert len(notes) == 1
+    assert "former member" in notes[0]["note"]
+    assert notes[0]["erased_at"]
+    assert "member_user_id" not in notes[0]
 
 
 async def test_get_session_player_sees_summary_not_transcript(

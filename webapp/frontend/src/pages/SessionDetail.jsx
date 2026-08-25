@@ -230,7 +230,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
             )}
             {session.lore_generation_status === "ready" && (
               <Link
-                to={`/campaigns/${session.campaign_id}/wiki`}
+                to={`/campaigns/${session.campaign_id}/wiki/proposals`}
                 className="text-xs text-emerald-400 underline hover:text-emerald-300"
               >
                 Review proposals →
