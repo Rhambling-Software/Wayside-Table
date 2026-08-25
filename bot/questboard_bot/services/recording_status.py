@@ -10,7 +10,13 @@ _BYTES_PER_SECOND = 192_000  # 48 kHz stereo s16le
 def build_recording_status(bot: Any, rec: Any) -> dict:
     """Return the dashboard-safe live recording payload for an active session."""
     elapsed = int(time.monotonic() - rec.started_at)
-    captured = rec.sink.bytes_written()
+    # Track position (silence included) vs decoded speech only. Since every
+    # track is now gap-filled against the session clock, position tracks
+    # elapsed for everyone and is the live capture tripwire (#327); speech is
+    # what still answers "is this person's mic reaching us?".
+    track_bytes = rec.sink.bytes_written()
+    speech_getter = getattr(rec.sink, "speech_bytes_written", None)
+    captured = speech_getter() if speech_getter is not None else dict(track_bytes)
 
     channel = getattr(rec.voice_client, "channel", None)
     channel_members = list(getattr(channel, "members", []) or [])
@@ -33,6 +39,7 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             "user_id": str(user_id),
             "display_name": display_name,
             "seconds_captured": seconds_captured,
+            "track_seconds": track_bytes.get(user_id, 0) // _BYTES_PER_SECOND,
         })
 
     uncaptured_members = []

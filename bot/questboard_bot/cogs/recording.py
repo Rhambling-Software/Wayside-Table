@@ -7,8 +7,10 @@ Flow:
   3. An auto-stop is scheduled for MAX_RECORDING_HOURS.
   4. GM runs /record stop (or auto-stop fires).
   5. Bot stops listening and leaves voice.
-  6. Each user's 48 kHz stereo PCM has already been streamed to an on-disk WAV
-     during capture; on stop those writers are closed and each raw WAV is
+  6. Each user's 48 kHz stereo PCM has already been streamed to an on-disk
+     headerless .s16le track during capture, placed against a single session
+     wall clock so every track covers the same span; on stop those writers are
+     tail-padded to the session duration, closed, and each raw track is
      resampled to 16 kHz mono WAV in
      {audio_temp_dir}/{session_id}/{discord_user_id}.wav (utils/audio.py).
   7. A speakers.json is written to the session directory mapping
@@ -31,7 +33,6 @@ import logging
 import struct
 import time
 import uuid
-import wave
 from pathlib import Path
 
 import discord
@@ -73,20 +74,37 @@ DENIED_UNVERIFIABLE = (
 
 
 class PerUserPCMSink(voice_recv.AudioSink):
-    """Streams 48 kHz stereo s16le PCM per Discord user to on-disk WAV files.
+    """Streams 48 kHz stereo s16le PCM per Discord user to on-disk raw files.
 
     Requests raw Opus bytes (wants_opus=True) and decodes them ourselves so we
     can skip the jitter buffer's PLC frames.  Rather than accumulating each
     speaker's PCM in a ``BytesIO`` (which grows toward full session length and
-    is copied wholesale at stop), we open a ``wave.Wave_write`` per speaker on
-    their first packet and ``writeframesraw`` each packet's PCM straight to the
-    ``audio_temp`` volume.  Resident memory is therefore bounded to the OS file
-    buffer plus one Opus frame regardless of session length; a crash also keeps
-    whatever was already flushed to disk.
+    is copied wholesale at stop), we open one file per speaker on their first
+    packet and append each packet's PCM straight to the ``audio_temp`` volume.
+    Resident memory is therefore bounded to the OS file buffer plus one Opus
+    frame regardless of session length; a crash also keeps whatever was already
+    flushed to disk.
 
-    The on-disk raw WAVs (``{session_id}_{user_id}_raw.wav`` in the audio_temp
-    base dir) are the exact 48 kHz stereo files the finalize path used to build
-    in RAM — ``_process`` resamples each to 16 kHz mono with FFmpeg unchanged.
+    **Every track shares one wall clock.**  Discord delivers packets only while
+    a user is transmitting, so appending on arrival would delete every pause
+    from that speaker's track — the track would end up as long as the speaker's
+    total talk time rather than the session, and each speaker's timestamps would
+    be on their own private, compressed clock.  Merging those across speakers
+    scrambles the whole session (#320).
+
+    So placement is absolute, not incremental: before appending a packet we
+    compute where it belongs from ``clock() - t0`` and pad that speaker's file
+    with silence to close any gap.  Placement error per talk spurt is bounded by
+    the jitter-buffer delivery delay plus ``GAP_THRESHOLD_BYTES`` and is
+    **non-cumulative** — it cannot grow over a four-hour session.  Mutes, leaves,
+    rejoins, reconnects, region changes and packet loss all become silence for
+    free, because the clock does not care why packets stopped.
+
+    Files are **headerless** ``.s16le`` (``{session_id}_{user_id}_raw.s16le`` in
+    the audio_temp base dir), not WAV: gap-filled 48 kHz stereo is 192 KB/s of
+    wall clock, which reaches 4.15 GB at the 6-hour cap and overflows WAV's 4 GB
+    RIFF size field (#321).  ``_process`` hands them to FFmpeg with an explicit
+    input format and resamples to 16 kHz mono.
 
     Discord voice audio is always 48 kHz, 2-channel, signed 16-bit LE PCM.
     """
@@ -94,29 +112,66 @@ class PerUserPCMSink(voice_recv.AudioSink):
     SAMPLE_RATE = 48_000
     CHANNELS = 2
     SAMPLE_WIDTH = 2  # bytes per sample (s16)
+    BYTES_PER_SECOND = SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH  # 192_000
+    # One sample frame across all channels. Every write offset and pad length
+    # must be a multiple of this or the channels swap and every subsequent
+    # sample is garbage.
+    FRAME_ALIGN = CHANNELS * SAMPLE_WIDTH  # 4
+
+    # Suffix for the headerless raw capture files.
+    RAW_SUFFIX = ".s16le"
+
+    # Gaps shorter than this are absorbed rather than padded. Without it,
+    # ordinary arrival jitter would insert 1-2 frame pads *inside* continuous
+    # speech and audibly stretch it. The cost is at most this much placement
+    # error per talk spurt — irrelevant at Whisper's segment granularity.
+    GAP_THRESHOLD_SECONDS = 0.250
+    GAP_THRESHOLD_BYTES = int(GAP_THRESHOLD_SECONDS * BYTES_PER_SECOND)
 
     # Discord sends this exact 3-byte payload as a DTX (silence/comfort-noise) packet.
     _OPUS_DTX = b'\xf8\xff\xfe'
     # One 20 ms frame of silence (960 samples × 2 ch × 2 bytes).
     _SILENCE_FRAME = bytes(960 * 2 * 2)
-    # One second of silence, reused to pad late-joining speakers in bounded
-    # chunks instead of allocating a single multi-GB zero buffer.
+    # One second of silence, reused to pad gaps in bounded chunks instead of
+    # allocating a single multi-GB zero buffer.
     _SILENCE_CHUNK = bytes(48_000 * 2 * 2)
 
-    def __init__(self, out_dir: Path, session_id: uuid.UUID) -> None:
+    def __init__(
+        self,
+        out_dir: Path,
+        session_id: uuid.UUID,
+        *,
+        started_at: float | None = None,
+        clock=time.monotonic,
+    ) -> None:
+        """*started_at* is the session's t0 on *clock*'s timebase.
+
+        The cog passes the same ``time.monotonic()`` sample it stores as
+        ``_RecordingSession.started_at``, so track lengths and the reported
+        ``duration_s`` share one origin and the duration invariant is exact.
+        Tests inject a fake clock.
+        """
         super().__init__()
         self._out_dir = Path(out_dir)
         self._session_id = session_id
-        self._writers: dict[int, wave.Wave_write] = {}
+        self._clock = clock
+        self._t0 = clock() if started_at is None else started_at
+        self._writers: dict[int, object] = {}
         self._paths: dict[int, Path] = {}
         self._decoders: dict[int, discord.opus.Decoder] = {}
-        # user_id → total bytes streamed to that speaker's WAV (silence + PCM).
-        # Used for live status reporting; independent of OS flush timing.
+        # user_id → last SSRC seen. Opus is stateful, so a rejoin (which gets a
+        # fresh SSRC) must not be decoded through the previous stream's decoder.
+        self._ssrc: dict[int, int] = {}
+        # user_id → total bytes streamed to that speaker's file (silence + PCM).
+        # This is the track's wall-clock position; independent of OS flush timing.
         self._written_bytes: dict[int, int] = {}
+        # user_id → decoded speech bytes only, excluding gap and DTX silence.
+        # Kept separate because once gaps are filled, total bytes tracks elapsed
+        # time for everyone and stops answering "is this person's mic actually
+        # reaching us?" — which is the question the live dashboard is for.
+        self._speech_bytes: dict[int, int] = {}
         # [total, errors, first_logged]
         self._stats: dict[int, list] = {}
-        # Bytes on the first speaker's timeline — used to pad late-joining speakers.
-        self._session_bytes: int = 0
         self._closed = False
 
     # ── AudioSink interface ────────────────────────────────────────────────
@@ -126,32 +181,53 @@ class PerUserPCMSink(voice_recv.AudioSink):
         return True
 
     def _open_writer(self, uid: int) -> None:
-        """Open (and register) a fresh 48 kHz stereo WAV writer for *uid*."""
-        path = self._out_dir / f"{self._session_id}_{uid}_raw.wav"
-        writer = wave.open(str(path), "wb")
-        writer.setnchannels(self.CHANNELS)
-        writer.setsampwidth(self.SAMPLE_WIDTH)
-        writer.setframerate(self.SAMPLE_RATE)
-        self._writers[uid] = writer
+        """Open (and register) a fresh headerless s16le writer for *uid*."""
+        path = self._out_dir / f"{self._session_id}_{uid}_raw{self.RAW_SUFFIX}"
+        self._writers[uid] = path.open("wb")
         self._paths[uid] = path
         self._written_bytes[uid] = 0
+        self._speech_bytes[uid] = 0
 
     def _write_frames(self, uid: int, data: bytes) -> None:
-        # writeframesraw avoids a header seek per packet; close() patches the
-        # RIFF/data sizes once at the end.
-        self._writers[uid].writeframesraw(data)
+        self._writers[uid].write(data)
         self._written_bytes[uid] += len(data)
 
     def _write_silence(self, uid: int, nbytes: int) -> None:
-        """Stream *nbytes* of silence to *uid*'s WAV in bounded chunks."""
+        """Stream *nbytes* of silence to *uid*'s track in bounded chunks."""
+        if nbytes <= 0:
+            return
         writer = self._writers[uid]
         chunk = self._SILENCE_CHUNK
         remaining = nbytes
         while remaining > 0:
             n = min(remaining, len(chunk))
-            writer.writeframesraw(chunk if n == len(chunk) else chunk[:n])
+            writer.write(chunk if n == len(chunk) else chunk[:n])
             remaining -= n
         self._written_bytes[uid] += nbytes
+
+    def _elapsed_bytes(self, at: float | None = None) -> int:
+        """Frame-aligned byte offset of wall-clock time *at* (default: now)."""
+        elapsed = (self._clock() if at is None else at) - self._t0
+        if elapsed <= 0:
+            return 0
+        target = int(elapsed * self.BYTES_PER_SECOND)
+        return target - (target % self.FRAME_ALIGN)
+
+    def _fill_gap(self, uid: int) -> None:
+        """Pad *uid*'s track with silence up to the current wall-clock position.
+
+        This is what keeps every track on one timeline. The target is absolute
+        against our own clock, so error cannot accumulate: a packet arriving
+        forty minutes into the session pads exactly forty minutes, whether the
+        speaker has been silent throughout or only just rejoined.
+
+        Gaps below the threshold are left alone so ordinary jitter does not
+        stretch continuous speech, and a negative gap (packets arriving faster
+        than real time, e.g. a jitter-buffer burst) never truncates.
+        """
+        gap = self._elapsed_bytes() - self._written_bytes[uid]
+        if gap >= self.GAP_THRESHOLD_BYTES:
+            self._write_silence(uid, gap - (gap % self.FRAME_ALIGN))
 
     def write(
         self,
@@ -163,25 +239,40 @@ class PerUserPCMSink(voice_recv.AudioSink):
         opus_bytes = data.opus
         if not opus_bytes:
             # FakePackets (jitter-buffer PLC) have no decrypted_data — skip them.
+            # These fire only on sequence-number gaps, which do not occur across
+            # silence, so they were never a timeline mechanism; accepting them
+            # would also re-open the PLC explosion of 02898b3.
             return
 
         uid = user.id
+        ssrc = getattr(getattr(data, "packet", None), "ssrc", None)
+
         if uid not in self._writers:
             self._decoders[uid] = discord.opus.Decoder()
             self._open_writer(uid)
-            # Pad with silence so this speaker's timeline aligns with the session start.
-            if self._session_bytes > 0:
-                self._write_silence(uid, self._session_bytes)
             self._stats[uid] = [0, 0, False]  # total, errors, first_logged
+            if ssrc is not None:
+                self._ssrc[uid] = ssrc
+        elif ssrc is not None and self._ssrc.get(uid) != ssrc:
+            # Leave/rejoin, voice-server failover or a region change gives the
+            # user a new SSRC. Opus is stateful, so decoding the new stream
+            # through the old decoder garbles its first frames (#322).
+            log.info(
+                "AUDIO_DIAG ssrc_change user=%s old=%s new=%s",
+                uid, self._ssrc.get(uid), ssrc,
+            )
+            self._ssrc[uid] = ssrc
+            self._decoders[uid] = discord.opus.Decoder()
 
         stats = self._stats[uid]
         stats[0] += 1
 
-        # DTX silence packet — write one 20 ms silence frame to keep timeline.
+        # Place this packet on the session timeline before writing anything.
+        self._fill_gap(uid)
+
+        # DTX silence packet — write one 20 ms frame of silence.
         if opus_bytes == self._OPUS_DTX:
             self._write_frames(uid, self._SILENCE_FRAME)
-            if uid == next(iter(self._writers)):
-                self._session_bytes += len(self._SILENCE_FRAME)
             return
 
         # Log the first packet to verify Opus TOC bytes.
@@ -201,8 +292,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
         try:
             pcm = self._decoders[uid].decode(opus_bytes, fec=False)
             self._write_frames(uid, pcm)
-            if uid == next(iter(self._writers)):
-                self._session_bytes += len(pcm)
+            self._speech_bytes[uid] += len(pcm)
         except discord.opus.OpusError:
             self._decoders[uid] = discord.opus.Decoder()
             stats[1] += 1
@@ -215,54 +305,112 @@ class PerUserPCMSink(voice_recv.AudioSink):
                 )
 
     def cleanup(self) -> None:
-        # Called by voice_recv on stop_listening(). Close the writers (finalising
-        # each WAV header) but leave the files on disk — _process() reads them.
+        # Called by voice_recv on stop_listening(). Close the writers but leave
+        # the files on disk — _process() reads them. Padding to the true session
+        # duration happens in _process, which knows it; this path is the
+        # fallback and uses the clock.
         self.close()
 
-    def close(self) -> None:
-        """Close all WAV writers, finalising their headers. Idempotent."""
+    def close(self, pad_to: float | None = None) -> None:
+        """Tail-pad every track to *pad_to* seconds, then close. Idempotent.
+
+        Padding the tail is what makes all tracks the same length: without it a
+        speaker who stops talking twenty minutes before the end leaves a track
+        twenty minutes short, and the backend's duration invariant (#324) would
+        fire on a recording that is actually fine.
+
+        *pad_to* defaults to elapsed wall clock, which is correct for the
+        ``cleanup()`` path; ``_process`` passes the ``duration_s`` it reports to
+        the backend so the two agree exactly.
+        """
         if self._closed:
             return
         self._closed = True
+
+        target = (
+            self._elapsed_bytes()
+            if pad_to is None
+            else self._elapsed_bytes(self._t0 + pad_to)
+        )
+        for uid in self._writers:
+            try:
+                self._write_silence(uid, target - self._written_bytes[uid])
+            except Exception as exc:
+                log.warning("Error tail-padding track for user %s: %s", uid, exc)
+
         for uid, writer in self._writers.items():
             try:
                 writer.close()
             except Exception as exc:
-                log.warning("Error closing WAV writer for user %s: %s", uid, exc)
+                log.warning("Error closing track writer for user %s: %s", uid, exc)
+
         for uid, stats in self._stats.items():
             total, errors, _ = stats
             path = self._paths.get(uid)
             file_bytes = path.stat().st_size if path and path.exists() else 0
+            written = self._written_bytes.get(uid, 0)
+            ratio = (written / target) if target else 0.0
             peak = self._peak_amplitude(path) if path else 0
+            # ratio is the capture tripwire (#327): with a correct session clock
+            # it must be ~1.0. Anything near 0.2 means tracks are speech-only
+            # again and the timeline has regressed. One grep after the first
+            # real session settles it.
             log.info(
-                "Audio stats user=%s: total=%d errors=%d file_bytes=%d peak_amplitude=%d",
-                uid, total, errors, file_bytes, peak,
+                "Audio stats user=%s: total=%d errors=%d file_bytes=%d "
+                "written_bytes=%d expected_bytes=%d ratio=%.3f peak_amplitude=%d",
+                uid, total, errors, file_bytes, written, target, ratio, peak,
             )
+            if target and ratio < 0.9:
+                log.warning(
+                    "AUDIO_DIAG short_track user=%s ratio=%.3f written=%d expected=%d "
+                    "— track is shorter than the session; the timeline may be wrong",
+                    uid, ratio, written, target,
+                )
         self._decoders.clear()
 
-    @staticmethod
-    def _peak_amplitude(path: Path) -> int:
-        """Peak |sample| over the first ~0.5 s of *path* (bounded diagnostic read)."""
+    @classmethod
+    def _peak_amplitude(cls, path: Path) -> int:
+        """Peak |sample| sampled across *path* (bounded diagnostic read).
+
+        Deliberately samples several windows spread through the file rather than
+        reading the head: every track now *starts* with silence whenever its
+        speaker was not the first to talk, so a head-only read reports 0 for
+        almost everyone and would mislead exactly the investigation this
+        diagnostic exists for.
+        """
+        window = 64 * 1024
         try:
-            with wave.open(str(path), "rb") as rf:
-                frames = rf.readframes(min(rf.getnframes(), 24_000))
+            size = path.stat().st_size
+            if size < cls.FRAME_ALIGN:
+                return 0
+            offsets = [int(size * f) for f in (0.0, 0.2, 0.4, 0.6, 0.8)]
+            peak = 0
+            with path.open("rb") as fh:
+                for off in offsets:
+                    off -= off % cls.FRAME_ALIGN
+                    fh.seek(min(off, max(0, size - window)))
+                    chunk = fh.read(window)
+                    n = len(chunk) // 2
+                    if n:
+                        peak = max(peak, max(map(abs, struct.unpack_from(f"<{n}h", chunk))))
+            return peak
         except Exception:
             return 0
-        if len(frames) < 2:
-            return 0
-        shorts = struct.unpack_from(f"<{len(frames) // 2}h", frames)
-        return max((abs(s) for s in shorts), default=0)
 
     # ── Accessors ──────────────────────────────────────────────────────────
 
     @property
     def audio_files(self) -> dict[int, Path]:
-        """Dict of user_id → on-disk raw 48 kHz stereo WAV path for that user."""
+        """Dict of user_id → on-disk headerless 48 kHz stereo s16le path."""
         return dict(self._paths)
 
     def bytes_written(self) -> dict[int, int]:
-        """Dict of user_id → total PCM bytes streamed so far (live progress)."""
+        """Dict of user_id → total bytes streamed so far (track wall-clock position)."""
         return dict(self._written_bytes)
+
+    def speech_bytes_written(self) -> dict[int, int]:
+        """Dict of user_id → decoded speech bytes only, excluding silence."""
+        return dict(self._speech_bytes)
 
 
 # ── Cog ───────────────────────────────────────────────────────────────────────
@@ -403,7 +551,12 @@ class RecordingCog(commands.Cog, name="Recording"):
             audio_dir.mkdir(parents=True, exist_ok=True)
             audio_dir.chmod(0o700)
 
-            sink = PerUserPCMSink(audio_dir, session_uuid)
+            # One monotonic sample is the session's t0. The sink places every
+            # packet against it and _stop_recording derives duration_s from it,
+            # so track lengths and the duration reported to the backend share a
+            # single origin and the duration invariant (#324) is exact.
+            started_at = time.monotonic()
+            sink = PerUserPCMSink(audio_dir, session_uuid, started_at=started_at)
             vc.listen(sink)
 
             rec = _RecordingSession(
@@ -417,7 +570,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 sink=sink,
                 text_channel=interaction.channel,
                 audio_dir=audio_dir,
-                started_at=time.monotonic(),
+                started_at=started_at,
             )
             self._active[guild.id] = rec
             self._start_status_publisher(guild.id)
@@ -500,7 +653,9 @@ class RecordingCog(commands.Cog, name="Recording"):
             audio_dir = Path(self.bot.settings.audio_temp_dir)
             audio_dir.mkdir(parents=True, exist_ok=True)
 
-            sink = PerUserPCMSink(audio_dir, session_id)
+            # See the /record start path: one monotonic sample is the session t0.
+            started_at = time.monotonic()
+            sink = PerUserPCMSink(audio_dir, session_id, started_at=started_at)
             vc.listen(sink)
 
             rec = _RecordingSession(
@@ -514,7 +669,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 sink=sink,
                 text_channel=text_channel,
                 audio_dir=audio_dir,
-                started_at=time.monotonic(),
+                started_at=started_at,
             )
             self._active[guild.id] = rec
             self._start_status_publisher(guild.id)
@@ -670,14 +825,16 @@ class RecordingCog(commands.Cog, name="Recording"):
         duration_s: int,
         uncaptured_member_ids: list[str] | None = None,
     ) -> None:
-        """Resample the streamed per-user WAVs → 16 kHz WAVs → notify backend."""
-        # Ensure every WAV writer is closed and its header finalised before we
-        # read the files (idempotent — cleanup() normally closed them at stop).
-        rec.sink.close()
+        """Resample the streamed per-user raw tracks → 16 kHz WAVs → notify backend."""
+        # Close every writer before we read the files, tail-padding each track to
+        # the exact duration we are about to report to the backend so all tracks
+        # are the same length and the duration invariant (#324) holds. Idempotent
+        # — cleanup() normally closed them at stop, using the clock instead.
+        rec.sink.close(pad_to=float(duration_s))
 
         audio_files = rec.sink.audio_files
-        # Track every raw WAV so a mid-loop failure still cleans them all up.
-        raw_wav_files: list[Path] = list(audio_files.values())
+        # Track every raw file so a mid-loop failure still cleans them all up.
+        raw_track_files: list[Path] = list(audio_files.values())
         session_dir: Path | None = None
 
         try:
@@ -697,22 +854,23 @@ class RecordingCog(commands.Cog, name="Recording"):
             speakers: dict[str, str] = {}   # discord_user_id → display_name
             total_size = 0
 
-            for user_id, raw_wav in audio_files.items():
+            for user_id, raw_track in audio_files.items():
                 user_id_str = str(user_id)
-                if not raw_wav.exists():
+                if not raw_track.exists():
                     continue
-                raw_bytes = raw_wav.stat().st_size
+                raw_bytes = raw_track.stat().st_size
 
-                # Resample the already-on-disk 48 kHz stereo WAV to a
-                # Whisper-compatible 16 kHz mono WAV.
+                # Resample the already-on-disk headerless 48 kHz stereo s16le
+                # track to a Whisper-compatible 16 kHz mono WAV. The input has
+                # no header, so its format must be declared explicitly.
                 out_wav = session_dir / f"{user_id_str}.wav"
-                await convert_to_whisper_wav(raw_wav, out_wav)
+                await convert_to_whisper_wav(raw_track, out_wav, raw_s16le=True)
                 total_size += out_wav.stat().st_size
 
-                # Delete raw WAV immediately after conversion.
-                raw_wav.unlink(missing_ok=True)
-                if raw_wav in raw_wav_files:
-                    raw_wav_files.remove(raw_wav)
+                # Delete the raw track immediately after conversion.
+                raw_track.unlink(missing_ok=True)
+                if raw_track in raw_track_files:
+                    raw_track_files.remove(raw_track)
 
                 # Resolve display name from the Discord cache (best-effort).
                 try:
@@ -776,8 +934,8 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
 
         finally:
-            # Clean up any leftover raw WAV files.
-            for p in raw_wav_files:
+            # Clean up any leftover raw capture files.
+            for p in raw_track_files:
                 p.unlink(missing_ok=True)
 
 

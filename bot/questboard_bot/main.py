@@ -337,8 +337,9 @@ def _cleanup_audio_temp(
     real audio. Only an unmarked directory older than the threshold is a
     genuine orphan (the bot crashed before ever reaching the backend).
 
-    Raw intermediate WAVs ({audio_temp}/{session_id}_*_raw.wav) from an
-    incomplete conversion are also removed, subject to the same age gate.
+    Raw intermediate capture tracks ({audio_temp}/{session_id}_*_raw.s16le,
+    and *_raw.wav from pre-#321 builds) from an incomplete conversion are also
+    removed, subject to the same age gate.
 
     MP3 files are intentionally left in place — their lifecycle is managed
     by the backend (cleanup_trashed_audio Celery Beat task).
@@ -351,11 +352,14 @@ def _cleanup_audio_temp(
     removed_dirs = 0
     cutoff = time.time() - (min_age_minutes * 60)
 
-    # Orphaned raw intermediate WAVs in the root temp dir.
-    for f in p.glob("*_raw.wav"):
-        if f.stat().st_mtime < cutoff:
-            f.unlink(missing_ok=True)
-            removed_files += 1
+    # Orphaned raw intermediate capture tracks in the root temp dir. Both
+    # suffixes are swept: .s16le is what the sink writes now, .wav is what
+    # pre-#321 builds left behind and may still be on an upgraded volume.
+    for pattern in ("*_raw.s16le", "*_raw.wav"):
+        for f in p.glob(pattern):
+            if f.stat().st_mtime < cutoff:
+                f.unlink(missing_ok=True)
+                removed_files += 1
 
     # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
     for d in p.iterdir():

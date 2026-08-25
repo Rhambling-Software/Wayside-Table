@@ -157,7 +157,14 @@ async def test_record_status_includes_uncaptured_voice_members(client, mock_bot)
         session_title="The Door Opens",
         started_at=time.monotonic() - 10,
         voice_client=SimpleNamespace(channel=channel),
-        sink=SimpleNamespace(bytes_written=lambda: {111: 384_000}),
+        # Track position (silence included) and decoded speech are reported
+        # separately: since tracks are gap-filled against the session clock,
+        # position tracks elapsed time for everyone and is the capture tripwire,
+        # while speech still answers "is this person's mic reaching us?".
+        sink=SimpleNamespace(
+            bytes_written=lambda: {111: 384_000},        # 2 s of track
+            speech_bytes_written=lambda: {111: 192_000},  # 1 s of actual speech
+        ),
     )
     mock_bot.get_cog.return_value = SimpleNamespace(_active={guild_id: rec})
 
@@ -170,7 +177,12 @@ async def test_record_status_includes_uncaptured_voice_members(client, mock_bot)
     data = await resp.json()
     assert data["active"] is True
     assert data["speakers"] == [
-        {"user_id": "111", "display_name": "Aster", "seconds_captured": 2}
+        {
+            "user_id": "111",
+            "display_name": "Aster",
+            "seconds_captured": 1,
+            "track_seconds": 2,
+        }
     ]
     assert data["uncaptured_members"] == [
         {"user_id": "222", "display_name": "Bryn"}

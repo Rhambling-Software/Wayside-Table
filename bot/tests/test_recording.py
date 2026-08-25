@@ -2,7 +2,6 @@
 
 import asyncio
 import uuid
-import wave
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch, call
@@ -308,8 +307,8 @@ async def test_process_no_audio_sends_warning(cog, bot, channel, tmp_path):
 
 async def test_process_success(cog, bot, channel, tmp_path):
     # The sink has already streamed a raw 48 kHz stereo WAV to disk.
-    raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.wav"
-    raw_wav.write_bytes(b"RIFF....fake 48k stereo wav")
+    raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw_wav.write_bytes(b"fake headerless 48k stereo s16le")
 
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
@@ -329,7 +328,7 @@ async def test_process_success(cog, bot, channel, tmp_path):
         started_at=0.0,
     )
 
-    async def fake_convert(input_path, output_path):
+    async def fake_convert(input_path, output_path, **kwargs):
         output_path.write_bytes(b"fake 16khz wav")
 
     with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
@@ -360,8 +359,8 @@ async def test_process_success(cog, bot, channel, tmp_path):
 
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
-    raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.wav"
-    raw_wav.write_bytes(b"RIFF....fake 48k stereo wav")
+    raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw_wav.write_bytes(b"fake headerless 48k stereo s16le")
 
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
@@ -381,7 +380,7 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
         started_at=0.0,
     )
 
-    async def fake_convert(input_path, output_path):
+    async def fake_convert(input_path, output_path, **kwargs):
         output_path.write_bytes(b"fake 16khz wav")
 
     bot.api.post_audio_tracks.side_effect = Exception("backend unreachable")
@@ -398,9 +397,9 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     assert not (session_dir / HANDOFF_MARKER).exists()
 
 
-async def test_process_cleans_up_raw_wav_files(cog, bot, channel, tmp_path):
-    raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.wav"
-    raw_wav.write_bytes(b"RIFF....fake 48k stereo wav")
+async def test_process_cleans_up_raw_track_files(cog, bot, channel, tmp_path):
+    raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw_wav.write_bytes(b"fake headerless 48k stereo s16le")
 
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
@@ -420,15 +419,17 @@ async def test_process_cleans_up_raw_wav_files(cog, bot, channel, tmp_path):
         started_at=0.0,
     )
 
-    async def fake_convert(input_path, output_path):
+    async def fake_convert(input_path, output_path, **kwargs):
         output_path.write_bytes(b"fake 16khz wav")
 
     with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
         await cog._process(rec, channel, 60)
 
-    # Raw _raw.wav files should be deleted; session subdir with converted WAVs remains.
+    # Raw capture tracks should be deleted; session subdir with converted WAVs remains.
     top_level = list(tmp_path.iterdir())
-    assert not any(f.name.endswith("_raw.wav") for f in top_level), "Raw WAVs not cleaned up"
+    assert not any(
+        f.name.endswith("_raw.s16le") for f in top_level
+    ), "Raw capture tracks not cleaned up"
     assert len(top_level) == 1
     session_subdir = top_level[0]
     assert session_subdir.is_dir()
@@ -501,114 +502,238 @@ def _speaker(uid: int):
     return m
 
 
-def _packet(opus_bytes):
-    return SimpleNamespace(opus=opus_bytes)
+def _packet(opus_bytes, ssrc=None):
+    # data.packet is absent unless a test cares about SSRC; the sink reads it
+    # defensively, which is also what keeps it working with older voice_recv
+    # payload shapes.
+    packet = SimpleNamespace(ssrc=ssrc) if ssrc is not None else None
+    return SimpleNamespace(opus=opus_bytes, packet=packet)
 
 
-def _read_wav(path: Path):
-    with wave.open(str(path), "rb") as rf:
-        params = (rf.getframerate(), rf.getnchannels(), rf.getsampwidth())
-        nframes = rf.getnframes()
-        data = rf.readframes(nframes)
-    return params, nframes, data
+class _FakeClock:
+    """Deterministic stand-in for time.monotonic() — set .t to move time."""
+
+    def __init__(self, t: float = 0.0) -> None:
+        self.t = t
+
+    def __call__(self) -> float:
+        return self.t
 
 
-def _make_sink(tmp_path):
-    return PerUserPCMSink(tmp_path, SESSION_UUID)
+def _read_raw(path: Path) -> bytes:
+    """Read a headerless 48 kHz stereo s16le capture track."""
+    return path.read_bytes()
 
 
-async def test_sink_first_packet_writes_valid_wav(tmp_path):
-    sink = _make_sink(tmp_path)
+def _sec(seconds: float) -> int:
+    """Frame-aligned byte offset of *seconds* into a 48 kHz stereo s16le track."""
+    n = int(seconds * PerUserPCMSink.BYTES_PER_SECOND)
+    return n - (n % PerUserPCMSink.FRAME_ALIGN)
+
+
+def _make_sink(tmp_path, clock):
+    return PerUserPCMSink(tmp_path, SESSION_UUID, started_at=0.0, clock=clock)
+
+
+def _speak(sink, uid, clock, start, count, ssrc=None):
+    """Write *count* consecutive 20 ms speech packets beginning at *start* seconds."""
+    for i in range(count):
+        clock.t = start + 0.02 * i
+        sink.write(_speaker(uid), _packet(_REAL_PACKET, ssrc=ssrc))
+
+
+async def test_sink_first_packet_writes_headerless_track(tmp_path):
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
     with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
-    sink.close()
+    sink.close(pad_to=0.02)
 
     path = sink.audio_files[111]
     assert isinstance(path, Path) and path.exists()
-    (rate, channels, width), nframes, data = _read_wav(path)
-    assert (rate, channels, width) == (48_000, 2, 2)
-    assert nframes == _FRAMES_PER_PACKET
-    assert data == _SPEECH_FRAME
+    assert path.suffix == PerUserPCMSink.RAW_SUFFIX
+    # Headerless — the file is exactly the PCM, no RIFF container. That is what
+    # keeps a gap-filled six-hour track under WAV's 4 GB size field (#321).
+    assert _read_raw(path) == _SPEECH_FRAME
 
 
-async def test_sink_late_joiner_gets_leading_silence(tmp_path):
-    sink = _make_sink(tmp_path)
+async def test_track_duration_equals_wall_clock(tmp_path):
+    """The core invariant: every track spans the whole session, on one clock.
+
+    This is the regression test for #320. It fails against the pre-fix sink in
+    three independent ways: speaker A's track is ~2 s rather than 300 s, B's
+    leading pad equals A's *byte count* rather than 120 s, and nothing tail-pads.
+    """
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
     with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
-        # First speaker defines the session timeline: two 20 ms frames.
-        sink.write(_speaker(111), _packet(_REAL_PACKET))
-        sink.write(_speaker(111), _packet(_REAL_PACKET))
-        # Second speaker joins late — must be padded with 2 frames of leading
-        # silence to align, then their one speech frame.
-        sink.write(_speaker(222), _packet(_REAL_PACKET))
-    sink.close()
+        _speak(sink, 111, clk, 0.0, 50)      # A: 0.00 – 1.00 s
+        _speak(sink, 111, clk, 60.0, 50)     # A: 60.00 – 61.00 s
+        _speak(sink, 222, clk, 120.0, 25)    # B first speaks at 120 s
+    clk.t = 300.0
+    sink.close(pad_to=300.0)
 
-    _, nframes, data = _read_wav(sink.audio_files[222])
-    assert nframes == _FRAMES_PER_PACKET * 3          # 2 silence + 1 speech
-    assert data[: _FRAME_BYTES * 2] == _SILENCE_FRAME * 2
-    assert data[_FRAME_BYTES * 2 :] == _SPEECH_FRAME
+    tolerance = _sec(0.3)
+    for uid in (111, 222):
+        assert abs(len(_read_raw(sink.audio_files[uid])) - _sec(300)) <= tolerance
+
+    a = _read_raw(sink.audio_files[111])
+    b = _read_raw(sink.audio_files[222])
+
+    # A's second spurt sits at its true offset rather than being appended to
+    # the first — this is the whole point of the fix.
+    assert a[_sec(60.2):_sec(60.4)] != bytes(_sec(0.4) - _sec(0.2))
+    # The gap between A's spurts is real silence, not deleted.
+    assert a[_sec(30):_sec(31)] == bytes(_sec(31) - _sec(30))
+    # B is silent for its entire pre-join span, then speaks at its true offset.
+    assert b[:_sec(119)] == bytes(_sec(119))
+    assert b[_sec(120.2):_sec(120.4)] != bytes(_sec(120.4) - _sec(120.2))
+
+
+async def test_sink_track_advances_without_any_other_speaker(tmp_path):
+    """B reaches wall clock with no packets from A after the first second.
+
+    Under the old model B was padded to A's byte count, so a quiet A froze
+    everyone else's timeline. This permanently kills those semantics.
+    """
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
+    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+        _speak(sink, 111, clk, 0.0, 1)       # A speaks once and never again
+        _speak(sink, 222, clk, 30.0, 1)      # B speaks at 30 s
+    sink.close(pad_to=40.0)
+
+    b = _read_raw(sink.audio_files[222])
+    assert len(b) == _sec(40)
+    assert b[:_sec(30)] == bytes(_sec(30))
+
+
+async def test_sink_rejoin_places_speech_at_true_offset(tmp_path):
+    """A leave/rejoin appears as silence, not as compressed-out time."""
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
+    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+        _speak(sink, 111, clk, 0.0, 10, ssrc=1)
+        _speak(sink, 111, clk, 200.0, 10, ssrc=2)   # rejoined, new SSRC
+    sink.close(pad_to=210.0)
+
+    a = _read_raw(sink.audio_files[111])
+    assert len(a) == _sec(210)
+    assert a[_sec(100):_sec(101)] == bytes(_sec(101) - _sec(100))
+    assert a[_sec(200):_sec(200.1)] != bytes(_sec(200.1) - _sec(200))
+
+
+async def test_sink_resets_decoder_on_ssrc_change(tmp_path):
+    """Opus is stateful — a rejoin must not decode through the old decoder (#322)."""
+    created: list = []
+
+    class _CountingDecoder(_FakeDecoder):
+        def __init__(self) -> None:
+            created.append(self)
+
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
+    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _CountingDecoder):
+        sink.write(_speaker(111), _packet(_REAL_PACKET, ssrc=1))
+        clk.t = 0.02
+        sink.write(_speaker(111), _packet(_REAL_PACKET, ssrc=1))
+        assert len(created) == 1, "same SSRC must reuse the decoder"
+        clk.t = 0.04
+        sink.write(_speaker(111), _packet(_REAL_PACKET, ssrc=2))
+        assert len(created) == 2, "new SSRC must get a fresh decoder"
+    sink.close(pad_to=0.06)
+
+
+async def test_sink_small_jitter_does_not_pad_inside_speech(tmp_path):
+    """A hiccup below the threshold must not stretch continuous speech."""
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
+    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+        sink.write(_speaker(111), _packet(_REAL_PACKET))
+        clk.t = 0.12   # 100 ms late — under the 250 ms gap threshold
+        sink.write(_speaker(111), _packet(_REAL_PACKET))
+    sink.close(pad_to=0.16)
+
+    a = _read_raw(sink.audio_files[111])
+    assert a[: _FRAME_BYTES * 2] == _SPEECH_FRAME * 2   # back to back, no pad
 
 
 async def test_sink_dtx_packet_writes_one_silence_frame(tmp_path):
-    sink = _make_sink(tmp_path)
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
     with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
-        sink.write(_speaker(111), _packet(_REAL_PACKET))             # 1 speech frame
+        sink.write(_speaker(111), _packet(_REAL_PACKET))              # 1 speech frame
+        clk.t = 0.02
         sink.write(_speaker(111), _packet(PerUserPCMSink._OPUS_DTX))  # 1 silence frame
-    sink.close()
+    sink.close(pad_to=0.04)
 
-    _, nframes, data = _read_wav(sink.audio_files[111])
-    assert nframes == _FRAMES_PER_PACKET * 2
+    data = _read_raw(sink.audio_files[111])
+    assert len(data) == _FRAME_BYTES * 2
     assert data[:_FRAME_BYTES] == _SPEECH_FRAME
     assert data[_FRAME_BYTES:] == _SILENCE_FRAME
 
 
-async def test_sink_gap_then_frames_for_late_joiner(tmp_path):
-    # Combines the timeline mechanics: leading-silence padding on join, a DTX
-    # silence frame, and speech frames — verify the total duration is exact.
-    sink = _make_sink(tmp_path)
-    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
-        for _ in range(3):
-            sink.write(_speaker(111), _packet(_REAL_PACKET))   # timeline = 3 frames
-        sink.write(_speaker(222), _packet(_REAL_PACKET))       # +3 silence, +1 speech
-        sink.write(_speaker(222), _packet(PerUserPCMSink._OPUS_DTX))  # +1 silence
-        sink.write(_speaker(222), _packet(_REAL_PACKET))       # +1 speech
-    sink.close()
-
-    _, nframes, data = _read_wav(sink.audio_files[222])
-    assert nframes == _FRAMES_PER_PACKET * 6                   # 3 + 1 + 1 + 1
-    assert data[: _FRAME_BYTES * 3] == _SILENCE_FRAME * 3      # leading silence
-    assert data[_FRAME_BYTES * 3 : _FRAME_BYTES * 4] == _SPEECH_FRAME
-    assert data[_FRAME_BYTES * 4 : _FRAME_BYTES * 5] == _SILENCE_FRAME  # DTX
-    assert data[_FRAME_BYTES * 5 :] == _SPEECH_FRAME
-
-
-async def test_sink_tracks_bytes_written_and_holds_no_buffer(tmp_path):
-    sink = _make_sink(tmp_path)
+async def test_sink_pads_are_frame_aligned(tmp_path):
+    """A misaligned pad swaps the stereo channels and garbles all audio after it."""
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
     with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
+        clk.t = 7.7777777          # deliberately not on a frame boundary
+        sink.write(_speaker(111), _packet(_REAL_PACKET))
+    sink.close(pad_to=9.3333333)
+
+    size = sink.audio_files[111].stat().st_size
+    assert size % PerUserPCMSink.FRAME_ALIGN == 0
+
+
+async def test_sink_tracks_speech_separately_from_track_position(tmp_path):
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
+    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+        sink.write(_speaker(111), _packet(_REAL_PACKET))
+        clk.t = 60.0
         sink.write(_speaker(111), _packet(_REAL_PACKET))
 
-        # Live progress is tracked while the writer is still open (no close yet).
-        assert sink.bytes_written()[111] == _FRAME_BYTES * 2
+        # Track position follows the wall clock; speech counts only decoded
+        # audio, so the live dashboard can still answer "is their mic working?".
+        assert sink.bytes_written()[111] == _sec(60) + _FRAME_BYTES
+        assert sink.speech_bytes_written()[111] == _FRAME_BYTES * 2
 
-    # No whole-session in-memory PCM buffer is retained anywhere.
+    # No whole-session in-memory PCM buffer, and no first-speaker byte counter.
     assert not hasattr(sink, "_buffers")
+    assert not hasattr(sink, "_session_bytes")
     assert all(isinstance(p, Path) for p in sink.audio_files.values())
-    sink.close()
+    sink.close(pad_to=60.1)
+
+
+async def test_sink_cleanup_pads_using_the_clock(tmp_path):
+    """voice_recv calls cleanup() on stop_listening(), where no duration exists."""
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
+    with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
+        sink.write(_speaker(111), _packet(_REAL_PACKET))
+    clk.t = 12.0
+    sink.cleanup()
+
+    assert sink.audio_files[111].stat().st_size == _sec(12)
 
 
 async def test_sink_close_is_idempotent(tmp_path):
-    sink = _make_sink(tmp_path)
+    clk = _FakeClock(0.0)
+    sink = _make_sink(tmp_path, clk)
     with patch("questboard_bot.cogs.recording.discord.opus.Decoder", _FakeDecoder):
         sink.write(_speaker(111), _packet(_REAL_PACKET))
-    sink.close()
-    # A second close (e.g. cleanup() then _process()) must not raise.
-    sink.close()
-    _, nframes, _ = _read_wav(sink.audio_files[111])
-    assert nframes == _FRAMES_PER_PACKET
+    sink.close(pad_to=1.0)
+    # A second close (cleanup() then _process()) must not raise or re-pad.
+    sink.close(pad_to=1.0)
+
+    assert sink.audio_files[111].stat().st_size == _sec(1)
 
 
 async def test_sink_no_packets_produces_no_files(tmp_path):
-    sink = _make_sink(tmp_path)
-    sink.close()
+    sink = _make_sink(tmp_path, _FakeClock(0.0))
+    sink.close(pad_to=10.0)
     assert sink.audio_files == {}
     assert sink.bytes_written() == {}
+    assert sink.speech_bytes_written() == {}
