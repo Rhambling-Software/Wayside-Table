@@ -522,10 +522,17 @@ async def transcribe_session(
         )
 
     data = resp.json()
+    # Metadata only. This line previously logged str(data)[:500], whose repr
+    # opens with the segments array — so it emitted several utterances of real
+    # dialogue together with the speakers' display names, in direct violation of
+    # this module's own invariant above. For a hosted product that is customer
+    # conversation content sitting in operator logs (#325).
+    _raw_segments = data.get("segments", []) if isinstance(data, dict) else []
     log.info(
-        "WhisperX raw response keys=%s body_preview=%s",
-        list(data.keys()) if isinstance(data, dict) else type(data).__name__,
-        str(data)[:500],
+        "Session transcription response: keys=%s segments=%d chars=%d",
+        sorted(data.keys()) if isinstance(data, dict) else type(data).__name__,
+        len(_raw_segments),
+        sum(len(s.get("text", "")) for s in _raw_segments if isinstance(s, dict)),
     )
     segments = [
         {
@@ -732,13 +739,29 @@ async def transcribe_track_vad(
     spans = compute_speech_spans(silences, total, padding_ms)
 
     kept = sum(b - a for a, b in spans)
+    ratio = (kept / total) if total else 0.0
     log.info(
-        "VAD track %r: %.1fs -> %.1fs across %d span(s)",
+        "VAD track %r: %.1fs -> %.1fs (%.1f%% kept) across %d span(s)",
         display_name,
         total,
         kept,
+        ratio * 100,
         len(spans),
     )
+    # Trimming is silent by nature: cut audio is simply never transcribed, so a
+    # noise floor set too high loses real speech with no other trace. Roughly
+    # 5-35% kept is normal for one speaker in a group session; a track that
+    # keeps almost nothing while the file is not actually empty is the signature
+    # of a floor that is clipping quiet speech (#323).
+    if total > 60 and 0.0 < ratio < 0.01:
+        log.warning(
+            "VAD track %r kept only %.2f%% of %.1fs — check the noise floor "
+            "(noise_floor_db=%d); quiet speech may be being cut",
+            display_name,
+            ratio * 100,
+            total,
+            noise_floor_db,
+        )
 
     if not spans:
         return [], total, 0.0
@@ -825,6 +848,70 @@ async def transcribe_with_optional_vad(
         )
     segments = await transcribe_session(tracks, endpoint_url, api_key)
     return segments, None, None
+
+
+# ── Duration invariants (#324) ────────────────────────────────────────────────
+#
+# Every per-speaker track is placed against one session wall clock and tail-
+# padded to the recording's length, so each must span the whole session. When
+# that stopped being true (#320), the merge combined mutually incomparable
+# per-speaker clocks and produced a scrambled, misattributed transcript — for
+# months, undetected, because nothing compared the audio against the duration
+# the pipeline was already being handed.
+#
+# Checking timestamp monotonicity would not have caught it: the merge sorts by
+# start time, so output is non-decreasing for *any* input. The detectable signal
+# was always magnitude, not order.
+
+DURATION_GUARD_MIN_SECONDS = 600  # below this, timing noise dominates
+TRACK_COVERAGE_MIN = 0.9  # a track shorter than this fraction is broken
+TRANSCRIPT_COVERAGE_MIN = 0.6  # merged timeline must span at least this much
+
+
+def check_tracks_cover_session(
+    tracks: list[tuple[Path, str]], duration_seconds: int
+) -> None:
+    """Raise if any track is materially shorter than the recorded session.
+
+    The cheapest available check, and it runs before a byte reaches the GPU.
+    Skipped when *duration_seconds* is unknown or trivially small: manual
+    reprocess endpoints pass 0, so re-running an already-suspect recording is
+    deliberately allowed as an explicit admin action.
+    """
+    if duration_seconds <= DURATION_GUARD_MIN_SECONDS:
+        return
+    for wav, name in tracks:
+        track_seconds = _wav_duration_seconds(wav)
+        if track_seconds < TRACK_COVERAGE_MIN * duration_seconds:
+            raise RuntimeError(
+                f"Track for {name!r} covers {track_seconds:.0f}s of a "
+                f"{duration_seconds}s recording "
+                f"({track_seconds / duration_seconds:.0%}). Per-speaker tracks "
+                "must span the whole session — this recording would produce a "
+                "scrambled, misattributed transcript. Check the bot's capture "
+                "timeline before reprocessing."
+            )
+
+
+def check_transcript_covers_session(
+    all_segments: list[dict], duration_seconds: int
+) -> None:
+    """Raise if the merged timeline covers only a fraction of the session.
+
+    Belt and braces behind :func:`check_tracks_cover_session`: catches the case
+    where tracks are the right length but transcription came back covering only
+    part of them.
+    """
+    if duration_seconds <= DURATION_GUARD_MIN_SECONDS or not all_segments:
+        return
+    last_end = max(s["end"] for s in all_segments)
+    if last_end < TRANSCRIPT_COVERAGE_MIN * duration_seconds:
+        raise RuntimeError(
+            f"Transcript timeline ends at {last_end:.0f}s of a "
+            f"{duration_seconds}s recording "
+            f"({last_end / duration_seconds:.0%} covered). The per-speaker "
+            "tracks are likely not on a shared session clock; refusing to merge."
+        )
 
 
 def merge_attributed_transcript(all_segments: list[dict]) -> str:

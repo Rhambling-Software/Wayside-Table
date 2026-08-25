@@ -2023,6 +2023,8 @@ def process_audio(
         from app.models.session import AudioProcessingStatus, Session
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
+            check_tracks_cover_session,
+            check_transcript_covers_session,
             extract_highlights,
             merge_attributed_transcript,
             summarise,
@@ -2057,6 +2059,10 @@ def process_audio(
             speakers = {}
 
         tracks = [(wav, speakers.get(wav.stem, wav.stem)) for wav in wav_files]
+
+        # Fail before a byte reaches the GPU if the tracks cannot possibly
+        # produce a correct transcript (#324).
+        check_tracks_cover_session(tracks, duration_seconds)
 
         async with task_session() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
@@ -2160,6 +2166,8 @@ def process_audio(
                         session_id_str,
                     )
                 all_segments = _apply_character_names(all_segments)
+
+                check_transcript_covers_session(all_segments, duration_seconds)
 
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
