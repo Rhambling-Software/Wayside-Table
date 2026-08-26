@@ -409,9 +409,18 @@ COMPOSE_SYSTEM_PROMPT = (
     "chronological order, each with the time range it happened in and who did "
     "it. "
     "Write the session summary (3-6 paragraphs) from them, following that order. "
-    "Cover the key events and encounters, important NPC introductions or "
-    "revelations, and significant decisions, then end with a short "
-    "'What's next?' hook. "
+    # This used to say "cover the key events", which invited the model to
+    # select — and it did, dropping about a quarter of the list, including one
+    # event it discarded in three consecutive runs (#423). The list has already
+    # been filtered twice before it gets here: extracted as a beat, then checked
+    # against the transcript. There is no second sieve to apply, so every entry
+    # has to survive.
+    "EVERY event in the list must be represented in the summary — the list has "
+    "already been narrowed to what matters, so leaving one out loses it. "
+    "Related events may share a sentence and minor ones need only a clause, but "
+    "none may be omitted. "
+    "Give weight to important NPC introductions or revelations and to "
+    "significant decisions, then end with a short 'What's next?' hook. "
     "Use plain prose — no bullet lists, and do not mention the list, the time "
     "ranges, or that you were given events. "
     "You MUST NOT introduce any event, person or place that does not appear in "
@@ -469,3 +478,107 @@ async def extract_beats(
         log.warning("Beat extraction returned no 'beats' list")
         return []
     return beats
+
+
+# ── Did compose actually keep what it was given? (#423) ──────────────────────
+
+# Words too common to be evidence that a specific event survived. Deliberately
+# small: this is not linguistics, it is a filter to stop "the party went to the
+# room" matching every paragraph ever written about a dungeon.
+_COMMON_WORDS = frozenset(
+    """
+    a an and are as at be been but by can did do does for from get go goes got
+    had has have he her hers him his how i if in into is it its me my no not of
+    off on one or our out over she so some that the their them then there these
+    they this those to too two up us was we were what when where which who will
+    with would you your
+    about after again all also another any back because before being between
+    both come came down during each even every few first give given here just
+    like made make many more most much must never new now only other own said
+    same see seen should since still such take taken than through time under
+    very well went while
+    """.split()
+)
+
+_TOKEN_RE = re.compile(r"[a-z0-9']+")
+
+
+def _content_tokens(beat: "Beat") -> set[str]:
+    """Content words from a beat's summary.
+
+    Actor names are excluded on purpose: they recur across every beat that
+    player appears in, so matching on them would call a dropped event present
+    whenever its player is mentioned anywhere in the summary.
+    """
+    actor_words = {
+        word for actor in beat.actors for word in _TOKEN_RE.findall(actor.lower())
+    }
+    return {
+        token
+        for token in _TOKEN_RE.findall(beat.summary.lower())
+        if len(token) >= 4 and token not in _COMMON_WORDS and token not in actor_words
+    }
+
+
+def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list[Beat]:
+    """Verified beats with no discernible trace in *summary*.
+
+    The compose step is handed events that are already filtered — extracted,
+    then checked against the transcript — and it was still dropping about a
+    quarter of them (#423). One real event was extracted and verified in three
+    consecutive runs and left out of the prose in all three, so this is a
+    consistent editorial choice rather than sampling noise, and no amount of
+    decoding determinism addresses it.
+
+    Matching is on words unique to a beat *within its own session*, not merely
+    uncommon in English. The first version of this counted any two content
+    words and found nothing missing on a real session where events demonstrably
+    were: a session's beats share heavily specific vocabulary — mimic, amphora,
+    amulet — so a dropped beat's words turn up anyway because the beat next to
+    it got written about. Session-relative rarity is what separates "this event
+    was covered" from "this event's subject matter was".
+
+    A heuristic, and still wrong in both directions: a beat with no words of its
+    own cannot be checked, and one compressed into a clause that avoids its
+    distinctive words reads as absent. It is therefore only ever used to *ask
+    again* and to log — never to fail a summary or discard one. Being
+    occasionally wrong about which events to re-request is cheap; silently
+    losing a verified event is what this exists to stop.
+    """
+    haystack = summary.lower()
+    verified = [result.beat for result in validations if result.ok]
+
+    document_frequency: dict[str, int] = {}
+    tokens_by_beat: list[set[str]] = []
+    for beat in verified:
+        tokens = _content_tokens(beat)
+        tokens_by_beat.append(tokens)
+        for token in tokens:
+            document_frequency[token] = document_frequency.get(token, 0) + 1
+
+    missing: list[Beat] = []
+    for beat, tokens in zip(verified, tokens_by_beat):
+        own = {token for token in tokens if document_frequency[token] == 1}
+        if not own:
+            # Nothing distinguishes this beat from its neighbours, so its
+            # absence cannot be detected without guessing. Assume it is fine
+            # rather than re-request an event that may well be there.
+            continue
+        if not any(token in haystack for token in own):
+            missing.append(beat)
+    return missing
+
+
+def render_missing_beats_reminder(missing: list[Beat]) -> str:
+    """The follow-up instruction naming events the first draft left out."""
+    lines = "\n".join(
+        f"[{beat.range_label}] {', '.join(beat.actors) or 'unclear'}: {beat.summary}"
+        for beat in missing
+    )
+    return (
+        "Your previous draft left out these verified events, which did happen "
+        "and must appear:\n"
+        f"{lines}\n\n"
+        "Rewrite the summary so every event above is present, keeping "
+        "everything you already covered and the same chronological order."
+    )

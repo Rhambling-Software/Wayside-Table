@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.services import beat_service
+from app.services import audio_service
 from app.services.audio_service import (
     compact_transcript,
     estimate_tokens,
@@ -130,6 +131,19 @@ async def run_fixture(
     summary = await provider.compose(compose_prompt)
     if summary is None:
         summary = rendered
+    else:
+        # The production dropped-event recovery, called rather than mirrored.
+        # This harness re-implements the compose *sequence*, and the first time
+        # a fix landed on the real one the harness measured it as doing nothing
+        # — because it never ran it (#423). Anything the pipeline does to a
+        # summary after composing it has to be reached from here or this stops
+        # measuring the product.
+        summary = await audio_service.recover_dropped_events(
+            summary,
+            validations=validations,
+            compose_prompt=compose_prompt,
+            compose=provider.compose,
+        )
 
     return FixtureRunResult(
         fixture_id=fixture.id,

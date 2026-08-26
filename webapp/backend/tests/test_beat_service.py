@@ -437,3 +437,96 @@ def test_a_character_whose_player_did_not_speak_the_cited_line_is_rejected():
     )
 
     assert any("did not speak" in p for p in results[0].problems), results[0].problems
+
+
+# ── Did compose keep what it was given? (#423) ───────────────────────────────
+
+
+def _validated(summary, actors=("Kira",), t=25):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=(t,),
+        )
+    )
+
+
+def test_an_event_absent_from_the_prose_is_reported_missing():
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [
+        _validated("Kira picks the lock on the iron strongbox"),
+        _validated("Kira follows the tracks to a corridor of clay amphora", t=60),
+    ]
+    prose = "Kira picked the lock on the strongbox and found a pile of coins."
+
+    missing = unrepresented_beats(validations, prose)
+
+    assert [b.summary for b in missing] == [
+        "Kira follows the tracks to a corridor of clay amphora"
+    ]
+
+
+def test_the_actor_name_alone_does_not_count_as_representation():
+    """The failure this guards against: a player is named all over a summary,
+    so matching on their name would call every dropped event of theirs present.
+    """
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [_validated("Kira disarms the pressure plate in the vestibule")]
+    prose = "Kira did several things this session, and the party moved on."
+
+    assert len(unrepresented_beats(validations, prose)) == 1
+
+
+def test_a_beat_compressed_into_a_clause_still_counts_as_present():
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [_validated("Kira picks the lock on the iron strongbox")]
+    prose = "After picking the strongbox lock, the party divided what was inside."
+
+    assert unrepresented_beats(validations, prose) == []
+
+
+def test_unverified_beats_are_not_expected_in_the_prose():
+    """A beat that failed validation was never handed to compose, so its
+    absence is correct and must not trigger a retry."""
+    from app.services.beat_service import BeatValidation, unrepresented_beats
+
+    good = _validated("Kira picks the lock on the iron strongbox")
+    bad = BeatValidation(
+        beat=_validated("Bryn wrestles the kraken in the flooded nave", t=90).beat,
+        problems=("'Bryn' did not speak any cited line",),
+    )
+    prose = "Kira picked the strongbox lock."
+
+    assert unrepresented_beats([good, bad], prose) == []
+
+
+def test_a_beat_of_only_common_words_is_not_nagged_about():
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [_validated("They go there and then come back")]
+
+    assert unrepresented_beats(validations, "An unrelated summary.") == []
+
+
+def test_the_reminder_names_every_missing_event():
+    from app.services.beat_service import render_missing_beats_reminder
+
+    missing = [
+        _validated("Kira picks the lock", actors=("Kira",)).beat,
+        _validated("Bryn splits the gold", actors=("Bryn",), t=99).beat,
+    ]
+
+    reminder = render_missing_beats_reminder(missing)
+
+    assert "Kira picks the lock" in reminder
+    assert "Bryn splits the gold" in reminder
+    assert "must appear" in reminder

@@ -55,7 +55,17 @@ BAD_BEAT = {
 @pytest.fixture
 def wired(monkeypatch):
     """Stub extraction and prose dispatch; record what each was asked to do."""
-    state = {"beats": [GOOD_BEAT], "extract_calls": 0, "prose": []}
+    # The composed summary has to actually reflect the beat it was given.
+    # It used to be a constant ("The final summary.") that mentioned nothing
+    # from its own input — a compose step that ignored everything handed to it,
+    # which is not a thing that should ever be treated as fine. #423 added a
+    # check for exactly that, and the double was the only caller producing it.
+    state = {
+        "beats": [GOOD_BEAT],
+        "extract_calls": 0,
+        "prose": [],
+        "summary": "Kira disarmed the rune trap guarding the shrine door.",
+    }
 
     async def fake_extract(prompt, **kwargs):
         state["extract_calls"] += 1
@@ -68,7 +78,7 @@ def wired(monkeypatch):
         prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
     ):
         state["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
-        return "The final summary."
+        return state["summary"]
 
     monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
     monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
@@ -92,7 +102,7 @@ async def test_beats_are_preferred_when_identities_are_available(wired):
     result = await _run()
 
     assert wired["extract_calls"] == 1
-    assert result == "The final summary."
+    assert result == wired["summary"]
     # Exactly one prose call, and it is the compose step — not the old
     # whole-transcript summarisation.
     assert len(wired["prose"]) == 1
@@ -125,7 +135,7 @@ async def test_falls_back_to_prose_when_no_beat_validates(wired):
     wired["beats"] = [BAD_BEAT]
     result = await _run()
 
-    assert result == "The final summary."
+    assert result == wired["summary"]
     systems = [c["system_prompt"] for c in wired["prose"]]
     assert beat_service.COMPOSE_SYSTEM_PROMPT not in systems
     assert audio_service._SUMMARISE_SYSTEM_PROMPT in systems
@@ -135,7 +145,7 @@ async def test_falls_back_to_prose_when_extraction_returns_nothing(wired):
     wired["beats"] = []
     result = await _run()
 
-    assert result == "The final summary."
+    assert result == wired["summary"]
     assert wired["prose"][0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
 
 
@@ -144,7 +154,7 @@ async def test_falls_back_to_prose_when_extraction_raises(wired):
     wired["beats"] = RuntimeError("no JSON support")
     result = await _run()
 
-    assert result == "The final summary."
+    assert result == wired["summary"]
     assert wired["prose"][0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
 
 
@@ -172,3 +182,52 @@ async def test_the_speaker_legend_reaches_the_extractor(wired):
     # guessing which labels are players and which is the GM.
     assert wired["extract_calls"] == 1
     assert legend in wired["prose"][0]["prompt"]
+
+
+# ── Compose must not quietly drop verified events (#423) ─────────────────────
+
+
+async def test_a_dropped_event_is_re_requested_and_the_better_draft_kept(
+    wired, monkeypatch
+):
+    """Measured on a real session, compose discarded about a quarter of the
+    events extraction had found and the validator had confirmed — one of them
+    in three runs out of three. So the summary is checked against its own
+    input, and anything missing is asked for again by name."""
+    drafts = iter(
+        [
+            "The party had an eventful evening in the shrine.",  # mentions nothing
+            "Kira disarmed the rune trap guarding the shrine door.",
+        ]
+    )
+
+    async def fake_dispatch(
+        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+    ):
+        wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
+        return next(drafts)
+
+    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    result = await _run()
+
+    assert len(wired["prose"]) == 2, "the dropped event should have been re-requested"
+    assert "rune trap" in wired["prose"][1]["prompt"]
+    assert "must appear" in wired["prose"][1]["prompt"]
+    assert result == "Kira disarmed the rune trap guarding the shrine door."
+
+
+async def test_a_retry_that_recovers_nothing_keeps_the_first_draft(wired, monkeypatch):
+    """A second draft that covers no more is discarded rather than kept — it
+    has no upside and may have drifted in ways the first had not."""
+
+    async def fake_dispatch(
+        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+    ):
+        wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
+        return "The party had an eventful evening in the shrine."
+
+    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    result = await _run()
+
+    assert len(wired["prose"]) == 2
+    assert result == "The party had an eventful evening in the shrine."

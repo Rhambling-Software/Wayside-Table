@@ -1980,7 +1980,7 @@ async def _summarise_from_beats(
             f"Write the session summary now."
         )
 
-    return await _dispatch_prose(
+    summary = await _dispatch_prose(
         compose_prompt,
         endpoint_url=endpoint_url,
         api_key=api_key,
@@ -1988,6 +1988,101 @@ async def _summarise_from_beats(
         system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
         context_tokens=context_tokens,
     )
+
+    async def _compose(prompt: str) -> str:
+        return await _dispatch_prose(
+            prompt,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
+            context_tokens=context_tokens,
+        )
+
+    return await recover_dropped_events(
+        summary,
+        validations=validations,
+        compose_prompt=compose_prompt,
+        compose=_compose,
+    )
+
+
+async def recover_dropped_events(
+    summary: str,
+    *,
+    validations: list,
+    compose_prompt: str,
+    compose,
+) -> str:
+    """Ask once more for any verified event the first draft left out (#423).
+
+    Everything else in this pipeline checks the model's work in code rather than
+    trusting it, and compose was the last step that did not. Measured on a real
+    session, it discarded roughly a quarter of the events extraction had found
+    and the validator had confirmed — one of them in three runs out of three,
+    so a stricter prompt alone is a hope, not a guarantee.
+
+    Deliberately bounded and non-fatal. One retry, and the result is kept only
+    if it actually covers more; a worse second draft is discarded. The check is
+    a heuristic (see ``unrepresented_beats``) so it will sometimes re-request an
+    event that was already there — which costs one extra call, against the
+    alternative of a GM silently never learning their session had more in it.
+
+    *compose* is injected rather than called directly so the #349 eval harness
+    runs this exact code instead of its own copy of it. It had a copy, which is
+    how the first version of this fix measured as doing nothing at all: the
+    harness mirrored the compose sequence, so a change to the real one was
+    invisible to the thing built to measure changes to it.
+    """
+    if not summary:
+        return summary
+
+    missing = beat_service.unrepresented_beats(validations, summary)
+    if not missing:
+        return summary
+
+    log.info(
+        "Compose left out %d of %d verified event(s); asking again",
+        len(missing),
+        sum(1 for v in validations if v.ok),
+    )
+    try:
+        retry = await compose(
+            f"{compose_prompt}\n\n"
+            f"{beat_service.render_missing_beats_reminder(missing)}"
+        )
+    except Exception as exc:  # noqa: BLE001 — the first draft is still good
+        log.warning("Retry for dropped events failed, keeping first draft: %s", exc)
+        return summary
+
+    if not retry:
+        return summary
+
+    still_missing = beat_service.unrepresented_beats(validations, retry)
+    if len(still_missing) >= len(missing):
+        # No better. Keeping the first draft rather than a second one that
+        # covers no more but may have drifted in other ways.
+        log.info(
+            "Retry recovered nothing (%d still missing) — keeping the first draft",
+            len(still_missing),
+        )
+        return summary
+
+    log.info(
+        "Retry recovered %d event(s); %d still unrepresented",
+        len(missing) - len(still_missing),
+        len(still_missing),
+    )
+    if still_missing:
+        # Surfaced rather than swallowed: these are events the transcript
+        # supports that the summary does not mention, which is exactly the kind
+        # of quiet loss this milestone exists to make visible.
+        log.warning(
+            "Summary does not represent %d verified event(s): %s",
+            len(still_missing),
+            "; ".join(f"[{b.range_label}] {b.summary[:60]}" for b in still_missing),
+        )
+    return retry
 
 
 async def _summarise_chunked(
