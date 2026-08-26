@@ -29,6 +29,24 @@ from app.services import audio_service
 from app.services.audio_service import Track
 
 
+def _speaking(track):
+    """One segment attributed to *track*.
+
+    Not an empty list: a fake that returns nothing for forty seconds of speech
+    is modelling a dropped track, which #343 now correctly refuses. These tests
+    are about language plumbing, so they need a track that behaves normally.
+    """
+    return [
+        {
+            "start": 1.0,
+            "end": 2.0,
+            "text": "hi",
+            "speaker": track.label,
+            "track_owner_id": track.owner_id,
+        }
+    ]
+
+
 def _patch_vad(monkeypatch, spans, total=4639.0):
     monkeypatch.setattr(audio_service, "_wav_duration_seconds", lambda p: total)
     monkeypatch.setattr(audio_service, "_run_silencedetect", lambda *a, **k: "")
@@ -89,8 +107,8 @@ async def test_detection_uses_the_longest_span_not_the_first(monkeypatch):
         if kw.get("return_language"):
             # The probe file is named after the span index it was cut from.
             probed.append(int(track.path.stem.rsplit("lang", 1)[1]))
-            return [], "en"
-        return []
+            return _speaking(track), "en"
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_track_vad(
@@ -152,9 +170,9 @@ async def test_a_quiet_player_inherits_the_language_rather_than_guessing(monkeyp
     async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
             probes.append(track.label)
-            return [], "en"
+            return _speaking(track), "en"
         pinned.append(kw.get("language"))
-        return []
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_session_vad(
@@ -181,9 +199,9 @@ async def test_an_operator_supplied_language_wins_over_any_detection(monkeypatch
     async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
             probes.append(track.label)
-            return [], "en"
+            return _speaking(track), "en"
         assert kw.get("language") == "pt"
-        return []
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_session_vad(
@@ -208,8 +226,8 @@ async def test_detection_falls_through_to_the_next_longest_span(monkeypatch):
             attempts.append(idx)
             if len(attempts) == 1:
                 raise RuntimeError("Whisper service returned 500")
-            return [], "en"
-        return []
+            return _speaking(track), "en"
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
@@ -234,7 +252,7 @@ async def test_undetectable_language_still_transcribes_rather_than_failing(
 
     async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
-            return [], None
+            return _speaking(track), None
         return [{"start": 0.0, "end": 1.0, "text": "hi", "speaker": track.label}]
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):

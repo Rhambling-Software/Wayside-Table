@@ -647,19 +647,15 @@ async def transcribe_session(
             "refusing to build a transcript from it."
         )
 
-    # A track with no segments is not an error — a participant who joined voice
-    # and never spoke is normal, and with silence trimming their track legitimately
-    # yields nothing. It is worth surfacing, because a track that *should* have
-    # speech and produced none is the shape of a silently dropped speaker (#343).
-    produced = {seg["track_owner_id"] for seg in segments}
-    silent = [track.label for track in tracks if track.owner_id not in produced]
-    if silent:
-        log.warning(
-            "Session transcription produced no segments for %d of %d speaker(s): %s",
-            len(silent),
-            len(tracks),
-            silent,
-        )
+    # A track with no segments used to be tolerated here, on the reasoning that
+    # somebody who joined voice and never spoke is normal. That is no longer the
+    # shape of what reaches this point: silent tracks are dropped before
+    # transcription now (#348), so everything sent had audible speech in it and
+    # a speaker who comes back with nothing was skipped, not quiet (#343).
+    #
+    # No per-track speech duration is available on this path — the whole track
+    # went to the server — so any absence is treated as the failure it now is.
+    check_every_speaker_was_transcribed(tracks, segments)
 
     log.info(
         "Session transcription complete: %d segments across %d speaker(s)",
@@ -1156,6 +1152,7 @@ async def transcribe_session_vad(
     # guessed at, which is what produced "Icelandic" and a lost session (#347).
     session_language: str | None = language
     session_probe_seconds = float("inf") if language else 0.0
+    speech_by_owner: dict[str, float] = {}
 
     def _remember(detected: str, probe_seconds: float) -> None:
         nonlocal session_language, session_probe_seconds
@@ -1177,6 +1174,7 @@ async def transcribe_session_vad(
         all_segments.extend(segments)
         original_seconds += original
         kept_seconds += kept
+        speech_by_owner[track.owner_id] = kept
 
     log.info(
         "Session VAD transcription complete: %d segments, %.1fs -> %.1fs kept",
@@ -1184,6 +1182,10 @@ async def transcribe_session_vad(
         original_seconds,
         kept_seconds,
     )
+    # Checked here rather than in the caller because this is where per-track
+    # speech duration is known, and that is what separates "the server dropped
+    # a track" from "this player barely spoke" (#343).
+    check_every_speaker_was_transcribed(tracks, all_segments, speech_by_owner)
     return all_segments, original_seconds, kept_seconds
 
 
@@ -1232,6 +1234,69 @@ async def transcribe_with_optional_vad(
 DURATION_GUARD_MIN_SECONDS = 600  # below this, timing noise dominates
 TRACK_COVERAGE_MIN = 0.9  # a track shorter than this fraction is broken
 TRANSCRIPT_COVERAGE_MIN = 0.6  # merged timeline must span at least this much
+
+
+# A track with at least this much detected speech that produced no segments at
+# all was not transcribed — it was skipped. Below it, a speaker who only ever
+# said "yeah" a few times can legitimately come back empty, and failing the
+# whole session over them would be the quiet-player mistake again (#343).
+SPEAKER_MISSING_MIN_SPEECH_SECONDS = 30.0
+
+
+def check_every_speaker_was_transcribed(
+    tracks: list[Track],
+    segments: list[dict],
+    speech_seconds: dict[str, float] | None = None,
+) -> None:
+    """Raise if a track we sent came back with no segments at all.
+
+    The transcription server can skip a track it cannot read and still answer
+    200 with everyone else's speech. Nothing downstream would notice: empty
+    segments are filtered silently, and the merged transcript looks complete
+    because it is complete for everybody who *is* in it.
+
+    From the GM's side that reads as misattribution rather than absence. The
+    missing player's actions survive only in other people's reactions to them,
+    so the summary credits whoever reacted — which is exactly the complaint
+    that started this milestone.
+
+    *speech_seconds* maps a track owner to how much speech VAD actually found.
+    Where it is known, a speaker who produced nothing is only an error if they
+    had a substantial amount to transcribe; a player who said "yeah" twice can
+    legitimately come back empty, and failing a whole session over them is the
+    same quiet-player mistake #348 had to avoid. Without it, any absence is
+    treated as an error, because the whole track was sent and should have
+    yielded something.
+    """
+    produced = {str(s.get("track_owner_id") or "") for s in segments}
+    missing = [t for t in tracks if t.owner_id not in produced]
+    if not missing:
+        return
+
+    speech = speech_seconds or {}
+    dropped: list[Track] = []
+    for track in missing:
+        seconds = speech.get(track.owner_id)
+        if seconds is None or seconds >= SPEAKER_MISSING_MIN_SPEECH_SECONDS:
+            dropped.append(track)
+        else:
+            log.warning(
+                "Speaker %r produced no transcript from %.1fs of speech — too "
+                "little to call a failure, but their words are missing",
+                track.label,
+                seconds,
+            )
+
+    if dropped:
+        names = ", ".join(
+            f"{t.label!r} ({speech.get(t.owner_id, 0):.0f}s of speech)" for t in dropped
+        )
+        raise RuntimeError(
+            f"Transcription returned nothing for {len(dropped)} speaker(s) who "
+            f"were sent: {names}. Refusing to build a transcript that silently "
+            "omits a participant — their actions would be credited to whoever "
+            "reacted to them."
+        )
 
 
 def drop_silent_tracks(tracks: list[Track]) -> tuple[list[Track], list[Track]]:

@@ -25,6 +25,24 @@ from app.schemas.campaign import CampaignCreate, CampaignUpdate
 from app.services import language_service
 
 
+def _speaking(track):
+    """One segment attributed to *track*.
+
+    Not an empty list: a fake returning nothing for forty seconds of speech is
+    modelling a dropped track, which #343 now correctly refuses. These tests are
+    about language plumbing, so they need a track that behaves normally.
+    """
+    return [
+        {
+            "start": 1.0,
+            "end": 2.0,
+            "text": "hi",
+            "speaker": track.label,
+            "track_owner_id": track.owner_id,
+        }
+    ]
+
+
 # ── The allow-list is a safety boundary, not a preference ────────────────────
 
 
@@ -136,9 +154,9 @@ async def test_a_configured_language_suppresses_detection_entirely(monkeypatch):
     async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
             probes.append(track.label)
-            return [], "en"
+            return _speaking(track), "en"
         pinned.append(kw.get("language"))
-        return []
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_with_optional_vad(
@@ -181,8 +199,8 @@ async def test_an_unset_language_still_detects(monkeypatch):
     async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
             probes.append(track.label)
-            return [], "en"
-        return []
+            return _speaking(track), "en"
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_with_optional_vad(
