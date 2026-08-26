@@ -375,3 +375,184 @@ async def test_truncated_json_would_otherwise_repair_into_a_partial_result():
 
     assert was_repaired is True
     assert len(recovered["proposals"]) == 1
+
+
+# --- Ollama's own thinking toggle (#232) --------------------------------------
+#
+# _structured_llamacpp's chat_template_kwargs fix (v3.10) only covered the
+# OpenAI-compatible path. Ollama's /api/generate has its own boolean for the
+# same concept, and json_mode calls never set it — so an Ollama-served
+# reasoning model asked for JSON burns its whole budget in the separate
+# "thinking" field and "response" comes back empty.
+
+
+async def test_ollama_json_mode_disables_thinking():
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "make some json", _OLLAMA_URL, model="llama3", json_mode=True
+        )
+
+    assert out == '{"ok": true}'
+    assert captured["json"]["think"] is False
+
+
+async def test_ollama_prose_mode_omits_thinking_kwarg():
+    """Prose deliberately keeps reasoning on — see _structured_llamacpp for why."""
+    captured: dict = {}
+    payload = {"response": "a short tale", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "tell me a tale",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=False,
+            max_tokens=None,
+        )
+
+    assert out == "a short tale"
+    assert "think" not in captured["json"]
+
+
+# --- Empty content on finish_reason='length' (#232) ---------------------------
+#
+# _reject_if_truncated only fires once content exists — a response that never
+# produced any visible text at all (the whole budget went to hidden
+# reasoning_content) takes a different path in _structured_llamacpp entirely,
+# and used to land on a generic "may not support json_object mode" message
+# that pointed an operator with a reasoning model at the wrong fix.
+
+
+async def test_llamacpp_empty_content_at_length_names_the_output_cap():
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+        "usage": {"completion_tokens": 2048},
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with pytest.raises(RuntimeError, match="output token limit"):
+            await llm_service.generate_structured_text(
+                "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+            )
+
+
+async def test_llamacpp_empty_content_at_stop_keeps_the_generic_message():
+    """A model that legitimately returns nothing (finish_reason='stop') is a
+    different failure — most likely a json_object-mode-incompatible backend —
+    and must not be told to raise max_tokens, which would not fix it."""
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "stop"}],
+        "usage": {"completion_tokens": 3},
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with pytest.raises(RuntimeError, match="may not support json_object mode"):
+            await llm_service.generate_structured_text(
+                "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+            )
+
+
+# --- "Test LLM" connection probes (#232) --------------------------------------
+#
+# Admin -> Bot Settings' Test LLM button used a flat max_tokens=16 with no
+# thinking-disable at all, on all four providers. A reasoning model spends
+# that entire budget on hidden reasoning and the probe comes back with an
+# empty reply, which reads as a dead endpoint on a perfectly healthy one.
+
+
+async def test_llamacpp_probe_disables_thinking_and_raises_the_budget():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(_LLAMACPP_URL, model="qwen3.5")
+
+    assert out == "OK"
+    assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
+    assert _TEST_LLM_MAX_TOKENS > 16
+    assert captured["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+async def test_llamacpp_probe_reports_reasoning_only_when_content_is_empty():
+    """A backend that ignores enable_thinking still burns the probe budget on
+    hidden reasoning — the endpoint answered, so this must not look like a
+    failed connection test."""
+    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+
+    payload = {
+        "choices": [
+            {
+                "message": {"content": "", "reasoning_content": "thinking hard..."},
+                "finish_reason": "length",
+            }
+        ]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        out = await test_llm(_LLAMACPP_URL, model="qwen3.5")
+
+    assert out == _TEST_LLM_REASONING_ONLY_REPLY
+
+
+async def test_ollama_probe_disables_thinking():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"response": "OK", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(_OLLAMA_URL, model="llama3")
+
+    assert out == "OK"
+    assert captured["json"]["think"] is False
+    assert captured["json"]["options"]["num_predict"] == _TEST_LLM_MAX_TOKENS
+
+
+async def test_ollama_probe_reports_reasoning_only_when_response_is_empty():
+    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+
+    payload = {"response": "", "thinking": "thinking hard...", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        out = await test_llm(_OLLAMA_URL, model="llama3")
+
+    assert out == _TEST_LLM_REASONING_ONLY_REPLY
+
+
+async def test_anthropic_probe_raises_the_budget():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": "OK"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(
+            _ANTHROPIC_URL, api_key="sk-test", model="claude-haiku-4-5"
+        )
+
+    assert out == "OK"
+    assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
+
+
+async def test_openai_probe_raises_the_budget():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(_OPENAI_URL, api_key="sk-test", model="gpt-4o-mini")
+
+    assert out == "OK"
+    assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
+
+
+async def test_openai_probe_reports_reasoning_only_when_billed_but_no_text():
+    """o-series reasoning models never return the hidden reasoning text, but
+    usage.completion_tokens_details.reasoning_tokens proves the round trip
+    reached a live model rather than a broken one."""
+    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+        "usage": {"completion_tokens_details": {"reasoning_tokens": 64}},
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        out = await test_llm(_OPENAI_URL, api_key="sk-test", model="o1-mini")
+
+    assert out == _TEST_LLM_REASONING_ONLY_REPLY

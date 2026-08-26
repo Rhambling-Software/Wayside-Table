@@ -1228,13 +1228,46 @@ TRACK_COVERAGE_MIN = 0.9  # a track shorter than this fraction is broken
 TRANSCRIPT_COVERAGE_MIN = 0.6  # merged timeline must span at least this much
 
 
+def derive_session_duration(audio_dir: Path) -> int:
+    """Recover a session's length from the tracks on disk, or 0 if it cannot.
+
+    A reprocess used to pass ``0`` for the duration, on the reasoning that a
+    manual retry of an already-suspect recording should not be blocked by the
+    guards. But ``0`` does not mean "proceed anyway" — it means *both* guards
+    silently return, including the transcript-coverage one, which checks
+    something a retry has no reason to skip. And nothing told the GM that the
+    checks had been skipped at all (#421).
+
+    The duration was never actually unknown: every track spans the whole session
+    by construction since #320, so the longest one is the session. Deriving it
+    lets the invariants run on a retry the same as on a first pass — and when a
+    recording genuinely is mis-clocked, a retry that fails with "this track
+    covers 8% of the session" is a far better outcome than one that quietly
+    rebuilds the same scrambled transcript.
+
+    Returns 0 when there is nothing readable to measure, which restores the old
+    skip — the caller logs that rather than passing over it in silence.
+    """
+    longest = 0.0
+    for wav in sorted(audio_dir.glob("*.wav")):
+        try:
+            longest = max(longest, _wav_duration_seconds(wav))
+        except (OSError, wave.Error) as exc:
+            log.warning("Could not read %s while sizing the session: %s", wav.name, exc)
+    return int(longest)
+
+
 def check_tracks_cover_session(tracks: list[Track], duration_seconds: int) -> None:
     """Raise if any track is materially shorter than the recorded session.
 
     The cheapest available check, and it runs before a byte reaches the GPU.
-    Skipped when *duration_seconds* is unknown or trivially small: manual
-    reprocess endpoints pass 0, so re-running an already-suspect recording is
-    deliberately allowed as an explicit admin action.
+    Skipped when *duration_seconds* is trivially small, where timing noise
+    dominates. It used to be skipped on every reprocess too, because the retry
+    endpoints passed 0 — nominally so an admin could re-run a suspect recording
+    without being blocked. In practice that disabled the transcript-coverage
+    check as well, silently, and a retry that quietly rebuilds a scrambled
+    transcript is not a service to anyone. Reprocess now derives the real
+    duration (#421); see :func:`derive_session_duration`.
     """
     if duration_seconds <= DURATION_GUARD_MIN_SECONDS:
         return
@@ -3500,6 +3533,23 @@ async def _qa_openai(prompt: str, endpoint_url: str, api_key: str, model: str) -
 
 
 # ── Connection tests ───────────────────────────────────────────────────────────
+#
+# A probe, not a generation call — it exists only to tell an admin "this
+# endpoint is reachable and configured correctly". 16 tokens was plenty for a
+# non-reasoning model's "OK", but a reasoning model spends that whole budget
+# on hidden thinking and comes back with nothing visible, which reads as a
+# dead endpoint on a perfectly healthy one (#232). Raised for headroom and
+# paired with the same thinking-disable each provider's structured call uses,
+# where that provider actually exposes a toggle for it.
+
+_TEST_LLM_MAX_TOKENS = 64
+
+# Shown instead of an empty string when the probe can tell reasoning consumed
+# the budget rather than the endpoint being broken — still confirms the round
+# trip worked, which is the only thing this call promises.
+_TEST_LLM_REASONING_ONLY_REPLY = (
+    "(model responded with reasoning only — connection OK, no visible text)"
+)
 
 
 async def test_llm(endpoint_url: str, api_key: str = "", model: str = "") -> str:
@@ -3521,12 +3571,26 @@ async def test_llm(endpoint_url: str, api_key: str = "", model: str = "") -> str
 
 async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
-    body = {"model": model or "llama3", "prompt": prompt, "stream": False}
+    body = {
+        "model": model or "llama3",
+        "prompt": prompt,
+        "stream": False,
+        # Mirrors the json_mode guard in _structured_ollama: without this a
+        # reasoning model spends the probe's whole budget in the separate
+        # "thinking" field and "response" comes back empty. Ignored by models
+        # that don't support it.
+        "think": False,
+        "options": {"num_predict": _TEST_LLM_MAX_TOKENS},
+    }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    return resp.json().get("response", "").strip()
+    data = resp.json()
+    text = data.get("response", "").strip()
+    if not text and data.get("thinking"):
+        return _TEST_LLM_REASONING_ONLY_REPLY
+    return text
 
 
 async def _test_llm_llamacpp(
@@ -3541,7 +3605,11 @@ async def _test_llm_llamacpp(
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 16,
+        "max_tokens": _TEST_LLM_MAX_TOKENS,
+        # Same fix as _structured_llamacpp's json_mode path (v3.10, #232):
+        # without it a reasoning model burns the whole probe budget on hidden
+        # reasoning_content before emitting a visible character.
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(url, headers=headers, json=body)
@@ -3550,7 +3618,14 @@ async def _test_llm_llamacpp(
     choices = resp.json().get("choices", [])
     if not choices:
         raise RuntimeError("llama.cpp returned no choices")
-    return choices[0]["message"]["content"].strip()
+    message = choices[0].get("message", {})
+    content = (message.get("content") or "").strip()
+    if not content and message.get("reasoning_content"):
+        # Backends that don't honour enable_thinking still burn the budget on
+        # hidden reasoning — the endpoint answered, it just has nothing
+        # visible to show for this probe.
+        return _TEST_LLM_REASONING_ONLY_REPLY
+    return content
 
 
 async def _test_llm_anthropic(
@@ -3563,7 +3638,11 @@ async def _test_llm_anthropic(
     }
     body = {
         "model": model or "claude-haiku-4-5-20251001",
-        "max_tokens": 16,
+        # Same budget as the other three probes for consistency (#232). No
+        # thinking toggle to send here: extended thinking on the Messages API
+        # is opt-in via a "thinking" block this call never sends, so there is
+        # no hidden reasoning to starve the reply.
+        "max_tokens": _TEST_LLM_MAX_TOKENS,
         "messages": [{"role": "user", "content": prompt}],
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -3585,13 +3664,24 @@ async def _test_llm_openai(
     body = {
         "model": model or "gpt-4o-mini",
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 16,
+        "max_tokens": _TEST_LLM_MAX_TOKENS,
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
-    return choices[0]["message"]["content"].strip()
+    content = (choices[0]["message"].get("content") or "").strip()
+    if not content:
+        # o-series reasoning models bill hidden reasoning tokens but never
+        # return the text itself — usage is the only signal that the probe
+        # reached a live model rather than an empty endpoint.
+        reasoning_tokens = (
+            (data.get("usage") or {}).get("completion_tokens_details") or {}
+        ).get("reasoning_tokens")
+        if reasoning_tokens:
+            return _TEST_LLM_REASONING_ONLY_REPLY
+    return content

@@ -926,14 +926,27 @@ async def retry_audio(
     guild_id = campaign.guild_id or "" if campaign else ""
     channel_id = campaign.notification_channel_id or "" if campaign else ""
 
+    from app.services.audio_service import derive_session_duration
     from app.tasks.reminder_tasks import process_audio
+
+    # Recovered from the tracks rather than passed as 0, so the duration
+    # invariants actually run on a retry — see derive_session_duration (#421).
+    duration_seconds = derive_session_duration(audio_path)
+    if not duration_seconds:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "retry_audio: could not size session %s from its audio; the track "
+            "and transcript coverage guards will not run for this reprocess",
+            session_id,
+        )
 
     process_audio.delay(
         str(session_id),
         str(audio_path),
         guild_id,
         channel_id,
-        0,  # duration unknown on retry
+        duration_seconds,
     )
     return {"detail": "Audio processing re-queued."}
 

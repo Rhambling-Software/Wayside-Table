@@ -412,8 +412,49 @@ async def count_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> int:
 _RELATIONSHIP_DEBOUNCE_SECONDS = 120
 
 
-async def schedule_relationship_proposals(session_id) -> None:
-    """Schedule a debounced relationship-proposal pass for a session.
+async def collect_relationship_focus(campaign_id: uuid.UUID) -> set[uuid.UUID]:
+    """Take the entries approved during the current debounce window (#289).
+
+    The pass reasons over every approved entry in the campaign, which on a
+    mature wiki is a lot of entries and no reason to prefer any pair over
+    another. It used to get that steer from the triggering session — entries
+    were flagged ``[appeared this session]`` and the prompt said to prioritise
+    pairs involving them.
+
+    Campaign scoping removed the single triggering session, and with it that
+    steer. But approval is the trigger, so the entries approved during the
+    window are a better focus than the old one ever was: they are precisely the
+    material that is new, whether it came from a session or a GM typing an NPC
+    in by hand — which was the case the old flag could not serve at all.
+
+    Read-and-clear, so a later window starts empty. Returns an empty set when
+    Redis is unavailable; the caller then runs unfocused rather than not at all.
+    """
+    import logging
+
+    try:
+        import redis.asyncio as aioredis
+
+        from app.config import settings
+
+        key = f"lore_rel_focus:{campaign_id}"
+        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+            members = await r.smembers(key)
+            await r.delete(key)
+        return {uuid.UUID(m) for m in members}
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "could not read the relationship focus set for campaign %s: %s",
+            campaign_id,
+            exc,
+        )
+        return set()
+
+
+async def schedule_relationship_proposals(
+    campaign_id: uuid.UUID, entry_id: uuid.UUID | None = None
+) -> None:
+    """Schedule a debounced relationship-proposal pass for a campaign.
 
     Relationship proposals used to fire when the lore *pipeline* finished — but
     the task only considers entries with ``proposed_by_bot == False``, and
@@ -427,31 +468,43 @@ async def schedule_relationship_proposals(session_id) -> None:
     first approval schedules the run; later ones inside the window are no-ops
     and are picked up by the already-scheduled pass.
 
+    Keyed on campaign, not session (#289) — the work itself is campaign-scoped
+    (every approved entry in the campaign, not just ones tied to one session),
+    and a plain entry an admin writes by hand has no session at all. Keying on
+    session also meant two sessions in the same campaign approving concurrently
+    scheduled two passes over the same, largely overlapping entry set instead
+    of coalescing into one.
+
     Never raises — a relationship suggestion is a nice-to-have and must not fail
     the approval that triggered it.
     """
     import logging
 
-    if session_id is None:
-        return
     try:
         import redis.asyncio as aioredis
 
         from app.config import settings
         from app.tasks.reminder_tasks import propose_lore_relationships
 
-        key = f"lore_rel_pending:{session_id}"
+        key = f"lore_rel_pending:{campaign_id}"
+        focus_key = f"lore_rel_focus:{campaign_id}"
         async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+            # Record what was approved before deciding whether to schedule, so
+            # the approvals that arrive *inside* an open window still steer the
+            # pass they are folded into rather than being invisible to it.
+            if entry_id is not None:
+                await r.sadd(focus_key, str(entry_id))
+                await r.expire(focus_key, _RELATIONSHIP_DEBOUNCE_SECONDS * 4)
             first = await r.set(key, "1", nx=True, ex=_RELATIONSHIP_DEBOUNCE_SECONDS)
         if not first:
             return  # a pass is already scheduled and will see this approval too
         propose_lore_relationships.apply_async(
-            args=[str(session_id)], countdown=_RELATIONSHIP_DEBOUNCE_SECONDS
+            args=[str(campaign_id)], countdown=_RELATIONSHIP_DEBOUNCE_SECONDS
         )
     except Exception as exc:
         logging.getLogger(__name__).warning(
-            "could not schedule relationship proposals for session %s: %s",
-            session_id,
+            "could not schedule relationship proposals for campaign %s: %s",
+            campaign_id,
             exc,
         )
 
@@ -706,7 +759,7 @@ async def approve_lore_proposal(
             )
             await db.delete(entry)
             await db.commit()
-            await schedule_relationship_proposals(updated.linked_session_id)
+            await schedule_relationship_proposals(updated.campaign_id, updated.id)
             return await get_lore_entry(db, updated.id, updated.campaign_id) or updated
     entry.proposed_by_bot = False
     entry.bot_proposed_at = None
@@ -716,7 +769,7 @@ async def approve_lore_proposal(
     # now become canon, so this is its first eligible moment for a summary
     # (#285). The merge branch above goes through update_lore_entry instead.
     enqueue_lore_entry_summary(entry)
-    await schedule_relationship_proposals(entry.linked_session_id)
+    await schedule_relationship_proposals(entry.campaign_id, entry.id)
     return await get_lore_entry(db, entry.id, entry.campaign_id) or entry
 
 

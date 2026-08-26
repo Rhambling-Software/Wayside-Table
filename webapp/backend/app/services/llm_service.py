@@ -453,6 +453,13 @@ async def _structured_ollama(
         body["options"] = {**body.get("options", {}), "num_ctx": int(context_tokens)}
     if json_mode:
         body["format"] = "json"
+        # Ollama's analogue of the llama.cpp chat_template_kwargs switch below
+        # (#232) — without it a reasoning model spends its whole budget in the
+        # separate "thinking" field and "response" comes back empty. Scoped to
+        # json_mode for the same reason: structured output never benefits from
+        # reasoning tokens, so turning it off is always safe here, whereas
+        # prose generation may genuinely want them (see _structured_llamacpp).
+        body["think"] = False
         _apply_json_schema(body, "ollama", json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, json=body)
@@ -507,6 +514,12 @@ async def _structured_llamacpp(
         # which turns the think block off for models that honour it and is
         # silently ignored by those that don't. Structured output never benefits
         # from reasoning tokens, so disabling it is always safe under json_mode.
+        #
+        # Deliberately NOT sent for prose (json_mode=False, #232): prose flows
+        # pass max_tokens=None precisely so a reasoning model can spend tokens
+        # thinking before it writes, on the theory that the reasoning improves
+        # narrative quality — turning it off there would be a quality
+        # trade-off this module has no basis to make on the operator's behalf.
         body["chat_template_kwargs"] = {"enable_thinking": False}
         # Replaces the json_object mode above: llama.cpp compiles the schema
         # into a GBNF grammar, so a malformed response becomes impossible
@@ -525,13 +538,29 @@ async def _structured_llamacpp(
     choice = choices[0]
     content = choice.get("message", {}).get("content") or ""
     if not content.strip():
+        finish_reason = choice.get("finish_reason")
         log.warning(
             "llama.cpp returned empty content (finish_reason=%r, usage=%r)",
-            choice.get("finish_reason"),
+            finish_reason,
             data.get("usage"),
         )
+        if finish_reason == "length":
+            # Distinct from the generic case below: the server did not refuse
+            # or misbehave, it ran the request to the output cap and simply
+            # never got to visible text. For a reasoning model that almost
+            # always means the whole budget went on hidden reasoning_content —
+            # under json_mode this call already asks the endpoint to disable
+            # thinking (chat_template_kwargs above), but not every model
+            # honours that, so the operator still needs to be told what to try.
+            raise RuntimeError(
+                "LLM hit its output token limit (max_tokens) before producing "
+                "any visible text (finish_reason='length'). If this is a "
+                "reasoning model, it likely spent the whole budget on hidden "
+                "reasoning — disable thinking at the endpoint, or raise "
+                "max_tokens in Admin → Bot Settings."
+            )
         raise RuntimeError(
-            f"LLM returned an empty response (finish_reason={choice.get('finish_reason')!r}). "
+            f"LLM returned an empty response (finish_reason={finish_reason!r}). "
             "The prompt may be too long or the model may not support json_object mode."
         )
     _reject_if_truncated(

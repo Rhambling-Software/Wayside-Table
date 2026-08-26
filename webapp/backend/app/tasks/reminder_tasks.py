@@ -4091,66 +4091,60 @@ async def run_workbench_generation_core(db, result_id) -> None:
     max_retries=2,
     default_retry_delay=60,
 )
-def propose_lore_relationships(self, session_id: str) -> None:
-    """Propose lore relationships between entries that co-appear in the same session.
+def propose_lore_relationships(self, campaign_id: str) -> None:
+    """Propose lore relationships among a campaign's approved lore entries.
 
-    Runs after generate_lore_proposals completes. Asks the LLM to identify
-    relationships between approved entries linked to the session, then stores
-    proposals for GM review.
+    Scheduled (debounced) by lore_service.schedule_relationship_proposals on
+    proposal approval, not by pipeline generation — the task only considers
+    entries with proposed_by_bot == False, and generation-time firing ran over
+    a set that structurally excluded everything just produced (#286).
+
+    The work is campaign-scoped: it reasons over every approved entry in the
+    campaign, not entries tied to one session (#289). A hand-written entry
+    with no linked_session_id is just as eligible as one that came out of a
+    transcript.
     """
     import asyncio
 
-    asyncio.run(_propose_lore_relationships_async(session_id))
+    asyncio.run(_propose_lore_relationships_async(campaign_id))
 
 
-async def _propose_lore_relationships_async(session_id: str) -> None:
+async def _propose_lore_relationships_async(campaign_id: str) -> None:
     import logging
     import uuid as _uuid
 
     from app.database import task_session
-    from app.services import settings_service
+    from app.services import lore_service, settings_service
     from app.services.relationship_service import create_bot_relationship_proposals
 
     logger = logging.getLogger(__name__)
 
     try:
-        sid = _uuid.UUID(session_id)
+        cid = _uuid.UUID(campaign_id)
     except ValueError:
-        logger.error("propose_lore_relationships: invalid session_id %s", session_id)
+        logger.error("propose_lore_relationships: invalid campaign_id %s", campaign_id)
         return
 
     async with task_session() as db:
-        from app.models.session import Session
         from app.models.lore_entry import LoreEntry
         from sqlalchemy import select
-
-        session = await db.get(Session, sid)
-        if session is None:
-            logger.warning(
-                "propose_lore_relationships: session %s not found", session_id
-            )
-            return
 
         # Policy 3 (skip, with a warning) — suggestions are enrichment on top of
         # already-approved lore; absent an LLM the wiki is simply unlinked.
         llm_cfg = await settings_service.get_llm_config(db)
         if llm_cfg is None:
             logger.warning(
-                "propose_lore_relationships: LLM not configured, skipping session %s",
-                session_id,
+                "propose_lore_relationships: LLM not configured, skipping campaign %s",
+                campaign_id,
             )
             return
 
-        # Load all approved lore entries for the campaign, with their session appearances.
-        from sqlalchemy.orm import selectinload
-
+        # Load all approved lore entries for the campaign.
         entries = list(
             (
                 await db.execute(
-                    select(LoreEntry)
-                    .options(selectinload(LoreEntry.session_appearances))
-                    .where(
-                        LoreEntry.campaign_id == session.campaign_id,
+                    select(LoreEntry).where(
+                        LoreEntry.campaign_id == cid,
                         LoreEntry.proposed_by_bot == False,  # noqa: E712
                     )
                 )
@@ -4161,35 +4155,47 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
 
         if len(entries) < 2:
             logger.info(
-                "propose_lore_relationships: session %s — fewer than 2 entries, skipping",
-                session_id,
+                "propose_lore_relationships: campaign %s — fewer than 2 entries, skipping",
+                campaign_id,
             )
             return
 
-        # Build a concise entry list for the prompt, flagging which appeared in this session.
-        session_entry_ids = {
-            a.lore_entry_id
-            for e in entries
-            for a in e.session_appearances
-            if a.session_id == sid
-        }
-        entry_lines = []
-        for e in entries:
-            appeared = e.id in session_entry_ids
-            entry_lines.append(
-                f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
-                + (" [appeared this session]" if appeared else "")
+        # Entries approved during the debounce window. Campaign scoping removed
+        # the single triggering session and with it the "[appeared this
+        # session]" steer, which mattered: without one, a mature wiki is a flat
+        # list with no reason to prefer any pair. Approval is the trigger, so
+        # what was just approved is a better focus than the session ever was —
+        # and it works for an NPC a GM typed in by hand, which the old flag
+        # could not serve at all (#289).
+        focus_ids = await lore_service.collect_relationship_focus(cid)
+        focused = [e for e in entries if e.id in focus_ids]
+        if focused:
+            logger.info(
+                "propose_lore_relationships: campaign %s — %d of %d entries "
+                "newly approved, prioritising pairs involving them",
+                campaign_id,
+                len(focused),
+                len(entries),
             )
 
+        entry_lines = [
+            f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
+            + (" [newly approved]" if e.id in focus_ids else "")
+            for e in entries
+        ]
+
         prompt = (
-            f"Campaign: {session.campaign_id}\n"
-            f"Session title: {session.title or 'Untitled'}\n\n"
-            "The following are wiki entries for a tabletop RPG campaign. "
-            "Entries marked [appeared this session] are featured in this session.\n\n"
+            f"Campaign: {campaign_id}\n\n"
+            "The following are wiki entries for a tabletop RPG campaign.\n\n"
             + "\n\n".join(entry_lines)
+            + (
+                "\n\nEntries marked [newly approved] have just been added to the "
+                "wiki. Prioritise pairs where at least one entry is newly approved."
+                if focused
+                else ""
+            )
             + "\n\nPropose directed relationships between these entries where a real narrative "
             "connection exists (e.g. membership, location, ownership, alliance, opposition). "
-            "Prioritise pairs where at least one entry appeared this session. "
             "Do not invent connections not implied by the entry types and titles.\n\n"
             "Return at most 12 high-signal relationship proposals. "
             "Return JSON only:\n"
@@ -4212,8 +4218,8 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
             payload = extract_json_object(raw)
         except Exception as exc:
             logger.error(
-                "propose_lore_relationships: LLM call failed for session %s: %s",
-                session_id,
+                "propose_lore_relationships: LLM call failed for campaign %s: %s",
+                campaign_id,
                 exc,
             )
             return
@@ -4221,8 +4227,8 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
         raw_proposals = payload.get("proposals")
         if not isinstance(raw_proposals, list):
             logger.warning(
-                "propose_lore_relationships: session %s — no proposals array in response",
-                session_id,
+                "propose_lore_relationships: campaign %s — no proposals array in response",
+                campaign_id,
             )
             return
 
@@ -4255,13 +4261,17 @@ async def _propose_lore_relationships_async(session_id: str) -> None:
 
         created = await create_bot_relationship_proposals(
             db,
-            campaign_id=session.campaign_id,
-            session_id=sid,
+            campaign_id=cid,
+            # relationship_service never persists session_id (LoreRelationship
+            # has no such column, and the parameter is otherwise unused) — this
+            # pass is now campaign-scoped and does not have a single triggering
+            # session to attribute it to. See #289.
+            session_id=None,
             proposals=valid_proposals,
         )
         logger.info(
-            "propose_lore_relationships: session %s — %d relationship proposals created",
-            session_id,
+            "propose_lore_relationships: campaign %s — %d relationship proposals created",
+            campaign_id,
             len(created),
         )
 
