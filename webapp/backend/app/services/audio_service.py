@@ -25,6 +25,7 @@ Neither the transcript nor the summary is ever written to logs.
 Only metadata (char counts, word count, session_id) appears in log lines.
 """
 
+import array
 import asyncio
 import json
 import logging
@@ -62,6 +63,11 @@ _FFMPEG_TIMEOUT = 600.0  # 10 minutes — silencedetect scans the whole track
 # Padding kept on each side of a detected speech span so word onsets/offsets are
 # not clipped when the track is cut for transcription.
 _VAD_PADDING_MS = 300
+
+# Peak 16-bit sample below which a track is treated as containing no speech
+# (#348). Roughly -60 dBFS: comfortably under any real utterance, comfortably
+# over the dither and comfort noise a silent Discord client emits.
+_SILENT_TRACK_PEAK = 32
 _PROSE_TIMEOUT = 600.0  # 10 minutes — narrative prose can be much longer than JSON
 
 # Output cap for prose generations. Well above what a 3-6 paragraph summary
@@ -1226,6 +1232,79 @@ async def transcribe_with_optional_vad(
 DURATION_GUARD_MIN_SECONDS = 600  # below this, timing noise dominates
 TRACK_COVERAGE_MIN = 0.9  # a track shorter than this fraction is broken
 TRANSCRIPT_COVERAGE_MIN = 0.6  # merged timeline must span at least this much
+
+
+def drop_silent_tracks(tracks: list[Track]) -> tuple[list[Track], list[Track]]:
+    """Split *tracks* into those worth transcribing and those that are silent.
+
+    The bot already declines to upload a track with no speech (#348), but it
+    cannot be the only line of defence: a track can also reach here from an
+    older recording, a hand-placed directory, or a bot running a version behind
+    the backend.
+
+    It matters because of what silence does downstream. Whisper hallucinates
+    repeated phantom text on silence — it is one of its best-documented failure
+    modes — and attribution here is per track, so those invented lines would be
+    published under the name of whoever owned the file. Someone who sat quietly
+    through a session would be credited with things they never said.
+
+    Detection is by peak amplitude across the whole file rather than a decode:
+    a track that never rises above the floor anywhere contains nothing a
+    transcriber could find, and reading a few windows is far cheaper than
+    sending 77 minutes of nothing to a GPU.
+    """
+    speaking: list[Track] = []
+    silent: list[Track] = []
+    for track in tracks:
+        try:
+            peak = _peak_amplitude(track.path)
+        except (OSError, wave.Error) as exc:
+            # Unreadable is not the same as silent — let transcription decide,
+            # rather than quietly dropping a speaker over a stat() failure.
+            log.warning(
+                "Could not measure %r for silence; keeping it: %s", track.label, exc
+            )
+            speaking.append(track)
+            continue
+        (silent if peak < _SILENT_TRACK_PEAK else speaking).append(track)
+    return speaking, silent
+
+
+def _peak_amplitude(path: Path, windows: int = 32) -> int:
+    """Largest absolute sample seen across *path*, sampled in windows.
+
+    Deliberately spread through the file rather than read from the head: every
+    track begins with silence whenever its owner was not the first to speak, so
+    a head-only read reports zero for nearly everyone (#348).
+    """
+    with wave.open(str(path), "rb") as wf:
+        frames = wf.getnframes()
+        width = wf.getsampwidth()
+        channels = wf.getnchannels()
+        if not frames or width != 2:
+            return 0
+        per_window = max(1, min(frames // max(1, windows), 16_000))
+        peak = 0
+        for i in range(windows):
+            wf.setpos(min(frames - 1, (frames // windows) * i))
+            chunk = wf.readframes(per_window)
+            if chunk:
+                peak = max(peak, audioop_max(chunk, width * channels))
+    return peak
+
+
+def audioop_max(fragment: bytes, _width: int) -> int:
+    """Largest absolute 16-bit sample in *fragment*.
+
+    Hand-rolled because ``audioop`` was removed in Python 3.13 and this is the
+    only thing the codebase wanted from it.
+    """
+    peak = 0
+    for value in array.array("h", fragment[: len(fragment) - (len(fragment) % 2)]):
+        magnitude = -value if value < 0 else value
+        if magnitude > peak:
+            peak = magnitude
+    return peak
 
 
 def derive_session_duration(audio_dir: Path) -> int:

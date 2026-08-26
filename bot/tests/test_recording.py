@@ -285,6 +285,9 @@ async def test_process_no_audio_sends_warning(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {}  # No audio captured.
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -314,6 +317,9 @@ async def test_process_success(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -391,6 +397,9 @@ async def test_process_does_not_overwrite_an_earlier_take(cog, bot, channel, tmp
     sink = MagicMock()
     sink.audio_files = {123456: raw}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     async def fake_convert(input_path, output_path, **kwargs):
         output_path.write_bytes(b"the second take")
@@ -419,6 +428,9 @@ async def test_process_reports_a_refused_resubmission_as_preserved_not_failed(
     sink = MagicMock()
     sink.audio_files = {123456: raw}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     bot.api.post_audio_tracks.side_effect = AudioAlreadySubmittedError(
         "This session already has a transcript."
@@ -463,6 +475,9 @@ async def test_process_prefers_the_guild_nickname_for_speaker_names(
     sink = MagicMock()
     sink.audio_files = {123456: raw}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -500,6 +515,9 @@ async def test_process_falls_back_to_the_global_name_outside_a_guild(
     sink = MagicMock()
     sink.audio_files = {123456: raw}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -532,6 +550,9 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -571,6 +592,9 @@ async def test_process_cleans_up_raw_track_files(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -616,6 +640,9 @@ async def test_auto_stop_sends_message_and_stops(cog, channel, mock_voice_client
     sink = MagicMock()
     sink.audio_files = {}  # Empty — just testing the stop flow.
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -904,3 +931,99 @@ async def test_sink_no_packets_produces_no_files(tmp_path):
     assert sink.audio_files == {}
     assert sink.bytes_written() == {}
     assert sink.speech_bytes_written() == {}
+
+
+# ── Silent tracks are never uploaded (#348) ──────────────────────────────────
+#
+# A misattribution vector created by fixing the previous one. Since #320 the
+# sink pads every track to the full session length, so a player who joins voice
+# and never speaks now produces a full-length *silent* file rather than none.
+# Whisper hallucinates phantom text on silence, and attribution is per track —
+# those invented lines would be published under that person's name.
+
+
+async def _process_with_speech(cog, bot, channel, tmp_path, speech_by_user):
+    """Drive _process with one raw track per user and the given speech counts."""
+    audio_files = {}
+    for uid in speech_by_user:
+        raw = tmp_path / f"{SESSION_UUID}_{uid}_raw.s16le"
+        raw.write_bytes(b"fake headerless 48k stereo s16le")
+        audio_files[uid] = raw
+
+    sink = MagicMock()
+    sink.audio_files = audio_files
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(return_value=dict(speech_by_user))
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch(
+        "questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert
+    ):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 3600)
+
+
+async def test_a_member_who_never_spoke_is_not_uploaded(cog, bot, channel, tmp_path):
+    await _process_with_speech(cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 0})
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    session_dir = Path(kwargs["session_dir"])
+    assert (session_dir / "111.wav").exists()
+    assert not (session_dir / "222.wav").exists(), (
+        "a silent track must not reach Whisper — it comes back as hallucinated "
+        "speech attributed to this member"
+    )
+
+
+async def test_the_silent_member_is_reported_as_present_but_uncaptured(
+    cog, bot, channel, tmp_path
+):
+    """Dropping them quietly would be its own bug.
+
+    "Present, never captured" is a real state — it is what attendance autofill
+    shows as in_channel_silent. Simply omitting them would make a player who sat
+    in voice all evening look like they were never there.
+    """
+    await _process_with_speech(cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 0})
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    assert "222" in kwargs["uncaptured_member_ids"]
+
+
+async def test_comfort_noise_alone_does_not_qualify_as_speech(
+    cog, bot, channel, tmp_path
+):
+    # A DTX client emits a trickle of packets while its owner says nothing.
+    await _process_with_speech(
+        cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 4_000}
+    )
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    assert not (Path(kwargs["session_dir"]) / "222.wav").exists()
+
+
+async def test_one_short_utterance_is_enough_to_be_recorded(
+    cog, bot, channel, tmp_path
+):
+    """The quiet player must not be mistaken for the silent one.
+
+    In the 2026-08-26 session one player spoke for 163 seconds out of 4639 —
+    3.5% of the recording, and every word of it real.
+    """
+    await _process_with_speech(
+        cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 192_000}
+    )
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    assert (Path(kwargs["session_dir"]) / "222.wav").exists()
+    assert "222" not in kwargs["uncaptured_member_ids"]
+
+
+async def test_a_session_where_nobody_spoke_is_not_submitted(
+    cog, bot, channel, tmp_path
+):
+    await _process_with_speech(cog, bot, channel, tmp_path, {111: 0, 222: 0})
+
+    bot.api.post_audio_tracks.assert_not_called()
+    assert "Nobody was recorded speaking" in channel.send.call_args.args[0]

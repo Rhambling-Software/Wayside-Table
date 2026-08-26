@@ -420,6 +420,14 @@ class PerUserPCMSink(voice_recv.AudioSink):
 class RecordingCog(commands.Cog, name="Recording"):
     """Voice recording, transcription, and summarisation pipeline."""
 
+    # Decoded speech below this is treated as "never actually spoke" (#348).
+    # Half a second, so a cough or a stray comfort-noise burst does not qualify
+    # a track for transcription, while anyone who says even one short word
+    # comfortably clears it. Deliberately not zero: DTX clients emit a trickle
+    # of packets while their owner is silent, which would otherwise read as
+    # speech and put a full-length silent track in front of Whisper.
+    MIN_SPEECH_BYTES = PerUserPCMSink.BYTES_PER_SECOND // 2
+
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
         # guild_id → _RecordingSession  (one active recording per guild)
@@ -875,12 +883,41 @@ class RecordingCog(commands.Cog, name="Recording"):
             # ── Resample each user's streamed raw WAV to 16 kHz mono ──────────
             speakers: dict[str, str] = {}   # discord_user_id → display_name
             total_size = 0
+            speech_bytes = rec.sink.speech_bytes_written()
+            silent_user_ids: list[str] = []
 
             for user_id, raw_track in audio_files.items():
                 user_id_str = str(user_id)
                 if not raw_track.exists():
                     continue
                 raw_bytes = raw_track.stat().st_size
+
+                # A track with no real speech is worse than no track (#348).
+                # Capture fills gaps with silence, so someone who joins voice
+                # and never says a word now produces a full-length silent file
+                # — and Whisper is well documented to hallucinate repeated
+                # phantom text on silence. Attribution is per track, so those
+                # invented lines would be published under that person's name: a
+                # fresh misattribution vector, created by fixing the last one.
+                #
+                # _speech_bytes counts decoded voice packets only, never the
+                # silence written to hold the clock, so this measures whether
+                # anything was said without scanning any audio. DTX comfort
+                # noise decodes to a trickle, hence a floor rather than zero.
+                captured = speech_bytes.get(user_id, 0)
+                if captured < self.MIN_SPEECH_BYTES:
+                    log.info(
+                        "Dropping silent track for user %s: %.2fs of speech in a "
+                        "%ds recording — reporting them present but uncaptured",
+                        user_id_str,
+                        captured / PerUserPCMSink.BYTES_PER_SECOND,
+                        duration_s,
+                    )
+                    silent_user_ids.append(user_id_str)
+                    raw_track.unlink(missing_ok=True)
+                    if raw_track in raw_track_files:
+                        raw_track_files.remove(raw_track)
+                    continue
 
                 # Resample the already-on-disk headerless 48 kHz stereo s16le
                 # track to a Whisper-compatible 16 kHz mono WAV. The input has
@@ -918,13 +955,34 @@ class RecordingCog(commands.Cog, name="Recording"):
                     user_id_str, raw_bytes, out_wav.stat().st_size,
                 )
 
+            # Someone whose track was dropped for silence was present but never
+            # captured — exactly what uncaptured_member_ids means, and what the
+            # GM sees as attendance source `in_channel_silent`. Merged rather
+            # than assigned: the snapshot taken at stop already holds members
+            # who produced no packets at all, and these are a different route
+            # to the same state (#348).
+            if silent_user_ids:
+                uncaptured_member_ids = sorted(
+                    set(uncaptured_member_ids or []) | set(silent_user_ids)
+                )
+
+            if not speakers:
+                await channel.send(
+                    "⚠️ Nobody was recorded speaking in this session, so there is "
+                    "nothing to transcribe. If that is wrong, check that the bot "
+                    "could hear the channel."
+                )
+                return
+
             # ── Write speakers.json for backend attribution ───────────────────
             speakers_file = session_dir / "speakers.json"
             speakers_file.write_text(json.dumps(speakers, ensure_ascii=False))
 
             log.info(
-                "Audio prepared: session=%s speakers=%d duration=%ds total_bytes=%d",
-                rec.session_id, len(speakers), duration_s, total_size,
+                "Audio prepared: session=%s speakers=%d silent_dropped=%d "
+                "duration=%ds total_bytes=%d",
+                rec.session_id, len(speakers), len(silent_user_ids),
+                duration_s, total_size,
             )
 
             # ── Notify backend (session dir stays on volume) ──────────────────

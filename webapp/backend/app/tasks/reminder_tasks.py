@@ -2060,6 +2060,7 @@ def process_audio(
             Track,
             anchor_highlights,
             check_tracks_cover_session,
+            drop_silent_tracks,
             check_transcript_covers_session,
             extract_highlights,
             merge_attributed_transcript,
@@ -2141,6 +2142,26 @@ def process_audio(
             # Fail before a byte reaches the GPU if the tracks cannot possibly
             # produce a correct transcript (#324).
             check_tracks_cover_session(tracks, duration_seconds)
+
+            # A track with no speech in it must not be transcribed (#348).
+            # Whisper hallucinates phantom text on silence and attribution is
+            # per track, so it would be published under that speaker's name.
+            # The bot already declines to upload these, but it cannot be the
+            # only line of defence — this also catches an older recording, a
+            # hand-placed directory, or a bot one version behind.
+            tracks, silent_tracks = drop_silent_tracks(tracks)
+            if silent_tracks:
+                logger.info(
+                    "process_audio: skipping %d silent track(s) (session=%s): %s",
+                    len(silent_tracks),
+                    session_id_str,
+                    ", ".join(t.label for t in silent_tracks),
+                )
+            if not tracks:
+                raise RuntimeError(
+                    "Every track in this recording is silent — there is nothing "
+                    "to transcribe. Check that the bot could hear the channel."
+                )
 
             whisper_cfg = await get_whisper_config(db)
             llm_cfg = await get_llm_config(db)
