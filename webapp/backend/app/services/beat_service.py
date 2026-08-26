@@ -43,7 +43,7 @@ log = logging.getLogger(__name__)
 # rather than rejected — the kind is a presentation hint, not load-bearing.
 BEAT_TYPES = ("combat", "decision", "reveal", "travel", "social", "other")
 
-_LINE_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s(.+?):\s(.*)$")
+LINE_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s(.+?):\s(.*)$")
 _STAMP_RE = re.compile(r"(\d{2}):(\d{2}):(\d{2})")
 
 
@@ -83,7 +83,7 @@ def build_transcript_index(transcript: str) -> dict[int, list[TranscriptLine]]:
     """
     index: dict[int, list[TranscriptLine]] = {}
     for raw in transcript.splitlines():
-        match = _LINE_RE.match(raw.strip())
+        match = LINE_RE.match(raw.strip())
         if not match:
             continue
         seconds = parse_timestamp(match.group(1))

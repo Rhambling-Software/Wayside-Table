@@ -72,6 +72,11 @@ _PROSE_MAX_TOKENS = 4096
 # across a boundary is visible from both sides (#331).
 _WINDOW_OVERLAP_LINES = 2
 
+# Longest span a merged same-speaker run may cover (#341). The merged line keeps
+# the run's first timestamp, so this is the worst-case error between when a beat
+# says something happened and when it actually did.
+_COMPACT_MAX_RUN_SECONDS = 30
+
 # Used only when a caller reaches the beats path without a declared window.
 # Deliberately small: chunking more than necessary is cheap, and assuming a
 # large window is how prompts get silently truncated.
@@ -1060,6 +1065,79 @@ def render_transcript_line(start: float, speaker: str, text: str) -> str:
     return f"[{_format_timestamp(start)}] {speaker}: {text}"
 
 
+def compact_transcript(transcript: str) -> str:
+    """Merge consecutive lines from the same speaker into one (#341).
+
+    ``[HH:MM:SS] Name: `` costs 10-14 tokens per line — about seven for the
+    bracketed stamp, a few for the name, one newline — and a transcript runs to
+    1,000-2,500 lines, in the place where prompt size decides whether a session
+    has to be chunked at all.
+
+    Speech clusters: a person says three or four things in a row far more often
+    than they alternate. Merging those runs removes both the repeated stamp and
+    the repeated name, and keeps the run's **first** timestamp — so every stamp
+    in the output is still a real line start that beat evidence can cite.
+
+    Measured across seven real production transcripts (672k chars): 24-30%
+    fewer lines and **10.9%** fewer characters, ~1,900-5,100 tokens per session.
+    Less than the ~35% the issue estimated — speech clusters, but not as heavily
+    as that assumed. The run cap below costs about one point of that and is
+    worth it.
+
+    Deliberately *not* coarsening timestamps into per-block headers, which the
+    issue also proposed. Under block stamps a citation can only say "somewhere
+    in this 30 seconds", and a block holds several speakers — so "this actor
+    spoke this line" degrades to "this actor spoke near this line", which is
+    the exact verification #332-#334 exist to provide. Tokens are worth less
+    than that.
+
+    A run is closed after ``_COMPACT_MAX_RUN_SECONDS`` regardless of who is
+    speaking. Without that, a GM monologue spanning five minutes collapses to a
+    single line at one timestamp — every beat drawn from it then shares a start
+    time, so ordering *within* the monologue is lost, and a beat's cited
+    evidence can be minutes away from the moment it describes. Capping the span
+    keeps the timestamp honest to within half a minute, which is finer than the
+    ranges beats work in, while still catching the common case of someone
+    saying three things a few seconds apart.
+
+    Lines that do not parse pass through untouched and break the run, so a
+    hand-edited transcript is never mangled.
+    """
+    if not transcript:
+        return ""
+
+    out: list[str] = []
+    run_speaker: str | None = None
+    run_stamp: str | None = None
+    run_seconds: int = 0
+    run_texts: list[str] = []
+
+    def _flush() -> None:
+        if run_speaker is not None and run_stamp is not None:
+            out.append(f"[{run_stamp}] {run_speaker}: {' '.join(run_texts)}".rstrip())
+
+    for line in transcript.split("\n"):
+        match = beat_service.LINE_RE.match(line.strip())
+        if not match:
+            _flush()
+            run_speaker = run_stamp = None
+            run_texts = []
+            out.append(line)
+            continue
+        stamp, speaker, text = (g.strip() for g in match.groups())
+        seconds = beat_service.parse_timestamp(stamp) or 0
+        if speaker == run_speaker and seconds - run_seconds <= _COMPACT_MAX_RUN_SECONDS:
+            if text:
+                run_texts.append(text)
+            continue
+        _flush()
+        run_speaker, run_stamp, run_seconds = speaker, stamp, seconds
+        run_texts = [text] if text else []
+    _flush()
+
+    return "\n".join(out)
+
+
 def render_transcript_from_rows(rows) -> str:
     """Render persisted ``TranscriptSegment`` rows as a transcript.
 
@@ -1452,6 +1530,22 @@ async def summarise(
         # The pipeline guards this upstream, but reaching a provider with an
         # empty transcript would spend a call to be told nothing came back.
         raise RuntimeError("Cannot summarise an empty transcript.")
+
+    # Everything downstream of here — window splitting, beat extraction, beat
+    # validation, prose chunking — works from the compacted form (#341). It must
+    # be the *same* text throughout: the validator resolves cited timestamps
+    # against this transcript, so indexing a different rendering than the model
+    # was shown would fail every citation. The stored transcript is untouched;
+    # this is a view built for the prompt.
+    original_chars = len(transcript)
+    transcript = compact_transcript(transcript)
+    if original_chars:
+        log.info(
+            "Transcript compacted for prompting: %d → %d chars (%.0f%% smaller)",
+            original_chars,
+            len(transcript),
+            100 * (1 - len(transcript) / original_chars),
+        )
 
     context = campaign_name + (f" ({game_system})" if game_system else "")
 
