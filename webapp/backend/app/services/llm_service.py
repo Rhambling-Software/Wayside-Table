@@ -38,6 +38,49 @@ log = logging.getLogger(__name__)
 
 _LLM_TIMEOUT = 300.0  # 5 minutes
 
+# ── Prompt budgeting (#331, #336) ─────────────────────────────────────────────
+#
+# Nothing here estimated prompt size before sending, and nothing checked
+# afterwards whether the server had actually consumed the whole prompt. #293
+# added a guard for responses truncated at the *output* cap; this is the input
+# side of the same problem, and the more dangerous one — an over-long prompt can
+# be silently front-truncated, taking the system prompt and speaker legend with
+# it and summarising the tail of a session as though it were the whole thing.
+
+# Characters per token. A rough average for English prose with this tokenizer
+# family; deliberately on the low side so the estimate errs toward "too big".
+# Real counting needs a provider tokenizer, which the provider abstraction
+# (#351) will expose — this is good enough to decide whether to chunk.
+_CHARS_PER_TOKEN = 3.4
+
+# Fraction of the window a single prompt may occupy. The remainder is for
+# generation, which on a self-hosted slot shares the same budget as the prompt —
+# and for a reasoning model, thinking tokens come out of it too.
+PROMPT_BUDGET_FRACTION = 0.7
+
+
+def estimate_tokens(text: str) -> int:
+    """Approximate the token count of *text*.
+
+    An estimate, not a measurement. It exists to answer "must this be chunked?",
+    where being roughly right and slightly pessimistic beats being exact and
+    expensive.
+    """
+    if not text:
+        return 0
+    return int(len(text) / _CHARS_PER_TOKEN) + 1
+
+
+def prompt_budget_tokens(context_tokens: int) -> int:
+    """Largest prompt, in tokens, that may be sent against *context_tokens*."""
+    return max(1, int(context_tokens * PROMPT_BUDGET_FRACTION))
+
+
+def fits_in_context(text: str, context_tokens: int) -> bool:
+    """True when *text* fits within the prompt budget for *context_tokens*."""
+    return estimate_tokens(text) <= prompt_budget_tokens(context_tokens)
+
+
 # Upper bound on truncate-and-close attempts in repair_json_object. Each attempt
 # is a full json.loads of the (already small) response, so this only exists to
 # keep a pathological response from turning into quadratic work.
@@ -92,6 +135,49 @@ def _reject_if_truncated(
         )
 
 
+# Below this fraction of the estimated prompt size, the server almost certainly
+# did not see the whole prompt. Generous, because the estimate is approximate.
+_PROMPT_CONSUMED_MIN_RATIO = 0.5
+
+
+def _warn_if_prompt_truncated(
+    *,
+    prompt: str,
+    consumed_tokens,
+    provider: str,
+) -> None:
+    """Log when a provider reports consuming far fewer prompt tokens than sent.
+
+    Deliberately a warning rather than a hard failure. Providers that cache a
+    prompt prefix legitimately report only the newly evaluated tokens, so a low
+    count is ambiguous — it means either "your prompt was truncated" or "most of
+    it was already cached", and from here those look identical.
+
+    A hard check needs the provider abstraction to declare whether a given
+    backend caches prefixes (#351). Until then this is the signal that would
+    have made silent truncation visible, without risking a false failure on a
+    perfectly good request.
+    """
+    try:
+        consumed = int(consumed_tokens)
+    except (TypeError, ValueError):
+        return
+    if consumed <= 0:
+        return
+
+    estimated = estimate_tokens(prompt)
+    if estimated and consumed < _PROMPT_CONSUMED_MIN_RATIO * estimated:
+        log.warning(
+            "%s reported consuming %d prompt tokens against an estimated %d — "
+            "the prompt may have been truncated, or a cached prefix reused. "
+            "If summaries look like they cover only part of the input, check "
+            "the configured context window.",
+            provider,
+            consumed,
+            estimated,
+        )
+
+
 _LORE_PROPOSAL_SYSTEM_PROMPT = (
     "You are a campaign continuity editor for a tabletop RPG wiki. "
     "You review one session's summary/transcript alongside the current approved lore. "
@@ -117,6 +203,7 @@ async def generate_structured_text(
     max_tokens: int | None = 2048,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
+    context_tokens: int | None = None,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -160,6 +247,7 @@ async def generate_structured_text(
             system_prompt=system_prompt,
             json_mode=json_mode,
             timeout=timeout,
+            context_tokens=context_tokens,
         )
     return await _structured_llamacpp(
         prompt,
@@ -181,6 +269,7 @@ async def _structured_ollama(
     system_prompt: str,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
+    context_tokens: int | None = None,
 ) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
@@ -189,6 +278,15 @@ async def _structured_ollama(
         "prompt": prompt,
         "stream": False,
     }
+    if context_tokens:
+        # Ollama's default context is 2048-4096 tokens and it **silently
+        # truncates** anything longer — no error, no warning, a plausible-looking
+        # answer built from a fraction of the input. `num_ctx` was never set
+        # anywhere in this repository, so every Ollama deployment had been
+        # summarising roughly 2-3% of a session while presenting it as the whole
+        # thing (#337). Ollama is the most likely local backend a self-hoster
+        # reaches for, which makes this the quietest failure in the product.
+        body["options"] = {**body.get("options", {}), "num_ctx": int(context_tokens)}
     if json_mode:
         body["format"] = "json"
     async with httpx.AsyncClient(timeout=timeout) as client:
@@ -201,6 +299,11 @@ async def _structured_ollama(
         json_mode=json_mode,
         provider="Ollama",
         completion_tokens=data.get("eval_count"),
+    )
+    _warn_if_prompt_truncated(
+        prompt=prompt,
+        consumed_tokens=data.get("prompt_eval_count"),
+        provider="Ollama",
     )
     return data.get("response", "").strip()
 

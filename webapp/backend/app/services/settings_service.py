@@ -148,6 +148,55 @@ _DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
 VAD_DEFAULT_ENABLED = True
 VAD_DEFAULT_MIN_SILENCE_MS = 2000
 VAD_DEFAULT_NOISE_FLOOR_DB = -45
+# ── LLM context window (#331, #336) ───────────────────────────────────────────
+#
+# Conservative by design. Under-estimating the window costs a few extra chunks;
+# over-estimating causes silent truncation, and a confidently wrong summary
+# built from part of a session is exactly the failure this pipeline has a
+# history of. Anything not explicitly known falls back to the small default
+# rather than an optimistic guess.
+#
+# Self-hosted llama.cpp is the case that most needs an explicit setting: its
+# usable window is the launch `--ctx-size` divided by `--parallel`, so a server
+# started with `--ctx-size 131072 --parallel 2` gives 65,536 per slot — and
+# generation shares that same slot with the prompt. Nothing outside the server
+# can infer that.
+LLM_DEFAULT_CONTEXT_TOKENS = 32_768
+
+# Known windows by model-id prefix. Deliberately short and explicit.
+_KNOWN_CONTEXT_TOKENS: tuple[tuple[str, int], ...] = (
+    ("claude-fable-5", 1_000_000),
+    ("claude-mythos-5", 1_000_000),
+    ("claude-opus-5", 1_000_000),
+    ("claude-opus-4-8", 1_000_000),
+    ("claude-opus-4-7", 1_000_000),
+    ("claude-opus-4-6", 1_000_000),
+    ("claude-sonnet-5", 1_000_000),
+    ("claude-sonnet-4-6", 1_000_000),
+    ("claude-haiku-4-5", 200_000),
+)
+
+
+def resolve_context_tokens(configured, model: str) -> int:
+    """Return the usable context window, preferring an explicit setting.
+
+    Resolution order: the admin-configured value, then a known window for the
+    model id, then the conservative default.
+    """
+    try:
+        explicit = int(configured)
+    except (TypeError, ValueError):
+        explicit = 0
+    if explicit > 0:
+        return explicit
+
+    model_id = (model or "").strip().lower()
+    for prefix, tokens in _KNOWN_CONTEXT_TOKENS:
+        if model_id.startswith(prefix):
+            return tokens
+    return LLM_DEFAULT_CONTEXT_TOKENS
+
+
 _ALLOWED_BOT_INTERNAL_HOSTS = {"bot"}
 _ALLOWED_AI_INTERNAL_HOSTS = {"whisper", "ollama", "llamacpp"}
 
@@ -249,6 +298,14 @@ class LLMConfig:
     endpoint_url: str
     api_key: str
     model: str
+    context_tokens: int = LLM_DEFAULT_CONTEXT_TOKENS
+    """Usable context window in tokens, for prompt budgeting (#331, #336).
+
+    Nothing in the pipeline knew this before, so prompts were assembled and sent
+    in hope. A transcript that overflowed produced a silent front-truncation on
+    some backends — losing the system prompt and the speaker legend with it, and
+    summarising the tail of a session as though it were the whole thing.
+    """
 
 
 async def get_bot_token(db: AsyncSession) -> str | None:
@@ -317,10 +374,12 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
             "treating as not configured"
         )
         return None
+    model = value.get("model", "")
     return LLMConfig(
         endpoint_url=endpoint_url,
         api_key=value.get("api_key", ""),
-        model=value.get("model", ""),
+        model=model,
+        context_tokens=resolve_context_tokens(value.get("context_tokens"), model),
     )
 
 

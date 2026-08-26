@@ -39,8 +39,12 @@ import httpx
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     _is_ollama_url,
+    _warn_if_prompt_truncated,
+    estimate_tokens,
     extract_json_object,
+    fits_in_context,
     generate_structured_text,
+    prompt_budget_tokens,
     repair_json_object,
 )
 
@@ -1021,6 +1025,7 @@ async def summarise(
     model: str = "",
     canonical_names: list[dict] | None = None,
     speaker_legend: str = "",
+    context_tokens: int | None = None,
 ) -> str:
     """Return a summary string for *transcript*.
 
@@ -1036,7 +1041,6 @@ async def summarise(
     Raises RuntimeError on failure.
     """
     context = campaign_name + (f" ({game_system})" if game_system else "")
-    log.info("Summarising %d chars for %r", len(transcript), context)
 
     prompt = (
         f"Campaign: {context}\n\n"
@@ -1046,12 +1050,34 @@ async def summarise(
         f"Write the session summary now."
     )
 
+    estimated = estimate_tokens(prompt)
+    log.info(
+        "Summarising %d chars (~%d tokens) for %r against a %s-token window",
+        len(transcript),
+        estimated,
+        context,
+        context_tokens or "unknown",
+    )
+    if context_tokens and not fits_in_context(prompt, context_tokens):
+        # Loud, because the alternative is what used to happen: the prompt goes
+        # out anyway, some backends silently drop the front of it — system
+        # prompt and speaker legend included — and the model summarises the tail
+        # of the session as though it were the whole thing (#336).
+        log.warning(
+            "Summarisation prompt is ~%d tokens against a %d-token budget "
+            "(window %d). This will be chunked once #331 lands; until then the "
+            "result may cover only part of the session.",
+            estimated,
+            prompt_budget_tokens(context_tokens),
+            context_tokens,
+        )
+
     if "anthropic.com" in endpoint_url:
         summary = await _summarise_anthropic(prompt, endpoint_url, api_key, model)
     elif "openai.com" in endpoint_url:
         summary = await _summarise_openai(prompt, endpoint_url, api_key, model)
     elif _is_ollama_url(endpoint_url):
-        summary = await _summarise_ollama(prompt, endpoint_url, model)
+        summary = await _summarise_ollama(prompt, endpoint_url, model, context_tokens)
     else:
         summary = await _summarise_llamacpp(prompt, endpoint_url, api_key, model)
 
@@ -2207,7 +2233,9 @@ async def generate_session_titles(
     return unique
 
 
-async def _summarise_ollama(prompt: str, base_url: str, model: str) -> str:
+async def _summarise_ollama(
+    prompt: str, base_url: str, model: str, context_tokens: int | None = None
+) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
         "model": model or "llama3",
@@ -2215,11 +2243,22 @@ async def _summarise_ollama(prompt: str, base_url: str, model: str) -> str:
         "prompt": prompt,
         "stream": False,
     }
+    if context_tokens:
+        # See _structured_ollama: unset, Ollama silently truncates to a 2-4k
+        # default, which on this path means summarising a fraction of a session
+        # and presenting it as the whole (#337).
+        body["options"] = {"num_ctx": int(context_tokens)}
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    return resp.json().get("response", "").strip()
+    data = resp.json()
+    _warn_if_prompt_truncated(
+        prompt=prompt,
+        consumed_tokens=data.get("prompt_eval_count"),
+        provider="Ollama",
+    )
+    return data.get("response", "").strip()
 
 
 async def _summarise_llamacpp(
