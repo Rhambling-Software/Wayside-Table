@@ -932,9 +932,16 @@ async def generate_session_lore_proposals(
     if session.summary:
         prompt_parts.append(f"Session summary:\n{session.summary.strip()}")
     if session.transcript:
+        # Sampled across the whole session rather than head-truncated (#340).
+        # This mode used to keep the first 16,000 characters — roughly the first
+        # twenty minutes of a three-hour session — so every NPC, place and
+        # faction introduced after that was invisible to lore extraction, with
+        # nothing to indicate anything had been dropped.
+        from app.services.llm_service import sample_evenly
+
         prompt_parts.append(
-            "Session transcript:\n"
-            + _truncate(session.transcript, _MAX_TRANSCRIPT_CHARS)
+            "Session transcript (sampled evenly across the session):\n"
+            + sample_evenly(session.transcript, _MAX_TRANSCRIPT_CHARS)
         )
     prompt_parts.append(
         "Approved lore entries:\n"

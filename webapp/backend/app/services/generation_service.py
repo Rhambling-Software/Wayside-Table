@@ -46,7 +46,12 @@ from sqlalchemy.orm import selectinload
 
 from app.models.campaign import Campaign
 from app.services import audio_service, game_system_service
-from app.services.llm_service import extract_json_object, generate_structured_text
+from app.services.llm_service import (
+    extract_json_object,
+    generate_structured_text,
+)
+from app.services.llm_service import truncate as llm_truncate
+from app.services.llm_service import truncate_keeping_ends as llm_truncate_keeping_ends
 
 # Defaults for the context builders — how much campaign material to fold into a
 # prompt before it gets unwieldy for a local model. Tuned conservatively; a tool
@@ -86,37 +91,10 @@ _RECENT_SUMMARY_CHARS_OLDER = 1000
 #                       lambda db, c, p: lore_context(db, c.id, category="npc"))
 
 
-def _truncate(text: str | None, limit: int) -> str:
-    if not text:
-        return ""
-    text = text.strip()
-    return text if len(text) <= limit else text[:limit].rstrip() + "…"
-
-
-def _truncate_keeping_ends(text: str | None, limit: int) -> str:
-    """Truncate from the *middle*, keeping both the opening and the closing.
-
-    Plain head-truncation is wrong for a session summary used as prep context
-    (#271): the end of a summary is where the party actually left off — the
-    cliffhanger, the unresolved threat, the door they just opened — and that is
-    the single most useful sentence for planning the next session. But the
-    opening usually establishes who and where, which is also worth keeping.
-
-    So when a summary is over budget, keep roughly the first third and the last
-    two thirds and mark the gap, rather than silently dropping the ending.
-    """
-    if not text:
-        return ""
-    text = text.strip()
-    if len(text) <= limit:
-        return text
-    marker = "\n  […]\n"
-    budget = limit - len(marker)
-    if budget <= 0:
-        return text[:limit].rstrip() + "…"
-    head = budget // 3
-    tail = budget - head
-    return text[:head].rstrip() + marker + text[-tail:].lstrip()
+# Both helpers now live in llm_service, the lowest layer, because #340 needed
+# them in audio_service too and importing upward from there would be circular.
+_truncate = llm_truncate
+_truncate_keeping_ends = llm_truncate_keeping_ends
 
 
 async def campaign_context(

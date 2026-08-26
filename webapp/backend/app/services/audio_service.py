@@ -47,7 +47,10 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
     fits_in_context,
     generate_structured_text,
     prompt_budget_tokens,
+    rank_by_word_overlap,
     repair_json_object,
+    truncate,
+    truncate_keeping_ends,
 )
 
 log = logging.getLogger(__name__)
@@ -2973,6 +2976,20 @@ async def _summarise_openai(
 # ── Campaign Q&A ──────────────────────────────────────────────────────────────
 
 
+# ── /ask context budget (#340) ────────────────────────────────────────────────
+#
+# This prompt used to be built from ten complete session summaries plus *every*
+# approved lore entry at full body length — a context that grew with the wiki,
+# forever, until it silently overflowed whatever window the endpoint had. On a
+# campaign a year in that is tens of thousands of tokens for a one-line question.
+#
+# Budgets follow the #271 pattern: bounded per item and in count, summaries
+# truncated from the middle so the end of the session survives.
+_ASK_SUMMARY_CHARS = 1200
+_ASK_MAX_LORE_ENTRIES = 40
+_ASK_LORE_BODY_CHARS = 400
+
+
 async def answer_question(
     question: str,
     session_summaries: list[dict],
@@ -2986,30 +3003,42 @@ async def answer_question(
 
     Each item in session_summaries must have "title" and "summary" keys.
     Each item in lore_entries must have "type", "title", and "body" keys.
+
+    The context is bounded (#340) — see the budget constants above. Callers may
+    pass everything they have; what does not fit is dropped here, and the count
+    of what was dropped is logged.
+
     Raises RuntimeError on LLM failure.
     """
     context_lines = []
     for i, s in enumerate(session_summaries, 1):
         title = s.get("title") or f"Session {i}"
-        context_lines.append(f"--- {title} ---\n{s['summary']}")
+        summary = truncate_keeping_ends(s.get("summary"), _ASK_SUMMARY_CHARS)
+        context_lines.append(f"--- {title} ---\n{summary}")
     context = "\n\n".join(context_lines)
 
     prompt_parts = [f"Campaign: {campaign_name}\n\nSession summaries:\n{context}"]
 
-    if lore_entries:
+    all_lore = lore_entries or []
+    used_lore = rank_by_word_overlap(question, all_lore, _ASK_MAX_LORE_ENTRIES)
+    if used_lore:
         lore_lines = []
-        for e in lore_entries:
-            lore_lines.append(f"[{e['type'].upper()}] {e['title']}\n{e['body']}")
+        for e in used_lore:
+            body = truncate(e.get("body"), _ASK_LORE_BODY_CHARS)
+            lore_lines.append(f"[{e['type'].upper()}] {e['title']}\n{body}")
         prompt_parts.append("Campaign wiki:\n" + "\n\n".join(lore_lines))
 
     prompt_parts.append(f"Question: {question}\n\nAnswer:")
     prompt = "\n\n".join(prompt_parts)
 
     log.info(
-        "Answering question for %r using %d sessions and %d lore entries",
+        "Answering question for %r using %d sessions and %d of %d lore entries "
+        "(%d chars of prompt)",
         campaign_name,
         len(session_summaries),
-        len(lore_entries) if lore_entries else 0,
+        len(used_lore),
+        len(all_lore),
+        len(prompt),
     )
 
     if "anthropic.com" in endpoint_url:

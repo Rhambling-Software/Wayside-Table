@@ -81,6 +81,119 @@ def fits_in_context(text: str, context_tokens: int) -> bool:
     return estimate_tokens(text) <= prompt_budget_tokens(context_tokens)
 
 
+_WORD_RE = re.compile(r"[a-z0-9']+")
+
+
+def rank_by_word_overlap(query: str, entries: list[dict], limit: int) -> list[dict]:
+    """Return the *limit* entries sharing the most words with *query*.
+
+    Something has to be dropped once a campaign wiki outgrows the context
+    window. The question is which — and "whatever the query returned first",
+    which in practice meant alphabetical, is the worst answer available: a
+    campaign with 200 NPCs answered every question, and matched every new
+    candidate, against the ones whose names start with A (#340).
+
+    Word overlap is a crude relevance signal. It needs no index, is
+    deterministic, and beats alphabetical by a wide margin. Ties break on title
+    so the same input builds the same prompt twice running.
+
+    Entries are dicts with ``title`` and ``body`` keys. Returns *entries*
+    unchanged when it already fits.
+    """
+    if len(entries) <= limit:
+        return entries
+
+    asked = set(_WORD_RE.findall(query.lower()))
+
+    def _score(entry: dict) -> tuple[int, str]:
+        title = str(entry.get("title") or "")
+        words = set(_WORD_RE.findall(f"{title} {entry.get('body') or ''}".lower()))
+        # Negated so a plain ascending sort puts the best matches first.
+        return (-len(asked & words), title.lower())
+
+    return sorted(entries, key=_score)[:limit]
+
+
+def truncate(text: str | None, limit: int) -> str:
+    """Cut *text* to *limit* characters, marking that something was dropped."""
+    if not text:
+        return ""
+    text = text.strip()
+    return text if len(text) <= limit else text[:limit].rstrip() + "…"
+
+
+def truncate_keeping_ends(text: str | None, limit: int) -> str:
+    """Truncate from the *middle*, keeping both the opening and the closing.
+
+    Plain head-truncation is wrong for a session summary used as context (#271):
+    the end is where the party actually left off — the cliffhanger, the
+    unresolved threat, the door they just opened — and that is usually the most
+    useful sentence in it. But the opening establishes who and where, which is
+    worth keeping too. So keep roughly the first third and the last two thirds
+    and mark the gap, rather than silently dropping the ending.
+
+    Lives here, in the lowest layer, because it is needed on both sides of the
+    ``generation_service`` → ``audio_service`` dependency and importing upward
+    would be circular (#340).
+    """
+    if not text:
+        return ""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+    marker = "\n  […]\n"
+    budget = limit - len(marker)
+    if budget <= 0:
+        return text[:limit].rstrip() + "…"
+    head = budget // 3
+    tail = budget - head
+    return text[:head].rstrip() + marker + text[-tail:].lstrip()
+
+
+def sample_evenly(text: str | None, limit: int, blocks: int = 8) -> str:
+    """Keep *limit* characters spread evenly across the whole of *text*.
+
+    For extraction — "who and what appeared in this session" — no contiguous
+    slice is the right answer. Head truncation keeps the first twenty minutes of
+    a three-hour session and every NPC introduced after that simply never
+    existed; middle-out keeps both ends and loses the middle. Entities are
+    introduced throughout, so coverage beats continuity (#340).
+
+    Splits *text* into *blocks* equal spans of lines and takes an equal share of
+    each, marking the gaps. Falls back to :func:`truncate_keeping_ends` when the
+    text is too short to divide usefully.
+    """
+    if not text:
+        return ""
+    text = text.strip()
+    if len(text) <= limit:
+        return text
+
+    marker = "\n  […]\n"
+    gaps = len(marker) * (blocks - 1)
+    per_block = (limit - gaps) // blocks
+    lines = text.splitlines()
+    if len(lines) <= blocks or per_block < 1:
+        return truncate_keeping_ends(text, limit)
+
+    step = len(lines) / blocks
+    kept = []
+    for i in range(blocks):
+        block = "\n".join(lines[int(i * step) : int((i + 1) * step)])
+        # Every block contributes its opening, except the last, which
+        # contributes its close — otherwise the very end of the session falls
+        # off the back of the final block and is lost exactly as it was under
+        # head truncation, just less obviously.
+        block = (
+            block[-per_block:].lstrip()
+            if i == blocks - 1
+            else block[:per_block].rstrip()
+        )
+        if block:
+            kept.append(block)
+    return marker.join(kept)
+
+
 # Upper bound on truncate-and-close attempts in repair_json_object. Each attempt
 # is a full json.loads of the (already small) response, so this only exists to
 # keep a pathological response from turning into quadratic work.

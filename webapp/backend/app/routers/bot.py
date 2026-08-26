@@ -31,6 +31,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# How many wiki entries /ask loads before ranking them against the question.
+# Deliberately far above the number that reaches the prompt: relevance ranking
+# needs candidates to choose from, but an unbounded read of a campaign wiki to
+# build a single prompt is what #340 is about.
+_ASK_LORE_FETCH_LIMIT = 500
+
 
 # ── Response schemas ──────────────────────────────────────────────────────────
 
@@ -1194,7 +1200,10 @@ async def bot_ask_question(
         for s in session_objs
     ]
 
-    # Fetch lore entries for additional context.
+    # Fetch lore entries for additional context. Capped well above what
+    # answer_question will actually use so it has something to rank (#340) —
+    # but capped, because this used to load an entire campaign wiki into memory
+    # to build one prompt, and a wiki has no upper bound.
     lore_rows = await db.execute(
         select(LoreEntry)
         .where(
@@ -1203,6 +1212,7 @@ async def bot_ask_question(
             LoreEntry.body.isnot(None),
         )
         .order_by(LoreEntry.entry_type, LoreEntry.title)
+        .limit(_ASK_LORE_FETCH_LIMIT)
     )
     lore_entries = [
         {"type": e.entry_type, "title": e.title, "body": e.body}

@@ -23,6 +23,12 @@ _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
 # safely as time advances.
 SERIES_MATERIALIZE_WINDOW_DAYS = 28
 
+# How many existing lore entries of one type a match prompt may compare against.
+# At 800 chars each this is ~12k characters — bounded, where it previously grew
+# with the wiki (#340). Ranked by relevance to the candidates rather than cut
+# arbitrarily, because a dropped entry becomes a duplicate wiki page.
+_LORE_MATCH_MAX_EXISTING = 60
+
 
 def lore_match_chunk_index(entry_type: str) -> int:
     """Return the synthetic lore_extract_cache chunk_index for an entry type.
@@ -844,6 +850,32 @@ def lore_match_category(
                     {"id": str(e.id), "title": e.title, "body": (e.body or "")[:800]}
                     for e in same_type
                 ]
+
+                # Bounded per entry but not in count, so 200 NPCs was ~45k
+                # tokens of prompt (#340). Ranked against what we are actually
+                # trying to match rather than truncated arbitrarily: dropping
+                # the wrong entry here does not just cost context, it creates a
+                # duplicate wiki page for someone who already exists.
+                from app.services.llm_service import rank_by_word_overlap
+
+                needle = " ".join(
+                    f"{c.get('title') or ''} {c.get('description') or ''}"
+                    for c in candidates
+                    if isinstance(c, dict)
+                )
+                ranked = rank_by_word_overlap(
+                    needle, existing_for_prompt, _LORE_MATCH_MAX_EXISTING
+                )
+                if len(ranked) < len(existing_for_prompt):
+                    _logger.info(
+                        "lore_match_category: session=%s type=%s comparing against "
+                        "%d of %d existing entries (most relevant first)",
+                        session_id,
+                        entry_type,
+                        len(ranked),
+                        len(existing_for_prompt),
+                    )
+                existing_for_prompt = ranked
 
                 # Policy 1 (require it) — see settings_service's module docstring.
                 llm_cfg = await settings_service.require_llm_config(db)
@@ -4512,6 +4544,10 @@ _SESSION_TITLE_SUGGESTION_COUNT = 3
 # context, and how much of each summary to keep — bounds prompt size.
 _SESSION_TITLE_RECENT_SESSIONS = 3
 _SESSION_TITLE_SUMMARY_WORD_CAP = 400
+# The storyline is every chapter concatenated, so it has no natural ceiling.
+# ~4000 chars is a generous slice of campaign arc for the purpose of naming one
+# session, and keeps this prompt roughly the size the rest of it assumes.
+_SESSION_TITLE_STORYLINE_CHARS = 4000
 
 
 @celery_app.task(
@@ -4593,7 +4629,17 @@ async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
             select(CampaignStoryline).where(CampaignStoryline.campaign_id == cid)
         )
         if storyline is not None and storyline.body:
-            context_parts.append(f"Campaign storyline so far:\n{storyline.body}")
+            # The storyline is the concatenation of every session's chapter, so
+            # it grows without limit — roughly 35k tokens by session 50, in a
+            # prompt whose comment claimed everything here was truncated (#340).
+            # Middle-out, because for a *next session* title the most recent
+            # chapters matter most and the opening establishes the premise.
+            from app.services.llm_service import truncate_keeping_ends
+
+            context_parts.append(
+                "Campaign storyline so far:\n"
+                + truncate_keeping_ends(storyline.body, _SESSION_TITLE_STORYLINE_CHARS)
+            )
 
         recent_sessions = list(
             (
