@@ -1040,10 +1040,35 @@ def merge_attributed_transcript(all_segments: list[dict]) -> str:
         return ""
 
     lines = [
-        f"[{_format_timestamp(seg['start'])}] {seg['speaker']}: {seg['text']}"
+        render_transcript_line(seg["start"], seg["speaker"], seg["text"])
         for seg in order_segments(all_segments)
     ]
     return "\n".join(lines)
+
+
+def render_transcript_line(start: float, speaker: str, text: str) -> str:
+    """Render one transcript line.
+
+    The single definition of the load-bearing line format. Everything that
+    writes a transcript line goes through here, and everything that reads one
+    back — ``beat_service`` verifying cited evidence, member erasure scrubbing a
+    speaker — is matched against this shape, so the format lives in one place.
+    """
+    return f"[{_format_timestamp(start)}] {speaker}: {text}"
+
+
+def render_transcript_from_rows(rows) -> str:
+    """Render persisted ``TranscriptSegment`` rows as a transcript.
+
+    Rendered in stored ``seq`` order rather than re-deriving the sort, so the
+    text stays a faithful view of the rows: if the ordering key ever changes,
+    an existing session still renders the way it was written rather than
+    silently re-shuffling under citations that already point at it.
+    """
+    return "\n".join(
+        render_transcript_line(row.start_seconds, row.speaker_label, row.text)
+        for row in sorted(rows, key=lambda r: r.seq)
+    )
 
 
 def _format_timestamp(seconds: float) -> str:

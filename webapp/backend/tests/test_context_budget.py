@@ -122,7 +122,10 @@ async def test_admin_reports_and_persists_the_context_window(admin_client: Async
 
     resp = await admin_client.put(
         "/api/admin/settings/bot",
-        json={"llm_endpoint_url": "https://llm.example.test", "llm_context_tokens": 65_536},
+        json={
+            "llm_endpoint_url": "https://llm.example.test",
+            "llm_context_tokens": 65_536,
+        },
     )
     assert resp.status_code == 200
     assert resp.json()["llm_context_tokens"] == 65_536
@@ -134,11 +137,12 @@ async def test_admin_reports_and_persists_the_context_window(admin_client: Async
 async def test_omitting_the_window_leaves_it_untouched(admin_client: AsyncClient):
     await admin_client.put(
         "/api/admin/settings/bot",
-        json={"llm_endpoint_url": "https://llm.example.test", "llm_context_tokens": 65_536},
+        json={
+            "llm_endpoint_url": "https://llm.example.test",
+            "llm_context_tokens": 65_536,
+        },
     )
     # A PUT that does not mention the field must not reset it.
-    await admin_client.put(
-        "/api/admin/settings/bot", json={"llm_model": "qwen3.5"}
-    )
+    await admin_client.put("/api/admin/settings/bot", json={"llm_model": "qwen3.5"})
     resp = await admin_client.get("/api/admin/settings/bot")
     assert resp.json()["llm_context_tokens"] == 65_536

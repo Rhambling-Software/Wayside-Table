@@ -25,7 +25,9 @@ def _transcript(n_lines: int, start_minute: int = 0) -> str:
         total_seconds = (start_minute * 60) + i * 5
         h, rem = divmod(total_seconds, 3600)
         m, s = divmod(rem, 60)
-        lines.append(f"[{h:02d}:{m:02d}:{s:02d}] Speaker{i % 4}: line number {i} " + "x" * 40)
+        lines.append(
+            f"[{h:02d}:{m:02d}:{s:02d}] Speaker{i % 4}: line number {i} " + "x" * 40
+        )
     return "\n".join(lines)
 
 
@@ -109,7 +111,9 @@ def recorded_calls(monkeypatch):
     """Capture every prose dispatch instead of calling a provider."""
     calls: list[dict] = []
 
-    async def fake_dispatch(prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None):
+    async def fake_dispatch(
+        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+    ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
         if system_prompt is audio_service._REDUCE_SYSTEM_PROMPT:
             return "The final summary."
@@ -162,7 +166,9 @@ async def test_every_window_carries_the_speaker_legend(recorded_calls):
     # An excerpt read without the legend would have to guess who its speakers
     # are, which is precisely what #329 removed.
     window_calls = [
-        c for c in recorded_calls if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
+        c
+        for c in recorded_calls
+        if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
     ]
     assert window_calls
     assert all(legend in c["prompt"] for c in window_calls)
@@ -179,7 +185,9 @@ async def test_notes_reach_the_reduce_step_in_window_order(recorded_calls):
 
     reduce_prompt = recorded_calls[-1]["prompt"]
     notes = [c for c in recorded_calls[:-1]]
-    positions = [reduce_prompt.index(f"notes for call {i + 1}") for i in range(len(notes))]
+    positions = [
+        reduce_prompt.index(f"notes for call {i + 1}") for i in range(len(notes))
+    ]
     assert positions == sorted(positions), "notes were reordered before the reduce step"
 
 

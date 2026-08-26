@@ -25,7 +25,11 @@ TRANSCRIPT = "\n".join(
 IDENTITIES = [
     SpeakerIdentity(owner_id="1", label=GM_LABEL, role="gm", display_name="Ryan"),
     SpeakerIdentity(
-        owner_id="2", label="Kira", role="player", display_name="ash", character_name="Kira"
+        owner_id="2",
+        label="Kira",
+        role="player",
+        display_name="ash",
+        character_name="Kira",
     ),
 ]
 
@@ -60,7 +64,9 @@ def wired(monkeypatch):
             raise result
         return list(result)
 
-    async def fake_dispatch(prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None):
+    async def fake_dispatch(
+        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+    ):
         state["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
         return "The final summary."
 

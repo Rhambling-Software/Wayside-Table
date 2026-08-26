@@ -7,8 +7,6 @@ beat evidence cites timestamps, so the same input must always render the same
 lines.
 """
 
-import uuid
-
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -61,8 +59,10 @@ def test_ordering_survives_missing_owner_ids():
     # Older segments, or a path that has not been threaded through yet, must not
     # blow up the sort.
     ordered = order_segments(
-        [{"start": 20, "end": 20, "speaker": "B", "text": "second"},
-         {"start": 10, "end": 10, "speaker": "A", "text": "first"}]
+        [
+            {"start": 20, "end": 20, "speaker": "B", "text": "second"},
+            {"start": 10, "end": 10, "speaker": "A", "text": "first"},
+        ]
     )
     assert [s["text"] for s in ordered] == ["first", "second"]
 
@@ -99,7 +99,9 @@ async def test_segments_persist_and_read_back_in_order(
     db: AsyncSession, recorded_session: Session
 ):
     for seq, seg in enumerate(
-        order_segments([_seg(30, "GM", "c"), _seg(10, "Kira", "a"), _seg(20, "Bryn", "b")])
+        order_segments(
+            [_seg(30, "GM", "c"), _seg(10, "Kira", "a"), _seg(20, "Bryn", "b")]
+        )
     ):
         db.add(
             TranscriptSegment(
@@ -115,12 +117,16 @@ async def test_segments_persist_and_read_back_in_order(
     await db.flush()
 
     rows = (
-        await db.execute(
-            select(TranscriptSegment)
-            .where(TranscriptSegment.session_id == recorded_session.id)
-            .order_by(TranscriptSegment.seq)
+        (
+            await db.execute(
+                select(TranscriptSegment)
+                .where(TranscriptSegment.session_id == recorded_session.id)
+                .order_by(TranscriptSegment.seq)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
 
     assert [r.text for r in rows] == ["a", "b", "c"]
     assert [r.seq for r in rows] == [0, 1, 2]
@@ -129,7 +135,7 @@ async def test_segments_persist_and_read_back_in_order(
 async def test_per_speaker_qa_becomes_a_query(
     db: AsyncSession, recorded_session: Session
 ):
-    """"This track had speech and produced no segments" was previously invisible.
+    """ "This track had speech and produced no segments" was previously invisible.
 
     With rows it is a count, which is what #343 needs to distinguish a silently
     dropped speaker from someone who was simply quiet.
@@ -137,29 +143,48 @@ async def test_per_speaker_qa_becomes_a_query(
     db.add_all(
         [
             TranscriptSegment(
-                session_id=recorded_session.id, seq=0, track_owner_id="111",
-                speaker_label="Kira", start_seconds=1, end_seconds=2, text="a",
+                session_id=recorded_session.id,
+                seq=0,
+                track_owner_id="111",
+                speaker_label="Kira",
+                start_seconds=1,
+                end_seconds=2,
+                text="a",
             ),
             TranscriptSegment(
-                session_id=recorded_session.id, seq=1, track_owner_id="111",
-                speaker_label="Kira", start_seconds=3, end_seconds=4, text="b",
+                session_id=recorded_session.id,
+                seq=1,
+                track_owner_id="111",
+                speaker_label="Kira",
+                start_seconds=3,
+                end_seconds=4,
+                text="b",
             ),
             TranscriptSegment(
-                session_id=recorded_session.id, seq=2, track_owner_id="222",
-                speaker_label="Bryn", start_seconds=5, end_seconds=6, text="c",
+                session_id=recorded_session.id,
+                seq=2,
+                track_owner_id="222",
+                speaker_label="Bryn",
+                start_seconds=5,
+                end_seconds=6,
+                text="c",
             ),
         ]
     )
     await db.flush()
 
     kira = (
-        await db.execute(
-            select(TranscriptSegment).where(
-                TranscriptSegment.session_id == recorded_session.id,
-                TranscriptSegment.track_owner_id == "111",
+        (
+            await db.execute(
+                select(TranscriptSegment).where(
+                    TranscriptSegment.session_id == recorded_session.id,
+                    TranscriptSegment.track_owner_id == "111",
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert len(kira) == 2
 
 
@@ -168,8 +193,13 @@ async def test_segments_are_removed_with_their_session(
 ):
     db.add(
         TranscriptSegment(
-            session_id=recorded_session.id, seq=0, track_owner_id="111",
-            speaker_label="Kira", start_seconds=1, end_seconds=2, text="a",
+            session_id=recorded_session.id,
+            seq=0,
+            track_owner_id="111",
+            speaker_label="Kira",
+            start_seconds=1,
+            end_seconds=2,
+            text="a",
         )
     )
     await db.flush()
@@ -179,10 +209,16 @@ async def test_segments_are_removed_with_their_session(
     await db.flush()
 
     rows = (
-        await db.execute(
-            select(TranscriptSegment).where(TranscriptSegment.session_id == session_id)
+        (
+            await db.execute(
+                select(TranscriptSegment).where(
+                    TranscriptSegment.session_id == session_id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     assert rows == []
 
 
@@ -193,8 +229,13 @@ async def test_owner_is_stored_separately_from_the_rendered_label(
     # a server-side relabelling stays detectable rather than authoritative.
     db.add(
         TranscriptSegment(
-            session_id=recorded_session.id, seq=0, track_owner_id="184623000000000000",
-            speaker_label="Kira", start_seconds=1, end_seconds=2, text="a",
+            session_id=recorded_session.id,
+            seq=0,
+            track_owner_id="184623000000000000",
+            speaker_label="Kira",
+            start_seconds=1,
+            end_seconds=2,
+            text="a",
         )
     )
     await db.flush()

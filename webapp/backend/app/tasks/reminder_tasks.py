@@ -2642,6 +2642,7 @@ async def _enforce_retention_async() -> None:
     from app.models.campaign import Campaign
     from app.models.lore_extract_cache import LoreExtractCache
     from app.models.session import AudioProcessingStatus, Session
+    from app.models.transcript_segment import TranscriptSegment
     from app.services import audit_service
     from app.services.settings_service import (
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
@@ -2758,6 +2759,14 @@ async def _enforce_retention_async() -> None:
                 continue
             session.transcript = None
             transcripts_cleared += 1
+            # The structured rows hold the same words as the column (#335), so
+            # clearing only the column would leave the transcript intact in the
+            # place the pipeline actually reads from.
+            await db.execute(
+                delete(TranscriptSegment).where(
+                    TranscriptSegment.session_id == session.id
+                )
+            )
             result = await db.execute(
                 delete(LoreExtractCache).where(
                     LoreExtractCache.session_id == session.id
@@ -2800,11 +2809,125 @@ async def _enforce_retention_async() -> None:
 import re as _re  # noqa: E402
 
 # A merged-transcript line is "[HH:MM:SS] <speaker>: <text>" (see
-# audio_service.merge_attributed_transcript). We anchor the timestamp skeleton
-# and then require the remainder to start with "<label>: " so only whole
-# speaker labels match (never a substring of a longer name or of the text).
+# audio_service.render_transcript_line). We anchor the timestamp skeleton and
+# then require the remainder to start with "<label>: " so only whole speaker
+# labels match (never a substring of a longer name or of the text).
+#
+# Since #335 this is the *fallback*, not the primary mechanism: sessions with
+# transcript rows are scrubbed by track owner, which cannot miss a speaker
+# whose label has since changed. It still runs for sessions recorded before
+# rows existed, and for a transcript a GM has hand-edited away from its rows.
 _TRANSCRIPT_LINE_RE = _re.compile(r"^(\[\d{2}:\d{2}:\d{2}\]) (.*)$")
 _ERASURE_MARKER = "[removed]"
+
+
+def _labels_for_owner(rows, discord_user_id: str | None) -> set[str]:
+    """Every label *discord_user_id* actually spoke under in this session.
+
+    A member's transcript label is resolved per session from their guild
+    nickname and disambiguated against collisions, so it is not necessarily
+    their current ``display_name`` or ``character_name`` — the two things an
+    erasure request can look up. Reading the labels back off the rows closes
+    that gap: whatever they were called at the time, we learn it here.
+    """
+    if not discord_user_id:
+        return set()
+    return {
+        row.speaker_label
+        for row in rows
+        if row.track_owner_id == discord_user_id and row.speaker_label
+    }
+
+
+async def _scrub_session_transcript(
+    db, session, labels: set[str], discord_user_id: str | None
+) -> tuple[bool, set[str]]:
+    """Redact one session's record of *discord_user_id* / *labels*.
+
+    Prefers the structured rows (#335), which are attributed by the track the
+    audio came from and so cannot miss a renamed speaker. Falls back to
+    matching rendered lines by label for sessions recorded before rows existed,
+    which are never backfilled.
+
+    Returns ``(changed, labels_this_owner_spoke_under)``.
+    """
+    from sqlalchemy import select as _select
+
+    from app.models.transcript_segment import TranscriptSegment
+    from app.services.audio_service import render_transcript_from_rows
+
+    rows = list(
+        (
+            await db.execute(
+                _select(TranscriptSegment)
+                .where(TranscriptSegment.session_id == session.id)
+                .order_by(TranscriptSegment.seq)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if not rows:
+        # Pre-#335 session: the structure was never captured, so the rendered
+        # text is all there is and label matching is the only tool available.
+        new_transcript, changed = _scrub_transcript_for_labels(
+            session.transcript, labels
+        )
+        if changed:
+            session.transcript = new_transcript
+        return changed, set()
+
+    owner_labels = _labels_for_owner(rows, discord_user_id)
+
+    # Whether the blob is still a faithful view of the rows, or the GM has
+    # edited it by hand since. Decided before anything is redacted.
+    row_derived = session.transcript == render_transcript_from_rows(rows)
+
+    def _is_members(row) -> bool:
+        if discord_user_id:
+            # The authoritative key (#342): precise, and immune to a speaker
+            # whose label has changed since the session was recorded.
+            return row.track_owner_id == discord_user_id
+        # No verified Discord link, so the authoritative key is unavailable and
+        # the rendered label is all we have to go on.
+        return row.speaker_label in labels
+
+    rows_changed = False
+    for row in rows:
+        if _is_members(row) and row.text != _ERASURE_MARKER:
+            row.text = _ERASURE_MARKER
+            rows_changed = True
+
+    if discord_user_id and not owner_labels:
+        # Nothing here came from their track. Usually they simply were not in
+        # this session — but a row carrying one of their names means the audio
+        # was captured under a different Discord account, and erasing by owner
+        # would silently miss it. Surface that instead of guessing: matching
+        # the label anyway could destroy a different member's lines.
+        collisions = {row.speaker_label for row in rows} & labels
+        if collisions:
+            logger.warning(
+                "erase_member_recordings: session %s has lines labelled for this "
+                "member but owned by a different track; not erased by owner. "
+                "Check whether their Discord account changed.",
+                session.id,
+            )
+
+    if row_derived:
+        if rows_changed:
+            session.transcript = render_transcript_from_rows(rows)
+        return rows_changed, owner_labels
+
+    # The GM has edited this transcript, so re-rendering from rows would throw
+    # their edits away. Scrub the text they have instead — but using the labels
+    # this speaker actually appeared under, which a name lookup alone misses.
+    new_transcript, text_changed = _scrub_transcript_for_labels(
+        session.transcript, labels | owner_labels
+    )
+    if text_changed:
+        session.transcript = new_transcript
+    return rows_changed or text_changed, owner_labels
 
 
 def _scrub_transcript_for_labels(
@@ -2942,13 +3065,17 @@ async def run_member_erasure(
     affected_ids: set = set()
     wavs_deleted = 0
 
-    # ── 2. Transcript scrub (line by line) ────────────────────────────────────
+    # ── 2. Transcript scrub (by track owner, falling back to labels) ──────────
+    # Labels this member turns out to have spoken under, learned from the rows
+    # as we go. Their quote highlights are matched on the same set, so a
+    # nickname they used two sessions ago still gets erased.
+    seen_labels: set[str] = set(labels)
     for session in sessions:
-        new_transcript, changed = _scrub_transcript_for_labels(
-            session.transcript, labels
+        changed, session_labels = await _scrub_session_transcript(
+            db, session, labels, discord_user_id
         )
+        seen_labels |= session_labels
         if changed:
-            session.transcript = new_transcript
             session.transcript_updated_at = _dt.now(_tz.utc)
             scrubbed_ids.add(session.id)
             affected_ids.add(session.id)
@@ -2989,12 +3116,12 @@ async def run_member_erasure(
 
     # ── 5. Delete the member's attributed quote highlights ────────────────────
     quotes_deleted = 0
-    if labels:
+    if seen_labels:
         res = await db.execute(
             _delete(SessionHighlight).where(
                 SessionHighlight.campaign_id == campaign_id,
                 SessionHighlight.kind == HighlightKind.quote,
-                SessionHighlight.speaker.in_(list(labels)),
+                SessionHighlight.speaker.in_(list(seen_labels)),
             )
         )
         quotes_deleted = res.rowcount or 0

@@ -39,10 +39,18 @@ TRANSCRIPT = "\n".join(
 IDENTITIES = [
     SpeakerIdentity(owner_id="1", label=GM_LABEL, role="gm", display_name="Ryan"),
     SpeakerIdentity(
-        owner_id="2", label="Kira", role="player", display_name="ash", character_name="Kira"
+        owner_id="2",
+        label="Kira",
+        role="player",
+        display_name="ash",
+        character_name="Kira",
     ),
     SpeakerIdentity(
-        owner_id="3", label="Bryn", role="player", display_name="bryn", character_name="Bryn"
+        owner_id="3",
+        label="Bryn",
+        role="player",
+        display_name="bryn",
+        character_name="Bryn",
     ),
 ]
 
@@ -91,9 +99,7 @@ def test_transcript_index_keys_lines_by_second():
 
 def test_transcript_index_keeps_several_speakers_on_one_second():
     # The rendered format truncates to whole seconds, so collisions are normal.
-    index = build_transcript_index(
-        "[00:00:05] Kira: first\n[00:00:05] Bryn: second"
-    )
+    index = build_transcript_index("[00:00:05] Kira: first\n[00:00:05] Bryn: second")
     assert {line.speaker for line in index[5]} == {"Kira", "Bryn"}
 
 
@@ -230,10 +236,20 @@ def test_a_beat_starting_after_the_session_ends_is_flagged():
 def test_beats_are_ordered_by_time_regardless_of_extraction_order():
     """The chronology guarantee. Order does not depend on the model."""
     scrambled = [
-        _beat(t_start="00:03:15", t_end="00:03:15", evidence=["00:03:15"], narrated=True,
-              summary="third"),
-        _beat(t_start="00:00:10", t_end="00:00:10", actors=[GM_LABEL],
-              evidence=["00:00:10"], summary="first"),
+        _beat(
+            t_start="00:03:15",
+            t_end="00:03:15",
+            evidence=["00:03:15"],
+            narrated=True,
+            summary="third",
+        ),
+        _beat(
+            t_start="00:00:10",
+            t_end="00:00:10",
+            actors=[GM_LABEL],
+            evidence=["00:00:10"],
+            summary="first",
+        ),
         _beat(t_start="00:00:25", t_end="00:01:05", summary="second"),
     ]
     results = validate_beats(scrambled, TRANSCRIPT, IDENTITIES)
