@@ -116,6 +116,45 @@ def test_empty_transcript_is_empty():
     assert compact_transcript("") == ""
 
 
+# ── Overlap ranges survive compaction (#345) ─────────────────────────────────
+
+
+def test_a_run_containing_a_range_compacts_into_first_start_last_known_end():
+    # The middle line was not itself overlapping anyone, so it carries no range
+    # and does not move the merged end — only lines that showed a range
+    # contribute one.
+    out = compact_transcript(
+        _t(
+            "[00:10:00-00:10:25] Kira: One overlapped.",
+            "[00:10:05] Kira: Two, not overlapped.",
+            "[00:10:30] Bryn: Three.",
+        )
+    )
+
+    assert out == _t(
+        "[00:10:00-00:10:25] Kira: One overlapped. Two, not overlapped.",
+        "[00:10:30] Bryn: Three.",
+    )
+
+
+def test_the_merged_range_keeps_the_largest_end_seen_in_the_run():
+    out = compact_transcript(
+        _t(
+            "[00:10:00-00:10:05] Kira: One.",
+            "[00:10:06-00:10:20] Kira: Two, bigger overlap.",
+        )
+    )
+
+    assert out == "[00:10:00-00:10:20] Kira: One. Two, bigger overlap."
+
+
+def test_a_run_with_no_range_anywhere_still_emits_a_single_stamp():
+    # Unchanged behaviour: nothing here overlapped, so no line carries a range.
+    out = compact_transcript(_t("[00:10:00] GM: One.", "[00:10:10] GM: Two."))
+
+    assert out == "[00:10:00] GM: One. Two."
+
+
 # ── The property the beat pipeline depends on ────────────────────────────────
 
 

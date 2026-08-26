@@ -93,6 +93,22 @@ def test_windows_are_labelled_with_their_time_range():
     assert all(w.range_label for w in windows)
 
 
+def test_windows_are_labelled_when_lines_carry_overlap_ranges():
+    # A line that overlapped another track renders `[start-end]` (#345); the
+    # window label must still resolve to the leading *start* stamp.
+    source = "\n".join(
+        [
+            "[00:00:00-00:00:04] Speaker0: line number 0 " + "x" * 40,
+            "[00:00:05] Speaker1: line number 1 " + "x" * 40,
+            "[00:00:10] Speaker2: line number 2 " + "x" * 40,
+        ]
+    )
+    windows = split_transcript_windows(source, 300)
+    assert windows[0].start_label == "00:00:00"
+    assert windows[0].end_label == "00:00:10"
+    assert windows[0].range_label == "00:00:00-00:00:10"
+
+
 def test_an_unparseable_transcript_still_chunks():
     # A GM can hand-edit the transcript into any shape. Chunking must not depend
     # on the line format; only the range labels do.

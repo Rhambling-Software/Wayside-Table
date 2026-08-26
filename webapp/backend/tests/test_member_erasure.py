@@ -29,7 +29,7 @@ from app.models.session import (
 )
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.user import User
-from app.tasks.reminder_tasks import run_member_erasure
+from app.tasks.reminder_tasks import _scrub_transcript_for_labels, run_member_erasure
 
 # Unique tokens so FTS assertions are unambiguous. The *_WORD tokens live in the
 # speaker labels (character name / display name), which the scrub deliberately
@@ -151,6 +151,42 @@ async def _fts_hits(db, session_id, word) -> int:
             )
         )
     ).scalar_one()
+
+
+# ── Overlap-range lines are scrubbed like any other (#345) ────────────────────
+
+
+def test_scrub_redacts_an_old_form_line():
+    transcript = "\n".join(
+        [
+            "[00:00:01] Thorry: something incriminating.",
+            "[00:00:05] Alice: unrelated.",
+        ]
+    )
+    new_transcript, changed = _scrub_transcript_for_labels(transcript, {"Thorry"})
+    assert changed is True
+    assert new_transcript.split("\n") == [
+        "[00:00:01] Thorry: [removed]",
+        "[00:00:05] Alice: unrelated.",
+    ]
+
+
+def test_scrub_redacts_a_range_form_line_and_keeps_the_range():
+    # A line that overlapped another track renders `[start-end]` (#345); the
+    # scrub must still recognise it as that speaker's line, and the range
+    # stamp itself is preserved — only the spoken text is redacted.
+    transcript = "\n".join(
+        [
+            "[00:00:01-00:00:12] Thorry: something incriminating, overlapping GM.",
+            "[00:00:05] Alice: unrelated.",
+        ]
+    )
+    new_transcript, changed = _scrub_transcript_for_labels(transcript, {"Thorry"})
+    assert changed is True
+    assert new_transcript.split("\n") == [
+        "[00:00:01-00:00:12] Thorry: [removed]",
+        "[00:00:05] Alice: unrelated.",
+    ]
 
 
 # ── 1. Transcript scrub + FTS re-index ─────────────────────────────────────────

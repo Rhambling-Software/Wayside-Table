@@ -94,6 +94,8 @@ _SUMMARISE_SYSTEM_PROMPT = (
     "The transcript is a list of lines in the exact format "
     "'[HH:MM:SS] Speaker: text'. The leading timestamp is when the line was "
     "spoken, and the name before the colon is who spoke it. "
+    "A line showing two timestamps spans that range and overlapped another "
+    "speaker — treat the two as simultaneous, not sequential. "
     "Write a concise session summary (3–6 paragraphs) from the transcript below. "
     "Narrate events in the order they happened, following the timestamps — do "
     "not reorganise the session by theme or importance. "
@@ -1469,6 +1471,58 @@ def order_segments(all_segments: list[dict]) -> list[dict]:
     )
 
 
+def _overlap_owner(segment: dict) -> str:
+    """The identity used to decide whether two segments are "the same track".
+
+    ``track_owner_id`` when present; otherwise the speaker label. Two segments
+    from the same track are the same person and never "overlap" in the sense
+    that matters here, even if their timings touch or nest.
+    """
+    owner = segment.get("track_owner_id")
+    return str(owner) if owner else str(segment.get("speaker") or "")
+
+
+def mark_overlapping(segments: list[dict]) -> set[int]:
+    """Index set of *segments* that intersect a segment from a different track (#345).
+
+    Each segment needs ``"start"``, ``"end"``, and either ``"track_owner_id"``
+    or ``"speaker"``. Returned indices refer to *segments* as given.
+
+    Order-independent on purpose. The sweep below needs start order to be able
+    to stop early, so it sorts internally rather than trusting the caller: a
+    caller that passed an unsorted list would otherwise get a confidently wrong
+    answer — some overlaps silently unmarked — rather than a slow one.
+    ``render_transcript_from_rows`` renders in stored ``seq`` order and
+    deliberately does not re-derive the sort, so that precondition is exactly
+    the kind that holds today and quietly stops holding later.
+
+    Two people talking over each other is invisible in a transcript rendered as
+    one line per utterance in start order: if A speaks for 25 seconds and B
+    interjects partway through, A's whole line prints before B's, so a reader
+    (human or model) sees B's interjection as following A's reaction to it
+    rather than causing it. Flagging the overlap lets the renderer show both
+    lines as a range instead of a single instant, without touching any line
+    that does not need it.
+
+    The inner loop breaks on the first segment that starts at or after the
+    outer segment's end, since nothing later in start-sorted order can
+    intersect it either — so this stays close to linear on real transcripts,
+    where overlapping speech is the exception rather than the rule.
+    """
+    order = sorted(range(len(segments)), key=lambda i: segments[i]["start"])
+    overlapping: set[int] = set()
+    for a, i in enumerate(order):
+        end_i = segments[i]["end"]
+        owner_i = _overlap_owner(segments[i])
+        for j in order[a + 1 :]:
+            if segments[j]["start"] >= end_i:
+                break
+            if _overlap_owner(segments[j]) != owner_i:
+                overlapping.add(i)
+                overlapping.add(j)
+    return overlapping
+
+
 def merge_attributed_transcript(all_segments: list[dict]) -> str:
     """Merge per-speaker segment lists into a single attributed transcript.
 
@@ -1477,36 +1531,60 @@ def merge_attributed_transcript(all_segments: list[dict]) -> str:
         [00:00:12] Alice: Hello everyone.
         [00:00:15] Bob: Good to see you all.
 
+    A line that overlapped a line from a *different* track renders a range
+    instead of a single stamp — ``[00:00:12-00:00:18] Alice: ...`` — so a reader
+    does not mistake simultaneous speech for sequential speech (#345). Every
+    other line is rendered exactly as before: a universal range on every line
+    was rejected because the second stamp costs more tokens than compaction
+    (#341) saves, so the cost is paid only where the information is.
+
     *all_segments* is a flat list of segment dicts, each with ``"start"``,
     ``"end"``, ``"text"``, and ``"speaker"`` keys, optionally
     ``"track_owner_id"``.
 
-    This single-timestamp form is load-bearing: beat evidence cites these
-    stamps, and ``beat_service`` parses lines back out of it to verify a claimed
-    actor actually spoke a cited line. Changing the format means changing that
-    parser in lockstep.
+    The single-timestamp form — and the leading *start* of a range form — is
+    load-bearing: beat evidence cites these stamps, and ``beat_service`` parses
+    lines back out of it to verify a claimed actor actually spoke a cited line.
+    Changing the format means changing that parser in lockstep.
 
     Returns an empty string if *all_segments* is empty.
     """
     if not all_segments:
         return ""
 
+    ordered = order_segments(all_segments)
+    overlapping = mark_overlapping(ordered)
     lines = [
-        render_transcript_line(seg["start"], seg["speaker"], seg["text"])
-        for seg in order_segments(all_segments)
+        render_transcript_line(
+            seg["start"],
+            seg["speaker"],
+            seg["text"],
+            end=seg["end"] if i in overlapping else None,
+        )
+        for i, seg in enumerate(ordered)
     ]
     return "\n".join(lines)
 
 
-def render_transcript_line(start: float, speaker: str, text: str) -> str:
+def render_transcript_line(
+    start: float, speaker: str, text: str, end: float | None = None
+) -> str:
     """Render one transcript line.
 
     The single definition of the load-bearing line format. Everything that
     writes a transcript line goes through here, and everything that reads one
     back — ``beat_service`` verifying cited evidence, member erasure scrubbing a
     speaker — is matched against this shape, so the format lives in one place.
+
+    *end*, when given, renders ``[start-end]`` instead of ``[start]`` — used
+    only for a line that overlapped a line from a different track (#345). A
+    reader must accept both forms; where a reader needs a single timestamp
+    (an index key, a window label) it uses *start*.
     """
-    return f"[{_format_timestamp(start)}] {speaker}: {text}"
+    stamp = _format_timestamp(start)
+    if end is not None:
+        stamp = f"{stamp}-{_format_timestamp(end)}"
+    return f"[{stamp}] {speaker}: {text}"
 
 
 def compact_transcript(transcript: str) -> str:
@@ -1544,6 +1622,12 @@ def compact_transcript(transcript: str) -> str:
     ranges beats work in, while still catching the common case of someone
     saying three things a few seconds apart.
 
+    A line carrying a ``[start-end]`` range (#345) merges the same way, keyed
+    off its *start* for the run-window decision below. The merged line keeps a
+    range too if any line in the run had one — ``[first_start-last_end]``,
+    where ``last_end`` is the largest end seen among the run's ranged lines —
+    and otherwise emits the single first stamp, unchanged.
+
     Lines that do not parse pass through untouched and break the run, so a
     hand-edited transcript is never mangled.
     """
@@ -1552,30 +1636,57 @@ def compact_transcript(transcript: str) -> str:
 
     out: list[str] = []
     run_speaker: str | None = None
-    run_stamp: str | None = None
-    run_seconds: int = 0
+    run_start_stamp: str | None = None
+    run_start_seconds: int = 0
+    run_end_stamp: str | None = None
+    run_end_seconds: int | None = None
     run_texts: list[str] = []
 
     def _flush() -> None:
-        if run_speaker is not None and run_stamp is not None:
-            out.append(f"[{run_stamp}] {run_speaker}: {' '.join(run_texts)}".rstrip())
+        if run_speaker is None or run_start_stamp is None:
+            return
+        stamp = (
+            f"{run_start_stamp}-{run_end_stamp}"
+            if run_end_stamp is not None
+            else run_start_stamp
+        )
+        out.append(f"[{stamp}] {run_speaker}: {' '.join(run_texts)}".rstrip())
 
     for line in transcript.split("\n"):
         match = beat_service.LINE_RE.match(line.strip())
         if not match:
             _flush()
-            run_speaker = run_stamp = None
+            run_speaker = run_start_stamp = run_end_stamp = None
+            run_end_seconds = None
             run_texts = []
             out.append(line)
             continue
-        stamp, speaker, text = (g.strip() for g in match.groups())
-        seconds = beat_service.parse_timestamp(stamp) or 0
-        if speaker == run_speaker and seconds - run_seconds <= _COMPACT_MAX_RUN_SECONDS:
+
+        stamp_field, speaker, text = (g.strip() for g in match.groups())
+        start_stamp, _, end_stamp = stamp_field.partition("-")
+        end_stamp = end_stamp or None
+        start_seconds = beat_service.parse_timestamp(start_stamp) or 0
+        end_seconds = beat_service.parse_timestamp(end_stamp) if end_stamp else None
+
+        if (
+            speaker == run_speaker
+            and start_seconds - run_start_seconds <= _COMPACT_MAX_RUN_SECONDS
+        ):
             if text:
                 run_texts.append(text)
+            if end_seconds is not None and (
+                run_end_seconds is None or end_seconds > run_end_seconds
+            ):
+                run_end_seconds, run_end_stamp = end_seconds, end_stamp
             continue
+
         _flush()
-        run_speaker, run_stamp, run_seconds = speaker, stamp, seconds
+        run_speaker, run_start_stamp, run_start_seconds = (
+            speaker,
+            start_stamp,
+            start_seconds,
+        )
+        run_end_seconds, run_end_stamp = end_seconds, end_stamp
         run_texts = [text] if text else []
     _flush()
 
@@ -1589,10 +1700,33 @@ def render_transcript_from_rows(rows) -> str:
     text stays a faithful view of the rows: if the ordering key ever changes,
     an existing session still renders the way it was written rather than
     silently re-shuffling under citations that already point at it.
+
+    Overlap ranges are marked with the same rule :func:`merge_attributed_transcript`
+    uses (:func:`mark_overlapping`), so a re-render from rows is identical to
+    the original render — ``reminder_tasks`` compares the two byte-for-byte to
+    detect a hand-edited transcript, and that equality must hold for a freshly
+    processed session.
     """
+    ordered = sorted(rows, key=lambda r: r.seq)
+    overlapping = mark_overlapping(
+        [
+            {
+                "start": row.start_seconds,
+                "end": row.end_seconds,
+                "track_owner_id": row.track_owner_id,
+                "speaker": row.speaker_label,
+            }
+            for row in ordered
+        ]
+    )
     return "\n".join(
-        render_transcript_line(row.start_seconds, row.speaker_label, row.text)
-        for row in sorted(rows, key=lambda r: r.seq)
+        render_transcript_line(
+            row.start_seconds,
+            row.speaker_label,
+            row.text,
+            end=row.end_seconds if i in overlapping else None,
+        )
+        for i, row in enumerate(ordered)
     )
 
 
@@ -1612,6 +1746,8 @@ _WINDOW_SYSTEM_PROMPT = (
     "You are given ONE CONSECUTIVE EXCERPT from a longer session transcript, in "
     "the format '[HH:MM:SS] Speaker: text'. The leading timestamp is when the "
     "line was spoken and the name before the colon is who spoke it. "
+    "A line showing two timestamps spans that range and overlapped another "
+    "speaker — treat the two as simultaneous, not sequential. "
     "List what happens in this excerpt, in the order it happens, as 4-8 short "
     "bullet points. Name who does what. Note any NPC introduced, location "
     "reached, item found, or decision made. "
@@ -1652,7 +1788,10 @@ class TranscriptWindow:
         return f"part {self.index + 1} of {self.total}"
 
 
-_TIMESTAMP_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]")
+# Matches both the plain ``[HH:MM:SS]`` stamp and the ``[HH:MM:SS-HH:MM:SS]``
+# overlap range (#345); group 1 is always the leading *start* stamp, which is
+# all a window label needs.
+_TIMESTAMP_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})(?:-\d{2}:\d{2}:\d{2})?\]")
 
 
 def split_transcript_windows(
@@ -2069,7 +2208,9 @@ async def summarise(
 _HIGHLIGHTS_SYSTEM_PROMPT = (
     "You extract memorable quotes and key moments from a tabletop RPG session "
     "transcript. The transcript is a list of lines in the exact format "
-    "'[HH:MM:SS] Speaker: text'. Respond with JSON ONLY (no prose, no markdown "
+    "'[HH:MM:SS] Speaker: text'. A line showing two timestamps spans that range "
+    "and overlapped another speaker — treat the two as simultaneous, not "
+    "sequential. Respond with JSON ONLY (no prose, no markdown "
     "fences), matching this schema:\n"
     '{"quotes": [{"speaker": "<name>", "quote": "<verbatim line text>", '
     '"timestamp_ref": "[HH:MM:SS]"}], "moments": ["<one-line description>"]}\n'
@@ -2078,7 +2219,8 @@ _HIGHLIGHTS_SYSTEM_PROMPT = (
     "spoken text exactly, character for character, with no paraphrasing, "
     "rewording, or added punctuation. If you cannot copy it exactly, omit it.\n"
     "- 'speaker' is the attributed name shown before the colon on that line.\n"
-    "- 'timestamp_ref' is that line's leading [HH:MM:SS] marker.\n"
+    "- 'timestamp_ref' is that line's leading [HH:MM:SS] stamp — for a line "
+    "showing a range, use only the first (start) stamp.\n"
     "- Pick the funniest, most dramatic, or most memorable lines.\n"
     "- Return at most the requested number of quotes and 2-3 short 'moments'.\n"
     "- 'moments' are your own brief descriptions of key events (these need not be "

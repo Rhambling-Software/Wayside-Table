@@ -295,6 +295,122 @@ async def test_a_member_without_a_discord_link_still_falls_back_to_labels(db):
 # ── Quote highlights follow the labels the rows reveal ────────────────────────
 
 
+# ── Overlap ranges survive erasure and the row_derived check (#345) ──────────
+
+
+async def test_row_derived_holds_and_ranges_survive_for_an_overlapping_session(db):
+    """The equality ``reminder_tasks`` uses to detect a hand-edited transcript
+    (``session.transcript == render_transcript_from_rows(rows)``) must still
+    hold for a freshly processed session that has overlapping speech — this is
+    the exact shape ``process_audio`` produces, not a hand-edited one.
+    """
+    suffix = uuid.uuid4()
+    gm = User(
+        oidc_sub=f"rows-overlap-gm-{suffix}",
+        oidc_issuer="http://test-issuer",
+        display_name="Overlap GM",
+        email=f"rows-overlap-gm-{suffix}@test.example",
+    )
+    member = User(
+        oidc_sub=f"rows-overlap-member-{suffix}",
+        oidc_issuer="http://test-issuer",
+        display_name="Overlap Member",
+        email=f"rows-overlap-member-{suffix}@test.example",
+    )
+    db.add_all([gm, member])
+    await db.flush()
+
+    campaign = Campaign(name=f"Overlap Campaign {suffix}")
+    db.add(campaign)
+    await db.flush()
+    db.add_all(
+        [
+            CampaignMember(campaign_id=campaign.id, user_id=gm.id, role=MemberRole.gm),
+            CampaignMember(
+                campaign_id=campaign.id, user_id=member.id, role=MemberRole.player
+            ),
+        ]
+    )
+    db.add(
+        PlatformLink(
+            user_id=member.id,
+            platform=PlatformType.discord,
+            platform_user_id=_TARGET_DISCORD,
+            verified_at=datetime.now(timezone.utc),
+        )
+    )
+    await db.flush()
+
+    session = Session(
+        campaign_id=campaign.id,
+        title="Overlap Session",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm.id,
+        transcript_updated_at=datetime.now(timezone.utc),
+    )
+    db.add(session)
+    await db.flush()
+
+    # Thorry and Alice talk over each other; Alice speaks alone afterwards.
+    db.add_all(
+        [
+            TranscriptSegment(
+                session_id=session.id,
+                seq=0,
+                track_owner_id=_TARGET_DISCORD,
+                speaker_label="Thorry",
+                start_seconds=10.0,
+                end_seconds=25.0,
+                text="I strike the goblin down.",
+            ),
+            TranscriptSegment(
+                session_id=session.id,
+                seq=1,
+                track_owner_id=_OTHER_DISCORD,
+                speaker_label="Alice",
+                start_seconds=12.0,
+                end_seconds=14.0,
+                text="Watch out!",
+            ),
+            TranscriptSegment(
+                session_id=session.id,
+                seq=2,
+                track_owner_id=_OTHER_DISCORD,
+                speaker_label="Alice",
+                start_seconds=40.0,
+                end_seconds=41.0,
+                text="It's dead.",
+            ),
+        ]
+    )
+    await db.flush()
+
+    rows = await _rows(db, session.id)
+    rendered = render_transcript_from_rows(rows)
+    assert rendered.split("\n") == [
+        "[00:00:10-00:00:25] Thorry: I strike the goblin down.",
+        "[00:00:12-00:00:14] Alice: Watch out!",
+        "[00:00:40] Alice: It's dead.",
+    ]
+
+    # This is exactly what process_audio writes for a freshly processed
+    # session — the equality below must hold.
+    session.transcript = rendered
+    await db.flush()
+
+    result = await run_member_erasure(db, campaign.id, member.id)
+    assert result["sessions_scrubbed"] == 1
+
+    await db.refresh(session)
+    # Redacted by re-rendering from rows (row_derived held), ranges preserved.
+    assert session.transcript.split("\n") == [
+        "[00:00:10-00:00:25] Thorry: [removed]",
+        "[00:00:12-00:00:14] Alice: Watch out!",
+        "[00:00:40] Alice: It's dead.",
+    ]
+
+
 async def test_quotes_are_deleted_under_a_label_learned_from_the_rows(db):
     """The highlight delete had the same blind spot as the transcript scrub.
 

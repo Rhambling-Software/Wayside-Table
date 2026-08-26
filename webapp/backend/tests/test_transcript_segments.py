@@ -15,7 +15,12 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
-from app.services.audio_service import merge_attributed_transcript, order_segments
+from app.services.audio_service import (
+    mark_overlapping,
+    merge_attributed_transcript,
+    order_segments,
+    render_transcript_from_rows,
+)
 
 
 def _seg(start, speaker, text, owner="1", end=None):
@@ -67,6 +72,21 @@ def test_ordering_survives_missing_owner_ids():
     assert [s["text"] for s in ordered] == ["first", "second"]
 
 
+def test_ordering_is_deterministic_across_repeated_runs():
+    # Beat evidence cites timestamps, so the same input must always render the
+    # same lines (#345) — this is the whole determinism guarantee, exercised
+    # directly rather than only through the tie-break case above.
+    segments = [
+        _seg(30, "Bryn", "third", owner="3"),
+        _seg(10, "Kira", "first", owner="1"),
+        _seg(20, "GM", "second", owner="2"),
+        _seg(10, "Alice", "first-tied", owner="4"),
+    ]
+    first_run = [s["text"] for s in order_segments(segments)]
+    second_run = [s["text"] for s in order_segments(segments)]
+    assert first_run == second_run
+
+
 def test_merge_renders_the_single_timestamp_form():
     # Load-bearing: beat evidence cites these stamps and beat_service parses
     # lines back out of this exact shape.
@@ -76,6 +96,105 @@ def test_merge_renders_the_single_timestamp_form():
 
 def test_merge_of_nothing_is_empty():
     assert merge_attributed_transcript([]) == ""
+
+
+# ── Overlapping speech (#345) ─────────────────────────────────────────────────
+
+
+def test_a_non_overlapping_transcript_renders_exactly_as_before():
+    # Regression guard: this is the important one. Ordinary, non-overlapping
+    # dialogue must be byte-for-byte identical to the pre-#345 format.
+    segments = [
+        _seg(10, "Kira", "I open the door.", end=12, owner="1"),
+        _seg(15, "Bryn", "Careful.", end=16, owner="2"),
+        _seg(20, "GM", "It creaks open.", end=23, owner="3"),
+    ]
+    rendered = merge_attributed_transcript(segments)
+    assert rendered == "\n".join(
+        [
+            "[00:00:10] Kira: I open the door.",
+            "[00:00:15] Bryn: Careful.",
+            "[00:00:20] GM: It creaks open.",
+        ]
+    )
+
+
+def test_two_overlapping_segments_from_different_tracks_both_render_ranges():
+    segments = [
+        _seg(10, "Kira", "long line", end=25, owner="1"),
+        _seg(12, "GM", "interjection", end=14, owner="2"),
+    ]
+    rendered = merge_attributed_transcript(segments)
+    assert rendered == "\n".join(
+        [
+            "[00:00:10-00:00:25] Kira: long line",
+            "[00:00:12-00:00:14] GM: interjection",
+        ]
+    )
+
+
+def test_adjacent_segments_from_the_same_track_never_get_a_range():
+    # Same owner: never "overlap" in the sense that matters, even if their
+    # timings nest or touch.
+    segments = [
+        _seg(10, "Kira", "one", end=20, owner="1"),
+        _seg(12, "Kira", "two", end=14, owner="1"),
+    ]
+    rendered = merge_attributed_transcript(segments)
+    assert rendered == "\n".join(
+        [
+            "[00:00:10] Kira: one",
+            "[00:00:12] Kira: two",
+        ]
+    )
+
+
+def test_mark_overlapping_uses_speaker_label_when_owner_is_absent():
+    segments = order_segments(
+        [
+            {"start": 10, "end": 25, "speaker": "Kira", "text": "a"},
+            {"start": 12, "end": 14, "speaker": "GM", "text": "b"},
+        ]
+    )
+    assert mark_overlapping(segments) == {0, 1}
+
+
+def test_touching_but_not_overlapping_segments_are_not_flagged():
+    # b starts exactly when a ends: not simultaneous.
+    segments = order_segments(
+        [
+            _seg(0, "Kira", "a", end=1, owner="1"),
+            _seg(1, "Bryn", "b", end=2, owner="2"),
+        ]
+    )
+    assert mark_overlapping(segments) == set()
+
+
+def test_merge_and_render_from_rows_agree_on_overlapping_segments():
+    """Round-trip: a fresh render and a re-render from its own rows must match.
+
+    ``reminder_tasks`` detects a hand-edited transcript by comparing
+    ``session.transcript`` against ``render_transcript_from_rows(rows)`` — that
+    equality must hold for a freshly processed session, overlaps included.
+    """
+    segments = [
+        _seg(10, "Kira", "long line", end=25, owner="1"),
+        _seg(12, "GM", "interjection", end=14, owner="2"),
+        _seg(40, "Bryn", "later, alone", end=42, owner="3"),
+    ]
+
+    class _Row:
+        def __init__(self, seq, seg):
+            self.seq = seq
+            self.track_owner_id = seg["track_owner_id"]
+            self.speaker_label = seg["speaker"]
+            self.start_seconds = seg["start"]
+            self.end_seconds = seg["end"]
+            self.text = seg["text"]
+
+    rows = [_Row(seq, seg) for seq, seg in enumerate(order_segments(segments))]
+
+    assert merge_attributed_transcript(segments) == render_transcript_from_rows(rows)
 
 
 # ── Persistence ───────────────────────────────────────────────────────────────
@@ -249,3 +368,29 @@ async def test_owner_is_stored_separately_from_the_rendered_label(
     ).scalar_one()
     assert row.track_owner_id == "184623000000000000"
     assert row.speaker_label == "Kira"
+
+
+def test_mark_overlapping_does_not_depend_on_the_caller_sorting_first():
+    """The sweep stops early on start order, so it has to establish that order
+    itself rather than trust the caller.
+
+    ``render_transcript_from_rows`` renders in stored ``seq`` order and
+    deliberately does not re-derive the sort — exactly the shape of precondition
+    that holds today and quietly stops holding after some later change. A
+    violated precondition here would mark *fewer* overlaps, which reads as
+    "nobody talked over anyone" rather than as an error.
+    """
+    segments = [
+        {"start": 40.0, "end": 44.0, "track_owner_id": "b", "speaker": "Bryn"},
+        {"start": 10.0, "end": 35.0, "track_owner_id": "a", "speaker": "Kira"},
+        {"start": 12.0, "end": 14.0, "track_owner_id": "b", "speaker": "Bryn"},
+    ]
+
+    # Indices refer to the list as given, whatever order that is.
+    assert mark_overlapping(segments) == {1, 2}
+
+    ordered = order_segments(segments)
+    assert mark_overlapping(ordered) == {
+        ordered.index(segments[1]),
+        ordered.index(segments[2]),
+    }

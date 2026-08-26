@@ -14,6 +14,7 @@ confidently wrong summary.
 
 import pytest
 
+from app.services import beat_service
 from app.services.beat_service import (
     GM_LABEL,
     build_transcript_index,
@@ -106,6 +107,38 @@ def test_transcript_index_keeps_several_speakers_on_one_second():
 def test_transcript_index_ignores_unparseable_lines():
     index = build_transcript_index("a hand-edited note\n[00:00:05] Kira: real")
     assert list(index) == [5]
+
+
+# ── Overlap ranges (#345) ─────────────────────────────────────────────────────
+
+
+def test_transcript_index_parses_both_the_old_and_the_range_form():
+    # Every transcript already stored in production is in the old, single-stamp
+    # form, and beat evidence over it must keep resolving. A line that overlapped
+    # another track renders a [start-end] range instead; either way the index
+    # keys off the leading *start* second.
+    index = build_transcript_index(
+        "\n".join(
+            [
+                "[00:00:10] GM: old form, unchanged.",
+                "[00:00:25-00:00:40] Kira: overlapped Bryn here.",
+            ]
+        )
+    )
+    assert index[10][0].speaker == GM_LABEL
+    assert index[25][0].speaker == "Kira"
+    assert "overlapped Bryn" in index[25][0].text
+    # Keyed by start only — the range's end second is not a separate key.
+    assert 40 not in index
+
+
+def test_line_re_matches_a_range_form_line():
+    match = beat_service.LINE_RE.match("[00:00:25-00:00:40] Kira: hello")
+    assert match is not None
+    assert match.group(1) == "00:00:25-00:00:40"
+    assert match.group(2) == "Kira"
+    assert match.group(3) == "hello"
+    assert parse_timestamp(match.group(1)) == 25
 
 
 # ── Validation: the core guarantees ───────────────────────────────────────────

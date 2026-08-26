@@ -2906,7 +2906,14 @@ import re as _re  # noqa: E402
 # transcript rows are scrubbed by track owner, which cannot miss a speaker
 # whose label has since changed. It still runs for sessions recorded before
 # rows existed, and for a transcript a GM has hand-edited away from its rows.
-_TRANSCRIPT_LINE_RE = _re.compile(r"^(\[\d{2}:\d{2}:\d{2}\]) (.*)$")
+#
+# The bracket also matches the ``[HH:MM:SS-HH:MM:SS]`` overlap range
+# audio_service renders for a line that overlapped a different track (#345) —
+# group 1 is kept and re-emitted verbatim either way, so an overlap range
+# survives a scrub unchanged.
+_TRANSCRIPT_LINE_RE = _re.compile(
+    r"^(\[\d{2}:\d{2}:\d{2}(?:-\d{2}:\d{2}:\d{2})?\]) (.*)$"
+)
 _ERASURE_MARKER = "[removed]"
 
 

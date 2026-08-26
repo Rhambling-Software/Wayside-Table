@@ -43,7 +43,12 @@ log = logging.getLogger(__name__)
 # rather than rejected — the kind is a presentation hint, not load-bearing.
 BEAT_TYPES = ("combat", "decision", "reveal", "travel", "social", "other")
 
-LINE_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s(.+?):\s(.*)$")
+# Group 1 captures the whole bracket content, which is either a plain
+# ``HH:MM:SS`` stamp or an ``HH:MM:SS-HH:MM:SS`` overlap range (#345) — the
+# audio_service form written for a line that overlapped a line from a
+# different track. ``parse_timestamp`` finds the leading (start) time in
+# either case, so every caller of LINE_RE keys off the start automatically.
+LINE_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2}(?:-\d{2}:\d{2}:\d{2})?)\]\s(.+?):\s(.*)$")
 _STAMP_RE = re.compile(r"(\d{2}):(\d{2}):(\d{2})")
 
 
@@ -79,7 +84,10 @@ def build_transcript_index(transcript: str) -> dict[int, list[TranscriptLine]]:
     """Index transcript lines by their timestamp in seconds.
 
     A list per timestamp, because the rendered format truncates to whole seconds
-    and several speakers can legitimately land on the same one.
+    and several speakers can legitimately land on the same one. A line rendered
+    as an overlap range (#345) is indexed by its *start* second only — the same
+    key an old-form, single-stamp transcript would use — so evidence citing
+    either form resolves the same way.
     """
     index: dict[int, list[TranscriptLine]] = {}
     for raw in transcript.splitlines():
@@ -313,6 +321,8 @@ def summarise_validation(validations: list[BeatValidation]) -> str:
 EXTRACT_SYSTEM_PROMPT = (
     "You extract structured events from a tabletop RPG session transcript. "
     "The transcript is lines in the exact format '[HH:MM:SS] Speaker: text'. "
+    "A line showing two timestamps spans that range and overlapped another "
+    "speaker — treat the two as simultaneous, not sequential. "
     "Respond with JSON ONLY (no prose, no markdown fences), matching:\n"
     '{"beats": [{"t_start": "HH:MM:SS", "t_end": "HH:MM:SS", '
     '"actors": ["<speaker or character name>"], '
@@ -321,8 +331,9 @@ EXTRACT_SYSTEM_PROMPT = (
     '"evidence": ["HH:MM:SS", "HH:MM:SS"], "narrated": false}]}\n'
     "Rules:\n"
     "- 'evidence' MUST list the exact [HH:MM:SS] stamps of transcript lines that "
-    "show this event. Copy them from the transcript; never invent one. A beat "
-    "you cannot cite will be discarded.\n"
+    "show this event — for a line showing a range, cite only its first (start) "
+    "stamp. Copy them from the transcript; never invent one. A beat you cannot "
+    "cite will be discarded.\n"
     "- 'actors' are who performed the action. Normally they must be speakers of "
     "the cited lines.\n"
     f"- Lines labelled {GM_LABEL} are narration and NPC dialogue. When the "
