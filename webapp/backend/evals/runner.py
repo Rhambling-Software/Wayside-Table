@@ -51,6 +51,20 @@ class FixtureRunResult:
     chronology: scoring.ChronologyResult | None
     beat_validation: scoring.BeatValidationResult | None
 
+    coverage_in_beats: scoring.CoverageResult | None = None
+    """Coverage scored against the *verified beats*, before compose ran.
+
+    `coverage` says how many known events reached the summary a GM reads.
+    This says how many got as far as being found and validated. The gap
+    between them is what compose dropped, and the two need opposite fixes: an
+    event that was never extracted cannot be recovered by tuning compose, and
+    one that was extracted, verified, and then left out of the prose will not
+    be recovered by extracting harder.
+
+    Free to compute — `score_coverage` is pure code and the rendering already
+    exists — so it is always measured rather than hidden behind a flag.
+    """
+
 
 def _build_header(fixture: Fixture) -> str:
     legend = format_legend(list(fixture.identities))
@@ -127,6 +141,7 @@ async def run_fixture(
         attribution=scoring.score_attribution(fixture.events, summary),
         chronology=scoring.score_chronology(fixture.events, summary),
         beat_validation=scoring.score_beat_validation(validations),
+        coverage_in_beats=scoring.score_coverage(fixture.events, rendered),
     )
 
 
@@ -169,7 +184,8 @@ def render_report(results: list[FixtureRunResult]) -> str:
     same fixtures with the stub provider render identical text."""
     header = (
         f"{'fixture':<28} {'provider':<8} {'model':<12} {'coverage':>9} "
-        f"{'attrib.':>8} {'chron.(tau)':>12} {'chron.(0-1)':>12} {'beat val.':>10}"
+        f"{'attrib.':>8} {'chron.(tau)':>12} {'chron.(0-1)':>12} "
+        f"{'beat val.':>10} {'cov.in beats':>13}"
     )
     lines = [header, "-" * len(header)]
 
@@ -187,6 +203,7 @@ def render_report(results: list[FixtureRunResult]) -> str:
             f"{_fmt(result.chronology.tau if result.chronology else None):>12} "
             f"{_fmt(result.chronology.normalised if result.chronology else None):>12} "
             f"{_fmt(result.beat_validation.rate if result.beat_validation else None):>10}"
+            f" {_fmt(result.coverage_in_beats.score if result.coverage_in_beats else None):>13}"
         )
 
     aggregates = aggregate_metrics(results)
@@ -363,6 +380,10 @@ def render_variance_report(runs: list[list[FixtureRunResult]]) -> str:
 
     getters = (
         ("coverage", lambda r: r.coverage.score if r.coverage else None),
+        (
+            "cov.in beats",
+            lambda r: r.coverage_in_beats.score if r.coverage_in_beats else None,
+        ),
         ("attribution", lambda r: r.attribution.score if r.attribution else None),
         ("chronology(tau)", lambda r: r.chronology.tau if r.chronology else None),
         (
