@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import audio_service, settings_service
 from app.services.audio_service import (
+    Track,
     compute_speech_spans,
     merge_attributed_transcript,
     parse_silencedetect,
@@ -132,16 +133,19 @@ async def test_transcribe_session_vad_matches_untrimmed_timeline(monkeypatch):
         # No real ffmpeg; the cut file's stem is what dispatches the mock Whisper.
         return None
 
-    async def fake_transcribe_track(wav_path, display_name, endpoint_url, api_key=""):
+    async def fake_transcribe_track(track, endpoint_url, api_key=""):
         # Return a *copy* so offsetting can't leak across calls.
-        return [dict(s) for s in _SEGMENTS_BY_STEM[wav_path.stem]]
+        return [dict(s) for s in _SEGMENTS_BY_STEM[track.path.stem]]
 
     monkeypatch.setattr(audio_service, "_wav_duration_seconds", fake_duration)
     monkeypatch.setattr(audio_service, "_run_silencedetect", fake_silencedetect)
     monkeypatch.setattr(audio_service, "_cut_segment", fake_cut)
     monkeypatch.setattr(audio_service, "transcribe_track", fake_transcribe_track)
 
-    tracks = [(Path("alice.wav"), "Alice"), (Path("bob.wav"), "Bob")]
+    tracks = [
+        Track(path=Path("alice.wav"), label="Alice", owner_id="111"),
+        Track(path=Path("bob.wav"), label="Bob", owner_id="222"),
+    ]
     segments, original_s, kept_s = await transcribe_session_vad(
         tracks,
         "http://whisper.example",
@@ -184,7 +188,7 @@ async def test_transcribe_session_vad_skips_fully_silent_track(monkeypatch):
     monkeypatch.setattr(audio_service, "_cut_segment", lambda *a: None)
 
     segments, original_s, kept_s = await transcribe_session_vad(
-        [(Path("quiet.wav"), "Quiet")],
+        [Track(path=Path("quiet.wav"), label="Quiet", owner_id="333")],
         "http://whisper.example",
         "",
         min_silence_ms=2000,
@@ -212,7 +216,7 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     monkeypatch.setattr(audio_service, "transcribe_session", fake_session)
     monkeypatch.setattr(audio_service, "transcribe_session_vad", fake_vad)
 
-    tracks = [(Path("a.wav"), "A")]
+    tracks = [Track(path=Path("a.wav"), label="A", owner_id="111")]
     disabled = VADConfig(enabled=False, min_silence_ms=2000, noise_floor_db=-30)
 
     segments, original_s, kept_s = await transcribe_with_optional_vad(
@@ -247,7 +251,10 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
 
     enabled = VADConfig(enabled=True, min_silence_ms=1500, noise_floor_db=-25)
     segments, original_s, kept_s = await transcribe_with_optional_vad(
-        [(Path("a.wav"), "B")], "http://w", "k", enabled
+        [Track(path=Path("a.wav"), label="B", owner_id="222")],
+        "http://w",
+        "k",
+        enabled,
     )
     assert original_s == 100.0 and kept_s == 10.0
     assert captured == {"min_silence_ms": 1500, "noise_floor_db": -25}

@@ -111,6 +111,10 @@ def bot(settings, mock_api):
     b.fetch_channel = AsyncMock()
     b.get_cog = MagicMock(return_value=None)
     b.get_user = MagicMock(return_value=None)
+    # Like the other cache lookups, default to "not found" so a test that does
+    # not care about guild membership does not silently get a MagicMock member
+    # whose display_name is unserialisable.
+    b.get_guild = MagicMock(return_value=None)
     b.fetch_user = AsyncMock()
     b.dispatch = MagicMock()
     return b

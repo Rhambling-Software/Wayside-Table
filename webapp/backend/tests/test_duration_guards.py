@@ -19,6 +19,7 @@ import pytest
 from app.services import audio_service
 from app.services.audio_service import (
     DURATION_GUARD_MIN_SECONDS,
+    Track,
     check_tracks_cover_session,
     check_transcript_covers_session,
 )
@@ -40,8 +41,11 @@ def track_durations(monkeypatch):
     return durations
 
 
-def _tracks(*names: str) -> list[tuple[Path, str]]:
-    return [(Path(f"{n.lower()}.wav"), n) for n in names]
+def _tracks(*names: str) -> list[Track]:
+    return [
+        Track(path=Path(f"{n.lower()}.wav"), label=n, owner_id=f"owner-{n.lower()}")
+        for n in names
+    ]
 
 
 # ── check_tracks_cover_session ────────────────────────────────────────────────
@@ -100,10 +104,11 @@ def test_guard_reads_a_real_wav_file(tmp_path):
         w.setframerate(100)
         w.writeframes(bytes(70_000 * 2))  # 70_000 frames @ 100 Hz = 700 s
 
-    check_tracks_cover_session([(path, "Alice")], 700)
+    track = Track(path=path, label="Alice", owner_id="111")
+    check_tracks_cover_session([track], 700)
 
     with pytest.raises(RuntimeError):
-        check_tracks_cover_session([(path, "Alice")], 3600)
+        check_tracks_cover_session([track], 3600)
 
 
 # ── check_transcript_covers_session ───────────────────────────────────────────

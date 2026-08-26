@@ -873,11 +873,23 @@ class RecordingCog(commands.Cog, name="Recording"):
                     raw_track_files.remove(raw_track)
 
                 # Resolve display name from the Discord cache (best-effort).
+                # Prefer the guild member, whose display_name is the server
+                # nickname — that is what people are called at this table, and
+                # players who set their nickname to their character name lose
+                # that identity if we fall back to the global name. The live
+                # recording dashboard already resolves the member first, so
+                # taking the global name here made the name a GM saw during the
+                # session differ from the one in the transcript (#344).
+                display_name = user_id_str
                 try:
-                    discord_user = self.bot.get_user(int(user_id_str))
-                    display_name = discord_user.display_name if discord_user else user_id_str
+                    uid = int(user_id_str)
+                    guild = self.bot.get_guild(int(rec.guild_id))
+                    member = guild.get_member(uid) if guild else None
+                    discord_user = member or self.bot.get_user(uid)
+                    if discord_user is not None:
+                        display_name = discord_user.display_name
                 except (ValueError, TypeError):
-                    display_name = user_id_str
+                    pass
                 speakers[user_id_str] = display_name
                 log.info(
                     "Converted audio: user=%s raw_bytes=%d wav_bytes=%d",

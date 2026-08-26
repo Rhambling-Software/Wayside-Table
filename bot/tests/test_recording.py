@@ -1,6 +1,7 @@
 """Tests for RecordingCog — /record start|stop and the audio pipeline."""
 
 import asyncio
+import json
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -356,6 +357,91 @@ async def test_process_success(cog, bot, channel, tmp_path):
     assert not raw_wav.exists()
     # Converted 16 kHz mono WAV landed in the session dir.
     assert (session_dir / "123456.wav").exists()
+
+
+async def test_process_prefers_the_guild_nickname_for_speaker_names(
+    cog, bot, channel, tmp_path
+):
+    """speakers.json should use the server nickname, not the global name (#344).
+
+    A player whose nickname is their character name loses that identity if we
+    fall back to the global name — and the live recording dashboard already
+    resolves the guild member first, so the name the GM saw during the session
+    would not match the one in the transcript.
+    """
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+
+    member = SimpleNamespace(display_name="Kira")           # server nickname
+    global_user = SimpleNamespace(display_name="ash_2001")  # global handle
+    guild = MagicMock()
+    guild.get_member = MagicMock(return_value=member)
+    bot.get_guild = MagicMock(return_value=guild)
+    bot.get_user = MagicMock(return_value=global_user)
+
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(rec, channel, 60)
+
+    speakers = json.loads((tmp_path / str(SESSION_UUID) / "speakers.json").read_text())
+    assert speakers == {"123456": "Kira"}
+
+
+async def test_process_falls_back_to_the_global_name_outside_a_guild(
+    cog, bot, channel, tmp_path
+):
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+
+    bot.get_guild = MagicMock(return_value=None)
+    bot.get_user = MagicMock(return_value=SimpleNamespace(display_name="ash_2001"))
+
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(rec, channel, 60)
+
+    speakers = json.loads((tmp_path / str(SESSION_UUID) / "speakers.json").read_text())
+    assert speakers == {"123456": "ash_2001"}
 
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):

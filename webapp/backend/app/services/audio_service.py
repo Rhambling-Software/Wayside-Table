@@ -31,6 +31,7 @@ import re
 import subprocess
 import tempfile
 import wave
+from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
@@ -55,7 +56,12 @@ _PROSE_TIMEOUT = 600.0  # 10 minutes — narrative prose can be much longer than
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
+    "The transcript is a list of lines in the exact format "
+    "'[HH:MM:SS] Speaker: text'. The leading timestamp is when the line was "
+    "spoken, and the name before the colon is who spoke it. "
     "Write a concise session summary (3–6 paragraphs) from the transcript below. "
+    "Narrate events in the order they happened, following the timestamps — do "
+    "not reorganise the session by theme or importance. "
     "Cover: key events and encounters, important NPC introductions or revelations, "
     "significant player decisions, and end with a short 'What's next?' hook. "
     "Use plain prose — no bullet lists. Do not repeat filler or crosstalk."
@@ -415,18 +421,36 @@ async def transcribe(wav_path: Path, endpoint_url: str, api_key: str = "") -> st
     return text
 
 
+@dataclass(frozen=True)
+class Track:
+    """One speaker's audio file and the identity that owns it.
+
+    ``owner_id`` is the Discord user id the bot named the file after, and
+    ``label`` is what ``speaker_service`` resolved it to — already unique within
+    the session.
+
+    Ownership is authoritative. The transcription server's echoed speaker string
+    is advisory at most: it used to take *precedence* over the known owner, so a
+    server running diarization, or normalising to something like ``SPEAKER_00``,
+    could silently relabel an entire track and break character mapping with it
+    (#342).
+    """
+
+    path: Path
+    label: str
+    owner_id: str
+
+
 async def transcribe_track(
-    wav_path: Path,
-    display_name: str,
+    track: Track,
     endpoint_url: str,
     api_key: str = "",
 ) -> list[dict]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
 
-    POSTs to ``{endpoint_url}/transcribe`` with the speaker name so the server
-    labels each segment.  Each returned segment dict has ``"start"`` (float
-    seconds), ``"end"`` (float seconds), ``"text"`` (str), and ``"speaker"``
-    (display_name).
+    Each returned segment dict has ``"start"`` (float seconds), ``"end"`` (float
+    seconds), ``"text"`` (str), ``"speaker"`` (the track's resolved label), and
+    ``"track_owner_id"`` (the Discord user id that owns the file).
 
     Raises RuntimeError on Whisper errors or empty audio.
     """
@@ -435,15 +459,15 @@ async def transcribe_track(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    log.info("Transcribing track for %r via %s", display_name, endpoint_url)
+    log.info("Transcribing track for %r via %s", track.label, endpoint_url)
 
     async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
-        with wav_path.open("rb") as fh:
+        with track.path.open("rb") as fh:
             resp = await client.post(
                 url,
                 headers=headers,
-                files={"audio": (wav_path.name, fh, "audio/wav")},
-                data={"speaker": display_name},
+                files={"audio": (track.path.name, fh, "audio/wav")},
+                data={"speaker": track.label},
             )
 
     if resp.status_code != 200:
@@ -457,7 +481,10 @@ async def transcribe_track(
             "start": seg["start"],
             "end": seg["end"],
             "text": seg["text"].strip(),
-            "speaker": seg.get("speaker") or display_name,
+            # We sent this file; we know whose it is. The server's echo is
+            # deliberately ignored rather than preferred (#342).
+            "speaker": track.label,
+            "track_owner_id": track.owner_id,
         }
         for seg in data.get("segments", [])
         if seg.get("text", "").strip()
@@ -465,27 +492,31 @@ async def transcribe_track(
 
     log.info(
         "Track transcription complete: speaker=%r segments=%d",
-        display_name,
+        track.label,
         len(segments),
     )
     return segments
 
 
 async def transcribe_session(
-    tracks: list[tuple[Path, str]],
+    tracks: list[Track],
     endpoint_url: str,
     api_key: str = "",
 ) -> list[dict]:
     """Transcribe all per-speaker tracks in one request via ``/transcribe/session``.
 
-    *tracks* is a list of ``(wav_path, display_name)`` pairs.  The server
-    receives all WAV files alongside a JSON speaker-names array and returns
-    segments already merged and sorted chronologically.
+    The server receives all WAV files alongside a JSON speaker-label array and
+    returns segments already merged across speakers, so — unlike the per-track
+    path — there is no file to attribute a segment to directly. Attribution is
+    recovered by mapping each returned label back to the track it was sent for,
+    which is only unambiguous because ``speaker_service`` guarantees labels are
+    unique within a session (#329, #342).
 
-    Each returned segment dict has ``"start"``, ``"end"``, ``"text"``, and
-    ``"speaker"`` keys.
+    Each returned segment dict has ``"start"``, ``"end"``, ``"text"``,
+    ``"speaker"`` and ``"track_owner_id"``.
 
-    Raises RuntimeError on Whisper errors.
+    Raises RuntimeError on Whisper errors, or if the server returns a speaker
+    label that was never sent.
     """
     import json as _json
 
@@ -494,16 +525,17 @@ async def transcribe_session(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    speaker_names = [display_name for _, display_name in tracks]
+    by_label = {track.label: track for track in tracks}
+    speaker_names = [track.label for track in tracks]
     log.info("Transcribing session via %s: %d speaker(s)", endpoint_url, len(tracks))
 
     file_handles = []
     try:
         files = []
-        for wav_path, _ in tracks:
-            fh = wav_path.open("rb")
+        for track in tracks:
+            fh = track.path.open("rb")
             file_handles.append(fh)
-            files.append(("audio", (wav_path.name, fh, "audio/wav")))
+            files.append(("audio", (track.path.name, fh, "audio/wav")))
 
         async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
             resp = await client.post(
@@ -534,16 +566,48 @@ async def transcribe_session(
         len(_raw_segments),
         sum(len(s.get("text", "")) for s in _raw_segments if isinstance(s, dict)),
     )
-    segments = [
-        {
-            "start": seg["start"],
-            "end": seg["end"],
-            "text": seg["text"].strip(),
-            "speaker": seg.get("speaker", "Unknown"),
-        }
-        for seg in data.get("segments", [])
-        if seg.get("text", "").strip()
-    ]
+    segments: list[dict] = []
+    unknown_labels: set[str] = set()
+    for seg in data.get("segments", []):
+        if not seg.get("text", "").strip():
+            continue
+        track = by_label.get(seg.get("speaker"))
+        if track is None:
+            # The server invented, dropped or renamed a speaker. Previously this
+            # fell back to the literal string "Unknown", which then flowed into
+            # the transcript as if it were a person.
+            unknown_labels.add(str(seg.get("speaker")))
+            continue
+        segments.append(
+            {
+                "start": seg["start"],
+                "end": seg["end"],
+                "text": seg["text"].strip(),
+                "speaker": track.label,
+                "track_owner_id": track.owner_id,
+            }
+        )
+
+    if unknown_labels:
+        raise RuntimeError(
+            "Transcription server returned speaker label(s) that were never "
+            f"sent: {sorted(unknown_labels)}. Attribution cannot be trusted; "
+            "refusing to build a transcript from it."
+        )
+
+    # A track with no segments is not an error — a participant who joined voice
+    # and never spoke is normal, and with silence trimming their track legitimately
+    # yields nothing. It is worth surfacing, because a track that *should* have
+    # speech and produced none is the shape of a silently dropped speaker (#343).
+    produced = {seg["track_owner_id"] for seg in segments}
+    silent = [track.label for track in tracks if track.owner_id not in produced]
+    if silent:
+        log.warning(
+            "Session transcription produced no segments for %d of %d speaker(s): %s",
+            len(silent),
+            len(tracks),
+            silent,
+        )
 
     log.info(
         "Session transcription complete: %d segments across %d speaker(s)",
@@ -713,8 +777,7 @@ def _cut_segment(src: Path, start: float, end: float, dst: Path) -> None:
 
 
 async def transcribe_track_vad(
-    wav_path: Path,
-    display_name: str,
+    track: Track,
     endpoint_url: str,
     api_key: str = "",
     *,
@@ -733,8 +796,8 @@ async def transcribe_track_vad(
     by the span's start time so the merged result is indistinguishable from
     transcribing the untrimmed track.
     """
-    total = _wav_duration_seconds(wav_path)
-    stderr = _run_silencedetect(wav_path, noise_floor_db, min_silence_ms)
+    total = _wav_duration_seconds(track.path)
+    stderr = _run_silencedetect(track.path, noise_floor_db, min_silence_ms)
     silences = parse_silencedetect(stderr, total)
     spans = compute_speech_spans(silences, total, padding_ms)
 
@@ -742,7 +805,7 @@ async def transcribe_track_vad(
     ratio = (kept / total) if total else 0.0
     log.info(
         "VAD track %r: %.1fs -> %.1fs (%.1f%% kept) across %d span(s)",
-        display_name,
+        track.label,
         total,
         kept,
         ratio * 100,
@@ -757,7 +820,7 @@ async def transcribe_track_vad(
         log.warning(
             "VAD track %r kept only %.2f%% of %.1fs — check the noise floor "
             "(noise_floor_db=%d); quiet speech may be being cut",
-            display_name,
+            track.label,
             ratio * 100,
             total,
             noise_floor_db,
@@ -770,18 +833,21 @@ async def transcribe_track_vad(
     with tempfile.TemporaryDirectory(prefix="qb-vad-") as tmpdir:
         tmp = Path(tmpdir)
         for idx, (start, end) in enumerate(spans):
-            segment_wav = tmp / f"{wav_path.stem}_{idx}.wav"
-            _cut_segment(wav_path, start, end, segment_wav)
-            raw_segments = await transcribe_track(
-                segment_wav, display_name, endpoint_url, api_key
+            segment_wav = tmp / f"{track.path.stem}_{idx}.wav"
+            _cut_segment(track.path, start, end, segment_wav)
+            # The span carries the owning track's identity, so a segment cut out
+            # of it is attributed to the same person as the whole.
+            span_track = Track(
+                path=segment_wav, label=track.label, owner_id=track.owner_id
             )
+            raw_segments = await transcribe_track(span_track, endpoint_url, api_key)
             all_segments.extend(_offset_segments(raw_segments, start))
 
     return all_segments, total, kept
 
 
 async def transcribe_session_vad(
-    tracks: list[tuple[Path, str]],
+    tracks: list[Track],
     endpoint_url: str,
     api_key: str = "",
     *,
@@ -800,10 +866,9 @@ async def transcribe_session_vad(
     all_segments: list[dict] = []
     original_seconds = 0.0
     kept_seconds = 0.0
-    for wav_path, display_name in tracks:
+    for track in tracks:
         segments, original, kept = await transcribe_track_vad(
-            wav_path,
-            display_name,
+            track,
             endpoint_url,
             api_key,
             min_silence_ms=min_silence_ms,
@@ -824,7 +889,7 @@ async def transcribe_session_vad(
 
 
 async def transcribe_with_optional_vad(
-    tracks: list[tuple[Path, str]],
+    tracks: list[Track],
     endpoint_url: str,
     api_key: str,
     vad_cfg,
@@ -868,9 +933,7 @@ TRACK_COVERAGE_MIN = 0.9  # a track shorter than this fraction is broken
 TRANSCRIPT_COVERAGE_MIN = 0.6  # merged timeline must span at least this much
 
 
-def check_tracks_cover_session(
-    tracks: list[tuple[Path, str]], duration_seconds: int
-) -> None:
+def check_tracks_cover_session(tracks: list[Track], duration_seconds: int) -> None:
     """Raise if any track is materially shorter than the recorded session.
 
     The cheapest available check, and it runs before a byte reaches the GPU.
@@ -880,11 +943,11 @@ def check_tracks_cover_session(
     """
     if duration_seconds <= DURATION_GUARD_MIN_SECONDS:
         return
-    for wav, name in tracks:
-        track_seconds = _wav_duration_seconds(wav)
+    for track in tracks:
+        track_seconds = _wav_duration_seconds(track.path)
         if track_seconds < TRACK_COVERAGE_MIN * duration_seconds:
             raise RuntimeError(
-                f"Track for {name!r} covers {track_seconds:.0f}s of a "
+                f"Track for {track.label!r} covers {track_seconds:.0f}s of a "
                 f"{duration_seconds}s recording "
                 f"({track_seconds / duration_seconds:.0%}). Per-speaker tracks "
                 "must span the whole session — this recording would produce a "
@@ -957,14 +1020,19 @@ async def summarise(
     api_key: str = "",
     model: str = "",
     canonical_names: list[dict] | None = None,
-    character_map: dict[str, str] | None = None,
-    gm_names: list[str] | None = None,
+    speaker_legend: str = "",
 ) -> str:
     """Return a summary string for *transcript*.
 
     Provider is inferred from endpoint_url.
-    *character_map* maps player display name → character name.
-    *gm_names* is a list of display names belonging to the GM.
+
+    *speaker_legend* comes from ``speaker_service.format_legend`` and describes
+    who each transcript label is. It replaces the old ``character_map`` /
+    ``gm_names`` pair, which asked the model to rename players to characters
+    itself and to guess which GM lines were NPCs speaking (#329). Labels in the
+    transcript are now already correct, so the legend is descriptive rather than
+    instructive.
+
     Raises RuntimeError on failure.
     """
     context = campaign_name + (f" ({game_system})" if game_system else "")
@@ -973,8 +1041,7 @@ async def summarise(
     prompt = (
         f"Campaign: {context}\n\n"
         f"{_format_canonical_names_context(canonical_names)}"
-        f"{_format_character_map_context(character_map)}"
-        f"{_format_gm_context(gm_names)}"
+        f"{speaker_legend}"
         f"Transcript:\n{transcript}\n\n"
         f"Write the session summary now."
     )
@@ -994,25 +1061,6 @@ async def summarise(
         )
     log.info("Summary complete: %d chars", len(summary))
     return summary
-
-
-def _format_character_map_context(character_map: dict[str, str] | None) -> str:
-    """Return player→character name guidance for the summary prompt."""
-    if not character_map:
-        return ""
-    lines = [
-        f"- {player} is playing {character}"
-        for player, character in character_map.items()
-        if player and character
-    ]
-    if not lines:
-        return ""
-    return (
-        "Player characters in this session:\n"
-        + "\n".join(lines)
-        + "\n\n"
-        + "Use character names (not player names) when referring to player actions in the summary.\n\n"
-    )
 
 
 # ── Highlights / quote board extraction (#116) ────────────────────────────────
@@ -1185,20 +1233,6 @@ async def extract_highlights(
                 )
 
     return results
-
-
-def _format_gm_context(gm_names: list[str] | None) -> str:
-    """Return GM speaker guidance for the summary prompt."""
-    if not gm_names:
-        return ""
-    names = ", ".join(gm_names)
-    return (
-        f"Game Master: {names}\n"
-        "When the GM speaks at length (multiple consecutive lines), they are likely describing "
-        "the world, an NPC, a location, or revealing lore — treat this as important worldbuilding "
-        "and give it prominent coverage in the summary. "
-        "The GM may also voice NPCs, so use context to distinguish narration from roleplay.\n\n"
-    )
 
 
 def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:

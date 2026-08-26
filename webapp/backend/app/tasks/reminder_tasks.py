@@ -2018,11 +2018,11 @@ def process_audio(
         import uuid as _uuid
 
         from app.database import task_session
-        from app.models.campaign import Campaign, CampaignMember, MemberRole
-        from app.models.platform_link import PlatformLink, PlatformType
+        from app.models.campaign import Campaign
         from app.models.session import AudioProcessingStatus, Session
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
+            Track,
             check_tracks_cover_session,
             check_transcript_covers_session,
             extract_highlights,
@@ -2030,6 +2030,7 @@ def process_audio(
             summarise,
             transcribe_with_optional_vad,
         )
+        from app.services.speaker_service import format_legend, resolve_speakers
         from app.services.game_system_service import resolve_system_prompt_context
         from app.services.settings_service import (
             get_llm_config,
@@ -2058,11 +2059,14 @@ def process_audio(
         else:
             speakers = {}
 
-        tracks = [(wav, speakers.get(wav.stem, wav.stem)) for wav in wav_files]
-
-        # Fail before a byte reaches the GPU if the tracks cannot possibly
-        # produce a correct transcript (#324).
-        check_tracks_cover_session(tracks, duration_seconds)
+        # Normalise so every discovered track has an entry. A WAV missing from
+        # speakers.json previously fell through as a raw Discord snowflake in
+        # the transcript, which the LLM would then read as a person's name and
+        # merge into or guess at (#344).
+        speakers = {
+            wav.stem: (speakers.get(wav.stem) or f"Unknown speaker {wav.stem[-4:]}")
+            for wav in wav_files
+        }
 
         async with task_session() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
@@ -2076,64 +2080,30 @@ def process_audio(
                 await resolve_system_prompt_context(db, campaign) if campaign else None
             )
 
-            # ── Resolve character names and GM status from linked accounts ────
-            # Build display_name → character_name and collect GM display names.
-            character_map: dict[str, str] = {}
-            gm_names: list[str] = []
-            if speakers:
-                discord_ids = list(speakers.keys())
-                from sqlalchemy import select as sel
+            # ── Resolve every track owner to a transcript identity (#329) ──────
+            # Attribution is settled here, in code, before the model sees
+            # anything: labels are derived from the Discord user id that owns
+            # each file, are unique within the session, and the GM is always
+            # GM. The prompt is no longer asked to rename anyone or to guess
+            # which lines are NPCs speaking.
+            identities = await resolve_speakers(db, session.campaign_id, speakers)
+            by_owner = {ident.owner_id: ident for ident in identities}
+            speaker_legend = format_legend(identities)
 
-                links_result = await db.execute(
-                    sel(PlatformLink).where(
-                        PlatformLink.platform == PlatformType.discord,
-                        PlatformLink.platform_user_id.in_(discord_ids),
-                    )
-                )
-                links = links_result.scalars().all()
-                user_id_to_discord: dict = {
-                    str(lnk.user_id): lnk.platform_user_id for lnk in links
-                }
-                linked_user_ids = [lnk.user_id for lnk in links]
+            tracks = [
+                Track(path=wav, label=by_owner[wav.stem].label, owner_id=wav.stem)
+                for wav in wav_files
+            ]
 
-                if linked_user_ids:
-                    members_result = await db.execute(
-                        sel(CampaignMember).where(
-                            CampaignMember.campaign_id == session.campaign_id,
-                            CampaignMember.user_id.in_(linked_user_ids),
-                        )
-                    )
-                    for member in members_result.scalars().all():
-                        discord_id = user_id_to_discord.get(str(member.user_id))
-                        if not discord_id:
-                            continue
-                        display_name = speakers.get(discord_id)
-                        if not display_name:
-                            continue
-                        if member.character_name:
-                            character_map[display_name] = member.character_name
-                        if member.role == MemberRole.gm:
-                            gm_names.append(display_name)
+            logger.info(
+                "process_audio: session=%s speakers=%s",
+                session_id_str,
+                [(i.label, i.role) for i in identities],
+            )
 
-                logger.info(
-                    "process_audio: session=%s character_map=%s gm_names=%s",
-                    session_id_str,
-                    list(character_map.keys()),
-                    gm_names,
-                )
-
-            # Apply character names to segment speaker labels so the transcript
-            # itself uses character names for linked players.
-            def _apply_character_names(segments: list[dict]) -> list[dict]:
-                if not character_map:
-                    return segments
-                return [
-                    {
-                        **seg,
-                        "speaker": character_map.get(seg["speaker"], seg["speaker"]),
-                    }
-                    for seg in segments
-                ]
+            # Fail before a byte reaches the GPU if the tracks cannot possibly
+            # produce a correct transcript (#324).
+            check_tracks_cover_session(tracks, duration_seconds)
 
             whisper_cfg = await get_whisper_config(db)
             llm_cfg = await get_llm_config(db)
@@ -2165,8 +2135,9 @@ def process_audio(
                         (kept_s or 0.0) / 3600.0,
                         session_id_str,
                     )
-                all_segments = _apply_character_names(all_segments)
-
+                # No relabelling step here any more: segments already carry the
+                # resolved label and the owning Discord id, set from the track
+                # rather than from the transcription server's echo (#342).
                 check_transcript_covers_session(all_segments, duration_seconds)
 
                 transcript = merge_attributed_transcript(all_segments)
@@ -2183,8 +2154,7 @@ def process_audio(
                     llm_cfg.api_key,
                     llm_cfg.model,
                     session.canonical_names or [],
-                    character_map=character_map or None,
-                    gm_names=gm_names or None,
+                    speaker_legend=speaker_legend,
                 )
 
                 from datetime import datetime, timezone
