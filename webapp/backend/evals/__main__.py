@@ -1,0 +1,167 @@
+"""CLI entry point: ``python -m evals`` (#349).
+
+Run from ``webapp/backend`` (so both the ``app`` and ``evals`` packages are
+importable), e.g.::
+
+    python -m evals --provider stub
+    python -m evals --fixtures evals/fixtures/private --provider stub
+    python -m evals --provider live --record
+
+See README.md for the full option list, the metric definitions, and how the
+stub and live providers differ.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import asyncio
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+from evals.fixtures import load_fixtures
+from evals.providers import LiveProvider, ProviderError
+from evals.runner import (
+    DEFAULT_CONTEXT_TOKENS,
+    DEFAULT_FIXTURE_DIR,
+    aggregate_metrics,
+    append_history,
+    check_thresholds,
+    render_report,
+    run_all,
+    to_history_records,
+)
+
+
+def _git_sha() -> str:
+    """The commit these numbers describe.
+
+    ``QB_EVAL_GIT_SHA`` wins, because the usual way to run this is inside a
+    container that has the repo bind-mounted but no ``git`` binary — which
+    silently recorded every run as "unknown", and a score you cannot attach to
+    a commit cannot answer "did that prompt change help?", which is the whole
+    reason the history file exists.
+    """
+    override = os.environ.get("QB_EVAL_GIT_SHA", "").strip()
+    if override:
+        return override
+    try:
+        result = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=True,
+        )
+        return result.stdout.strip() or "unknown"
+    except Exception:
+        return "unknown"
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m evals",
+        description="Golden-transcript accuracy eval harness for the summarisation pipeline.",
+    )
+    parser.add_argument(
+        "--fixtures",
+        type=str,
+        default=str(DEFAULT_FIXTURE_DIR),
+        help="Directory of fixture JSON files (default: evals/fixtures/synthetic)",
+    )
+    parser.add_argument(
+        "--provider",
+        choices=["stub", "live"],
+        default="stub",
+        help="'stub' (default) is deterministic and network-free; "
+        "'live' calls a real LLM configured via QB_EVAL_* env vars",
+    )
+    parser.add_argument(
+        "--record",
+        action="store_true",
+        help="Append one JSON line per scored fixture to evals/results/history.jsonl",
+    )
+    parser.add_argument(
+        "--context-tokens",
+        type=int,
+        default=None,
+        help="Override the context-window budget used to size transcript "
+        "windows (default: QB_EVAL_CONTEXT_TOKENS, else a generous built-in default)",
+    )
+    parser.add_argument("--fail-under-coverage", type=float, default=None)
+    parser.add_argument("--fail-under-attribution", type=float, default=None)
+    parser.add_argument(
+        "--fail-under-chronology",
+        type=float,
+        default=None,
+        help="Checked against the normalised (0-1) chronology score, not raw tau",
+    )
+    parser.add_argument("--fail-under-beat-validation", type=float, default=None)
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parse_args(argv)
+
+    from pathlib import Path
+
+    fixtures_dir = Path(args.fixtures)
+    fixtures = load_fixtures(fixtures_dir)
+    if not fixtures:
+        print(f"No fixtures found in {fixtures_dir}", file=sys.stderr)
+        return 1
+
+    live_provider = None
+    if args.provider == "live":
+        try:
+            live_provider = LiveProvider.from_env()
+        except ProviderError as exc:
+            print(str(exc), file=sys.stderr)
+            return 1
+
+    context_tokens = (
+        args.context_tokens
+        or (live_provider.context_tokens if live_provider else None)
+        or DEFAULT_CONTEXT_TOKENS
+    )
+
+    results = asyncio.run(
+        run_all(
+            fixtures,
+            provider_kind=args.provider,
+            context_tokens=context_tokens,
+            live_provider=live_provider,
+        )
+    )
+
+    print(render_report(results))
+
+    if args.record:
+        records = to_history_records(
+            results,
+            git_sha=_git_sha(),
+            timestamp=datetime.now(timezone.utc).isoformat(),
+        )
+        append_history(records)
+        print(f"\nRecorded {len(records)} result(s) to evals/results/history.jsonl")
+
+    aggregates = aggregate_metrics(results)
+    breaches = check_thresholds(
+        aggregates,
+        fail_under_coverage=args.fail_under_coverage,
+        fail_under_attribution=args.fail_under_attribution,
+        fail_under_chronology=args.fail_under_chronology,
+        fail_under_beat_validation=args.fail_under_beat_validation,
+    )
+    if breaches:
+        print("\nThreshold breach(es):", file=sys.stderr)
+        for breach in breaches:
+            print(f"  - {breach}", file=sys.stderr)
+        return 1
+
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

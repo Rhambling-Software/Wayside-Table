@@ -1,0 +1,196 @@
+# Accuracy eval harness (#349)
+
+Nothing in the summarisation pipeline, before this harness, ever measured
+whether a produced summary was actually *correct*. Every existing check
+verifies that a **step completed** — the LLM returned JSON, a beat cited a
+real timestamp, the compose call returned non-empty text — never that the
+result matches what actually happened in the session. That gap is exactly
+why a total corruption of the input (#320) shipped for months without
+tripping anything: it read fine to a human, and nothing else was checking.
+
+This package scores a produced summary against a hand-verified fixture on
+four independent axes, deterministically and without a model in the loop for
+scoring itself. It exists so "we changed the prompt/model and it got better"
+is a number, not a vibe.
+
+## Running it
+
+```sh
+cd webapp/backend
+
+# Deterministic, no network — what CI runs.
+python -m evals --provider stub
+
+# Against a real endpoint (see "Providers" below for the env vars).
+python -m evals --provider live --record
+
+# The real, hand-verified session (see "Private fixtures" below).
+python -m evals --fixtures evals/fixtures/private --provider stub
+```
+
+`--record` appends one JSON line per scored fixture to
+`evals/results/history.jsonl` (append-only — it is never rewritten), so a
+model or prompt change's effect on these numbers over time is visible in
+git history for that one file.
+
+Any `--fail-under-coverage`, `--fail-under-attribution`,
+`--fail-under-chronology`, or `--fail-under-beat-validation` flag makes the
+run exit non-zero if the **mean** of that metric across every *scored*
+fixture (skipped fixtures, see below, don't count) falls below the given
+0-1 value. Chronology's threshold is checked on its **normalised** (0-1)
+scale, not raw tau, so all four thresholds share the same range.
+
+## The four metrics
+
+Every scorer returns a small dataclass carrying the score **and** the
+evidence for it (which events matched, which sentence was checked, the
+per-event order) — a bare number is not something you can act on when it
+drops. See `scoring.py` for the exact implementation; this is the summary.
+
+- **coverage** — of the fixture's events, the fraction whose `mentions` all
+  matched (case-insensitive substring) somewhere in the summary. `mentions`
+  is a list of *groups*; each group is a list of alternative phrases, and an
+  event counts as mentioned only when *every* group has *at least one*
+  alternative present. `None` (not 0.0) when the fixture has no events.
+
+- **attribution** — of the *covered* events, the fraction where at least one
+  of that event's `actors` appears in the same sentence as the event's first
+  mention. Sentences are split on `.`/`!`/`?` followed by whitespace — this
+  is intentionally naive (no abbreviation handling), which is fine for the
+  short, plain-prose sentences both beat rendering and compose output
+  produce. `None` (not 0.0) when nothing was covered — attribution is
+  undefined over an empty set, not automatically failing.
+
+  A note on "first mention": an event's `mentions` groups can in principle
+  match at different points in the summary. This harness defines an event's
+  single reference offset as the *earliest* character offset among **all**
+  matched alternatives from **any** group — the first textual evidence of
+  any kind that the event appears at all. That is a deliberate
+  simplification (the spec this harness implements does not pin down which
+  group should win when they disagree); in practice a covered event's groups
+  land in the same sentence or an adjacent one, so it rarely matters.
+
+- **chronology** — Kendall's tau-b between (a) the covered events ordered by
+  their fixture `window` start time and (b) the same events ordered by where
+  they first appear in the summary. Implemented by hand (`_kendall_tau_b`,
+  O(n²) — fine for the handful of events a session summary ever has), not
+  via scipy, and it handles tied ranks the way tau-b is supposed to rather
+  than raising `ZeroDivisionError`. Reported as both the raw tau (`-1` to
+  `1`) and a normalised `(tau + 1) / 2` (`0` to `1`) for callers that want a
+  0-1 scale. **`None`, not `1.0`, with fewer than two covered events** —
+  order is not a meaningful concept for zero or one point, and inventing a
+  perfect score there would hide exactly the "nothing was actually covered"
+  case this harness exists to catch.
+
+- **beat_validation_rate** — valid beats over total emitted beats, straight
+  from `app.services.beat_service.validate_beats`. `None` (not 0.0) when no
+  beat was emitted at all — a provider that produced nothing is a different
+  failure than one whose every beat failed validation, and collapsing both
+  to 0.0 would erase that distinction.
+
+## What the stub provider actually scores
+
+`StubProvider` returns a fixture's canned `stub_beats` verbatim — no
+network, fully deterministic, what CI runs. Those beats go through the real
+`beat_service.validate_beats` and `beat_service.render_beats_for_compose`,
+exactly as the app does. But **there is no model to run the compose step**
+with a stub, so `StubProvider.compose()` returns `None`, and the runner
+falls back to scoring **the validated beat rendering itself** as the
+"summary" — not a composed prose summary.
+
+This is a real limitation, stated plainly rather than glossed over: the
+compose step (turning verified beats into readable prose) is itself a place
+a model could still introduce errors — dropping an event, misreporting an
+actor, reordering despite being told not to — and the stub run cannot catch
+any of that, because it never runs compose at all. What the stub run *does*
+prove is that the beat-extraction-and-validation half of the pipeline (the
+half #332-#334 built specifically to be checkable in code) behaves as
+expected on a known input, and that the scorers themselves work — which is
+also exactly why the synthetic fixtures below are adversarial rather than
+just "here is a normal session": if the stub run could only ever produce
+correct beats, none of the four metrics would ever be exercised on a
+failure path.
+
+Running with `--provider live` runs the *actual* compose step (via the same
+provider-detection dispatcher the app uses) and scores the real composed
+summary — that is the only way to evaluate the compose step itself.
+
+## Providers
+
+Both providers expose the same `get_beats` / `compose` interface, so
+`runner.py` never branches on which one it has:
+
+- **`StubProvider`** — returns a fixture's `stub_beats` verbatim; `compose()`
+  always returns `None` (see above). Deterministic and network-free.
+- **`LiveProvider`** — calls `beat_service.extract_beats` for beats and the
+  app's own prose dispatcher for compose, so it exercises the exact code
+  path a real session goes through. Configured entirely by environment
+  variable, not CLI flags:
+
+  | Variable | Meaning |
+  |---|---|
+  | `QB_EVAL_ENDPOINT` | LLM endpoint URL (required for `--provider live`) |
+  | `QB_EVAL_API_KEY` | API key/token, if the endpoint needs one |
+  | `QB_EVAL_MODEL` | Model name/identifier |
+  | `QB_EVAL_CONTEXT_TOKENS` | Context window size, for transcript-window sizing |
+
+## Adding a fixture
+
+A fixture is one JSON file. See a synthetic one (e.g.
+`fixtures/synthetic/clean_run.json`) for the full shape:
+
+- `id`, `title`, `provenance`, `notes[]` — identification and free-text
+  rationale for why the fixture exists and what it is meant to catch.
+- `transcript` (inline) or `transcript_file` (a sibling filename) — the
+  session transcript in the pipeline's own `[HH:MM:SS] Speaker: text` form.
+- `reference_summary` / `reference_summary_file` — optional, a
+  human-approved summary, kept for reference (not currently scored against
+  directly).
+- `identities[]` — `{owner_id, label, role: gm|player|unknown, display_name,
+  characters[]}`, matching `speaker_service.SpeakerIdentity`.
+- `events[]` — `{id, description, actors[], window: [start, end], evidence[],
+  mentions[][]}` — the hand-verified ground truth. `mentions` is a list of
+  groups of alternative phrases, as described above.
+
+A **synthetic** fixture additionally carries:
+
+- `stub_beats[]` — the exact beat objects `StubProvider` returns, in the
+  same shape `beat_service.extract_beats` produces (`t_start`, `t_end`,
+  `actors`, `type`, `summary`, `evidence`, `narrated`).
+- `expected` — the scores `tests/test_evals_scoring.py` asserts against, so
+  a fixture's intended behaviour is pinned and any drift (in the fixture, or
+  in a scorer) is caught by the test suite, not discovered later.
+
+When adding a new synthetic fixture, make it **adversarial**: construct it
+so the stub's beats are deliberately wrong in some specific way and assert
+that the relevant metric catches it (see the four already here for the
+pattern). A fixture where everything is correct proves nothing except that
+the scorer doesn't cry wolf on a clean run — useful as a baseline, but the
+whole point of this harness is fixtures that prove a real failure mode is
+detectable.
+
+## Private fixtures — real player data never goes in `synthetic/`
+
+`fixtures/private/` is **git-ignored** (see its own `.gitignore`) because it
+holds real players' verbatim recorded speech — a full session transcript and
+the approved summary derived from it. That is not something that belongs in
+a public git history under any circumstances, hand-verified fixture or not.
+
+Rules that follow from that:
+
+- **Never** move, copy, or paste content from `fixtures/private/` into
+  `fixtures/synthetic/`, into this README, into a commit message, or into
+  any other tracked file. If a real session exposes a failure mode worth a
+  regression fixture, write a *new*, entirely invented transcript that
+  reproduces the same *shape* of failure — see the four synthetic fixtures
+  in this directory for exactly that pattern (`misattributed_actor.json`
+  was written to reproduce the milestone's motivating complaint without
+  using a single real line from any session).
+- A private fixture is not required to carry `stub_beats` — it usually
+  won't, since nobody hand-writes a canned beat list for a real session. The
+  runner treats a fixture with no `stub_beats` as **skipped**, not failed:
+  `--provider stub` prints "skipped: fixture has no 'stub_beats' …" for it
+  and does not count it toward any aggregate or threshold. Score a private
+  fixture with `--provider live` instead, against a real model.
+- CI never touches `fixtures/private/` — the stub-provider job in
+  `.forgejo/workflows/ci.yml` only ever points at `fixtures/synthetic/`.
