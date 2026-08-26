@@ -608,6 +608,60 @@ async def test_bot_upload_audio(
 
 
 @patch("app.tasks.reminder_tasks.process_audio")
+async def test_bot_upload_audio_refuses_to_replace_an_existing_transcript(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """A second submission must not silently destroy the first one's work (#397).
+
+    The natural trigger is not exotic: a GM who stops recording at the break and
+    starts again for the second half submits the same session twice. Before this
+    guard, the second run overwrote the transcript, the summary, and every
+    curated highlight — with no way to get them back.
+    """
+    from datetime import datetime, timezone
+
+    mock_task.delay = lambda *a, **kw: None
+    campaign.guild_id = "g1"
+    await db.flush()
+    s = Session(
+        campaign_id=campaign.id,
+        title="Already Transcribed",
+        scheduling_mode=SchedulingMode.direct,
+        status=SessionStatus.completed,
+        created_by=gm_user.id,
+        transcript="An existing transcript the GM has been editing.",
+        transcript_updated_at=datetime.now(timezone.utc),
+    )
+    db.add(s)
+    await db.flush()
+
+    body = {
+        "session_dir": f"{settings.audio_temp_dir}/{s.id}",
+        "guild_id": "g1",
+        "channel_id": "c1",
+        "duration_seconds": 3600,
+    }
+
+    resp = await bot_client.post(f"/api/bot/sessions/{s.id}/audio", json=body)
+    assert resp.status_code == 409
+    assert "already has a transcript" in resp.json()["detail"]
+
+    # The refusal must not have touched the session.
+    await db.refresh(s)
+    assert s.transcript == "An existing transcript the GM has been editing."
+
+    # An explicit force replaces it deliberately.
+    resp = await bot_client.post(
+        f"/api/bot/sessions/{s.id}/audio", json={**body, "force": True}
+    )
+    assert resp.status_code == 202
+
+
+@patch("app.tasks.reminder_tasks.process_audio")
 async def test_bot_upload_audio_path_traversal_rejected(
     mock_task,
     bot_client: AsyncClient,

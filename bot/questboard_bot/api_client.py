@@ -33,6 +33,28 @@ BOT_CONTRACT_VERSION = 1
 BOT_EXPECTED_APP_VERSION = "3.11.5"
 
 
+# ── Errors ────────────────────────────────────────────────────────────────────
+
+
+class AudioAlreadySubmittedError(RuntimeError):
+    """The session already has a transcript and the backend refused to replace it.
+
+    Deliberately distinct from a transport failure. The GM's existing transcript,
+    summary and curated highlights were preserved rather than overwritten (#397),
+    so this needs a different message from "Quest Board is unreachable" — and a
+    different action, since retrying will not help.
+    """
+
+
+def _detail_of(resp) -> str:
+    """Best-effort extraction of the API's ``detail`` string from a response."""
+    try:
+        detail = resp.json().get("detail")
+    except Exception:
+        return ""
+    return detail if isinstance(detail, str) else ""
+
+
 # ── Response models ───────────────────────────────────────────────────────────
 
 
@@ -292,6 +314,12 @@ class QuestBoardClient:
                 "uncaptured_member_ids": list(uncaptured_member_ids or []),
             },
         )
+        if resp.status_code == 409:
+            # The session already has a transcript and the backend refuses to
+            # replace it (#397). A distinct exception so the cog can tell the GM
+            # what actually happened — this is a deliberate refusal that
+            # preserved their existing work, not an outage to retry.
+            raise AudioAlreadySubmittedError(_detail_of(resp))
         resp.raise_for_status()
         return resp.json()
 

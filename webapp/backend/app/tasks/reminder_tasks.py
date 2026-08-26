@@ -2211,11 +2211,16 @@ def process_audio(
                             session_id_str,
                         )
                     else:
-                        # Delete-then-reinsert: clear any highlights from a prior
-                        # run of this session before writing the fresh set.
+                        # Delete-then-reinsert, but never over the GM's own work
+                        # (#397). The delete was previously by session_id alone,
+                        # so a reprocess destroyed hand-edited rows, approved
+                        # rows, and any highlight the GM had added manually —
+                        # silently, and with no way to get them back.
                         await db.execute(
                             _delete(SessionHighlight).where(
-                                SessionHighlight.session_id == session.id
+                                SessionHighlight.session_id == session.id,
+                                SessionHighlight.approved.is_(False),
+                                SessionHighlight.edited_by_id.is_(None),
                             )
                         )
                         for h in highlights:

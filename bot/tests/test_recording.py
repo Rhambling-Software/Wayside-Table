@@ -359,6 +359,87 @@ async def test_process_success(cog, bot, channel, tmp_path):
     assert (session_dir / "123456.wav").exists()
 
 
+def _rec_for(tmp_path, channel, sink):
+    return _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+
+async def test_process_does_not_overwrite_an_earlier_take(cog, bot, channel, tmp_path):
+    """A second recording of one session must not destroy the first's audio (#397).
+
+    "Part 2 after the break" is the obvious way for a GM to record the same
+    session twice, and the loss was unrecoverable — no reprocess could bring
+    part 1 back once its WAVs were gone.
+    """
+    existing = tmp_path / str(SESSION_UUID)
+    existing.mkdir()
+    (existing / "123456.wav").write_bytes(b"the first take, already converted")
+
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"the second take")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
+
+    # The first take is untouched...
+    assert (existing / "123456.wav").read_bytes() == b"the first take, already converted"
+    # ...and the second landed beside it.
+    take2 = tmp_path / f"{SESSION_UUID}-take2"
+    assert (take2 / "123456.wav").read_bytes() == b"the second take"
+
+    submitted = bot.api.post_audio_tracks.call_args.kwargs["session_dir"]
+    assert submitted.endswith("-take2")
+
+
+async def test_process_reports_a_refused_resubmission_as_preserved_not_failed(
+    cog, bot, channel, tmp_path
+):
+    """A 409 is a deliberate refusal, not an outage — say so (#397)."""
+    from questboard_bot.api_client import AudioAlreadySubmittedError
+
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+
+    bot.api.post_audio_tracks.side_effect = AudioAlreadySubmittedError(
+        "This session already has a transcript."
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
+
+    message = channel.send.call_args.args[0]
+    assert "already has a transcript" in message
+    assert "Nothing was lost" in message
+    # Must not read as a transient failure the GM should retry.
+    assert "could not be submitted" not in message
+
+    # No handoff marker: the backend does not own this directory.
+    assert not (tmp_path / str(SESSION_UUID) / HANDOFF_MARKER).exists()
+
+
 async def test_process_prefers_the_guild_nickname_for_speaker_names(
     cog, bot, channel, tmp_path
 ):

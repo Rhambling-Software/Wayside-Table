@@ -40,6 +40,7 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext import voice_recv
 
+from questboard_bot.api_client import AudioAlreadySubmittedError
 from questboard_bot.services.recording_status import (
     build_recording_status,
     inactive_recording_status,
@@ -846,7 +847,28 @@ class RecordingCog(commands.Cog, name="Recording"):
                 return
 
             # ── Create per-session directory ──────────────────────────────────
+            # Each take gets its own directory (#397). The path used to be
+            # {audio_temp}/{session_id}/ with per-user filenames inside it, so
+            # recording the same session twice — "part 2 after the break" is the
+            # obvious way to do that — overwrote the first take's WAVs on disk.
+            # That loss was unrecoverable: no reprocess could bring part 1 back,
+            # because the source audio was gone.
+            #
+            # The first take keeps the bare session id so nothing about the
+            # existing backend contract or the handoff sweep changes; only a
+            # second take needs a suffix.
             session_dir = rec.audio_dir / str(rec.session_id)
+            if session_dir.exists() and any(session_dir.glob("*.wav")):
+                take = 2
+                while (rec.audio_dir / f"{rec.session_id}-take{take}").exists():
+                    take += 1
+                session_dir = rec.audio_dir / f"{rec.session_id}-take{take}"
+                log.info(
+                    "Session %s already has captured audio on disk; writing this "
+                    "take to %s instead of overwriting it.",
+                    rec.session_id,
+                    session_dir.name,
+                )
             session_dir.mkdir(parents=True, exist_ok=True)
             session_dir.chmod(0o700)
 
@@ -921,6 +943,24 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # GM review. Leading-dot name — ignored by process_audio's
                 # session_dir.glob("*.wav") and speakers.json reads.
                 (session_dir / HANDOFF_MARKER).write_text(str(rec.session_id))
+            except AudioAlreadySubmittedError:
+                # Not a failure: the backend refused rather than overwrite an
+                # existing transcript, and this take's audio is safe on disk in
+                # its own directory (#397).
+                log.info(
+                    "Session %s already has a transcript; this take was kept at %s "
+                    "and not submitted.",
+                    rec.session_id,
+                    session_dir.name,
+                )
+                await channel.send(
+                    "⚠️ This session already has a transcript, so Quest Board did "
+                    "not replace it. **Nothing was lost** — this recording is saved "
+                    f"separately as `{session_dir.name}`. A GM can review the "
+                    "existing transcript, and an admin can process this take "
+                    "instead if you meant to replace it."
+                )
+                return
             except Exception as exc:
                 log.error(
                     "Failed to notify backend for session %s: %s", rec.session_id, exc

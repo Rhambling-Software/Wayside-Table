@@ -862,6 +862,10 @@ class AudioUploadRequest(BaseModel):
     # captured audio (#114). Additive: an older bot omits this and the backend
     # simply proposes attendance from captured speakers only.
     uncaptured_member_ids: list[str] = Field(default_factory=list)
+    # Replace an existing transcript deliberately (#397). Additive and defaulting
+    # to False, so an older bot cannot destroy a transcript by accident — it
+    # simply gets a 409 it can report to the GM.
+    force: bool = False
 
 
 @router.post("/bot/sessions/{session_id}/audio", status_code=status.HTTP_202_ACCEPTED)
@@ -898,6 +902,28 @@ async def bot_upload_audio(
         )
 
     from app.models.session import AudioProcessingStatus
+
+    # Refuse to overwrite work that already exists for this session (#397).
+    #
+    # There was no state guard here at all, and `process_audio` unconditionally
+    # overwrites transcript and summary and delete-reinserts every highlight.
+    # The natural trigger is not exotic: a GM who stops recording at the break
+    # and starts again for the second half submits the same session twice, and
+    # the second run destroys the first half's transcript, the GM's edits to it,
+    # and any curated highlights.
+    #
+    # `transcript_updated_at` is the marker rather than `transcript` itself,
+    # because it is set whenever the transcript is written or edited — so this
+    # catches a hand-edited transcript as readily as a generated one.
+    if session.transcript_updated_at is not None and not data.force:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This session already has a transcript. Submitting new audio "
+                "would replace it, along with the summary and any curated "
+                "highlights. Re-send with force=true to replace it deliberately."
+            ),
+        )
 
     session.audio_file_path = str(session_dir)
     session.audio_processing_status = AudioProcessingStatus.processing
