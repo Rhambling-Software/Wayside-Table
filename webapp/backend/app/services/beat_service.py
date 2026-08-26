@@ -200,6 +200,16 @@ def validate_beats(
     known_labels = {ident.label for ident in identities}
     gm_labels = {ident.label for ident in identities if ident.is_gm} or {GM_LABEL}
 
+    # A player running several characters speaks all of them under one label
+    # (#330), so an actor naming any of their characters is grounded by any line
+    # they spoke. Without this, a beat correctly attributed to the familiar
+    # would be rejected as "did not speak any cited line" purely because the
+    # transcript label names the player.
+    alias_to_labels: dict[str, set[str]] = {}
+    for ident in identities:
+        for character in ident.characters:
+            alias_to_labels.setdefault(character.casefold(), set()).add(ident.label)
+
     results: list[BeatValidation] = []
     for raw in raw_beats or []:
         beat = _coerce_beat(raw, transcript_seconds)
@@ -228,13 +238,21 @@ def validate_beats(
         for actor in beat.actors:
             if actor in cited_speakers:
                 continue
+            # The actor is one of the characters played by someone who spoke a
+            # cited line (#330).
+            if alias_to_labels.get(actor.casefold(), set()) & cited_speakers:
+                continue
             if narrated and any(
                 actor.lower() in line.text.lower()
                 for line in cited
                 if line.speaker in gm_labels
             ):
                 continue
-            if actor in known_labels or actor in gm_labels:
+            if (
+                actor in known_labels
+                or actor in gm_labels
+                or actor.casefold() in alias_to_labels
+            ):
                 problems.append(f"{actor!r} did not speak any cited line")
             else:
                 # An actor who is not a recorded speaker at all — an NPC, or a

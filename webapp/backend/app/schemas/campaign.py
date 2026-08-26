@@ -282,6 +282,21 @@ class CampaignResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CharacterResponse(BaseModel):
+    """One character a member runs in a campaign (#330)."""
+
+    id: uuid.UUID
+    name: str
+    pronouns: str | None
+    lore_entry_id: uuid.UUID | None = None
+    sheet_url: str | None
+    sheet_notes: str | None
+    is_active: bool
+    position: int
+
+    model_config = {"from_attributes": True}
+
+
 class MemberResponse(BaseModel):
     user_id: uuid.UUID
     display_name: str
@@ -293,6 +308,7 @@ class MemberResponse(BaseModel):
     character_lore_entry_id: uuid.UUID | None = None
     character_sheet_url: str | None
     character_sheet_notes: str | None
+    characters: list[CharacterResponse] = []
     joined_at: datetime
 
     model_config = {"from_attributes": True}
@@ -306,3 +322,36 @@ class MemberUpdate(BaseModel):
     character_lore_entry_id: uuid.UUID | None = None
     character_sheet_url: str | None = Field(default=None, max_length=2048)
     character_sheet_notes: str | None = Field(default=None, max_length=5000)
+
+
+# ── Characters (#330) ──────────────────────────────────────────────────────────
+
+
+class CharacterCreate(BaseModel):
+    """POST /{campaign_id}/members/{user_id}/characters."""
+
+    name: str = Field(max_length=100)
+    pronouns: str | None = Field(default=None, max_length=50)
+    sheet_url: str | None = Field(default=None, max_length=2048)
+    sheet_notes: str | None = Field(default=None, max_length=5000)
+    make_active: bool | None = None
+
+
+class CharacterUpdate(BaseModel):
+    """PATCH /{campaign_id}/members/{user_id}/characters/{character_id}."""
+
+    name: str | None = Field(default=None, max_length=100)
+    pronouns: str | None = Field(default=None, max_length=50)
+    sheet_url: str | None = Field(default=None, max_length=2048)
+    sheet_notes: str | None = Field(default=None, max_length=5000)
+    lore_entry_id: uuid.UUID | None = None
+
+
+class SessionCharacterOverrideUpdate(BaseModel):
+    """PUT /sessions/{session_id}/character-overrides/{user_id}.
+
+    A null ``character_id`` clears the override, returning the session to
+    whichever character is the member's active one.
+    """
+
+    character_id: uuid.UUID | None = None

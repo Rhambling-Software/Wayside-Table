@@ -46,7 +46,7 @@ from app.models.unlinked_member import UnlinkedMember
 from app.models.user import User
 from app.services.image_service import ImageError, restore_exported_image
 
-SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8"}
+SUPPORTED_SCHEMA_VERSIONS = {"2", "3", "4", "5", "6", "7", "8", "9"}
 
 
 class ImportError(Exception):
@@ -75,6 +75,36 @@ def _first_present(obj: dict, *keys: str):
         if value is not None:
             return value
     return None
+
+
+def _stub_character_fields(m: dict) -> dict:
+    """The one character an UnlinkedMember stub carries (#330).
+
+    Schema v9+ exports a full ``characters`` list per member; a stub can only
+    hold one, so this picks the active character (or the first, if somehow
+    none is flagged active) and returns it in the shape the flat
+    ``character_*`` keys used pre-v9. Versions 2-8 have no ``characters`` key
+    at all, so this falls back to those flat keys exactly as before — the
+    claim path in ``campaign_service`` is what turns this single character
+    back into a real ``CampaignCharacter`` row once a GM assigns the stub.
+    """
+    characters = m.get("characters")
+    if not characters:
+        return {
+            "name": m.get("character_name"),
+            "pronouns": m.get("character_pronouns"),
+            "sheet_url": m.get("character_sheet_url"),
+            "sheet_notes": m.get("character_sheet_notes"),
+            "lore_entry_key": m.get("character_lore_entry_key"),
+        }
+    chosen = next((c for c in characters if c.get("is_active")), characters[0])
+    return {
+        "name": chosen.get("name"),
+        "pronouns": chosen.get("pronouns"),
+        "sheet_url": chosen.get("sheet_url"),
+        "sheet_notes": chosen.get("sheet_notes"),
+        "lore_entry_key": chosen.get("lore_entry_key"),
+    }
 
 
 async def import_campaign(
@@ -164,21 +194,22 @@ async def import_campaign(
             raise ImportError(
                 f"Invalid member role '{role_str}' for member '{display_name}'."
             )
+        char_fields = _stub_character_fields(m)
         stub = UnlinkedMember(
             id=uuid.uuid4(),
             campaign_id=campaign.id,
             display_name=str(display_name),
             role=role,
-            character_name=m.get("character_name"),
-            character_pronouns=m.get("character_pronouns"),
-            character_sheet_url=m.get("character_sheet_url"),
-            character_sheet_notes=m.get("character_sheet_notes"),
+            character_name=char_fields["name"],
+            character_pronouns=char_fields["pronouns"],
+            character_sheet_url=char_fields["sheet_url"],
+            character_sheet_notes=char_fields["sheet_notes"],
             original_joined_at=_parse_dt(m.get("joined_at")),
         )
         db.add(stub)
         stub_by_key[key] = stub
-        if m.get("character_lore_entry_key") is not None:
-            stub_character_lore_key[key] = str(m["character_lore_entry_key"])
+        if char_fields["lore_entry_key"] is not None:
+            stub_character_lore_key[key] = str(char_fields["lore_entry_key"])
 
     # ── Sessions ──────────────────────────────────────────────────────────────
     session_by_key: dict[str, Session] = {}

@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_highlight import HighlightKind, SessionHighlight
@@ -67,9 +68,18 @@ async def _seed(db, *, rows, with_discord=True, transcript=None):
                 campaign_id=campaign.id,
                 user_id=member.id,
                 role=MemberRole.player,
-                character_name="Thoradin Rowsmith",
             ),
         ]
+    )
+    await db.flush()
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=member.id,
+            name="Thoradin Rowsmith",
+            is_active=True,
+            position=0,
+        )
     )
     if with_discord:
         db.add(

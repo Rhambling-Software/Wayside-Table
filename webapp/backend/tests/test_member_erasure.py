@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from app.config import settings
 from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
 from app.models.lore_extract_cache import LoreExtractCache
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import (
@@ -73,9 +74,18 @@ async def _seed(db, *, with_discord=True):
                 campaign_id=campaign.id,
                 user_id=member.id,
                 role=MemberRole.player,
-                character_name=f"Thoradin {_CHAR_WORD}",
             ),
         ]
+    )
+    await db.flush()
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=member.id,
+            name=f"Thoradin {_CHAR_WORD}",
+            is_active=True,
+            position=0,
+        )
     )
     if with_discord:
         db.add(

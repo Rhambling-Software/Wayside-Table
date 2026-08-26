@@ -2128,7 +2128,9 @@ def process_audio(
             # each file, are unique within the session, and the GM is always
             # GM. The prompt is no longer asked to rename anyone or to guess
             # which lines are NPCs speaking.
-            identities = await resolve_speakers(db, session.campaign_id, speakers)
+            identities = await resolve_speakers(
+                db, session.campaign_id, speakers, session_id=session.id
+            )
             by_owner = {ident.owner_id: ident for ident in identities}
             speaker_legend = format_legend(identities)
 
@@ -3127,8 +3129,13 @@ async def run_member_erasure(
     user = await db.get(User, member_user_id)
 
     labels: set[str] = set()
-    if member is not None and member.character_name:
-        labels.add(member.character_name)
+    if member is not None:
+        # Every character they ever ran, not just the active one (#330). A
+        # player who swapped characters mid-campaign appears in older
+        # transcripts under the old name, and erasing only the current one
+        # would leave those lines attributed to a person who asked to be
+        # removed — the precise failure this routine exists to prevent.
+        labels.update(member.character_names)
     if user is not None and user.display_name:
         labels.add(user.display_name)
 

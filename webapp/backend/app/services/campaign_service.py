@@ -22,7 +22,7 @@ from app.schemas.campaign import (
     MemberResponse,
     MemberUpdate,
 )
-from app.services import game_system_service
+from app.services import campaign_character_service, game_system_service
 
 
 def to_campaign_response(campaign: Campaign) -> CampaignResponse:
@@ -358,6 +358,7 @@ async def list_members(
             character_lore_entry_id=row.CampaignMember.character_lore_entry_id,
             character_sheet_url=row.CampaignMember.character_sheet_url,
             character_sheet_notes=row.CampaignMember.character_sheet_notes,
+            characters=list(row.CampaignMember.characters),
             joined_at=row.CampaignMember.joined_at,
         )
         for row in result.all()
@@ -451,11 +452,6 @@ async def assign_unlinked_member(
         campaign_id=campaign_id,
         user_id=user_id,
         role=stub.role,
-        character_name=stub.character_name,
-        character_pronouns=stub.character_pronouns,
-        character_lore_entry_id=character_lore_entry_id,
-        character_sheet_url=stub.character_sheet_url,
-        character_sheet_notes=stub.character_sheet_notes,
         joined_at=stub.original_joined_at or datetime.now(timezone.utc),
     )
     db.add(member)
@@ -480,82 +476,34 @@ async def assign_unlinked_member(
             if assignment.owner_role.value == "primary":
                 existing_owner.owner_role = assignment.owner_role
 
+    # The stub's single character becomes the new member's active one (#330).
+    # Import stubs carry one inline character each — an export cannot describe
+    # more — so this is the degenerate case, not a lossy one.
+    #
+    # `link_lore=False` because this restores recorded state rather than
+    # creating something new: the stub already carries the wiki entry id, and
+    # the loop above has just restored the exact ownership role the export
+    # recorded. Deriving the link again would make this member primary owner of
+    # their character's page, silently discarding a recorded `secondary`.
+    if stub.character_name and stub.character_name.strip():
+        await campaign_character_service.create_character(
+            db,
+            campaign_id,
+            user_id,
+            name=stub.character_name,
+            pronouns=stub.character_pronouns,
+            sheet_url=stub.character_sheet_url,
+            sheet_notes=stub.character_sheet_notes,
+            lore_entry_id=character_lore_entry_id,
+            make_active=True,
+            actor_id=user_id,
+            link_lore=False,
+        )
+
     await db.delete(stub)
     await db.commit()
     await db.refresh(member)
     return member
-
-
-async def _ensure_character_lore_link(
-    db: AsyncSession,
-    member: CampaignMember,
-    actor_id: uuid.UUID | None,
-) -> None:
-    """Link or create a player-character lore entry for the member's current character."""
-    from app.models.lore_entry import (
-        LoreEntry,
-        LoreEntryOwner,
-        LoreEntryOwnerRole,
-        LoreType,
-    )
-
-    character_name = (member.character_name or "").strip()
-    if not character_name:
-        return
-
-    entry: LoreEntry | None = None
-    if member.character_lore_entry_id is not None:
-        entry = await db.get(LoreEntry, member.character_lore_entry_id)
-        if entry is None:
-            raise ValueError("Linked character wiki page was not found.")
-        if entry.campaign_id != member.campaign_id:
-            raise ValueError("Linked character wiki page must belong to this campaign.")
-        if entry.entry_type != LoreType.player_character:
-            raise ValueError(
-                "Linked character wiki page must be a player-character entry."
-            )
-
-    if entry is None:
-        existing = await db.scalar(
-            select(LoreEntry).where(
-                LoreEntry.campaign_id == member.campaign_id,
-                LoreEntry.entry_type == LoreType.player_character,
-                func.lower(LoreEntry.title) == character_name.lower(),
-            )
-        )
-        entry = existing
-        if entry is None:
-            entry = LoreEntry(
-                campaign_id=member.campaign_id,
-                created_by=actor_id or member.user_id,
-                entry_type=LoreType.player_character,
-                title=character_name,
-                pronouns=member.character_pronouns,
-                body=f"{character_name} is a player character in the campaign.",
-            )
-            db.add(entry)
-            await db.flush()
-        elif not entry.pronouns and member.character_pronouns:
-            entry.pronouns = member.character_pronouns
-
-    member.character_lore_entry_id = entry.id
-
-    owner = await db.scalar(
-        select(LoreEntryOwner).where(
-            LoreEntryOwner.lore_entry_id == entry.id,
-            LoreEntryOwner.user_id == member.user_id,
-        )
-    )
-    if owner is None:
-        db.add(
-            LoreEntryOwner(
-                lore_entry_id=entry.id,
-                user_id=member.user_id,
-                owner_role=LoreEntryOwnerRole.primary,
-            )
-        )
-    elif owner.owner_role != LoreEntryOwnerRole.primary:
-        owner.owner_role = LoreEntryOwnerRole.primary
 
 
 async def update_member(
@@ -575,9 +523,18 @@ async def update_member(
     member = result.scalar_one_or_none()
     if member is None:
         return None
-    for field, value in data.model_dump(exclude_unset=True).items():
-        setattr(member, field, value)
-    await _ensure_character_lore_link(db, member, actor_id=actor_id)
+
+    fields = data.model_dump(exclude_unset=True)
+    character_fields = {k: v for k, v in fields.items() if k.startswith("character_")}
+    for field, value in fields.items():
+        if field not in character_fields:
+            setattr(member, field, value)
+
+    # The character_* names are read-only views over the active character since
+    # #330, so they route to the character table rather than onto the row.
+    await campaign_character_service.apply_member_character_update(
+        db, member, character_fields, actor_id=actor_id
+    )
     await db.commit()
     await db.refresh(member)
     return member

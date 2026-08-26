@@ -12,6 +12,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.user import User
 from app.services.speaker_service import (
@@ -29,8 +30,13 @@ async def _member(
     display_name: str,
     role: MemberRole = MemberRole.player,
     character_name: str | None = None,
+    characters: list[str] | None = None,
 ) -> User:
-    """Create a linked campaign member with a Discord account."""
+    """Create a linked campaign member with a Discord account.
+
+    *character_name* is the single-character case; *characters* the #330 case,
+    where the first name given is the active one.
+    """
     user = User(
         oidc_sub=f"sub-{discord_id}",
         oidc_issuer="https://oidc.example.test",
@@ -51,9 +57,25 @@ async def _member(
             campaign_id=campaign.id,
             user_id=user.id,
             role=role,
-            character_name=character_name,
         )
     )
+    await db.flush()
+
+    names = (
+        characters
+        if characters is not None
+        else ([character_name] if character_name else [])
+    )
+    for position, name in enumerate(names):
+        db.add(
+            CampaignCharacter(
+                campaign_id=campaign.id,
+                user_id=user.id,
+                name=name,
+                is_active=position == 0,
+                position=position,
+            )
+        )
     await db.flush()
     return user
 
@@ -248,3 +270,113 @@ async def test_resolve_speakers_tolerates_a_campaign_with_no_members(
     campaign_id = campaign.id if bad is None else bad
     identities = await resolve_speakers(db, campaign_id, {"7001": "Nobody"})
     assert identities[0].label == "Nobody"
+
+
+# ── Several characters through one account (#330) ─────────────────────────────
+
+
+async def test_one_character_still_labels_by_that_character(
+    db: AsyncSession, campaign: Campaign
+):
+    # The degenerate case has to stay exactly as it was: #330 must not change
+    # what a normal table's transcript looks like.
+    await _member(
+        db, campaign, discord_id="6001", display_name="ash", characters=["Kira"]
+    )
+
+    identities = _by_owner(await resolve_speakers(db, campaign.id, {"6001": "ash"}))
+
+    assert identities["6001"].label == "Kira"
+    assert identities["6001"].characters == ("Kira",)
+    assert not identities["6001"].plays_several
+
+
+async def test_several_characters_label_by_the_player_not_one_character(
+    db: AsyncSession, campaign: Campaign
+):
+    # Labelling every line "Kira" would file the familiar's lines under the
+    # main character. The track only proves who the *player* is.
+    await _member(
+        db,
+        campaign,
+        discord_id="6002",
+        display_name="ash",
+        characters=["Kira", "Whiskers"],
+    )
+
+    identities = _by_owner(await resolve_speakers(db, campaign.id, {"6002": "ash"}))
+
+    ident = identities["6002"]
+    assert ident.label == "ash (Kira)"
+    assert ident.characters == ("Kira", "Whiskers")
+    assert ident.plays_several
+    assert ident.character_name == "Kira"
+
+
+async def test_legend_names_every_character_a_player_runs(
+    db: AsyncSession, campaign: Campaign
+):
+    await _member(
+        db,
+        campaign,
+        discord_id="6003",
+        display_name="ash",
+        characters=["Kira", "Whiskers"],
+    )
+
+    legend = format_legend(await resolve_speakers(db, campaign.id, {"6003": "ash"}))
+
+    # Both names must reach the model, or a correctly-attributed sidekick
+    # action has no way to be recognised downstream.
+    assert "Kira" in legend
+    assert "Whiskers" in legend
+
+
+async def test_a_session_override_pins_the_character_that_was_active_then(
+    db: AsyncSession, campaign: Campaign
+):
+    """The point of the override: reprocessing an old session must not relabel
+    it with the character the player runs now."""
+    from app.models.campaign_character import (
+        CampaignCharacter,
+        SessionCharacterOverride,
+    )
+    from app.models.session import Session
+    from sqlalchemy import select as _select
+
+    user = await _member(
+        db,
+        campaign,
+        discord_id="6004",
+        display_name="ash",
+        characters=["Brenna", "Kira"],  # Brenna is who they play now
+    )
+    session = Session(
+        campaign_id=campaign.id,
+        title="Session 5",
+        created_by=user.id,
+        scheduling_mode="direct",
+    )
+    db.add(session)
+    await db.flush()
+
+    kira = await db.scalar(
+        _select(CampaignCharacter).where(
+            CampaignCharacter.user_id == user.id, CampaignCharacter.name == "Kira"
+        )
+    )
+    db.add(
+        SessionCharacterOverride(
+            session_id=session.id, user_id=user.id, character_id=kira.id
+        )
+    )
+    await db.flush()
+
+    without = _by_owner(await resolve_speakers(db, campaign.id, {"6004": "ash"}))
+    assert without["6004"].character_name == "Brenna"
+
+    with_override = _by_owner(
+        await resolve_speakers(db, campaign.id, {"6004": "ash"}, session_id=session.id)
+    )
+    assert with_override["6004"].character_name == "Kira"
+    assert with_override["6004"].label == "ash (Kira)"

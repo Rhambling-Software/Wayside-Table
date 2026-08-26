@@ -211,15 +211,6 @@ class CampaignMember(Base):
     role: Mapped[MemberRole] = mapped_column(
         SAEnum(MemberRole, name="memberrole"), nullable=False
     )
-    character_name: Mapped[str | None] = mapped_column(Text, nullable=True)
-    character_pronouns: Mapped[str | None] = mapped_column(Text, nullable=True)
-    character_lore_entry_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("lore_entries.id", ondelete="SET NULL"),
-        nullable=True,
-    )
-    character_sheet_url: Mapped[str | None] = mapped_column(Text, nullable=True)
-    character_sheet_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -229,3 +220,80 @@ class CampaignMember(Base):
     user: Mapped["User"] = relationship(  # noqa: F821
         back_populates="campaign_memberships"
     )
+    characters: Mapped[list["CampaignCharacter"]] = relationship(  # noqa: F821
+        back_populates="member",
+        cascade="all, delete-orphan",
+        order_by="CampaignCharacter.position, CampaignCharacter.created_at",
+        # Eager by default. Every `member.character_name` read below goes
+        # through this collection, and a lazy load under asyncio raises
+        # MissingGreenlet rather than returning a wrong answer — so the choice
+        # is between loading it always or auditing two dozen query sites for
+        # a selectinload they must never forget. A campaign has a handful of
+        # members; the extra SELECT is not worth that risk.
+        lazy="selectin",
+    )
+
+    # ── The single-character view (#330) ───────────────────────────────────────
+    #
+    # These five names were columns until #330 moved characters into their own
+    # table. They are kept as read-only properties over the *active* character
+    # so the ~24 sites that read `member.character_name` keep working and, more
+    # importantly, cannot disagree with the table. Writes go through
+    # `campaign_character_service`, which is the only place that may set them.
+
+    @property
+    def active_character(self) -> "CampaignCharacter | None":  # noqa: F821
+        """The character this member is currently playing, if any.
+
+        Falls back to the first character when none is flagged active. A
+        membership with characters but no active one should be impossible —
+        the service always flags one — but returning ``None`` there would drop
+        a player out of the transcript legend entirely, which is a worse
+        failure than picking their first character.
+        """
+        if not self.characters:
+            return None
+        for character in self.characters:
+            if character.is_active:
+                return character
+        return self.characters[0]
+
+    @property
+    def character_name(self) -> str | None:
+        active = self.active_character
+        return active.name if active is not None else None
+
+    @property
+    def character_pronouns(self) -> str | None:
+        active = self.active_character
+        return active.pronouns if active is not None else None
+
+    @property
+    def character_lore_entry_id(self) -> uuid.UUID | None:
+        active = self.active_character
+        return active.lore_entry_id if active is not None else None
+
+    @property
+    def character_sheet_url(self) -> str | None:
+        active = self.active_character
+        return active.sheet_url if active is not None else None
+
+    @property
+    def character_sheet_notes(self) -> str | None:
+        active = self.active_character
+        return active.sheet_notes if active is not None else None
+
+    @property
+    def character_names(self) -> list[str]:
+        """Every character this member runs, active first.
+
+        What the speaker legend lists and the beat validator accepts as a valid
+        actor for this member's lines (#330). With one character this is the
+        single name the pipeline always used.
+        """
+        active = self.active_character
+        names = [c.name for c in self.characters if c.name]
+        if active is not None and active.name in names:
+            names.remove(active.name)
+            names.insert(0, active.name)
+        return names

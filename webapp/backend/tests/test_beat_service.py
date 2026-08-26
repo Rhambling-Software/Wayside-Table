@@ -333,3 +333,74 @@ def test_rendered_beats_carry_time_and_actor():
     rendered = render_beats_for_compose(results)
     assert "00:00:25-00:01:05" in rendered
     assert "Kira" in rendered
+
+
+# ── Several characters through one account (#330) ─────────────────────────────
+
+MULTI_IDENTITIES = [
+    SpeakerIdentity(owner_id="1", label=GM_LABEL, role="gm", display_name="Ryan"),
+    SpeakerIdentity(
+        owner_id="2",
+        label="ash (Kira)",
+        role="player",
+        display_name="ash",
+        character_name="Kira",
+        characters=("Kira", "Whiskers"),
+    ),
+]
+
+
+def test_a_sidekick_named_as_actor_is_grounded_by_its_players_line():
+    """The acceptance criterion: any of a member's characters counts as a valid
+    actor for that speaker's lines.
+
+    Without the alias map this beat is rejected — 'Whiskers' is not a transcript
+    label, so the validator would call it an invented name, even though the
+    player who runs Whiskers demonstrably spoke the cited line.
+    """
+    transcript = "[00:00:25] ash (Kira): Whiskers darts under the table.\n"
+    results = validate_beats(
+        [_beat(actors=["Whiskers"], evidence=["00:00:25"])],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert len(results) == 1
+    assert results[0].problems == (), results[0].problems
+
+
+def test_the_main_character_is_still_grounded_by_the_same_line():
+    transcript = "[00:00:25] ash (Kira): I open the door.\n"
+    results = validate_beats(
+        [_beat(actors=["Kira"], evidence=["00:00:25"])],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert results[0].problems == ()
+
+
+def test_a_character_belonging_to_nobody_is_still_rejected():
+    # The alias map must not become a way for any invented name to pass.
+    transcript = "[00:00:25] ash (Kira): I open the door.\n"
+    results = validate_beats(
+        [_beat(actors=["Gorbag"], evidence=["00:00:25"])],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert results[0].problems, "an unknown actor must not be silently accepted"
+
+
+def test_a_character_whose_player_did_not_speak_the_cited_line_is_rejected():
+    transcript = (
+        "[00:00:25] GM: The door creaks open.\n"
+        "[00:00:30] ash (Kira): I step through.\n"
+    )
+    results = validate_beats(
+        [_beat(actors=["Whiskers"], evidence=["00:00:25"], narrated=False)],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert any("did not speak" in p for p in results[0].problems), results[0].problems

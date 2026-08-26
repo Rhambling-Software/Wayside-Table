@@ -77,3 +77,7 @@ from app.models.shelf_reveal import ShelfReveal as ShelfReveal  # noqa: F401
 from app.models.transcript_segment import (
     TranscriptSegment as TranscriptSegment,
 )  # noqa: F401
+from app.models.campaign_character import (
+    CampaignCharacter as CampaignCharacter,
+    SessionCharacterOverride as SessionCharacterOverride,
+)  # noqa: F401

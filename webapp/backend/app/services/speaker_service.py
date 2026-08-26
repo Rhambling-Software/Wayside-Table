@@ -65,11 +65,26 @@ class SpeakerIdentity:
     """The Discord display name the bot captured at recording time."""
 
     character_name: str | None = None
-    """Set only for a linked player with a character on this campaign."""
+    """The character this speaker was playing — their active one, or the one a
+    GM pinned for this session. ``None`` for the GM and for unlinked speakers."""
+
+    characters: tuple[str, ...] = ()
+    """Every character this member runs, active first (#330).
+
+    A Discord account carries every character its owner plays, and audio cannot
+    say which one spoke a given line. Rather than pick one and be quietly wrong,
+    the pipeline carries all of them: the legend names them and the beat
+    validator accepts any as a valid actor for this speaker's lines. With one
+    character — the overwhelmingly common case — this is just that name.
+    """
 
     @property
     def is_gm(self) -> bool:
         return self.role == "gm"
+
+    @property
+    def plays_several(self) -> bool:
+        return len(self.characters) > 1
 
 
 def _disambiguate(preferred: list[tuple[str, str]]) -> dict[str, str]:
@@ -104,6 +119,7 @@ async def resolve_speakers(
     db: AsyncSession,
     campaign_id: uuid.UUID,
     speakers: dict[str, str],
+    session_id: uuid.UUID | None = None,
 ) -> list[SpeakerIdentity]:
     """Resolve every recorded track owner to a transcript identity.
 
@@ -111,6 +127,10 @@ async def resolve_speakers(
     Every entry gets an identity, including owners who are not linked campaign
     members — a guest at the table still speaks, and dropping them would silently
     lose their lines rather than attribute them imprecisely.
+
+    *session_id*, when given, applies that session's character overrides (#330),
+    so re-running attribution over an old recording labels it with the character
+    that player was running *then* rather than the one they run now.
     """
     if not speakers:
         return []
@@ -158,15 +178,48 @@ async def resolve_speakers(
         if member.role == MemberRole.gm
     }
 
+    # Which character each member was running for this session, if a GM pinned
+    # one. Absent an override the member's active character applies.
+    overrides: dict[uuid.UUID, str] = {}
+    if session_id is not None:
+        from app.services import campaign_character_service
+
+        overrides = {
+            user_id: character.name
+            for user_id, character in (
+                await campaign_character_service.session_overrides(db, session_id)
+            ).items()
+        }
+
+    def characters_for(member: CampaignMember | None) -> tuple[str, ...]:
+        if member is None:
+            return ()
+        names = list(member.character_names)
+        pinned = overrides.get(member.user_id)
+        if pinned and pinned in names:
+            names.remove(pinned)
+            names.insert(0, pinned)
+        return tuple(names)
+
     preferred: list[tuple[str, str]] = []
     for owner_id in discord_ids:
         display_name = speakers.get(owner_id) or owner_id
         member = members_by_discord.get(owner_id)
+        characters = characters_for(member)
         if owner_id in gm_ids:
             # Always GM, even if this member row carries a character name.
             preferred.append((owner_id, GM_LABEL))
-        elif member is not None and member.character_name:
-            preferred.append((owner_id, member.character_name))
+        elif len(characters) == 1:
+            preferred.append((owner_id, characters[0]))
+        elif len(characters) > 1:
+            # Several characters through one Discord account (#330). Labelling
+            # every line with the active character would assert something no
+            # evidence supports — the familiar's lines would be filed under the
+            # main. The player is what the track actually proves, so that leads,
+            # with the character they were mainly running named after it. The
+            # legend carries the rest, and the beat validator accepts any of
+            # them, so a correctly-attributed sidekick action still passes.
+            preferred.append((owner_id, f"{display_name} ({characters[0]})"))
         else:
             preferred.append((owner_id, display_name))
 
@@ -182,17 +235,15 @@ async def resolve_speakers(
             role = "player"
         else:
             role = "unknown"
+        characters = characters_for(member) if role == "player" else ()
         identities.append(
             SpeakerIdentity(
                 owner_id=owner_id,
                 label=labels[owner_id],
                 role=role,
                 display_name=display_name,
-                character_name=(
-                    member.character_name
-                    if member is not None and role == "player"
-                    else None
-                ),
+                character_name=characters[0] if characters else None,
+                characters=characters,
             )
         )
     return identities
@@ -212,12 +263,20 @@ def format_legend(identities: list[SpeakerIdentity]) -> str:
     for ident in sorted(identities, key=lambda i: (not i.is_gm, i.label)):
         if ident.is_gm:
             lines.append(f"- {ident.label} — the game master (narration and all NPCs)")
+        elif ident.plays_several:
+            others = ", ".join(ident.characters[1:])
+            lines.append(
+                f"- {ident.label} — one player running several characters: "
+                f"{', '.join(ident.characters)}. Mostly {ident.characters[0]}, "
+                f"but any line may be {others}"
+            )
         elif ident.character_name:
             lines.append(f"- {ident.label} — a player character")
         else:
             lines.append(f"- {ident.label} — a player, character unknown")
 
     has_gm = any(ident.is_gm for ident in identities)
+    has_multi = any(ident.plays_several for ident in identities)
 
     rules = (
         "Attribute an action only to the speaker of the line that performs it. "
@@ -230,6 +289,16 @@ def format_legend(identities: list[SpeakerIdentity]) -> str:
             f"{GM_LABEL} speaks across several consecutive lines they are usually "
             "describing the world, an NPC, a location, or revealing lore; treat "
             "that as important worldbuilding and give it prominent coverage.\n"
+        )
+    if has_multi:
+        # Said once, plainly. The alternative — leaving the model to infer that
+        # a speaker label covering two characters means it may name either — is
+        # the kind of unstated assumption #329 removed from this prompt.
+        rules += (
+            "A speaker listed with several characters plays all of them through "
+            "one microphone. Name whichever of that speaker's characters the "
+            "line itself indicates, and their listed main character when the "
+            "line gives you nothing to go on.\n"
         )
 
     return (
