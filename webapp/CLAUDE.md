@@ -120,7 +120,7 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 ### Current migration chain (in order)
 
 > Authoritative source: `alembic history` (run it in the backend container).
-> **Current head: `f1a2b3c4d5e7`** (session `pre_timeline_fix` marker).
+> **Current head: `a2b3c4d5e6f8`** (transcript segment rows).
 > Keep this list in sync when adding migrations, or at least update the head.
 
 1. `e3a8f2c1d9b4` — initial schema
@@ -198,7 +198,8 @@ stack: `docker compose ... exec backend alembic upgrade head`.
 73. `c8d9e0f1a2b3` — lore draft `promote` mode (#247): adds 'promote' to the loredraftmode enum for the shelf's end-of-session sweep
 74. `d9e0f1a2b3c4` — shelf reveal-to-table (#245): shelf_reveals table (frozen title/player_text, JSONB targets, revoked_at, shelf_card_id FK SET NULL so a reveal outlives a discarded card) + shelf_cards.player_text
 75. `e0f1a2b3c4d5` — session content approval: sessions.content_approved_at / content_approved_by_id (FK users, SET NULL) — GM sign-off on transcript/summary content, deliberately independent of audio_processing_status (which now tracks only the audio file's location); backfills content_approved_at/_by_id from audio_trashed_at/_by_id for pre-existing approvals
-76. `f1a2b3c4d5e7` — **(head)** session `pre_timeline_fix` marker (#328): boolean NOT NULL DEFAULT false on sessions, backfilled true for every session that already had a transcript. Those recordings predate the recording-clock fix (#320) — per-speaker tracks did not share a session clock, so their event ordering and speaker attribution are unreliable. They cannot be repaired (source audio is gone), so the marker is provenance, not a to-do. The backfill needs no date comparison because the fix ships in the same release.
+76. `f1a2b3c4d5e7` — session `pre_timeline_fix` marker (#328): boolean NOT NULL DEFAULT false on sessions, backfilled true for every session that already had a transcript. Those recordings predate the recording-clock fix (#320) — per-speaker tracks did not share a session clock, so their event ordering and speaker attribution are unreliable. They cannot be repaired (source audio is gone), so the marker is provenance, not a to-do. The backfill needs no date comparison because the fix ships in the same release.
+77. `a2b3c4d5e6f8` — **(head)** transcript segment rows (#335): `transcript_segments` table, one row per transcribed utterance (`seq`, `track_owner_id`, `speaker_label`, `start_seconds`, `end_seconds`, `text`), CASCADE on session. Additive — `sessions.transcript` is untouched and remains what the UI renders and the GM edits; the rows are what erasure, highlight validation and per-speaker QA query instead of re-parsing that text. Deliberately **not** backfilled: the structure old blobs would need was never captured, and a best-effort re-parse would produce rows that look authoritative and are not.
 
 Note: `i7j8k9l0m1n2` (18) is a branch point — `j1k2l3m4n5o6` (NPC tracker) and
 `j8k9l0m1n2o3` (campaign archive) both descend from it, and `f6g7h8i9j0k1` (22)

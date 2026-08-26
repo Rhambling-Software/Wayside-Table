@@ -997,26 +997,51 @@ def check_transcript_covers_session(
         )
 
 
+def order_segments(all_segments: list[dict]) -> list[dict]:
+    """Return *all_segments* in stable, deterministic transcript order.
+
+    Sorting by start time alone left the order of two segments sharing a start
+    dependent on which path produced them — the VAD path feeds them in filename
+    order, the session endpoint in whatever order the server returned. Adding
+    the track owner as a tie-break makes the rendered transcript reproducible
+    across runs, which matters now that beat evidence cites timestamps: the same
+    input must always render the same lines (part of #345).
+    """
+    return sorted(
+        all_segments,
+        key=lambda s: (
+            s["start"],
+            str(s.get("track_owner_id") or ""),
+            s.get("speaker") or "",
+        ),
+    )
+
+
 def merge_attributed_transcript(all_segments: list[dict]) -> str:
     """Merge per-speaker segment lists into a single attributed transcript.
 
-    Segments are sorted by start time.  Output format::
+    Output format::
 
         [00:00:12] Alice: Hello everyone.
         [00:00:15] Bob: Good to see you all.
 
     *all_segments* is a flat list of segment dicts, each with ``"start"``,
-    ``"end"``, ``"text"``, and ``"speaker"`` keys.
+    ``"end"``, ``"text"``, and ``"speaker"`` keys, optionally
+    ``"track_owner_id"``.
+
+    This single-timestamp form is load-bearing: beat evidence cites these
+    stamps, and ``beat_service`` parses lines back out of it to verify a claimed
+    actor actually spoke a cited line. Changing the format means changing that
+    parser in lockstep.
 
     Returns an empty string if *all_segments* is empty.
     """
     if not all_segments:
         return ""
 
-    sorted_segments = sorted(all_segments, key=lambda s: s["start"])
     lines = [
         f"[{_format_timestamp(seg['start'])}] {seg['speaker']}: {seg['text']}"
-        for seg in sorted_segments
+        for seg in order_segments(all_segments)
     ]
     return "\n".join(lines)
 

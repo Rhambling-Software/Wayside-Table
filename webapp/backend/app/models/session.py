@@ -286,6 +286,14 @@ class Session(Base):
     transcript_feedback: Mapped[list["TranscriptFeedback"]] = relationship(  # noqa: F821
         back_populates="session", cascade="all, delete-orphan"
     )
+    # Structured form of `transcript` (#335). The text column stays the thing
+    # the GM edits and the UI renders; these rows are what erasure, highlight
+    # validation and per-speaker QA query instead of re-parsing that text.
+    transcript_segments: Mapped[list["TranscriptSegment"]] = relationship(  # noqa: F821
+        back_populates="session",
+        cascade="all, delete-orphan",
+        order_by="TranscriptSegment.seq",
+    )
     audio_trasher: Mapped["User | None"] = relationship(  # noqa: F821
         back_populates="trashed_sessions", foreign_keys=[audio_trashed_by_id]
     )

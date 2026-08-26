@@ -2018,8 +2018,11 @@ def process_audio(
         import uuid as _uuid
 
         from app.database import task_session
+        from sqlalchemy import delete as _delete
+
         from app.models.campaign import Campaign
         from app.models.session import AudioProcessingStatus, Session
+        from app.models.transcript_segment import TranscriptSegment
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
             Track,
@@ -2027,6 +2030,7 @@ def process_audio(
             check_transcript_covers_session,
             extract_highlights,
             merge_attributed_transcript,
+            order_segments,
             summarise,
             transcribe_with_optional_vad,
         )
@@ -2145,6 +2149,37 @@ def process_audio(
                     raise RuntimeError(
                         "Transcript was empty — audio may have contained no speech."
                     )
+
+                # Persist the structured form alongside the text (#335). The
+                # text column stays what the GM edits and the UI renders; these
+                # rows are what erasure, highlight validation and per-speaker QA
+                # query instead of re-parsing that text with a regex.
+                #
+                # Replaced wholesale on a reprocess, because they describe this
+                # transcription run — unlike the transcript and summary, which
+                # may carry GM edits and are guarded separately (#397).
+                await db.execute(
+                    _delete(TranscriptSegment).where(
+                        TranscriptSegment.session_id == session.id
+                    )
+                )
+                for seq, seg in enumerate(order_segments(all_segments)):
+                    db.add(
+                        TranscriptSegment(
+                            session_id=session.id,
+                            seq=seq,
+                            track_owner_id=str(seg.get("track_owner_id") or ""),
+                            speaker_label=seg["speaker"],
+                            start_seconds=float(seg["start"]),
+                            end_seconds=float(seg.get("end", seg["start"])),
+                            text=seg["text"],
+                        )
+                    )
+                logger.info(
+                    "process_audio: persisted %d transcript segment(s) (session=%s)",
+                    len(all_segments),
+                    session_id_str,
+                )
 
                 summary = await summarise(
                     transcript,
