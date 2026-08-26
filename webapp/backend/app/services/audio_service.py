@@ -1695,6 +1695,113 @@ async def extract_highlights(
     return results
 
 
+# ── Anchoring highlights to real utterances (#346) ────────────────────────────
+
+
+@dataclass(frozen=True)
+class HighlightAnchoring:
+    """What anchoring had to change, as a model-quality signal."""
+
+    total: int = 0
+    """Quotes considered."""
+    speaker_corrected: int = 0
+    """Quotes the model attributed to the wrong person."""
+    timestamp_corrected: int = 0
+    """Quotes whose cited timestamp was not where the words actually are."""
+    ambiguous: int = 0
+    """Quotes matching more than one utterance; resolved, but worth knowing."""
+    dropped: int = 0
+    """Quotes not found in any single utterance — usually stitched from two."""
+
+    @property
+    def summary(self) -> str:
+        return (
+            f"{self.total} quote(s): {self.speaker_corrected} speaker "
+            f"correction(s), {self.timestamp_corrected} timestamp correction(s), "
+            f"{self.ambiguous} ambiguous, {self.dropped} dropped"
+        )
+
+
+def anchor_highlights(
+    highlights: list[dict], segments: list[dict]
+) -> tuple[list[dict], HighlightAnchoring]:
+    """Re-attribute each quote to the utterance it was actually lifted from.
+
+    ``extract_highlights`` proves a quote is *real* — its text appears verbatim
+    in the transcript — but the ``speaker`` and ``timestamp_ref`` beside it stay
+    LLM-asserted. So a quote could be genuine, verbatim, and captioned with the
+    wrong player's name, then published to the whole group on the quote board.
+
+    The quote text is the part already verified, so it is used as the key: find
+    the segment whose text contains it and take the speaker and timestamp from
+    *that*, discarding what the model claimed. Attribution comes from the track
+    the audio came from, the same rule the rest of the pipeline follows (#342).
+
+    A quote matching no single segment is dropped: it spans a line break, which
+    means it was stitched together from two people talking and cannot be
+    honestly captioned with either name.
+
+    *segments* is the merged segment list. When it is empty — a session recorded
+    before rows existed, or any caller without them — the highlights are
+    returned untouched rather than being dropped wholesale.
+
+    Moments carry no attribution and pass through unchanged.
+    """
+    if not segments:
+        return highlights, HighlightAnchoring()
+
+    indexed = [
+        (_normalize_for_match(str(seg.get("text") or "")), seg)
+        for seg in order_segments(segments)
+    ]
+
+    anchored: list[dict] = []
+    total = speaker_fixed = stamp_fixed = ambiguous = dropped = 0
+
+    for item in highlights:
+        if item.get("kind") != "quote":
+            anchored.append(item)
+            continue
+
+        total += 1
+        needle = _normalize_for_match(str(item.get("text") or ""))
+        matches = [seg for text, seg in indexed if needle and needle in text]
+
+        if not matches:
+            dropped += 1
+            continue
+
+        chosen = matches[0]
+        if len(matches) > 1:
+            ambiguous += 1
+            # Several people said the same words. Nothing here is authoritative,
+            # so prefer the one the model pointed at — it is at least evidence —
+            # and fall back to the earliest, which `order_segments` makes stable.
+            claimed = str(item.get("timestamp_ref") or "").strip().strip("[]")
+            preferred = [
+                seg for seg in matches if _format_timestamp(seg["start"]) == claimed
+            ] or [seg for seg in matches if seg.get("speaker") == item.get("speaker")]
+            if preferred:
+                chosen = preferred[0]
+
+        true_speaker = chosen.get("speaker") or None
+        true_stamp = f"[{_format_timestamp(chosen['start'])}]"
+        if item.get("speaker") != true_speaker:
+            speaker_fixed += 1
+        if item.get("timestamp_ref") != true_stamp:
+            stamp_fixed += 1
+
+        anchored.append({**item, "speaker": true_speaker, "timestamp_ref": true_stamp})
+
+    return anchored, HighlightAnchoring(
+        total=total,
+        speaker_corrected=speaker_fixed,
+        timestamp_corrected=stamp_fixed,
+        ambiguous=ambiguous,
+        dropped=dropped,
+    )
+
+
 def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:
     """Return canonical-name guidance for the summary prompt."""
     if not canonical_names:

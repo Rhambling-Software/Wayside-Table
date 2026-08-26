@@ -2026,6 +2026,7 @@ def process_audio(
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
             Track,
+            anchor_highlights,
             check_tracks_cover_session,
             check_transcript_covers_session,
             extract_highlights,
@@ -2247,6 +2248,21 @@ def process_audio(
                             session_id_str,
                         )
                     else:
+                        # The quote text is verified; the speaker and timestamp
+                        # printed beside it on the quote board were not. Take
+                        # both from the utterance the words came from (#346).
+                        # Done here, not above, so that anchoring dropping every
+                        # quote is not mistaken for "extraction found nothing".
+                        highlights, anchoring = anchor_highlights(
+                            highlights, all_segments
+                        )
+                        if anchoring.total:
+                            logger.info(
+                                "process_audio: highlight anchoring (session=%s): %s",
+                                session_id_str,
+                                anchoring.summary,
+                            )
+
                         # Delete-then-reinsert, but never over the GM's own work
                         # (#397). The delete was previously by session_id alone,
                         # so a reprocess destroyed hand-edited rows, approved
