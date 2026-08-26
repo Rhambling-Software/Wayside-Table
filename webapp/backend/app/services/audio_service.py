@@ -25,6 +25,7 @@ Neither the transcript nor the summary is ever written to logs.
 Only metadata (char counts, word count, session_id) appears in log lines.
 """
 
+import asyncio
 import json
 import logging
 import re
@@ -712,6 +713,82 @@ def _cut_segment(src: Path, start: float, end: float, dst: Path) -> None:
     )
 
 
+# How many times one speech span is offered to the transcription service before
+# it is given up on, and how large a share of a track's spans may fail before the
+# whole run is treated as an outage rather than a handful of bad clips.
+_SPAN_ATTEMPTS = 3
+_SPAN_RETRY_BACKOFF_SECONDS = 1.0
+_SPAN_MAX_FAILURE_SHARE = 0.25
+
+
+async def _transcribe_span_resiliently(
+    segment_wav: Path,
+    display_name: str,
+    endpoint_url: str,
+    api_key: str,
+    *,
+    span: tuple[float, float],
+    index: int,
+    total_spans: int,
+) -> list[dict] | None:
+    """Transcribe one speech span, or return None if it cannot be transcribed.
+
+    A single span used to be able to end a session. Whisper is called once per
+    span, the call raised on any non-200, and nothing caught it — so one clip the
+    server refused discarded every span already transcribed, aborted the run
+    before the remaining speakers were touched at all, and left a 3-hour
+    recording with nothing to show for it.
+
+    That happened in production: three clips of 77 on one track of six returned
+    500 deterministically — reproducibly, in isolation, on a server that was
+    otherwise healthy and answering every other span. Whatever those clips
+    contained, losing the session over them is not a defensible outcome for an
+    unattended pipeline.
+
+    So: retry (the same call may simply have been unlucky), then give up on that
+    span alone and let the caller carry on. The loss is counted and reported by
+    the caller rather than swallowed — a transcript quietly missing a passage is
+    the failure mode this whole pipeline is built to avoid.
+    """
+    start, end = span
+    last_error: Exception | None = None
+    for attempt in range(1, _SPAN_ATTEMPTS + 1):
+        try:
+            return await transcribe_track(
+                segment_wav, display_name, endpoint_url, api_key
+            )
+        except Exception as exc:  # noqa: BLE001 — any failure is retryable here
+            last_error = exc
+            if attempt < _SPAN_ATTEMPTS:
+                log.warning(
+                    "VAD span %d/%d of %r (%.1f-%.1fs) failed on attempt %d/%d: "
+                    "%s — retrying",
+                    index + 1,
+                    total_spans,
+                    display_name,
+                    start,
+                    end,
+                    attempt,
+                    _SPAN_ATTEMPTS,
+                    type(exc).__name__,
+                )
+                await asyncio.sleep(_SPAN_RETRY_BACKOFF_SECONDS * attempt)
+
+    log.error(
+        "VAD span %d/%d of %r (%.1f-%.1fs, %.2fs) could not be transcribed after "
+        "%d attempts: %s — skipping this span and continuing",
+        index + 1,
+        total_spans,
+        display_name,
+        start,
+        end,
+        end - start,
+        _SPAN_ATTEMPTS,
+        last_error,
+    )
+    return None
+
+
 async def transcribe_track_vad(
     wav_path: Path,
     display_name: str,
@@ -767,15 +844,53 @@ async def transcribe_track_vad(
         return [], total, 0.0
 
     all_segments: list[dict] = []
+    skipped: list[tuple[float, float]] = []
     with tempfile.TemporaryDirectory(prefix="qb-vad-") as tmpdir:
         tmp = Path(tmpdir)
         for idx, (start, end) in enumerate(spans):
             segment_wav = tmp / f"{wav_path.stem}_{idx}.wav"
             _cut_segment(wav_path, start, end, segment_wav)
-            raw_segments = await transcribe_track(
-                segment_wav, display_name, endpoint_url, api_key
+            raw_segments = await _transcribe_span_resiliently(
+                segment_wav,
+                display_name,
+                endpoint_url,
+                api_key,
+                span=(start, end),
+                index=idx,
+                total_spans=len(spans),
             )
+            if raw_segments is None:
+                skipped.append((start, end))
+                continue
             all_segments.extend(_offset_segments(raw_segments, start))
+
+    if skipped:
+        lost = sum(b - a for a, b in skipped)
+        share = len(skipped) / len(spans)
+        # A couple of spans the server chokes on is a bad clip; a quarter of them
+        # is the server being down, and quietly returning three-quarters of a
+        # session as if it were whole is the silent-loss failure this pipeline
+        # exists to avoid. Fail loudly there and let the GM reprocess.
+        if share > _SPAN_MAX_FAILURE_SHARE:
+            raise RuntimeError(
+                f"Transcription failed for {len(skipped)} of {len(spans)} speech "
+                f"spans on {display_name!r} ({share:.0%}) after {_SPAN_ATTEMPTS} "
+                f"attempts each. Refusing to build a transcript that is missing "
+                f"{lost:.0f}s of speech — check the Whisper service."
+            )
+        log.warning(
+            "VAD track %r: %d of %d span(s) could not be transcribed after "
+            "%d attempts — %.1fs of speech is missing from this track "
+            "(%.1f%% of the %.1fs selected). Spans: %s",
+            display_name,
+            len(skipped),
+            len(spans),
+            _SPAN_ATTEMPTS,
+            lost,
+            (100 * lost / kept) if kept else 0.0,
+            kept,
+            ", ".join(f"{a:.1f}-{b:.1f}" for a, b in skipped[:20]),
+        )
 
     return all_segments, total, kept
 
