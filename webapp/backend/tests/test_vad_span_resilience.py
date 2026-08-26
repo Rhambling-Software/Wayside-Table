@@ -1,0 +1,248 @@
+"""One bad speech span must not destroy a session (#320 follow-up).
+
+Production, 2026-08-26: a 77-minute six-speaker session was lost because three
+clips out of 77 on a *single* track returned 500 from the transcription service.
+Whisper was healthy — every other span on that track transcribed fine, the three
+failed deterministically when replayed in isolation, and `/health` was green
+throughout. But the exception propagated out of the per-span loop, so:
+
+  * the 42 spans already transcribed were discarded
+  * the other five speakers were never touched
+  * the session ended as `failed` with a 3-hour recording and no transcript
+
+For an unattended pipeline aimed at self-hosters, that is not a defensible
+response to a handful of bad clips. These tests pin the behaviour that replaces
+it: retry, then skip the span alone and carry on — while still failing loudly
+when the losses stop looking like bad clips and start looking like an outage.
+"""
+
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from app.services import audio_service
+
+
+def _spans(n):
+    """n one-second speech spans, two seconds apart."""
+    return [(float(i * 3), float(i * 3 + 1)) for i in range(n)]
+
+
+def _seg(text="words"):
+    return [{"start": 0.0, "end": 1.0, "text": text}]
+
+
+def _patch_vad(monkeypatch, spans, total=4639.0):
+    monkeypatch.setattr(audio_service, "_wav_duration_seconds", lambda p: total)
+    monkeypatch.setattr(audio_service, "_run_silencedetect", lambda *a, **k: "")
+    monkeypatch.setattr(audio_service, "parse_silencedetect", lambda *a, **k: [])
+    monkeypatch.setattr(audio_service, "compute_speech_spans", lambda *a, **k: spans)
+    monkeypatch.setattr(audio_service, "_cut_segment", lambda *a, **k: None)
+
+
+def _span_index(segment_wav) -> int:
+    """Recover the span index from the temp filename the cutter would have used.
+
+    Keyed off the span rather than the call count on purpose: a retry issues a
+    second call for the *same* span, so counting calls silently shifts which
+    span a fake thinks it is answering — which is how the first draft of these
+    tests passed while testing the wrong thing.
+    """
+    tail = Path(segment_wav).stem.rsplit("_", 1)[1]
+    # Language-detection probes are cut as "<stem>_lang<idx>.wav" (#347).
+    return int(tail[4:]) if tail.startswith("lang") else int(tail)
+
+
+def _fails_on(indices, text="words"):
+    """A transcribe_track double that always fails for the given span indices.
+
+    Also answers the language-detection probe, which runs before the span loop
+    and would otherwise consume the first span's result.
+    """
+
+    async def fake(
+        segment_wav,
+        display_name,
+        endpoint_url,
+        api_key="",
+        *,
+        language=None,
+        return_language=False,
+    ):
+        idx = _span_index(segment_wav)
+        if idx in indices:
+            raise RuntimeError("Whisper service returned 500: Internal Server Error")
+        segments = [{"start": 0.0, "end": 1.0, "text": f"{text}{idx}"}]
+        return (segments, "en") if return_language else segments
+
+    return fake
+
+
+async def _run(track=Path("/tmp/x/111.wav"), name="Kira"):
+    return await audio_service.transcribe_track_vad(
+        track, name, "http://whisper:8091", min_silence_ms=2000, noise_floor_db=-45
+    )
+
+
+# ── The production failure ───────────────────────────────────────────────────
+
+
+async def test_one_poisoned_span_no_longer_loses_the_whole_track(monkeypatch):
+    """Three bad clips out of 77 must cost three clips, not the session."""
+    _patch_vad(monkeypatch, _spans(77))
+
+    # Spans 42, 45 and 76 (0-based) are the ones that failed in production.
+    with patch.object(
+        audio_service, "transcribe_track", side_effect=_fails_on({42, 45, 76})
+    ):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            segments, total, kept = await _run()
+
+    # 77 spans, 3 unusable, and every one of the other 74 is present.
+    assert len(segments) == 74
+    assert total == 4639.0
+    kept_texts = {s["text"] for s in segments}
+    assert "words42" not in kept_texts
+    assert "words41" in kept_texts and "words43" in kept_texts
+
+
+async def test_a_failing_span_is_retried_before_being_given_up_on(monkeypatch):
+    """A transient failure must not cost a span at all."""
+    _patch_vad(monkeypatch, _spans(1))
+
+    attempts = {"n": 0}
+
+    async def flaky(*a, **k):
+        attempts["n"] += 1
+        if attempts["n"] < audio_service._SPAN_ATTEMPTS:
+            raise RuntimeError("Whisper service returned 503")
+        return _seg("recovered")
+
+    with patch.object(audio_service, "transcribe_track", side_effect=flaky):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            segments, _, _ = await _run()
+
+    assert attempts["n"] == audio_service._SPAN_ATTEMPTS
+    assert segments[0]["text"] == "recovered"
+
+
+async def test_a_span_is_only_given_up_on_after_every_attempt(monkeypatch):
+    # 20 spans with one bad one, so the give-up path is exercised without
+    # tripping the outage guard.
+    _patch_vad(monkeypatch, _spans(20))
+    fake = _fails_on({7})
+    spy = AsyncMock(side_effect=fake)
+
+    with patch.object(audio_service, "transcribe_track", spy):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            segments, _, _ = await _run()
+
+    # 19 spans answered once, the bad one attempted the full number of times.
+    assert spy.await_count == 19 + audio_service._SPAN_ATTEMPTS
+    assert len(segments) == 19
+
+
+async def test_surviving_segments_keep_their_place_on_the_session_clock(monkeypatch):
+    """A skipped span must not shift the spans after it.
+
+    Segments are offset by their own span's start time, so a gap is a gap — but
+    this is worth pinning: an off-by-one here would silently reorder a session,
+    which is exactly the class of bug the wall-clock work fixed.
+    """
+    # Eight spans at known positions; the second one fails.
+    spans = [(float(i * 100 + 10), float(i * 100 + 11)) for i in range(8)]
+    _patch_vad(monkeypatch, spans)
+
+    with patch.object(audio_service, "transcribe_track", side_effect=_fails_on({1})):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            segments, _, _ = await _run()
+
+    # Every surviving segment sits at its own span's start — the gap left by
+    # span 1 does not pull the later spans forward.
+    assert [(s["start"], s["text"]) for s in segments] == [
+        (10.0, "words0"),
+        (210.0, "words2"),
+        (310.0, "words3"),
+        (410.0, "words4"),
+        (510.0, "words5"),
+        (610.0, "words6"),
+        (710.0, "words7"),
+    ]
+
+
+# ── But silence is not success ───────────────────────────────────────────────
+
+
+async def test_a_service_outage_still_fails_loudly(monkeypatch):
+    """Losing most of a track is an outage, not a bad clip.
+
+    Returning three-quarters of a session as though it were whole is the silent
+    data loss this pipeline is built to prevent — so past a threshold it must
+    raise and let the GM reprocess, not paper over it.
+    """
+    _patch_vad(monkeypatch, _spans(20))
+
+    with patch.object(
+        audio_service, "transcribe_track", AsyncMock(side_effect=RuntimeError("500"))
+    ):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            with pytest.raises(RuntimeError, match="Refusing to build a transcript"):
+                await _run()
+
+
+async def test_the_failure_message_says_what_to_check(monkeypatch):
+    _patch_vad(monkeypatch, _spans(20))
+
+    with patch.object(
+        audio_service, "transcribe_track", AsyncMock(side_effect=RuntimeError("500"))
+    ):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            with pytest.raises(RuntimeError) as excinfo:
+                await _run()
+
+    message = str(excinfo.value)
+    assert "20 of 20" in message
+    assert "Whisper" in message
+
+
+async def test_the_outage_threshold_is_a_share_not_a_count(monkeypatch):
+    # 3 of 77 is fine; 3 of 4 is not. A fixed count would treat them the same.
+    _patch_vad(monkeypatch, _spans(4))
+
+    with patch.object(
+        audio_service, "transcribe_track", side_effect=_fails_on({0, 1, 2})
+    ):
+        with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+            with pytest.raises(RuntimeError, match="Refusing to build a transcript"):
+                await _run()
+
+
+async def test_losses_are_reported_with_the_timestamps_that_were_lost(
+    monkeypatch, caplog
+):
+    """A GM has to be able to find out what is missing and where."""
+    spans = _spans(20)
+    spans[1] = (3106.9, 3110.3)  # the span that failed in production
+    _patch_vad(monkeypatch, spans)
+
+    with caplog.at_level("WARNING"):
+        with patch.object(
+            audio_service, "transcribe_track", side_effect=_fails_on({1})
+        ):
+            with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
+                await _run()
+
+    warning = "\n".join(caplog.messages)
+    assert "3106.9" in warning
+    assert "1 of 20" in warning
+
+
+async def test_a_clean_run_reports_nothing_and_behaves_as_before(monkeypatch):
+    _patch_vad(monkeypatch, _spans(5))
+
+    with patch.object(audio_service, "transcribe_track", side_effect=_fails_on(set())):
+        segments, total, kept = await _run()
+
+    assert len(segments) == 5
+    assert kept == pytest.approx(5.0)
