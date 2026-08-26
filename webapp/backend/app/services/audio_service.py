@@ -39,6 +39,7 @@ import httpx
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     _is_ollama_url,
+    _reject_if_truncated,
     _warn_if_prompt_truncated,
     estimate_tokens,
     extract_json_object,
@@ -57,6 +58,15 @@ _FFMPEG_TIMEOUT = 600.0  # 10 minutes — silencedetect scans the whole track
 # not clipped when the track is cut for transcription.
 _VAD_PADDING_MS = 300
 _PROSE_TIMEOUT = 600.0  # 10 minutes — narrative prose can be much longer than JSON
+
+# Output cap for prose generations. Well above what a 3-6 paragraph summary
+# needs (400-900 tokens), but bounded — the previous 1024 clipped occasionally
+# and silently, and llama.cpp had no cap at all (#338).
+_PROSE_MAX_TOKENS = 4096
+
+# Lines of overlap between adjacent transcript windows, so an exchange split
+# across a boundary is visible from both sides (#331).
+_WINDOW_OVERLAP_LINES = 2
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
@@ -1016,6 +1026,231 @@ def _format_timestamp(seconds: float) -> str:
 # ── Summarisation ─────────────────────────────────────────────────────────────
 
 
+_WINDOW_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given ONE CONSECUTIVE EXCERPT from a longer session transcript, in "
+    "the format '[HH:MM:SS] Speaker: text'. The leading timestamp is when the "
+    "line was spoken and the name before the colon is who spoke it. "
+    "List what happens in this excerpt, in the order it happens, as 4-8 short "
+    "bullet points. Name who does what. Note any NPC introduced, location "
+    "reached, item found, or decision made. "
+    "Do not speculate about what happened before or after the excerpt, and do "
+    "not write an introduction or a conclusion — these notes will be combined "
+    "with others."
+)
+
+_REDUCE_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given notes from consecutive excerpts of ONE session, each labelled "
+    "with the time range it covers. They are already in chronological order. "
+    "Write the session summary (3-6 paragraphs) from them, following that order "
+    "— do not reorganise the session by theme or importance. "
+    "Cover: key events and encounters, important NPC introductions or "
+    "revelations, significant player decisions, and end with a short "
+    "'What's next?' hook. "
+    "Use plain prose — no bullet lists, and do not mention the excerpts, the "
+    "notes, or the time ranges. "
+    "Do not introduce events, people or places that do not appear in the notes."
+)
+
+
+@dataclass(frozen=True)
+class TranscriptWindow:
+    """One consecutive slice of a transcript, small enough to summarise alone."""
+
+    index: int
+    total: int
+    text: str
+    start_label: str | None = None
+    end_label: str | None = None
+
+    @property
+    def range_label(self) -> str:
+        if self.start_label and self.end_label:
+            return f"{self.start_label}-{self.end_label}"
+        return f"part {self.index + 1} of {self.total}"
+
+
+_TIMESTAMP_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]")
+
+
+def split_transcript_windows(
+    transcript: str, max_prompt_tokens: int
+) -> list[TranscriptWindow]:
+    """Split *transcript* into consecutive windows that each fit the budget.
+
+    Splits on line boundaries only — never mid-line, which would hand a model an
+    unattributed fragment. Timestamps are read from the line prefix purely to
+    label each window's range; a transcript a GM has hand-edited into a different
+    shape still chunks correctly, just without range labels.
+
+    Chunking here is a **context-management device, not an ordering device**.
+    Windows are consecutive and are recombined in order, so nothing about the
+    session's chronology depends on the model. That distinction matters: naive
+    chunking — summarise pieces to prose, then ask a model to stitch them — genuinely
+    does scramble a timeline, which is the objection this design has to answer.
+    """
+    lines = [line for line in transcript.splitlines() if line.strip()]
+    if not lines:
+        return []
+
+    budget = max(1, max_prompt_tokens)
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    current_tokens = 0
+
+    for line in lines:
+        line_tokens = estimate_tokens(line) + 1
+        if current and current_tokens + line_tokens > budget:
+            chunks.append(current)
+            # Carry a couple of lines forward so an exchange spanning the
+            # boundary is visible from both sides.
+            current = current[-_WINDOW_OVERLAP_LINES:] if _WINDOW_OVERLAP_LINES else []
+            current_tokens = sum(estimate_tokens(x) + 1 for x in current)
+        current.append(line)
+        current_tokens += line_tokens
+
+    if current:
+        chunks.append(current)
+
+    def _stamp(line: str) -> str | None:
+        match = _TIMESTAMP_RE.match(line)
+        return match.group(1) if match else None
+
+    total = len(chunks)
+    return [
+        TranscriptWindow(
+            index=idx,
+            total=total,
+            text="\n".join(chunk),
+            start_label=_stamp(chunk[0]),
+            end_label=_stamp(chunk[-1]),
+        )
+        for idx, chunk in enumerate(chunks)
+    ]
+
+
+async def _dispatch_prose(
+    prompt: str,
+    *,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    context_tokens: int | None = None,
+) -> str:
+    """Send one prose generation to whichever provider *endpoint_url* names."""
+    if "anthropic.com" in endpoint_url:
+        return await _summarise_anthropic(
+            prompt, endpoint_url, api_key, model, system_prompt=system_prompt
+        )
+    if "openai.com" in endpoint_url:
+        return await _summarise_openai(
+            prompt, endpoint_url, api_key, model, system_prompt=system_prompt
+        )
+    if _is_ollama_url(endpoint_url):
+        return await _summarise_ollama(
+            prompt, endpoint_url, model, context_tokens, system_prompt=system_prompt
+        )
+    return await _summarise_llamacpp(
+        prompt, endpoint_url, api_key, model, system_prompt=system_prompt
+    )
+
+
+async def _summarise_chunked(
+    transcript: str,
+    *,
+    header: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    context_tokens: int,
+) -> str:
+    """Summarise a transcript too large for one prompt, in order.
+
+    Map each consecutive window to short notes, then reduce the ordered notes
+    into prose. Chronology is carried by the *ordering of the windows*, which is
+    fixed in code — the model never sees the whole session at once and so is
+    never in a position to reorder it.
+
+    Windows are summarised sequentially rather than concurrently. A local
+    llama.cpp server has a small fixed slot count, and firing every window at
+    once would queue behind it anyway or trip a hosted provider's rate limit;
+    provider-aware concurrency belongs with the provider abstraction (#356).
+    """
+    budget = prompt_budget_tokens(context_tokens)
+    # Leave room for the header, which is repeated on every window.
+    window_budget = max(1, budget - estimate_tokens(header) - 256)
+    windows = split_transcript_windows(transcript, window_budget)
+    if not windows:
+        return ""
+
+    log.info(
+        "Transcript exceeds the prompt budget — summarising in %d window(s) of "
+        "~%d tokens against a %d-token window",
+        len(windows),
+        window_budget,
+        context_tokens,
+    )
+
+    notes: list[str] = []
+    for window in windows:
+        prompt = (
+            f"{header}"
+            f"Excerpt {window.index + 1} of {window.total} "
+            f"({window.range_label}):\n{window.text}\n\n"
+            f"List what happens in this excerpt now."
+        )
+        note = await _dispatch_prose(
+            prompt,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            system_prompt=_WINDOW_SYSTEM_PROMPT,
+            context_tokens=context_tokens,
+        )
+        if note.strip():
+            notes.append(f"--- {window.range_label} ---\n{note.strip()}")
+
+    if not notes:
+        raise RuntimeError(
+            "No excerpt produced any notes — the transcript may be empty or the "
+            "model returned nothing for every window."
+        )
+
+    joined = "\n\n".join(notes)
+    reduce_prompt = (
+        f"{header}Session notes, in order:\n{joined}\n\nWrite the session summary now."
+    )
+
+    # The reduce input is normally far smaller than one window, but a very long
+    # session with many windows can grow it. Fold the notes down a level rather
+    # than sending an over-long prompt — the same failure this exists to avoid.
+    if not fits_in_context(reduce_prompt, context_tokens):
+        log.info(
+            "Reduce prompt still exceeds the budget across %d windows — "
+            "condensing the notes once more",
+            len(notes),
+        )
+        return await _summarise_chunked(
+            joined,
+            header=header,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            context_tokens=context_tokens,
+        )
+
+    return await _dispatch_prose(
+        reduce_prompt,
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        system_prompt=_REDUCE_SYSTEM_PROMPT,
+        context_tokens=context_tokens,
+    )
+
+
 async def summarise(
     transcript: str,
     campaign_name: str,
@@ -1040,14 +1275,24 @@ async def summarise(
 
     Raises RuntimeError on failure.
     """
+    if not transcript.strip():
+        # The pipeline guards this upstream, but reaching a provider with an
+        # empty transcript would spend a call to be told nothing came back.
+        raise RuntimeError("Cannot summarise an empty transcript.")
+
     context = campaign_name + (f" ({game_system})" if game_system else "")
 
-    prompt = (
+    # Everything that precedes the transcript. Repeated on every window in the
+    # chunked path, so each excerpt is read with the same campaign context and
+    # the same speaker legend as the whole.
+    header = (
         f"Campaign: {context}\n\n"
         f"{_format_canonical_names_context(canonical_names)}"
         f"{speaker_legend}"
-        f"Transcript:\n{transcript}\n\n"
-        f"Write the session summary now."
+    )
+
+    prompt = (
+        f"{header}" f"Transcript:\n{transcript}\n\n" f"Write the session summary now."
     )
 
     estimated = estimate_tokens(prompt)
@@ -1058,28 +1303,29 @@ async def summarise(
         context,
         context_tokens or "unknown",
     )
-    if context_tokens and not fits_in_context(prompt, context_tokens):
-        # Loud, because the alternative is what used to happen: the prompt goes
-        # out anyway, some backends silently drop the front of it — system
-        # prompt and speaker legend included — and the model summarises the tail
-        # of the session as though it were the whole thing (#336).
-        log.warning(
-            "Summarisation prompt is ~%d tokens against a %d-token budget "
-            "(window %d). This will be chunked once #331 lands; until then the "
-            "result may cover only part of the session.",
-            estimated,
-            prompt_budget_tokens(context_tokens),
-            context_tokens,
-        )
 
-    if "anthropic.com" in endpoint_url:
-        summary = await _summarise_anthropic(prompt, endpoint_url, api_key, model)
-    elif "openai.com" in endpoint_url:
-        summary = await _summarise_openai(prompt, endpoint_url, api_key, model)
-    elif _is_ollama_url(endpoint_url):
-        summary = await _summarise_ollama(prompt, endpoint_url, model, context_tokens)
+    if context_tokens and not fits_in_context(prompt, context_tokens):
+        # The prompt used to go out anyway. Some backends then silently drop the
+        # front of it — system prompt and speaker legend included — and the model
+        # summarises the tail of the session as though it were the whole thing
+        # (#331, #336).
+        summary = await _summarise_chunked(
+            transcript,
+            header=header,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            context_tokens=context_tokens,
+        )
     else:
-        summary = await _summarise_llamacpp(prompt, endpoint_url, api_key, model)
+        summary = await _dispatch_prose(
+            prompt,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            system_prompt=_SUMMARISE_SYSTEM_PROMPT,
+            context_tokens=context_tokens,
+        )
 
     if not summary:
         raise RuntimeError(
@@ -2234,12 +2480,17 @@ async def generate_session_titles(
 
 
 async def _summarise_ollama(
-    prompt: str, base_url: str, model: str, context_tokens: int | None = None
+    prompt: str,
+    base_url: str,
+    model: str,
+    context_tokens: int | None = None,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
 ) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
         "model": model or "llama3",
-        "system": _SUMMARISE_SYSTEM_PROMPT,
+        "system": system_prompt,
         "prompt": prompt,
         "stream": False,
     }
@@ -2262,7 +2513,13 @@ async def _summarise_ollama(
 
 
 async def _summarise_llamacpp(
-    prompt: str, base_url: str, api_key: str, model: str
+    prompt: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> str:
     if not model:
         raise RuntimeError(
@@ -2273,9 +2530,17 @@ async def _summarise_llamacpp(
     body = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _SUMMARISE_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
+        # Previously unset, so generation was unbounded within the slot — and on
+        # this deployment the slot is shared with the prompt (#338).
+        "max_tokens": max_tokens,
+        # A reasoning model spends thinking tokens out of that same slot. The
+        # v3.10 fix set this only for json_mode calls, so the prose paths — the
+        # ones with the largest prompts — still let the model think until the
+        # ceiling and then return clipped prose as the session summary.
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
@@ -2292,11 +2557,28 @@ async def _summarise_llamacpp(
         finish_reason,
         len(content),
     )
+    _reject_if_truncated(
+        truncated=finish_reason == "length",
+        json_mode=False,
+        provider="llama.cpp",
+        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
+    )
+    _warn_if_prompt_truncated(
+        prompt=prompt,
+        consumed_tokens=(data.get("usage") or {}).get("prompt_tokens"),
+        provider="llama.cpp",
+    )
     return content.strip()
 
 
 async def _summarise_anthropic(
-    prompt: str, endpoint_url: str, api_key: str, model: str
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> str:
     headers = {
         "x-api-key": api_key,
@@ -2305,8 +2587,10 @@ async def _summarise_anthropic(
     }
     body = {
         "model": model or "claude-haiku-4-5-20251001",
-        "max_tokens": 1024,
-        "system": _SUMMARISE_SYSTEM_PROMPT,
+        # Was a flat 1024 with no check on stop_reason. A 3-6 paragraph summary
+        # is 400-900 tokens, so this clipped occasionally and silently (#338).
+        "max_tokens": max_tokens,
+        "system": system_prompt,
         "messages": [{"role": "user", "content": prompt}],
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
@@ -2315,31 +2599,52 @@ async def _summarise_anthropic(
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
         )
-    content = resp.json().get("content", [])
+    data = resp.json()
+    _reject_if_truncated(
+        truncated=data.get("stop_reason") == "max_tokens",
+        json_mode=False,
+        provider="Anthropic",
+        completion_tokens=(data.get("usage") or {}).get("output_tokens"),
+    )
+    content = data.get("content", [])
     return "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
 
 
 async def _summarise_openai(
-    prompt: str, endpoint_url: str, api_key: str, model: str
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     body = {
         "model": model or "gpt-4o-mini",
         "messages": [
-            {"role": "system", "content": _SUMMARISE_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": 1024,
+        # Was a flat 1024 with no finish_reason check (#338).
+        "max_tokens": max_tokens,
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
+    _reject_if_truncated(
+        truncated=choices[0].get("finish_reason") == "length",
+        json_mode=False,
+        provider="OpenAI",
+        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
+    )
     return choices[0]["message"]["content"].strip()
 
 

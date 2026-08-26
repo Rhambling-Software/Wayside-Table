@@ -1,0 +1,195 @@
+"""Tests for windowed map-reduce summarisation (#331).
+
+A 3.5 h / 5-speaker transcript is roughly 55k tokens against a 65,536-token
+slot that generation shares — so the single-prompt design was out of budget at
+exactly the workload it was built for, and on some backends an over-long prompt
+is silently front-truncated rather than rejected.
+
+The property that matters here: chunking is a **context-management device, not
+an ordering device**. Windows are consecutive and are recombined in code, so the
+model is never in a position to reorder the session. Naive chunking — summarise
+pieces to prose, then ask a model to stitch them — genuinely does scramble a
+timeline, and these tests exist to show this design does not work that way.
+"""
+
+import pytest
+
+from app.services import audio_service
+from app.services.audio_service import split_transcript_windows
+from app.services.llm_service import estimate_tokens
+
+
+def _transcript(n_lines: int, start_minute: int = 0) -> str:
+    lines = []
+    for i in range(n_lines):
+        total_seconds = (start_minute * 60) + i * 5
+        h, rem = divmod(total_seconds, 3600)
+        m, s = divmod(rem, 60)
+        lines.append(f"[{h:02d}:{m:02d}:{s:02d}] Speaker{i % 4}: line number {i} " + "x" * 40)
+    return "\n".join(lines)
+
+
+# ── Splitting ─────────────────────────────────────────────────────────────────
+
+
+def test_a_short_transcript_is_one_window():
+    windows = split_transcript_windows(_transcript(5), 100_000)
+    assert len(windows) == 1
+    assert windows[0].total == 1
+
+
+def test_an_empty_transcript_produces_no_windows():
+    assert split_transcript_windows("", 1000) == []
+    assert split_transcript_windows("   \n\n  ", 1000) == []
+
+
+def test_windows_respect_the_budget():
+    budget = 300
+    windows = split_transcript_windows(_transcript(200), budget)
+    assert len(windows) > 1
+    for window in windows:
+        # Allow the overlap lines to push a window slightly over; what must not
+        # happen is a window many times the budget.
+        assert estimate_tokens(window.text) <= budget * 1.5
+
+
+def test_windows_never_split_a_line():
+    source = _transcript(200)
+    windows = split_transcript_windows(source, 300)
+    source_lines = set(source.splitlines())
+    for window in windows:
+        for line in window.text.splitlines():
+            assert line in source_lines, "a transcript line was cut in half"
+
+
+def test_windows_are_consecutive_and_cover_the_whole_transcript():
+    source = _transcript(200)
+    windows = split_transcript_windows(source, 300)
+
+    seen: list[str] = []
+    for window in windows:
+        for line in window.text.splitlines():
+            if not seen or line != seen[-1]:
+                if line not in seen:
+                    seen.append(line)
+
+    # Every line survives, in its original order — the ordering guarantee the
+    # whole design rests on.
+    assert seen == source.splitlines()
+
+
+def test_adjacent_windows_overlap_so_an_exchange_is_not_lost_at_a_boundary():
+    windows = split_transcript_windows(_transcript(200), 300)
+    assert len(windows) > 1
+    first_tail = windows[0].text.splitlines()[-1]
+    assert first_tail in windows[1].text.splitlines()
+
+
+def test_windows_are_labelled_with_their_time_range():
+    windows = split_transcript_windows(_transcript(200), 300)
+    assert windows[0].start_label == "00:00:00"
+    assert all(w.range_label for w in windows)
+
+
+def test_an_unparseable_transcript_still_chunks():
+    # A GM can hand-edit the transcript into any shape. Chunking must not depend
+    # on the line format; only the range labels do.
+    source = "\n".join(f"free-form line {i} " + "y" * 60 for i in range(200))
+    windows = split_transcript_windows(source, 300)
+    assert len(windows) > 1
+    assert windows[0].start_label is None
+    assert windows[0].range_label == "part 1 of %d" % windows[0].total
+
+
+# ── Map-reduce wiring ─────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def recorded_calls(monkeypatch):
+    """Capture every prose dispatch instead of calling a provider."""
+    calls: list[dict] = []
+
+    async def fake_dispatch(prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None):
+        calls.append({"prompt": prompt, "system_prompt": system_prompt})
+        if system_prompt is audio_service._REDUCE_SYSTEM_PROMPT:
+            return "The final summary."
+        return f"notes for call {len(calls)}"
+
+    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+    return calls
+
+
+async def test_a_transcript_that_fits_is_sent_in_one_call(recorded_calls):
+    result = await audio_service.summarise(
+        _transcript(5),
+        "Campaign",
+        None,
+        "http://llm.example",
+        context_tokens=1_000_000,
+    )
+    assert len(recorded_calls) == 1
+    assert recorded_calls[0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
+    assert result
+
+
+async def test_an_oversized_transcript_is_mapped_then_reduced(recorded_calls):
+    result = await audio_service.summarise(
+        _transcript(400),
+        "Campaign",
+        None,
+        "http://llm.example",
+        context_tokens=2_000,
+    )
+
+    systems = [c["system_prompt"] for c in recorded_calls]
+    assert systems.count(audio_service._REDUCE_SYSTEM_PROMPT) == 1
+    assert systems[-1] is audio_service._REDUCE_SYSTEM_PROMPT, "reduce must run last"
+    assert systems.count(audio_service._WINDOW_SYSTEM_PROMPT) >= 2
+    assert result == "The final summary."
+
+
+async def test_every_window_carries_the_speaker_legend(recorded_calls):
+    legend = "Speakers in this session, already labelled correctly:\n- GM — the game master\n\n"
+    await audio_service.summarise(
+        _transcript(400),
+        "Campaign",
+        None,
+        "http://llm.example",
+        speaker_legend=legend,
+        context_tokens=2_000,
+    )
+
+    # An excerpt read without the legend would have to guess who its speakers
+    # are, which is precisely what #329 removed.
+    window_calls = [
+        c for c in recorded_calls if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
+    ]
+    assert window_calls
+    assert all(legend in c["prompt"] for c in window_calls)
+
+
+async def test_notes_reach_the_reduce_step_in_window_order(recorded_calls):
+    await audio_service.summarise(
+        _transcript(400),
+        "Campaign",
+        None,
+        "http://llm.example",
+        context_tokens=2_000,
+    )
+
+    reduce_prompt = recorded_calls[-1]["prompt"]
+    notes = [c for c in recorded_calls[:-1]]
+    positions = [reduce_prompt.index(f"notes for call {i + 1}") for i in range(len(notes))]
+    assert positions == sorted(positions), "notes were reordered before the reduce step"
+
+
+async def test_an_empty_transcript_raises_rather_than_summarising_nothing(monkeypatch):
+    async def fake_dispatch(*a, **k):  # pragma: no cover - must not be called
+        raise AssertionError("no provider call should be made for an empty transcript")
+
+    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+
+    with pytest.raises(RuntimeError):
+        await audio_service.summarise(
+            "", "Campaign", None, "http://llm.example", context_tokens=2_000
+        )
