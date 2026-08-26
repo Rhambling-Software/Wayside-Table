@@ -25,10 +25,12 @@ from evals.providers import LiveProvider, ProviderError
 from evals.runner import (
     DEFAULT_CONTEXT_TOKENS,
     DEFAULT_FIXTURE_DIR,
+    FixtureRunResult,
     aggregate_metrics,
     append_history,
     check_thresholds,
     render_report,
+    render_variance_report,
     run_all,
     to_history_records,
 )
@@ -89,6 +91,15 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         help="Override the context-window budget used to size transcript "
         "windows (default: QB_EVAL_CONTEXT_TOKENS, else a generous built-in default)",
     )
+    parser.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        metavar="N",
+        help="Run every fixture N times and report min/mean/max per metric. "
+        "A single run of a sampled pipeline is not a measurement — use this "
+        "before claiming a change helped (#423)",
+    )
     parser.add_argument("--fail-under-coverage", type=float, default=None)
     parser.add_argument("--fail-under-attribution", type=float, default=None)
     parser.add_argument(
@@ -126,25 +137,45 @@ def main(argv: list[str] | None = None) -> int:
         or DEFAULT_CONTEXT_TOKENS
     )
 
-    results = asyncio.run(
-        run_all(
-            fixtures,
-            provider_kind=args.provider,
-            context_tokens=context_tokens,
-            live_provider=live_provider,
+    repeat = max(1, args.repeat)
+    runs: list[list[FixtureRunResult]] = []
+    for attempt in range(repeat):
+        run = asyncio.run(
+            run_all(
+                fixtures,
+                provider_kind=args.provider,
+                context_tokens=context_tokens,
+                live_provider=live_provider,
+            )
         )
-    )
+        runs.append(run)
+        if repeat > 1:
+            print(f"\n--- run {attempt + 1} of {repeat} ---")
+        print(render_report(run))
 
-    print(render_report(results))
+    if repeat > 1:
+        print()
+        print(render_variance_report(runs))
 
+    # Every run is recorded, not just the last: the point of repeating is that
+    # the spread is the finding, and a history holding only one of N runs would
+    # hide exactly what the repeat was for.
     if args.record:
-        records = to_history_records(
-            results,
-            git_sha=_git_sha(),
-            timestamp=datetime.now(timezone.utc).isoformat(),
-        )
-        append_history(records)
-        print(f"\nRecorded {len(records)} result(s) to evals/results/history.jsonl")
+        recorded = 0
+        for run in runs:
+            records = to_history_records(
+                run,
+                git_sha=_git_sha(),
+                timestamp=datetime.now(timezone.utc).isoformat(),
+            )
+            append_history(records)
+            recorded += len(records)
+        print(f"\nRecorded {recorded} result(s) to evals/results/history.jsonl")
+
+    # Thresholds are checked against the final run. With --repeat the variance
+    # table above is what to read; a pass/fail on an averaged score would let a
+    # catastrophic run hide behind good ones.
+    results = runs[-1]
 
     aggregates = aggregate_metrics(results)
     breaches = check_thresholds(

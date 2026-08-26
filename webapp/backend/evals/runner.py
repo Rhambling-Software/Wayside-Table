@@ -331,3 +331,59 @@ def append_history(records: list[dict], path: Path = RESULTS_PATH) -> None:
     with path.open("a", encoding="utf-8") as fh:
         for record in records:
             fh.write(json.dumps(record, sort_keys=True) + "\n")
+
+
+def render_variance_report(runs: list[list[FixtureRunResult]]) -> str:
+    """Render min/mean/max per metric per fixture across *runs*.
+
+    Variance is a first-class output rather than something you discover by
+    running the harness three times by hand and comparing (#423). A single run
+    of a sampled pipeline is not a measurement: before greedy decoding landed,
+    three runs over one real session put coverage anywhere between 0.091 and
+    0.727, so any two of them could have supported opposite conclusions about
+    whether a change helped.
+
+    The spread column is what to read. A number that moves more between
+    identical runs than it moved after your change has not told you anything
+    about your change.
+    """
+    if not runs:
+        return "no runs"
+
+    by_fixture: dict[str, list[FixtureRunResult]] = {}
+    for run in runs:
+        for result in run:
+            by_fixture.setdefault(result.fixture_id, []).append(result)
+
+    header = (
+        f"{'fixture':<24} {'metric':<16} {'n':>3} {'min':>8} {'mean':>8} "
+        f"{'max':>8} {'spread':>8}"
+    )
+    lines = [f"Variance across {len(runs)} run(s)", header, "-" * len(header)]
+
+    getters = (
+        ("coverage", lambda r: r.coverage.score if r.coverage else None),
+        ("attribution", lambda r: r.attribution.score if r.attribution else None),
+        ("chronology(tau)", lambda r: r.chronology.tau if r.chronology else None),
+        (
+            "beat validation",
+            lambda r: r.beat_validation.rate if r.beat_validation else None,
+        ),
+    )
+
+    for fixture_id, results in by_fixture.items():
+        for name, get in getters:
+            values = [v for v in (get(r) for r in results) if v is not None]
+            if not values:
+                lines.append(
+                    f"{fixture_id:<24} {name:<16} {0:>3} "
+                    f"{'n/a':>8} {'n/a':>8} {'n/a':>8} {'n/a':>8}"
+                )
+                continue
+            lo, hi = min(values), max(values)
+            mean = sum(values) / len(values)
+            lines.append(
+                f"{fixture_id:<24} {name:<16} {len(values):>3} "
+                f"{lo:>8.3f} {mean:>8.3f} {hi:>8.3f} {hi - lo:>8.3f}"
+            )
+    return "\n".join(lines)
