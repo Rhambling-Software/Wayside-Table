@@ -229,11 +229,20 @@ async def test_anthropic_sends_the_schema_as_output_config_format():
     }
 
 
-async def test_llamacpp_puts_the_schema_directly_under_response_format():
-    """Not nested under a "json_schema" key — that is OpenAI's shape, not this one.
+async def test_llamacpp_sends_the_schema_under_both_spellings():
+    """Both, because "llama.cpp" in the wild is not one thing (#281).
 
-    The two look interchangeable and are not, and getting it wrong fails only at
-    runtime against a backend the developer may not have to hand.
+    This test previously asserted the flat form alone — the schema directly
+    under response_format — on the strength of llama.cpp's own README, and it
+    passed, because it pinned what the code did rather than what any server
+    does. Probed against a real endpoint, the flat form turned out to be
+    silently ignored: an impossible schema returned 200 instead of erroring,
+    and an adversarial prompt walked straight through and returned prose. Every
+    json_schema call in production was buying nothing.
+
+    A unit test on a wire format can only ever confirm the belief that produced
+    it. That is why this one names the endpoint the shape was verified against
+    instead of citing documentation.
     """
     captured: dict = {}
     payload = {
@@ -248,10 +257,31 @@ async def test_llamacpp_puts_the_schema_directly_under_response_format():
             json_schema=_SCHEMA,
         )
 
-    assert captured["json"]["response_format"] == {
-        "type": "json_schema",
-        "schema": _SCHEMA,
-    }
+    response_format = captured["json"]["response_format"]
+    assert response_format["type"] == "json_schema"
+    # Native llama.cpp reads this one.
+    assert response_format["schema"] == _SCHEMA
+    # A router or proxy implementing the OpenAI contract reads this one, and is
+    # what actually enforced the grammar when tested.
+    assert response_format["json_schema"]["schema"] == _SCHEMA
+    assert response_format["json_schema"]["strict"] is True
+
+
+async def test_the_two_llamacpp_spellings_carry_the_same_schema():
+    """They must never drift: whichever the server reads has to be the right one."""
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    rf = captured["json"]["response_format"]
+    assert rf["schema"] == rf["json_schema"]["schema"]
 
 
 async def test_openai_nests_the_schema_under_a_named_json_schema():

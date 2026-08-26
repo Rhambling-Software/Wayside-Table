@@ -416,9 +416,35 @@ def _apply_json_schema(body: dict, provider: str, schema: dict | None) -> None:
             },
         }
     elif provider == "llamacpp":
-        # Note the shape: the schema sits directly under response_format, NOT
-        # under a nested "json_schema" key as OpenAI wants it.
-        body["response_format"] = {"type": "json_schema", "schema": schema}
+        # BOTH spellings, deliberately (#281).
+        #
+        # llama.cpp's own README documents the flat form — the schema directly
+        # under response_format — and #339 shipped only that on the strength of
+        # it. Tested against a real endpoint, the flat form is **silently
+        # ignored**: an impossible schema returns 200 instead of erroring, and
+        # an adversarial prompt walks straight through it and returns prose.
+        # Every json_schema call in production was doing nothing at all.
+        #
+        # The OpenAI-nested form is enforced on that same endpoint: the same
+        # adversarial prompt comes back schema-conformant, and an impossible
+        # schema 400s with a grammar-compilation error. The difference is that
+        # "llama.cpp" in the wild is often a router or proxy in front of
+        # llama.cpp that implements the OpenAI contract and not the native one.
+        #
+        # A self-hoster's endpoint could be either, and we cannot ask. Sending
+        # both costs a duplicated schema in the request body and is harmless on
+        # every server tested — each reads the key it knows and ignores the
+        # other. Guessing one and being wrong costs the guarantee entirely,
+        # silently, which is what happened here.
+        body["response_format"] = {
+            "type": "json_schema",
+            "schema": schema,
+            "json_schema": {
+                "name": "quest_board_response",
+                "schema": schema,
+                "strict": True,
+            },
+        }
     elif provider == "ollama":
         # `format` takes the schema object itself, in place of the string "json".
         body["format"] = schema
