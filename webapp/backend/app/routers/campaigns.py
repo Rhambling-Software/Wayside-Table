@@ -777,6 +777,38 @@ async def _normalise_timeline_events(
 # ── Collection endpoints ───────────────────────────────────────────────────────
 
 
+@router.get("/transcription-languages")
+async def list_transcription_languages(
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Languages a campaign may pin its transcription to (#419).
+
+    Static, but served rather than hardcoded in the frontend so the allow-list
+    has exactly one definition. It is a safety list, not a preference list: a
+    language outside it makes the transcription service raise on every span, so
+    the UI must not offer one the backend would reject.
+    """
+    from app.services import language_service
+
+    return {
+        "detect": {
+            "value": None,
+            "label": "Detect automatically",
+            "description": (
+                "Established once per session from the longest stretch of "
+                "speech. Reliable when someone talks for a while; set a "
+                "language explicitly if your group is often brief."
+            ),
+        },
+        "languages": [
+            {"code": code, "name": name}
+            for code, name in sorted(
+                language_service.ALIGNABLE_LANGUAGES.items(), key=lambda kv: kv[1]
+            )
+        ],
+    }
+
+
 @router.get("", response_model=list[CampaignSummary])
 async def list_campaigns(
     current_user: User = Depends(get_current_user),

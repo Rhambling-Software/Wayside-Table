@@ -30,6 +30,7 @@ import {
   fetchLoreEntries,
   fetchLoreProposals,
   fetchMembers,
+  fetchTranscriptionLanguages,
   fetchMilestones,
   fetchUnlinkedMembers,
   leaveCampaign,
@@ -298,6 +299,7 @@ export default function CampaignDetail() {
   // ── Campaign edit ──────────────────────────────────────────────────────────
   const [editing, setEditing]   = useState(false);
   const [editForm, setEditForm] = useState({});
+  const [transcriptionLanguages, setTranscriptionLanguages] = useState([]);
   const [editError, setEditError] = useState(null);
   const [saving, setSaving]     = useState(false);
   const [testNotifyStatus, setTestNotifyStatus] = useState(null);
@@ -435,6 +437,7 @@ export default function CampaignDetail() {
           recap_email_enabled: c.recap_email_enabled ?? false,
           journal_entry_enabled: c.journal_entry_enabled ?? false,
           narrative_style: c.narrative_style ?? "",
+          transcription_language: c.transcription_language ?? "",
           players_can_add_loot: c.players_can_add_loot ?? false,
           highlights_max_quotes: c.highlights_max_quotes ?? 5,
           highlights_in_discord: c.highlights_in_discord ?? true,
@@ -469,6 +472,16 @@ export default function CampaignDetail() {
       .catch(() => {});
     return () => controller.abort();
   }, [id, isGm]);
+
+  // Only a GM sees the settings form, so only a GM needs the language list.
+  // Failing quietly is right here: the select still offers "Detect
+  // automatically", which is the default and the safe answer.
+  useEffect(() => {
+    if (!isGm) return;
+    fetchTranscriptionLanguages()
+      .then((data) => setTranscriptionLanguages(data?.languages ?? []))
+      .catch(() => {});
+  }, [isGm]);
 
   useEffect(() => {
     if (!isGm) {
@@ -583,6 +596,7 @@ export default function CampaignDetail() {
         recap_email_enabled: editForm.recap_email_enabled,
         journal_entry_enabled: editForm.journal_entry_enabled,
         narrative_style: editForm.narrative_style || null,
+        transcription_language: editForm.transcription_language || null,
         players_can_add_loot: editForm.players_can_add_loot,
         // Column is NOT NULL (default 5) — never send null; fall back to the
         // default if the input was cleared to empty.
@@ -2044,6 +2058,23 @@ export default function CampaignDetail() {
                     </select>
                     <p className="mt-1 text-xs text-gray-500">
                       Uses recorded speakers to suggest session attendance. "Apply automatically" never overwrites attendance you've already set manually.
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="transcription_language" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Spoken language</label>
+                    <select
+                      id="transcription_language"
+                      value={editForm.transcription_language}
+                      onChange={(e) => setEditForm((f) => ({ ...f, transcription_language: e.target.value }))}
+                      className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">Detect automatically</option>
+                      {transcriptionLanguages.map((l) => (
+                        <option key={l.code} value={l.code}>{l.name}</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      The language your table speaks. Detection reads the longest stretch of speech in each session and is usually right — but it works from the audio, so a session where everyone is brief can be guessed wrong. Setting this removes the guess.
                     </p>
                   </div>
                   <div>

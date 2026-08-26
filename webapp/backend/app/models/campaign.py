@@ -65,6 +65,11 @@ class Campaign(Base):
     notification_channel_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     invite_code: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)
     timezone: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # ISO 639-1 code for the language this table speaks, or NULL to detect it
+    # from the audio (#419). NULL is the default and must stay that way: a
+    # default of "en" would silently mistranscribe every non-English group
+    # until someone found this setting, trading a loud failure for a quiet one.
+    transcription_language: Mapped[str | None] = mapped_column(Text, nullable=True)
     reminder_offsets_minutes: Mapped[list[int] | None] = mapped_column(
         JSONB(astext_type=Text()), nullable=True
     )

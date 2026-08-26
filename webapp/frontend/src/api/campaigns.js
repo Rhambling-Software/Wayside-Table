@@ -374,3 +374,14 @@ export async function exportCampaign(campaignId, campaignName) {
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Languages a campaign may pin its transcription to (#419).
+ *
+ * Served rather than hardcoded here because the list is a safety boundary, not
+ * a preference: a language the alignment step has no model for makes the
+ * transcription service fail on every span, so the UI must never offer one the
+ * backend would reject.
+ */
+export const fetchTranscriptionLanguages = () =>
+  request(`${BASE}/transcription-languages`);

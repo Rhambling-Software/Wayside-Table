@@ -2159,11 +2159,25 @@ def process_audio(
                 # path (single /transcribe/session request).  When enabled, each
                 # track is trimmed to its speech spans, transcribed per-span, and
                 # every segment offset back onto the session timeline.
+                # A GM who has told us what their table speaks beats any guess
+                # from a three-second clip (#419). Unset means detect, which is
+                # the default and must stay so — see language_service.
+                configured_language = (
+                    campaign.transcription_language if campaign is not None else None
+                )
+                logger.info(
+                    "process_audio: transcription language %s (session=%s)",
+                    f"pinned to {configured_language!r} by campaign setting"
+                    if configured_language
+                    else "will be detected from the audio",
+                    session_id_str,
+                )
                 all_segments, original_s, kept_s = await transcribe_with_optional_vad(
                     tracks,
                     whisper_cfg.endpoint_url,
                     whisper_cfg.api_key,
                     vad_cfg,
+                    language=configured_language,
                 )
                 if original_s is not None:
                     logger.info(
