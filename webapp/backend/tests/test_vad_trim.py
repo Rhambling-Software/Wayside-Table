@@ -133,9 +133,15 @@ async def test_transcribe_session_vad_matches_untrimmed_timeline(monkeypatch):
         # No real ffmpeg; the cut file's stem is what dispatches the mock Whisper.
         return None
 
-    async def fake_transcribe_track(track, endpoint_url, api_key=""):
+    async def fake_transcribe_track(
+        track, endpoint_url, api_key="", *, language=None, return_language=False
+    ):
+        # Language detection cuts its probe as "{track_stem}_lang{index}" (#347);
+        # it is the same span, so it resolves to the same canned output.
+        stem = track.path.stem.replace("_lang", "_")
         # Return a *copy* so offsetting can't leak across calls.
-        return [dict(s) for s in _SEGMENTS_BY_STEM[track.path.stem]]
+        segments = [dict(s) for s in _SEGMENTS_BY_STEM[stem]]
+        return (segments, "en") if return_language else segments
 
     monkeypatch.setattr(audio_service, "_wav_duration_seconds", fake_duration)
     monkeypatch.setattr(audio_service, "_run_silencedetect", fake_silencedetect)
@@ -238,7 +244,7 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
     captured: dict = {}
 
     async def fake_vad(
-        tracks, endpoint_url, api_key, *, min_silence_ms, noise_floor_db
+        tracks, endpoint_url, api_key, *, min_silence_ms, noise_floor_db, language=None
     ):
         captured.update(min_silence_ms=min_silence_ms, noise_floor_db=noise_floor_db)
         return ([{"start": 0.0, "end": 1.0, "text": "y", "speaker": "B"}], 100.0, 10.0)
