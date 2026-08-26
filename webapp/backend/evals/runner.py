@@ -73,18 +73,28 @@ def _build_header(fixture: Fixture) -> str:
 
 
 async def _gather_beats(
-    provider: EvalProvider, header: str, transcript: str, context_tokens: int
-) -> list[dict]:
-    """Windowing and extraction, run through the production implementation.
+    provider: EvalProvider,
+    header: str,
+    transcript: str,
+    context_tokens: int,
+    identities: list,
+) -> list:
+    """Windowing, extraction, validation and merging — all production code.
 
     This used to be its own copy of the loop. That is precisely how a fix to
     the real pipeline once measured as doing nothing (#423): the harness never
-    executed it. Now the only thing that differs is where the beats come from.
+    executed it. Now the only thing that differs is where the beats come from,
+    which means the adaptive pass count and the dedupe rule are measured as the
+    pipeline actually runs them rather than as the harness remembers them.
     """
     budget = max(1, context_tokens - estimate_tokens(header) - _PROMPT_OVERHEAD_TOKENS)
     windows = split_transcript_windows(transcript, budget)
-    return await audio_service.gather_beats_over_windows(
-        windows, header, extract=provider.get_beats
+    return await audio_service.gather_validated_beats(
+        windows,
+        header,
+        extract=provider.get_beats,
+        transcript=transcript,
+        identities=identities,
     )
 
 
@@ -104,7 +114,9 @@ async def run_fixture(
 
     try:
         transcript = compact_transcript(fixture.transcript)
-        raw_beats = await _gather_beats(provider, header, transcript, context_tokens)
+        validations = await _gather_beats(
+            provider, header, transcript, context_tokens, list(fixture.identities)
+        )
     except NoStubBeatsError as exc:
         return FixtureRunResult(
             fixture_id=fixture.id,
@@ -118,9 +130,6 @@ async def run_fixture(
             beat_validation=None,
         )
 
-    validations = beat_service.dedupe_beats(
-        beat_service.validate_beats(raw_beats, transcript, list(fixture.identities))
-    )
     rendered = beat_service.render_beats_for_compose(validations)
 
     compose_prompt = f"{header}Verified events, in order:\n{rendered}\n\nWrite the session summary now."

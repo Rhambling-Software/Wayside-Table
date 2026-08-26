@@ -586,15 +586,23 @@ def render_missing_beats_reminder(missing: list[Beat]) -> str:
 
 # ── Extracting more than once (#423) ─────────────────────────────────────────
 
-# How many independent extraction passes to run over each window. Two, not one,
-# because extraction is not deterministic even at temperature 0 — three
-# identical calls on one real session returned 26, 26 and 25 beats, and the 25
-# was not a subset. Different draws surface different events, so a second pass
-# is the cheapest way to raise the ceiling on what compose has to work with.
+# Extraction passes, adaptive rather than fixed (#423).
 #
-# Two, not more, because this doubles the most expensive call in the pipeline.
-# On a self-hosted box that is time; on a metered provider it is money.
-BEAT_EXTRACTION_PASSES = 2
+# Extraction is not deterministic even at temperature 0, and the draws are not
+# nested — three identical calls on one real session returned 26, 26 and 25
+# beats, and the 25 was not a subset. Different passes surface different events,
+# so a second pass reliably finds things the first missed.
+#
+# Fixed at two, that raised the *mean* (coverage 0.545 to 0.667) and left the
+# floor exactly where it was: the worst run is the one where both draws happened
+# to be poor, and a fixed count cannot help it. So passes continue while they
+# are still paying — stop as soon as one adds no new validated beat.
+#
+# The cost lands where the benefit is. A session whose first two passes agree
+# costs what it costs today; only the sessions that are going badly buy more
+# draws, and those are the ones setting the floor.
+MIN_BEAT_EXTRACTION_PASSES = 2
+MAX_BEAT_EXTRACTION_PASSES = 4
 
 
 def _same_event(a: Beat, b: Beat) -> bool:

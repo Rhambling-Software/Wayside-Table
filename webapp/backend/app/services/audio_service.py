@@ -1877,8 +1877,43 @@ async def _dispatch_prose(
     )
 
 
-async def gather_beats_over_windows(windows, header: str, *, extract) -> list:
-    """Extract beats from every window, several times over (#423).
+async def _extract_one_pass(windows, header: str, *, extract, attempt: int) -> list:
+    """One extraction pass over every window.
+
+    A failed window is logged and skipped rather than fatal: one bad window must
+    not lose a session, and the caller decides whether enough survived.
+    """
+    raw_beats: list = []
+    for window in windows:
+        prompt = (
+            f"{header}"
+            f"Transcript excerpt {window.index + 1} of {window.total} "
+            f"({window.range_label}):\n{window.text}\n\n"
+            f"Extract the beats from this excerpt now."
+        )
+        try:
+            raw_beats.extend(
+                await extract(
+                    prompt,
+                    window_index=window.index,
+                    total_windows=window.total,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 — one window is not a session
+            log.warning(
+                "Beat extraction failed for window %d/%d (pass %d): %s",
+                window.index + 1,
+                window.total,
+                attempt + 1,
+                exc,
+            )
+    return raw_beats
+
+
+async def gather_validated_beats(
+    windows, header: str, *, extract, transcript: str, identities: list
+) -> list:
+    """Extract, validate and merge beats, taking more passes while they pay off.
 
     *extract* is injected so this one implementation serves both the pipeline
     and the #349 eval harness. The harness previously kept its own copy of this
@@ -1886,43 +1921,35 @@ async def gather_beats_over_windows(windows, header: str, *, extract) -> list:
     never running the code under test. Anything the pipeline does to gather
     beats belongs here, not in two places free to drift apart.
 
-    Runs ``beat_service.BEAT_EXTRACTION_PASSES`` passes. Extraction is not
-    deterministic even at temperature 0, and the draws are not nested: three
-    identical calls on one real session returned 26, 26 and 25 beats, and the 25
-    was not a subset of the 26. A second pass therefore finds events the first
-    missed. Duplicates are collapsed after validation by
-    ``beat_service.dedupe_beats``, on cited evidence rather than on how alike
-    two summaries happen to read.
+    Passes continue until one adds no new validated beat, bounded by
+    ``MIN_``/``MAX_BEAT_EXTRACTION_PASSES``. A fixed two passes raised the mean
+    and left the floor untouched, because the worst run is the one where both
+    draws were poor and no fixed count rescues it. Stopping on the first dry
+    pass instead spends the extra calls only on the sessions going badly, which
+    are exactly the sessions setting the floor.
 
-    A failed window is logged and skipped rather than fatal: one bad window must
-    not lose a session, and the caller decides whether enough survived.
+    Validation happens per pass, before merging, on purpose: "did this pass find
+    anything new" has to mean anything new *that survives checking*, or a pass
+    returning fresh hallucinations would look like progress and keep the loop
+    running.
     """
-    raw_beats: list = []
-    for attempt in range(max(1, beat_service.BEAT_EXTRACTION_PASSES)):
-        for window in windows:
-            prompt = (
-                f"{header}"
-                f"Transcript excerpt {window.index + 1} of {window.total} "
-                f"({window.range_label}):\n{window.text}\n\n"
-                f"Extract the beats from this excerpt now."
-            )
-            try:
-                raw_beats.extend(
-                    await extract(
-                        prompt,
-                        window_index=window.index,
-                        total_windows=window.total,
-                    )
-                )
-            except Exception as exc:  # noqa: BLE001 — one window is not a session
-                log.warning(
-                    "Beat extraction failed for window %d/%d (pass %d): %s",
-                    window.index + 1,
-                    window.total,
-                    attempt + 1,
-                    exc,
-                )
-    return raw_beats
+    validations: list = []
+    for attempt in range(max(1, beat_service.MAX_BEAT_EXTRACTION_PASSES)):
+        raw = await _extract_one_pass(windows, header, extract=extract, attempt=attempt)
+        merged = beat_service.dedupe_beats(
+            validations + beat_service.validate_beats(raw, transcript, identities)
+        )
+        gained = len(merged) - len(validations)
+        validations = merged
+        log.info(
+            "Beat extraction pass %d: %d new beat(s), %d total",
+            attempt + 1,
+            gained,
+            len(validations),
+        )
+        if attempt + 1 >= beat_service.MIN_BEAT_EXTRACTION_PASSES and gained == 0:
+            break
+    return validations
 
 
 async def _summarise_from_beats(
@@ -1961,25 +1988,20 @@ async def _summarise_from_beats(
             context_tokens=context_tokens,
         )
 
-    raw_beats = await gather_beats_over_windows(windows, header, extract=_extract)
+    validations = await gather_validated_beats(
+        windows,
+        header,
+        extract=_extract,
+        transcript=transcript,
+        identities=identities,
+    )
 
-    if not raw_beats:
+    if not validations:
         log.warning(
             "Beat extraction produced nothing across %d window(s)", len(windows)
         )
         return None
 
-    validations = beat_service.validate_beats(raw_beats, transcript, identities)
-    # Validate first, then dedupe. Deduping first would let a beat that cannot
-    # survive validation displace the pass that got the same event right.
-    before = len(validations)
-    validations = beat_service.dedupe_beats(validations)
-    if before != len(validations):
-        log.info(
-            "Merged %d duplicate beat(s) from %d extraction pass(es)",
-            before - len(validations),
-            beat_service.BEAT_EXTRACTION_PASSES,
-        )
     valid = [result for result in validations if result.ok]
     log.info(
         "Beat validation: %s across %d window(s)",

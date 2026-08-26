@@ -101,7 +101,7 @@ async def _run(**kwargs):
 async def test_beats_are_preferred_when_identities_are_available(wired):
     result = await _run()
 
-    assert wired["extract_calls"] == beat_service.BEAT_EXTRACTION_PASSES
+    assert wired["extract_calls"] == beat_service.MIN_BEAT_EXTRACTION_PASSES
     assert result == wired["summary"]
     # Exactly one prose call, and it is the compose step — not the old
     # whole-transcript summarisation.
@@ -180,7 +180,7 @@ async def test_the_speaker_legend_reaches_the_extractor(wired):
 
     # The extractor decides who did what; without the legend it would be
     # guessing which labels are players and which is the GM.
-    assert wired["extract_calls"] == beat_service.BEAT_EXTRACTION_PASSES
+    assert wired["extract_calls"] == beat_service.MIN_BEAT_EXTRACTION_PASSES
     assert legend in wired["prose"][0]["prompt"]
 
 
@@ -243,7 +243,7 @@ async def test_repeated_passes_do_not_duplicate_an_event_in_the_compose_input(wi
     await _run()
 
     prompt = wired["prose"][0]["prompt"]
-    assert wired["extract_calls"] == beat_service.BEAT_EXTRACTION_PASSES
+    assert wired["extract_calls"] == beat_service.MIN_BEAT_EXTRACTION_PASSES
     assert prompt.count("Kira disarmed the rune trap") == 1
 
 
@@ -278,3 +278,93 @@ async def test_an_event_only_the_second_pass_finds_still_reaches_compose(
         "The shrine door grinds open" in prompt
     ), "a beat only the second pass found must survive into compose"
     assert prompt.count("Kira disarmed the rune trap") == 1
+
+
+async def test_passes_stop_as_soon_as_one_finds_nothing_new(wired):
+    """A session whose passes agree must cost the minimum.
+
+    The adaptive loop exists to spend extra calls on sessions going badly, not
+    on every session — if a quiet agreement still cost the maximum, this would
+    just be a more expensive fixed count.
+    """
+    await _run()
+
+    assert wired["extract_calls"] == beat_service.MIN_BEAT_EXTRACTION_PASSES
+
+
+async def test_passes_continue_while_they_keep_finding_events(wired, monkeypatch):
+    """The floor case: keep drawing while the draws are still paying.
+
+    A fixed count cannot rescue the run where every draw was poor, which is the
+    run that sets the floor. Here each pass finds one more event, so extraction
+    keeps going past the minimum and stops only once a pass adds nothing.
+    """
+    # Distinct *events* means distinct cited lines: two beats citing the same
+    # line with the same actor are one event by design, so reusing a timestamp
+    # here would exercise the deduper rather than the loop.
+    extra = [
+        {
+            "t_start": stamp,
+            "t_end": stamp,
+            "actors": [GM_LABEL],
+            "type": "reveal",
+            "summary": summary,
+            "evidence": [stamp],
+        }
+        for stamp, summary in (
+            ("00:00:10", "The GM describes the sealed shrine"),
+            ("00:02:00", "The shrine door grinds open"),
+        )
+    ]
+    calls = {"n": 0}
+
+    async def fake_extract(prompt, **kwargs):
+        wired["extract_calls"] += 1
+        calls["n"] += 1
+        # One more genuinely new event each pass, until there are none left.
+        return [GOOD_BEAT] + extra[: calls["n"]]
+
+    monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+
+    await _run()
+
+    # Passes 1 and 2 each find something new so a third runs; it finds nothing
+    # left, and the loop stops there rather than running on to the cap.
+    assert wired["extract_calls"] == 3
+    assert wired["extract_calls"] > beat_service.MIN_BEAT_EXTRACTION_PASSES
+    assert (
+        "The shrine door grinds open" in wired["prose"][0]["prompt"]
+    ), "an event only a later pass found must survive into compose"
+
+
+async def test_a_pass_of_pure_hallucination_does_not_keep_the_loop_running(
+    wired, monkeypatch
+):
+    """New beats only count if they survive validation.
+
+    Otherwise a model emitting fresh invented events every pass would look like
+    steady progress and run to the cap every time, paying maximum cost for
+    nothing.
+    """
+    calls = {"n": 0}
+
+    async def fake_extract(prompt, **kwargs):
+        wired["extract_calls"] += 1
+        calls["n"] += 1
+        invented = {
+            "t_start": "00:00:25",
+            "t_end": "00:01:05",
+            "actors": ["Kira"],
+            "type": "combat",
+            "summary": f"Kira fought dragon number {calls['n']}",
+            "evidence": ["07:00:00"],  # never happened
+        }
+        return [GOOD_BEAT, invented]
+
+    monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+
+    await _run()
+
+    assert wired["extract_calls"] == beat_service.MIN_BEAT_EXTRACTION_PASSES
