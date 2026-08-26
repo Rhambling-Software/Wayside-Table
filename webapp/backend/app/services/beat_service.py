@@ -444,6 +444,19 @@ async def extract_beats(
         json_mode=True,
         context_tokens=context_tokens,
         json_schema=EXTRACT_SCHEMA,
+        # No output cap. This is the one structured call whose response length
+        # scales with the *input* — a window's worth of beats — and it was
+        # silently inheriting generate_structured_text's 2048-token default
+        # while nearly every other call in the pipeline passes None.
+        #
+        # The failure it caused gets worse as models get better: window size is
+        # derived from the provider's context, so a 131k-context model puts a
+        # whole 77-minute session in one window and asks for every beat in it,
+        # which does not fit in 2048 tokens. `_reject_if_truncated` then throws
+        # the entire extraction away rather than trust half a JSON object — so
+        # the larger the context window, the more completely beat extraction
+        # failed. Found by the #349 eval harness on its first real run.
+        max_tokens=None,
     )
     try:
         payload = extract_json_object(raw)
