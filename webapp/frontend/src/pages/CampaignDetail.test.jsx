@@ -72,15 +72,18 @@ vi.mock("../api/gameSystems.js", () => ({
 }));
 
 vi.mock("../api/campaigns.js", () => ({
+  activateCharacter: vi.fn(),
   addMember: vi.fn(),
   assignUnlinkedMember: vi.fn(),
   searchNonMembers: vi.fn(),
   approveLoreEntry: vi.fn(),
   archiveCampaign: vi.fn(),
+  createCharacter: vi.fn(),
   createMilestone: vi.fn(),
   createLoreEntry: vi.fn(),
   createNpc: vi.fn(),
   deleteCampaign: vi.fn(),
+  deleteCharacter: vi.fn(),
   deleteLoreEntry: vi.fn(),
   deleteMilestone: vi.fn(),
   deleteNpc: vi.fn(),
@@ -105,6 +108,7 @@ vi.mock("../api/campaigns.js", () => ({
   restoreCampaign: vi.fn(),
   startLoreDraft: vi.fn(),
   updateCampaign: vi.fn(),
+  updateCharacter: vi.fn(),
   updateLoreEntry: vi.fn(),
   updateMember: vi.fn(),
   updateMilestone: vi.fn(),
@@ -483,6 +487,123 @@ describe("CampaignDetail", () => {
   });
 });
 
+// ── Multiple characters per player (#330) ──────────────────────────────────
+
+function buildCharacter(overrides = {}) {
+  return {
+    id: "char-1",
+    name: "Aria Nightshade",
+    pronouns: "she/her",
+    lore_entry_id: null,
+    sheet_url: null,
+    sheet_notes: null,
+    is_active: true,
+    position: 0,
+    ...overrides,
+  };
+}
+
+describe("CampaignDetail - characters (#330)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("renders a single character the same way as before the multi-character UI", async () => {
+    const character = buildCharacter({ sheet_url: "https://sheets.example/aria" });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [character] },
+    ]);
+
+    await screen.findByText("Aria Nightshade");
+    expect(screen.getByText(/she\/her/)).toBeInTheDocument();
+    const sheetLink = screen.getByRole("link", { name: "Sheet ↗" });
+    expect(sheetLink).toHaveAttribute("href", "https://sheets.example/aria");
+    expect(screen.getByRole("button", { name: "Edit character" })).toBeInTheDocument();
+
+    // No list-UI chrome (active badge, per-character Edit/Make-active) for a
+    // single character — it must not be forced through the multi-character view.
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Edit Aria Nightshade$/ })).not.toBeInTheDocument();
+  });
+
+  it("shows both characters and marks which one is active when a member has two", async () => {
+    const active = buildCharacter({ id: "char-1", name: "Aria", pronouns: "she/her", is_active: true, position: 0 });
+    const inactive = buildCharacter({ id: "char-2", name: "Ravi", pronouns: "he/him", is_active: false, position: 1 });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [active, inactive] },
+    ]);
+
+    await screen.findByText("Aria");
+    expect(screen.getByText("Ravi")).toBeInTheDocument();
+    expect(screen.getByText("Active")).toBeInTheDocument();
+  });
+
+  it("activates a non-active character via the activate endpoint", async () => {
+    const user = userEvent.setup();
+    const active = buildCharacter({ id: "char-1", name: "Aria", is_active: true, position: 0 });
+    const inactive = buildCharacter({ id: "char-2", name: "Ravi", is_active: false, position: 1 });
+    campaignsApi.activateCharacter.mockResolvedValue({ ...inactive, is_active: true });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [active, inactive] },
+    ]);
+
+    await screen.findByText("Ravi");
+    await user.click(screen.getByRole("button", { name: "Make Ravi active" }));
+
+    expect(campaignsApi.activateCharacter).toHaveBeenCalledWith("campaign-1", "user-1", "char-2");
+  });
+
+  it("lets a player manage only their own characters, not another member's", async () => {
+    mockUser = { id: "user-2", is_admin: false, display_name: "Player Two" };
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two", characters: [buildCharacter({ id: "char-p2", name: "Zara" })] },
+      { user_id: "user-3", role: "player", display_name: "Player Three", characters: [buildCharacter({ id: "char-p3", name: "Bram" })] },
+    ]);
+
+    await screen.findByText("Player Two");
+    expect(screen.getAllByRole("button", { name: "Edit character" })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: "+ Add character" })).toHaveLength(1);
+  });
+
+  it("lets a GM manage every member's characters", async () => {
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two", characters: [buildCharacter({ id: "char-p2", name: "Zara" })] },
+      { user_id: "user-3", role: "player", display_name: "Player Three", characters: [buildCharacter({ id: "char-p3", name: "Bram" })] },
+    ]);
+
+    await screen.findByText("Player Two");
+    expect(screen.getAllByRole("button", { name: "+ Add character" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "Edit character" })).toHaveLength(2);
+  });
+
+  it("asks for confirmation before deleting a character", async () => {
+    const user = userEvent.setup();
+    const character = buildCharacter();
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM", characters: [character] },
+    ]);
+
+    await user.click(await screen.findByRole("button", { name: "Edit character" }));
+
+    vi.stubGlobal("confirm", vi.fn(() => false));
+    await user.click(screen.getByRole("button", { name: "Delete character" }));
+    expect(campaignsApi.deleteCharacter).not.toHaveBeenCalled();
+
+    vi.stubGlobal("confirm", vi.fn(() => true));
+    await user.click(screen.getByRole("button", { name: "Delete character" }));
+    expect(campaignsApi.deleteCharacter).toHaveBeenCalledWith("campaign-1", "user-1", "char-1");
+  });
+});
+
 // ── Game system selector + suggested-match nudge (#135) ────────────────────
 
 const GAME_SYSTEMS = [
@@ -756,5 +877,72 @@ describe("CampaignDetail - stat conversion wizard (#145)", () => {
     await screen.findByRole("heading", { name: "Campaign One" });
     expect(screen.queryByText("Stat conversion")).not.toBeInTheDocument();
     expect(campaignsApi.fetchConvertStatsQueue).not.toHaveBeenCalled();
+  });
+});
+
+describe("CampaignDetail - the sheet belongs to the player (#330)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("offers a GM no sheet fields when editing someone else's character", async () => {
+    // The backend discards these from a GM acting on another member, so showing
+    // them would silently throw away whatever the GM typed.
+    const character = buildCharacter({ id: "char-1", name: "Aria" });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player", characters: [character] },
+    ]);
+
+    await screen.findByText("Aria");
+    await userEvent.click(screen.getByRole("button", { name: "Edit character" }));
+
+    expect(await screen.findByPlaceholderText("Character name")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Sheet URL (optional)")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Character notes (optional)")).not.toBeInTheDocument();
+  });
+
+  it("offers a player the sheet fields on their own character", async () => {
+    mockUser = { id: "user-2", is_admin: false, display_name: "Player" };
+    const character = buildCharacter({ id: "char-1", name: "Aria" });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player", characters: [character] },
+    ]);
+
+    await screen.findByText("Aria");
+    await userEvent.click(screen.getByRole("button", { name: "Edit character" }));
+
+    expect(await screen.findByPlaceholderText("Sheet URL (optional)")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Character notes (optional)")).toBeInTheDocument();
+  });
+
+  it("does not send sheet fields when a GM saves another member's character", async () => {
+    const character = buildCharacter({ id: "char-1", name: "Aria" });
+    campaignsApi.updateCharacter.mockResolvedValue({ ...character, name: "Aria the Bold" });
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player", characters: [character] },
+    ]);
+
+    await screen.findByText("Aria");
+    await userEvent.click(screen.getByRole("button", { name: "Edit character" }));
+    const nameInput = await screen.findByPlaceholderText("Character name");
+    await userEvent.clear(nameInput);
+    await userEvent.type(nameInput, "Aria the Bold");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(campaignsApi.updateCharacter).toHaveBeenCalled());
+    const payload = campaignsApi.updateCharacter.mock.calls[0].at(-1);
+    expect(payload).not.toHaveProperty("sheet_url");
+    expect(payload).not.toHaveProperty("sheet_notes");
+    expect(payload.name).toBe("Aria the Bold");
   });
 });

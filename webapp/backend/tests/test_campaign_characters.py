@@ -228,7 +228,7 @@ async def test_session_character_override_requires_gm(
     await db.commit()
 
     resp = await player_client.put(
-        f"/api/campaigns/sessions/{confirmed_session.id}"
+        f"/api/sessions/{confirmed_session.id}"
         f"/character-overrides/{player_user.id}",
         json={"character_id": str(character.id)},
     )
@@ -248,8 +248,7 @@ async def test_session_character_override_set_and_clear(
     await db.commit()
 
     override_url = (
-        f"/api/campaigns/sessions/{confirmed_session.id}"
-        f"/character-overrides/{player_user.id}"
+        f"/api/sessions/{confirmed_session.id}" f"/character-overrides/{player_user.id}"
     )
 
     resp = await gm_client.put(override_url, json={"character_id": str(character.id)})
@@ -294,3 +293,83 @@ async def test_character_names_lists_all_characters_active_first(
     )
     await db.refresh(member, ["characters"])
     assert member.character_names == ["Ember", "Aria"]
+
+
+# ── The permission boundary #330 had to carry across (both directions) ────────
+
+
+async def test_a_gm_may_not_write_another_players_sheet_url_or_notes(
+    gm_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    """Assigning who someone plays is a table decision. Editing their sheet
+    notes is not — and the pre-#330 member PATCH enforced exactly that split.
+
+    Moving characters onto their own endpoints is precisely when a rule like
+    this gets dropped, because only half of it is obvious from the new code.
+    """
+    character = await campaign_character_service.create_character(
+        db,
+        campaign_with_player.id,
+        player_user.id,
+        name="Kira",
+        sheet_url="https://player-chose-this.example",
+        sheet_notes="my private notes",
+    )
+    await db.commit()
+
+    resp = await gm_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}"
+        f"/characters/{character.id}",
+        json={
+            "name": "Kira the Bold",
+            "sheet_url": "https://gm-overwrote-it.example",
+            "sheet_notes": "gm edited this",
+        },
+    )
+    assert resp.status_code == 200
+
+    body = resp.json()
+    assert body["name"] == "Kira the Bold", "a GM may still rename the character"
+    assert body["sheet_url"] == "https://player-chose-this.example"
+    assert body["sheet_notes"] == "my private notes"
+
+
+async def test_a_player_may_write_their_own_sheet_fields(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    player_user: User,
+    db: AsyncSession,
+):
+    character = await campaign_character_service.create_character(
+        db, campaign_with_player.id, player_user.id, name="Kira"
+    )
+    await db.commit()
+
+    resp = await player_client.patch(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}"
+        f"/characters/{character.id}",
+        json={"sheet_url": "https://mine.example", "sheet_notes": "notes"},
+    )
+    assert resp.status_code == 200
+    assert resp.json()["sheet_url"] == "https://mine.example"
+    assert resp.json()["sheet_notes"] == "notes"
+
+
+async def test_a_gm_adding_a_character_for_someone_else_sets_no_sheet_fields(
+    gm_client: AsyncClient, campaign_with_player: Campaign, player_user: User
+):
+    resp = await gm_client.post(
+        f"/api/campaigns/{campaign_with_player.id}/members/{player_user.id}/characters",
+        json={
+            "name": "Brenna",
+            "sheet_url": "https://gm-set-this.example",
+            "sheet_notes": "gm notes",
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["name"] == "Brenna"
+    assert resp.json()["sheet_url"] is None
+    assert resp.json()["sheet_notes"] is None

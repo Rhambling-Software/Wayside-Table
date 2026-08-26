@@ -86,6 +86,33 @@ export const removeMember = (campaignId, userId) =>
 export const leaveCampaign = (campaignId) =>
   request(`${BASE}/${campaignId}/members/me`, { method: "DELETE" });
 
+// ── Characters (#330) ──────────────────────────────────────────────────────────
+// A member can run more than one character. `fetchMembers` already embeds each
+// member's `characters` array (`MemberResponse.characters`), so there is no
+// standalone `fetchCharacters` — these four cover create/edit/delete/activate.
+
+export const createCharacter = (campaignId, userId, data) =>
+  request(`${BASE}/${campaignId}/members/${userId}/characters`, {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+
+export const updateCharacter = (campaignId, userId, characterId, data) =>
+  request(`${BASE}/${campaignId}/members/${userId}/characters/${characterId}`, {
+    method: "PATCH",
+    body: JSON.stringify(data),
+  });
+
+export const deleteCharacter = (campaignId, userId, characterId) =>
+  request(`${BASE}/${campaignId}/members/${userId}/characters/${characterId}`, {
+    method: "DELETE",
+  });
+
+export const activateCharacter = (campaignId, userId, characterId) =>
+  request(`${BASE}/${campaignId}/members/${userId}/characters/${characterId}/activate`, {
+    method: "POST",
+  });
+
 /**
  * Erase a member's transcript lines, voice recordings, and attributed quotes
  * across the campaign (#118). GM-of-campaign or instance-admin only. Runs

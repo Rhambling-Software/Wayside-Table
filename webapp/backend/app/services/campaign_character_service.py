@@ -265,6 +265,8 @@ async def set_session_override(
     session_id: uuid.UUID,
     user_id: uuid.UUID,
     character_id: uuid.UUID | None,
+    *,
+    campaign_id: uuid.UUID | None = None,
 ) -> None:
     """Pin (or unpin) which character a member was running for one session.
 
@@ -279,7 +281,15 @@ async def set_session_override(
         return
 
     character = await db.get(CampaignCharacter, character_id)
-    if character is None or character.user_id != user_id:
+    if (
+        character is None
+        or character.user_id != user_id
+        or (campaign_id is not None and character.campaign_id != campaign_id)
+    ):
+        # Campaign-checked as well as owner-checked: a session belongs to one
+        # campaign, and pinning a character from a different campaign the same
+        # player happens to be in would attribute their lines to a party they
+        # were not at that table with.
         raise ValueError("That character does not belong to this player.")
 
     if existing is None:

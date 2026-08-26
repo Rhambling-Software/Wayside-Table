@@ -28,7 +28,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
     get_current_user,
-    get_session_for_gm,
     require_admin,
     require_campaign_member,
     require_gm,
@@ -54,7 +53,6 @@ from app.schemas.campaign import (
     JoinRequest,
     MemberResponse,
     MemberUpdate,
-    SessionCharacterOverrideUpdate,
 )
 from datetime import datetime, timezone
 
@@ -928,35 +926,6 @@ async def join_campaign(
     return campaign_service.to_campaign_response(campaign)
 
 
-# ── Session character overrides (literal path — must precede /{campaign_id}) ──
-
-
-@router.put(
-    "/sessions/{session_id}/character-overrides/{user_id}",
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-async def set_session_character_override(
-    session_id: uuid.UUID,
-    user_id: uuid.UUID,
-    data: SessionCharacterOverrideUpdate,
-    session: Session = Depends(get_session_for_gm),
-    db: AsyncSession = Depends(get_db),
-) -> None:
-    """Pin (or clear) which character a member was running for one session.
-
-    GM only. A null ``character_id`` clears the override.
-    """
-    if data.character_id is not None:
-        await _get_owned_character(db, session.campaign_id, user_id, data.character_id)
-    try:
-        await campaign_character_service.set_session_override(
-            db, session_id, user_id, data.character_id
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
-    await db.commit()
-
-
 # ── Single-campaign endpoints ──────────────────────────────────────────────────
 
 
@@ -1494,6 +1463,30 @@ async def _authorise_character_action(
     return True
 
 
+def _strip_fields_the_actor_may_not_set(
+    fields: dict, acting_as_gm_for_other: bool
+) -> dict:
+    """Drop character fields this actor is not allowed to write.
+
+    #330 moved characters onto their own endpoints, and the split the legacy
+    member PATCH enforced has to survive that move intact — it runs in *both*
+    directions and it is easy to carry only half across:
+
+    * **Only a GM may set ``lore_entry_id``.** A player must not be able to
+      point their character row at an arbitrary wiki page.
+    * **Only the player may set ``sheet_url`` and ``sheet_notes``.** Those are
+      the player's own record of their character. A GM assigning who someone
+      plays is a table decision; a GM editing their sheet notes is not.
+    """
+    fields = dict(fields)
+    if acting_as_gm_for_other:
+        fields.pop("sheet_url", None)
+        fields.pop("sheet_notes", None)
+    else:
+        fields.pop("lore_entry_id", None)
+    return fields
+
+
 async def _get_owned_character(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -1539,8 +1532,18 @@ async def create_member_character(
     current_user: User = Depends(require_campaign_member),
     db: AsyncSession = Depends(get_db),
 ) -> CharacterResponse:
-    """Add a character to a membership (GM, or the member themselves)."""
-    await _authorise_character_action(campaign_id, user_id, current_user, db)
+    """Add a character to a membership (GM, or the member themselves).
+
+    A GM adding a character for someone else sets who they play, not their
+    sheet — see ``_strip_fields_the_actor_may_not_set``.
+    """
+    acting_as_gm_for_other = await _authorise_character_action(
+        campaign_id, user_id, current_user, db
+    )
+    fields = _strip_fields_the_actor_may_not_set(
+        {"sheet_url": data.sheet_url, "sheet_notes": data.sheet_notes},
+        acting_as_gm_for_other,
+    )
     try:
         character = await campaign_character_service.create_character(
             db,
@@ -1548,8 +1551,8 @@ async def create_member_character(
             user_id,
             name=data.name,
             pronouns=data.pronouns,
-            sheet_url=data.sheet_url,
-            sheet_notes=data.sheet_notes,
+            sheet_url=fields.get("sheet_url"),
+            sheet_notes=fields.get("sheet_notes"),
             make_active=data.make_active,
             actor_id=current_user.id,
         )
@@ -1574,18 +1577,19 @@ async def update_member_character(
 ) -> CharacterResponse:
     """Update a character (GM, or the member themselves).
 
-    Only a GM may set ``lore_entry_id`` — mirrors the existing rule on the
-    legacy member PATCH endpoint, where self-service updates do not allow
-    arbitrary lore linking.
+    Both directions of the pre-#330 boundary are preserved (see
+    ``_strip_fields_the_actor_may_not_set``): only a GM may set
+    ``lore_entry_id``, and only the player themselves may set their sheet URL
+    and sheet notes.
     """
     acting_as_gm_for_other = await _authorise_character_action(
         campaign_id, user_id, current_user, db
     )
     character = await _get_owned_character(db, campaign_id, user_id, character_id)
 
-    fields = data.model_dump(exclude_unset=True)
-    if not acting_as_gm_for_other:
-        fields.pop("lore_entry_id", None)
+    fields = _strip_fields_the_actor_may_not_set(
+        data.model_dump(exclude_unset=True), acting_as_gm_for_other
+    )
 
     try:
         character = await campaign_character_service.update_character(

@@ -26,6 +26,7 @@ from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.user import User
+from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session import (
     ApplyAttendanceProposalsResponse,
     AttendanceEntry,
@@ -1218,3 +1219,38 @@ async def list_session_gold(
         db, session.campaign_id, session_id=session.id
     )
     return [GoldResponse.model_validate(e) for e in entries]
+
+
+@router.put(
+    "/sessions/{session_id}/character-overrides/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def set_session_character_override(
+    session_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: SessionCharacterOverrideUpdate,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Pin (or clear) which character a member was running for this session (#330).
+
+    GM only. A null ``character_id`` clears the override, returning the session
+    to whatever that member's active character is.
+
+    This is what stops a mid-campaign character swap from rewriting the past:
+    without it, reprocessing an old recording relabels it with the character the
+    player runs now.
+    """
+    from app.services import campaign_character_service
+
+    try:
+        await campaign_character_service.set_session_override(
+            db,
+            session_id,
+            user_id,
+            data.character_id,
+            campaign_id=session.campaign_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await db.commit()
