@@ -421,13 +421,23 @@ async def transcribe_track(
     display_name: str,
     endpoint_url: str,
     api_key: str = "",
-) -> list[dict]:
+    *,
+    language: str | None = None,
+    return_language: bool = False,
+) -> list[dict] | tuple[list[dict], str | None]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
 
     POSTs to ``{endpoint_url}/transcribe`` with the speaker name so the server
     labels each segment.  Each returned segment dict has ``"start"`` (float
     seconds), ``"end"`` (float seconds), ``"text"`` (str), and ``"speaker"``
     (display_name).
+
+    *language* pins the transcription language instead of letting the server
+    detect it. This matters far more than it looks: see
+    :func:`_detect_track_language`.
+
+    With *return_language* the server's detected language is returned alongside
+    the segments, so a caller can detect once and reuse the answer.
 
     Raises RuntimeError on Whisper errors or empty audio.
     """
@@ -438,13 +448,17 @@ async def transcribe_track(
 
     log.info("Transcribing track for %r via %s", display_name, endpoint_url)
 
+    form = {"speaker": display_name}
+    if language:
+        form["language"] = language
+
     async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
         with wav_path.open("rb") as fh:
             resp = await client.post(
                 url,
                 headers=headers,
                 files={"audio": (wav_path.name, fh, "audio/wav")},
-                data={"speaker": display_name},
+                data=form,
             )
 
     if resp.status_code != 200:
@@ -469,6 +483,9 @@ async def transcribe_track(
         display_name,
         len(segments),
     )
+    if return_language:
+        detected = data.get("language") or data.get("detected_language")
+        return segments, (str(detected) if detected else None)
     return segments
 
 
@@ -720,6 +737,85 @@ _SPAN_ATTEMPTS = 3
 _SPAN_RETRY_BACKOFF_SECONDS = 1.0
 _SPAN_MAX_FAILURE_SHARE = 0.25
 
+# How many of a track's longest spans to try before giving up on detecting its
+# language. More than one because the longest span may itself be unusable.
+_LANGUAGE_DETECT_ATTEMPTS = 3
+
+
+async def _detect_track_language(
+    wav_path: Path,
+    display_name: str,
+    endpoint_url: str,
+    api_key: str,
+    spans: list[tuple[float, float]],
+    tmp: Path,
+) -> tuple[str | None, dict[int, list[dict]]]:
+    """Detect the spoken language once, from the longest span of the track.
+
+    VAD cuts a track into speech spans and transcribes each one alone, which
+    quietly throws away the thing language detection depends on: context. A
+    3-hour recording is unambiguous; a 1.4-second clip of someone saying "yeah,
+    fair" is not, and the server will guess — differently for each clip.
+
+    That is not a quality nicety. The transcription service runs forced
+    alignment and loads an alignment model for whatever language it decided on,
+    so a clip guessed as some language it has no aligner for is a hard 500. In
+    production this cost an entire 77-minute session: three clips out of 77 on
+    one track guessed wrong, and every one of them transcribes fine the moment
+    the language is pinned.
+
+    So detect once where detection is reliable — the longest span — and pin that
+    answer for the rest of the track. Deliberately detected rather than
+    configured: this must work for a group playing in any language, without
+    anyone having to find a setting first.
+
+    Returns ``(language, {span_index: segments})``; the result of the span used
+    for detection is passed back so it is not transcribed twice.
+    """
+    if not spans:
+        return None, {}
+
+    order = sorted(
+        range(len(spans)), key=lambda i: spans[i][1] - spans[i][0], reverse=True
+    )
+    for rank, idx in enumerate(order[:_LANGUAGE_DETECT_ATTEMPTS]):
+        start, end = spans[idx]
+        probe = tmp / f"{wav_path.stem}_lang{idx}.wav"
+        try:
+            _cut_segment(wav_path, start, end, probe)
+            segments, language = await transcribe_track(
+                probe, display_name, endpoint_url, api_key, return_language=True
+            )
+        except Exception as exc:  # noqa: BLE001 — detection is best-effort
+            log.warning(
+                "Language detection on span %d of %r (%.1fs) failed: %s",
+                idx,
+                display_name,
+                end - start,
+                type(exc).__name__,
+            )
+            continue
+
+        if language:
+            log.info(
+                "Detected language %r for %r from its longest span (%.1fs, "
+                "attempt %d) — pinning it for all %d span(s)",
+                language,
+                display_name,
+                end - start,
+                rank + 1,
+                len(spans),
+            )
+            return language, {idx: segments}
+        return None, {idx: segments}
+
+    log.warning(
+        "Could not detect a language for %r — each span will be detected on its "
+        "own, which is what makes short spans fail",
+        display_name,
+    )
+    return None, {}
+
 
 async def _transcribe_span_resiliently(
     segment_wav: Path,
@@ -730,6 +826,7 @@ async def _transcribe_span_resiliently(
     span: tuple[float, float],
     index: int,
     total_spans: int,
+    language: str | None = None,
 ) -> list[dict] | None:
     """Transcribe one speech span, or return None if it cannot be transcribed.
 
@@ -755,7 +852,7 @@ async def _transcribe_span_resiliently(
     for attempt in range(1, _SPAN_ATTEMPTS + 1):
         try:
             return await transcribe_track(
-                segment_wav, display_name, endpoint_url, api_key
+                segment_wav, display_name, endpoint_url, api_key, language=language
             )
         except Exception as exc:  # noqa: BLE001 — any failure is retryable here
             last_error = exc
@@ -798,6 +895,9 @@ async def transcribe_track_vad(
     min_silence_ms: int,
     noise_floor_db: int,
     padding_ms: int = _VAD_PADDING_MS,
+    language: str | None = None,
+    language_probe_seconds: float = 0.0,
+    on_language_detected=None,
 ) -> tuple[list[dict], float, float]:
     """Transcribe only the speech spans of one track, returned session-relative.
 
@@ -847,7 +947,36 @@ async def transcribe_track_vad(
     skipped: list[tuple[float, float]] = []
     with tempfile.TemporaryDirectory(prefix="qb-vad-") as tmpdir:
         tmp = Path(tmpdir)
+        # Detect once, from the longest span, and reuse it for the rest — see
+        # _detect_track_language for why per-span detection is actively harmful.
+        # A language already established elsewhere in the session is preferred:
+        # everyone at the table is speaking the same language, and it was
+        # detected from whichever span gave the best evidence so far.
+        already_done: dict[int, list[dict]] = {}
+        own_best = max(b - a for a, b in spans)
+        # Use a language established elsewhere in the session only when it rests
+        # on better evidence than this track can offer. Detection is a function
+        # of how much speech it had to look at, so the longest probe anywhere in
+        # the session is the most trustworthy answer available — and everyone at
+        # the table is speaking the same language.
+        if not (language and language_probe_seconds >= own_best):
+            detected, already_done = await _detect_track_language(
+                wav_path, display_name, endpoint_url, api_key, spans, tmp
+            )
+            if detected:
+                language = detected
+                if on_language_detected is not None:
+                    on_language_detected(detected, own_best)
+            elif not language:
+                log.warning(
+                    "No language established for %r; its spans will be detected "
+                    "individually, which is what short spans get wrong",
+                    display_name,
+                )
         for idx, (start, end) in enumerate(spans):
+            if idx in already_done:
+                all_segments.extend(_offset_segments(already_done[idx], start))
+                continue
             segment_wav = tmp / f"{wav_path.stem}_{idx}.wav"
             _cut_segment(wav_path, start, end, segment_wav)
             raw_segments = await _transcribe_span_resiliently(
@@ -858,6 +987,7 @@ async def transcribe_track_vad(
                 span=(start, end),
                 index=idx,
                 total_spans=len(spans),
+                language=language,
             )
             if raw_segments is None:
                 skipped.append((start, end))
@@ -903,8 +1033,13 @@ async def transcribe_session_vad(
     min_silence_ms: int,
     noise_floor_db: int,
     padding_ms: int = _VAD_PADDING_MS,
+    language: str | None = None,
 ) -> tuple[list[dict], float, float]:
     """VAD-trimmed counterpart to :func:`transcribe_session`.
+
+    *language*, when given, is treated as certain and no detection is attempted
+    — it is the operator telling us what the table speaks, which is always
+    better evidence than a guess from an audio clip.
 
     Trims each per-speaker track to its speech spans, transcribes the spans
     individually, and returns ``(segments, original_seconds, kept_seconds)`` with
@@ -915,6 +1050,18 @@ async def transcribe_session_vad(
     all_segments: list[dict] = []
     original_seconds = 0.0
     kept_seconds = 0.0
+    # Everyone at the table speaks the same language, so the first track to
+    # establish one settles it for the rest. This matters for the quiet player
+    # whose longest span is three seconds: on their own they would be guessed
+    # at, which is what produced "Icelandic" and a lost session (#347).
+    session_language: str | None = language
+    session_probe_seconds = float("inf") if language else 0.0
+
+    def _remember(detected: str, probe_seconds: float) -> None:
+        nonlocal session_language, session_probe_seconds
+        if probe_seconds > session_probe_seconds:
+            session_language, session_probe_seconds = detected, probe_seconds
+
     for wav_path, display_name in tracks:
         segments, original, kept = await transcribe_track_vad(
             wav_path,
@@ -924,6 +1071,9 @@ async def transcribe_session_vad(
             min_silence_ms=min_silence_ms,
             noise_floor_db=noise_floor_db,
             padding_ms=padding_ms,
+            language=session_language,
+            language_probe_seconds=session_probe_seconds,
+            on_language_detected=_remember,
         )
         all_segments.extend(segments)
         original_seconds += original
@@ -943,6 +1093,7 @@ async def transcribe_with_optional_vad(
     endpoint_url: str,
     api_key: str,
     vad_cfg,
+    language: str | None = None,
 ) -> tuple[list[dict], float | None, float | None]:
     """Select the transcribe path based on the VAD config.
 
@@ -960,6 +1111,7 @@ async def transcribe_with_optional_vad(
             api_key,
             min_silence_ms=vad_cfg.min_silence_ms,
             noise_floor_db=vad_cfg.noise_floor_db,
+            language=language,
         )
     segments = await transcribe_session(tracks, endpoint_url, api_key)
     return segments, None, None

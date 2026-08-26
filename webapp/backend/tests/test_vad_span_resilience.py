@@ -49,16 +49,32 @@ def _span_index(segment_wav) -> int:
     span a fake thinks it is answering — which is how the first draft of these
     tests passed while testing the wrong thing.
     """
-    return int(Path(segment_wav).stem.rsplit("_", 1)[1])
+    tail = Path(segment_wav).stem.rsplit("_", 1)[1]
+    # Language-detection probes are cut as "<stem>_lang<idx>.wav" (#347).
+    return int(tail[4:]) if tail.startswith("lang") else int(tail)
 
 
 def _fails_on(indices, text="words"):
-    """A transcribe_track double that always fails for the given span indices."""
+    """A transcribe_track double that always fails for the given span indices.
 
-    async def fake(segment_wav, display_name, endpoint_url, api_key=""):
-        if _span_index(segment_wav) in indices:
+    Also answers the language-detection probe, which runs before the span loop
+    and would otherwise consume the first span's result.
+    """
+
+    async def fake(
+        segment_wav,
+        display_name,
+        endpoint_url,
+        api_key="",
+        *,
+        language=None,
+        return_language=False,
+    ):
+        idx = _span_index(segment_wav)
+        if idx in indices:
             raise RuntimeError("Whisper service returned 500: Internal Server Error")
-        return [{"start": 0.0, "end": 1.0, "text": f"{text}{_span_index(segment_wav)}"}]
+        segments = [{"start": 0.0, "end": 1.0, "text": f"{text}{idx}"}]
+        return (segments, "en") if return_language else segments
 
     return fake
 
@@ -225,9 +241,7 @@ async def test_losses_are_reported_with_the_timestamps_that_were_lost(
 async def test_a_clean_run_reports_nothing_and_behaves_as_before(monkeypatch):
     _patch_vad(monkeypatch, _spans(5))
 
-    with patch.object(
-        audio_service, "transcribe_track", AsyncMock(return_value=_seg())
-    ):
+    with patch.object(audio_service, "transcribe_track", side_effect=_fails_on(set())):
         segments, total, kept = await _run()
 
     assert len(segments) == 5
