@@ -2156,6 +2156,7 @@ def process_audio(
                     session.canonical_names or [],
                     speaker_legend=speaker_legend,
                     context_tokens=llm_cfg.context_tokens,
+                    identities=identities,
                 )
 
                 from datetime import datetime, timezone

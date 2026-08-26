@@ -1,0 +1,374 @@
+"""Structured session beats, validated in code before any prose is written.
+
+The session summary was free prose with no timestamps, no citations and no
+required evidence — nothing let a reader, or a downstream check, verify a claimed
+action against the transcript. That is why a total corruption of the input
+(#320) produced output that read fine to a human for months.
+
+This module makes both reported failure modes *checkable* rather than trusted:
+
+* **Chronology** is applied by ``sorted()`` over beat start times, in code. The
+  model is never asked to order the session and is never in a position to
+  reorder it.
+* **Attribution** is verified against the transcript. A beat claims actors and
+  cites the lines that support them; a beat whose actor never spoke a cited line
+  is flagged rather than believed.
+
+The codebase already proves the pattern works: ``extract_highlights`` validates
+every quote by normalised substring match against the transcript and drops what
+it cannot find. The summary was the one artifact with no such grounding.
+
+Crucially the validator is **pure code and free**. It behaves identically on a
+9B model running on a self-hoster's CPU and on a frontier hosted model — a small
+model loses more beats to validation, but it cannot produce a confidently wrong
+summary. That property is what makes a local-model tier honest, and it is why
+correctness here does not ride on model size.
+
+Beats that fail validation are **flagged, not silently dropped**. Silently
+dropping them would trade one invisible failure for another: a real event with a
+bad citation would simply vanish from the summary with nothing to show for it.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+
+from app.services.speaker_service import GM_LABEL, SpeakerIdentity
+
+log = logging.getLogger(__name__)
+
+# Beat kinds the extractor may use. Anything else is normalised to "other"
+# rather than rejected — the kind is a presentation hint, not load-bearing.
+BEAT_TYPES = ("combat", "decision", "reveal", "travel", "social", "other")
+
+_LINE_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})\]\s(.+?):\s(.*)$")
+_STAMP_RE = re.compile(r"(\d{2}):(\d{2}):(\d{2})")
+
+
+def parse_timestamp(value) -> int | None:
+    """Return *value* as whole seconds, or None if it is not a timestamp.
+
+    Tolerant of the bracketed form the transcript uses, since a model asked for
+    ``01:12:41`` will sometimes return ``[01:12:41]``.
+    """
+    if not isinstance(value, str):
+        return None
+    match = _STAMP_RE.search(value)
+    if not match:
+        return None
+    h, m, s = (int(part) for part in match.groups())
+    return h * 3600 + m * 60 + s
+
+
+def format_timestamp(seconds: int) -> str:
+    h, rem = divmod(max(0, int(seconds)), 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+@dataclass(frozen=True)
+class TranscriptLine:
+    seconds: int
+    speaker: str
+    text: str
+
+
+def build_transcript_index(transcript: str) -> dict[int, list[TranscriptLine]]:
+    """Index transcript lines by their timestamp in seconds.
+
+    A list per timestamp, because the rendered format truncates to whole seconds
+    and several speakers can legitimately land on the same one.
+    """
+    index: dict[int, list[TranscriptLine]] = {}
+    for raw in transcript.splitlines():
+        match = _LINE_RE.match(raw.strip())
+        if not match:
+            continue
+        seconds = parse_timestamp(match.group(1))
+        if seconds is None:
+            continue
+        index.setdefault(seconds, []).append(
+            TranscriptLine(
+                seconds=seconds,
+                speaker=match.group(2).strip(),
+                text=match.group(3).strip(),
+            )
+        )
+    return index
+
+
+@dataclass(frozen=True)
+class Beat:
+    """One event the extractor claims happened, with the lines that support it."""
+
+    t_start: int
+    t_end: int
+    actors: tuple[str, ...]
+    kind: str
+    summary: str
+    evidence: tuple[int, ...]
+    narrated: bool = False
+    """True when the action was described by the GM rather than performed on-mic."""
+
+    @property
+    def range_label(self) -> str:
+        return f"{format_timestamp(self.t_start)}-{format_timestamp(self.t_end)}"
+
+
+@dataclass(frozen=True)
+class BeatValidation:
+    beat: Beat
+    problems: tuple[str, ...] = field(default_factory=tuple)
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def _coerce_beat(raw: dict, transcript_seconds: int) -> Beat | None:
+    """Turn one raw extractor object into a Beat, or None if unusable."""
+    if not isinstance(raw, dict):
+        return None
+
+    summary = str(raw.get("summary") or "").strip()
+    if not summary:
+        return None
+
+    t_start = parse_timestamp(raw.get("t_start"))
+    t_end = parse_timestamp(raw.get("t_end"))
+    if t_start is None:
+        return None
+    if t_end is None or t_end < t_start:
+        # A missing or inverted end is recoverable — collapse it to a point in
+        # time rather than throwing away a beat that may be perfectly real.
+        t_end = t_start
+
+    raw_actors = raw.get("actors")
+    if isinstance(raw_actors, str):
+        raw_actors = [raw_actors]
+    actors = tuple(str(a).strip() for a in (raw_actors or []) if str(a or "").strip())
+
+    raw_evidence = raw.get("evidence")
+    if isinstance(raw_evidence, str):
+        raw_evidence = [raw_evidence]
+    evidence = tuple(
+        stamp
+        for stamp in (parse_timestamp(e) for e in (raw_evidence or []))
+        if stamp is not None
+    )
+
+    kind = str(raw.get("type") or "other").strip().lower()
+    if kind not in BEAT_TYPES:
+        kind = "other"
+
+    return Beat(
+        t_start=min(t_start, transcript_seconds) if transcript_seconds else t_start,
+        t_end=min(t_end, transcript_seconds) if transcript_seconds else t_end,
+        actors=actors,
+        kind=kind,
+        summary=summary,
+        evidence=evidence,
+        narrated=bool(raw.get("narrated")),
+    )
+
+
+def validate_beats(
+    raw_beats: list,
+    transcript: str,
+    identities: list[SpeakerIdentity],
+) -> list[BeatValidation]:
+    """Validate extracted beats against the transcript, ordered by time.
+
+    Checks, in the order they matter:
+
+    1. **Evidence exists.** Every cited timestamp must correspond to a real
+       transcript line. A beat citing a line that was never spoken is the
+       signature of an invented event.
+    2. **The actor is grounded.** Every named actor must be the resolved speaker
+       of at least one cited line — or, for an action the GM described rather
+       than a player performing it on-mic, the beat is treated as narrated and
+       the actor must appear *in the text* of a cited GM line.
+    3. **The range is sane** and lies inside the session.
+
+    Ordering is applied here by ``sorted()``. That is the whole chronology
+    guarantee: it does not depend on the model getting anything right.
+    """
+    index = build_transcript_index(transcript)
+    transcript_seconds = max(index) if index else 0
+    known_labels = {ident.label for ident in identities}
+    gm_labels = {ident.label for ident in identities if ident.is_gm} or {GM_LABEL}
+
+    results: list[BeatValidation] = []
+    for raw in raw_beats or []:
+        beat = _coerce_beat(raw, transcript_seconds)
+        if beat is None:
+            continue
+
+        problems: list[str] = []
+
+        missing = [stamp for stamp in beat.evidence if stamp not in index]
+        if not beat.evidence:
+            problems.append("cites no transcript line")
+        elif missing:
+            problems.append(
+                "cites "
+                + ", ".join(format_timestamp(s) for s in missing)
+                + ", which is not in the transcript"
+            )
+
+        cited = [line for stamp in beat.evidence for line in index.get(stamp, [])]
+        cited_speakers = {line.speaker for line in cited}
+
+        narrated = beat.narrated or (
+            bool(cited_speakers) and cited_speakers <= gm_labels
+        )
+
+        for actor in beat.actors:
+            if actor in cited_speakers:
+                continue
+            if narrated and any(
+                actor.lower() in line.text.lower()
+                for line in cited
+                if line.speaker in gm_labels
+            ):
+                continue
+            if actor in known_labels or actor in gm_labels:
+                problems.append(f"{actor!r} did not speak any cited line")
+            else:
+                # An actor who is not a recorded speaker at all — an NPC, or a
+                # name the model invented. Only acceptable if the GM named them.
+                if not (
+                    narrated
+                    and any(
+                        actor.lower() in line.text.lower()
+                        for line in cited
+                        if line.speaker in gm_labels
+                    )
+                ):
+                    problems.append(f"{actor!r} is not named in any cited line")
+
+        if transcript_seconds and beat.t_start > transcript_seconds:
+            problems.append("starts after the session ends")
+
+        results.append(
+            BeatValidation(
+                beat=(
+                    beat
+                    if beat.narrated == narrated
+                    else Beat(**{**beat.__dict__, "narrated": narrated})
+                ),
+                problems=tuple(problems),
+            )
+        )
+
+    # Chronology, applied in code. This is the guarantee.
+    results.sort(key=lambda r: (r.beat.t_start, r.beat.t_end))
+    return results
+
+
+def render_beats_for_compose(validations: list[BeatValidation]) -> str:
+    """Render validated beats as the compose step's input, in time order."""
+    lines: list[str] = []
+    for result in validations:
+        if not result.ok:
+            continue
+        beat = result.beat
+        who = ", ".join(beat.actors) if beat.actors else "unclear"
+        narrated = " (described by the GM)" if beat.narrated else ""
+        lines.append(
+            f"[{beat.range_label}] ({beat.kind}) {who}{narrated}: {beat.summary}"
+        )
+    return "\n".join(lines)
+
+
+def summarise_validation(validations: list[BeatValidation]) -> str:
+    """One-line description of how a validation pass went, for logging."""
+    total = len(validations)
+    good = sum(1 for r in validations if r.ok)
+    return f"{good}/{total} beats validated"
+
+
+# ── Extraction ────────────────────────────────────────────────────────────────
+
+EXTRACT_SYSTEM_PROMPT = (
+    "You extract structured events from a tabletop RPG session transcript. "
+    "The transcript is lines in the exact format '[HH:MM:SS] Speaker: text'. "
+    "Respond with JSON ONLY (no prose, no markdown fences), matching:\n"
+    '{"beats": [{"t_start": "HH:MM:SS", "t_end": "HH:MM:SS", '
+    '"actors": ["<speaker or character name>"], '
+    '"type": "combat|decision|reveal|travel|social|other", '
+    '"summary": "<one sentence, plain past tense>", '
+    '"evidence": ["HH:MM:SS", "HH:MM:SS"], "narrated": false}]}\n'
+    "Rules:\n"
+    "- 'evidence' MUST list the exact [HH:MM:SS] stamps of transcript lines that "
+    "show this event. Copy them from the transcript; never invent one. A beat "
+    "you cannot cite will be discarded.\n"
+    "- 'actors' are who performed the action. Normally they must be speakers of "
+    "the cited lines.\n"
+    f"- Lines labelled {GM_LABEL} are narration and NPC dialogue. When the "
+    f'{GM_LABEL} describes something a character did, set "narrated": true and '
+    "name that character in 'actors' — their name must appear in the cited "
+    f"{GM_LABEL} line's text.\n"
+    "- Never attribute an action to a player character based on a "
+    f"{GM_LABEL} line unless it is narrated as above.\n"
+    "- Treat suggestions and table talk as NOT performed. Only record what "
+    "actually happened in the fiction.\n"
+    "- Record events in the order they occur. Do not summarise the excerpt as a "
+    "whole and do not add an introduction or conclusion.\n"
+    "- If the excerpt contains no real events, return an empty list."
+)
+
+COMPOSE_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given a list of verified events from ONE session, already in "
+    "chronological order, each with the time range it happened in and who did "
+    "it. "
+    "Write the session summary (3-6 paragraphs) from them, following that order. "
+    "Cover the key events and encounters, important NPC introductions or "
+    "revelations, and significant decisions, then end with a short "
+    "'What's next?' hook. "
+    "Use plain prose — no bullet lists, and do not mention the list, the time "
+    "ranges, or that you were given events. "
+    "You MUST NOT introduce any event, person or place that does not appear in "
+    "the list, and you MUST NOT change who did what."
+)
+
+
+async def extract_beats(
+    prompt: str,
+    *,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    context_tokens: int | None = None,
+) -> list:
+    """Run one beat-extraction call and return the raw beat objects.
+
+    Returns an empty list rather than raising when the model produces nothing
+    usable: one barren window should not fail a whole session, and the caller
+    logs and falls back when *every* window comes back empty.
+    """
+    from app.services.llm_service import extract_json_object, generate_structured_text
+
+    raw = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=EXTRACT_SYSTEM_PROMPT,
+        json_mode=True,
+        context_tokens=context_tokens,
+    )
+    try:
+        payload = extract_json_object(raw)
+    except Exception as exc:
+        log.warning("Beat extraction returned unparseable JSON: %s", exc)
+        return []
+
+    beats = payload.get("beats") if isinstance(payload, dict) else None
+    if not isinstance(beats, list):
+        log.warning("Beat extraction returned no 'beats' list")
+        return []
+    return beats

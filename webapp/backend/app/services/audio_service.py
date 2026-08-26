@@ -36,6 +36,7 @@ from pathlib import Path
 
 import httpx
 
+from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     _is_ollama_url,
@@ -67,6 +68,11 @@ _PROSE_MAX_TOKENS = 4096
 # Lines of overlap between adjacent transcript windows, so an exchange split
 # across a boundary is visible from both sides (#331).
 _WINDOW_OVERLAP_LINES = 2
+
+# Used only when a caller reaches the beats path without a declared window.
+# Deliberately small: chunking more than necessary is cheap, and assuming a
+# large window is how prompts get silently truncated.
+_FALLBACK_CONTEXT_TOKENS = 32_768
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
@@ -1157,6 +1163,119 @@ async def _dispatch_prose(
     )
 
 
+async def _summarise_from_beats(
+    transcript: str,
+    *,
+    header: str,
+    identities: list,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    context_tokens: int,
+) -> str | None:
+    """Extract structured beats, validate them in code, then compose prose.
+
+    Returns None when nothing usable survives, so the caller can fall back to
+    prose summarisation rather than failing the session. A provider that cannot
+    hold a JSON shape, or a model that cites nothing, should degrade to a worse
+    summary — not to no summary.
+
+    What this buys over prose chunking is that both reported failure modes stop
+    being matters of trust. Chronology is a ``sorted()`` over beat start times,
+    and every claimed actor is checked against the lines the model cited.
+    """
+    budget = prompt_budget_tokens(context_tokens)
+    window_budget = max(1, budget - estimate_tokens(header) - 512)
+    windows = split_transcript_windows(transcript, window_budget)
+    if not windows:
+        return None
+
+    raw_beats: list = []
+    for window in windows:
+        prompt = (
+            f"{header}"
+            f"Transcript excerpt {window.index + 1} of {window.total} "
+            f"({window.range_label}):\n{window.text}\n\n"
+            f"Extract the beats from this excerpt now."
+        )
+        try:
+            raw_beats.extend(
+                await beat_service.extract_beats(
+                    prompt,
+                    endpoint_url=endpoint_url,
+                    api_key=api_key,
+                    model=model,
+                    context_tokens=context_tokens,
+                )
+            )
+        except Exception as exc:
+            # One bad window should not lose the session; the whole-run check
+            # below decides whether enough survived to be worth composing.
+            log.warning(
+                "Beat extraction failed for window %d/%d: %s",
+                window.index + 1,
+                window.total,
+                exc,
+            )
+
+    if not raw_beats:
+        log.warning(
+            "Beat extraction produced nothing across %d window(s)", len(windows)
+        )
+        return None
+
+    validations = beat_service.validate_beats(raw_beats, transcript, identities)
+    valid = [result for result in validations if result.ok]
+    log.info(
+        "Beat validation: %s across %d window(s)",
+        beat_service.summarise_validation(validations),
+        len(windows),
+    )
+    for result in validations:
+        if not result.ok:
+            # Flagged, not silently dropped — a real event with a bad citation
+            # would otherwise vanish with nothing to show for it.
+            log.info(
+                "Unverified beat [%s]: %s (%s)",
+                result.beat.range_label,
+                result.beat.summary,
+                "; ".join(result.problems),
+            )
+
+    if not valid:
+        log.warning("No beat survived validation — falling back to prose summarisation")
+        return None
+
+    rendered = beat_service.render_beats_for_compose(validations)
+    compose_prompt = (
+        f"{header}Verified events, in order:\n{rendered}\n\n"
+        f"Write the session summary now."
+    )
+    if not fits_in_context(compose_prompt, context_tokens):
+        log.info("Beat list exceeds the compose budget — condensing it first")
+        rendered = await _summarise_chunked(
+            rendered,
+            header=header,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            context_tokens=context_tokens,
+        )
+        compose_prompt = (
+            f"{header}Verified events, in order:\n{rendered}\n\n"
+            f"Write the session summary now."
+        )
+
+    return await _dispatch_prose(
+        compose_prompt,
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
+        context_tokens=context_tokens,
+    )
+
+
 async def _summarise_chunked(
     transcript: str,
     *,
@@ -1261,6 +1380,7 @@ async def summarise(
     canonical_names: list[dict] | None = None,
     speaker_legend: str = "",
     context_tokens: int | None = None,
+    identities: list | None = None,
 ) -> str:
     """Return a summary string for *transcript*.
 
@@ -1304,28 +1424,46 @@ async def summarise(
         context_tokens or "unknown",
     )
 
-    if context_tokens and not fits_in_context(prompt, context_tokens):
-        # The prompt used to go out anyway. Some backends then silently drop the
-        # front of it — system prompt and speaker legend included — and the model
-        # summarises the tail of the session as though it were the whole thing
-        # (#331, #336).
-        summary = await _summarise_chunked(
+    summary = None
+    window = context_tokens or 0
+
+    if identities:
+        # Preferred path: structured beats, validated in code, then composed
+        # (#332, #333, #334). Requires resolved speaker identities, because the
+        # validator checks a claimed actor against the speakers of the lines the
+        # model cited — without them there is nothing to check against.
+        summary = await _summarise_from_beats(
             transcript,
             header=header,
+            identities=identities,
             endpoint_url=endpoint_url,
             api_key=api_key,
             model=model,
-            context_tokens=context_tokens,
+            context_tokens=window or _FALLBACK_CONTEXT_TOKENS,
         )
-    else:
-        summary = await _dispatch_prose(
-            prompt,
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
-            system_prompt=_SUMMARISE_SYSTEM_PROMPT,
-            context_tokens=context_tokens,
-        )
+
+    if summary is None:
+        # Fallback: prose. Worse — chronology and attribution go back to being
+        # trusted rather than checked — but a provider that cannot hold a JSON
+        # shape should still get a summary. The beats path logs why it declined.
+        if window and not fits_in_context(prompt, window):
+            summary = await _summarise_chunked(
+                transcript,
+                header=header,
+                endpoint_url=endpoint_url,
+                api_key=api_key,
+                model=model,
+                context_tokens=window,
+            )
+        else:
+            summary = await _dispatch_prose(
+                prompt,
+                endpoint_url=endpoint_url,
+                api_key=api_key,
+                model=model,
+                system_prompt=_SUMMARISE_SYSTEM_PROMPT,
+                context_tokens=context_tokens,
+            )
 
     if not summary:
         raise RuntimeError(
