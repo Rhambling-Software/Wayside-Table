@@ -6,11 +6,15 @@ import html
 import logging
 
 from app.metrics import backup_failed_total, bot_event_delivery_failed_total
+from app.models.campaign import Campaign
+from app.models.lore_entry import LoreEntry
+from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services.bot_pubsub import publish_bot_event, stamp_event_id
 from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
+from app.tasks.llm_task import LlmPolicy, llm_task, task_body
 
 # All active notification backends — add new ones here as they are implemented.
 _BACKENDS = [discord_backend, email_backend]
@@ -3558,82 +3562,59 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     asyncio.run(_generate_lore_entry_summary_async(entry_id))
 
 
-async def _generate_lore_entry_summary_async(entry_id: str) -> None:
-    import logging
-    import uuid as _uuid
-
-    from app.database import task_session
-    from app.services import settings_service
-
-    logger = logging.getLogger(__name__)
-
-    try:
-        eid = _uuid.UUID(entry_id)
-    except ValueError:
-        logger.error("generate_lore_entry_summary: invalid entry_id %s", entry_id)
+@llm_task(
+    task_name="generate_lore_entry_summary",
+    subject="entry",
+    loads=LoreEntry,
+    llm=LlmPolicy.SKIP,
+)
+async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
+    if not entry.body or not entry.body.strip():
         return
 
-    async with task_session() as db:
-        from app.models.lore_entry import LoreEntry
-        from sqlalchemy import select
+    # Policy 3 (skip, with a warning) — optional enrichment nobody requested
+    # directly. The entry keeps a NULL summary and can be filled in later;
+    # failing the task would be noise. See settings_service's module docstring.
+    llm_cfg = await llm()
 
-        entry = await db.scalar(select(LoreEntry).where(LoreEntry.id == eid))
-        if entry is None:
-            logger.warning("generate_lore_entry_summary: entry %s not found", entry_id)
-            return
+    from app.services.audio_service import generate_structured_text
 
-        if not entry.body or not entry.body.strip():
-            return
+    entry_type_str = (
+        entry.entry_type.value
+        if hasattr(entry.entry_type, "value")
+        else str(entry.entry_type)
+    )
+    prompt = (
+        f"Write a 2-3 sentence summary of the following {entry_type_str} wiki entry "
+        f"for a tabletop RPG campaign. Be concise and factual. "
+        f"Do not include headings or bullet points — plain prose only.\n\n"
+        f"Title: {entry.title}\n\n"
+        f"{entry.body.strip()}"
+    )
 
-        # Policy 3 (skip, with a warning) — optional enrichment nobody requested
-        # directly. The entry keeps a NULL summary and can be filled in later;
-        # failing the task would be noise. See settings_service's module docstring.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.warning(
-                "generate_lore_entry_summary: LLM not configured, skipping entry %s",
-                entry_id,
-            )
-            return
-
-        from app.services.audio_service import generate_structured_text
-
-        entry_type_str = (
-            entry.entry_type.value
-            if hasattr(entry.entry_type, "value")
-            else str(entry.entry_type)
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+            system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
+            json_mode=False,
         )
-        prompt = (
-            f"Write a 2-3 sentence summary of the following {entry_type_str} wiki entry "
-            f"for a tabletop RPG campaign. Be concise and factual. "
-            f"Do not include headings or bullet points — plain prose only.\n\n"
-            f"Title: {entry.title}\n\n"
-            f"{entry.body.strip()}"
+        summary = raw.strip()
+        if summary:
+            entry.summary = summary
+            await db.commit()
+            logger.info(
+                "generate_lore_entry_summary: updated summary for entry %s",
+                entry.id,
+            )
+    except Exception as exc:
+        logger.error(
+            "generate_lore_entry_summary: LLM call failed for entry %s: %s",
+            entry.id,
+            exc,
         )
-
-        try:
-            raw = await generate_structured_text(
-                prompt,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-                system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
-                json_mode=False,
-            )
-            summary = raw.strip()
-            if summary:
-                entry.summary = summary
-                await db.commit()
-                logger.info(
-                    "generate_lore_entry_summary: updated summary for entry %s",
-                    entry_id,
-                )
-        except Exception as exc:
-            logger.error(
-                "generate_lore_entry_summary: LLM call failed for entry %s: %s",
-                entry_id,
-                exc,
-            )
 
 
 @celery_app.task(
@@ -3657,23 +3638,10 @@ def generate_lore_entry_draft(self, draft_id: str) -> None:
     asyncio.run(_generate_lore_entry_draft_async(draft_id))
 
 
-async def _generate_lore_entry_draft_async(draft_id: str) -> None:
+@task_body(task_name="generate_lore_entry_draft", subject="draft")
+async def _generate_lore_entry_draft_async(db, draft_id) -> None:
     """Celery task body — opens its own session and delegates to the testable core."""
-    import logging
-    import uuid as _uuid
-
-    from app.database import task_session
-
-    logger = logging.getLogger(__name__)
-
-    try:
-        did = _uuid.UUID(draft_id)
-    except ValueError:
-        logger.error("generate_lore_entry_draft: invalid draft_id %s", draft_id)
-        return
-
-    async with task_session() as db:
-        await run_lore_entry_draft_generation(db, did)
+    await run_lore_entry_draft_generation(db, draft_id)
 
 
 async def run_lore_entry_draft_generation(db, draft_id) -> None:
@@ -4034,20 +4002,10 @@ def run_workbench_generation(self, result_id: str) -> None:
     asyncio.run(_run_workbench_generation_async(result_id))
 
 
-async def _run_workbench_generation_async(result_id: str) -> None:
+@task_body(task_name="run_workbench_generation", subject="result")
+async def _run_workbench_generation_async(db, result_id) -> None:
     """Celery task body — opens its own session and delegates to the testable core."""
-    import uuid as _uuid
-
-    from app.database import task_session
-
-    try:
-        rid = _uuid.UUID(result_id)
-    except ValueError:
-        logger.error("run_workbench_generation: invalid result_id %s", result_id)
-        return
-
-    async with task_session() as db:
-        await run_workbench_generation_core(db, rid)
+    await run_workbench_generation_core(db, result_id)
 
 
 async def run_workbench_generation_core(db, result_id) -> None:
@@ -4130,171 +4088,156 @@ def propose_lore_relationships(self, campaign_id: str) -> None:
     asyncio.run(_propose_lore_relationships_async(campaign_id))
 
 
-async def _propose_lore_relationships_async(campaign_id: str) -> None:
-    import logging
+@llm_task(
+    task_name="propose_lore_relationships", subject="campaign", llm=LlmPolicy.SKIP
+)
+async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
     import uuid as _uuid
 
-    from app.database import task_session
-    from app.services import lore_service, settings_service
+    from app.services import lore_service
     from app.services.relationship_service import create_bot_relationship_proposals
+    from app.models.lore_entry import LoreEntry
+    from sqlalchemy import select
 
-    logger = logging.getLogger(__name__)
+    # Policy 3 (skip, with a warning) — suggestions are enrichment on top of
+    # already-approved lore; absent an LLM the wiki is simply unlinked.
+    llm_cfg = await llm()
 
-    try:
-        cid = _uuid.UUID(campaign_id)
-    except ValueError:
-        logger.error("propose_lore_relationships: invalid campaign_id %s", campaign_id)
+    # Load all approved lore entries for the campaign.
+    entries = list(
+        (
+            await db.execute(
+                select(LoreEntry).where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.proposed_by_bot == False,  # noqa: E712
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if len(entries) < 2:
+        logger.info(
+            "propose_lore_relationships: campaign %s — fewer than 2 entries, skipping",
+            campaign_id,
+        )
         return
 
-    async with task_session() as db:
-        from app.models.lore_entry import LoreEntry
-        from sqlalchemy import select
-
-        # Policy 3 (skip, with a warning) — suggestions are enrichment on top of
-        # already-approved lore; absent an LLM the wiki is simply unlinked.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.warning(
-                "propose_lore_relationships: LLM not configured, skipping campaign %s",
-                campaign_id,
-            )
-            return
-
-        # Load all approved lore entries for the campaign.
-        entries = list(
-            (
-                await db.execute(
-                    select(LoreEntry).where(
-                        LoreEntry.campaign_id == cid,
-                        LoreEntry.proposed_by_bot == False,  # noqa: E712
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-
-        if len(entries) < 2:
-            logger.info(
-                "propose_lore_relationships: campaign %s — fewer than 2 entries, skipping",
-                campaign_id,
-            )
-            return
-
-        # Entries approved during the debounce window. Campaign scoping removed
-        # the single triggering session and with it the "[appeared this
-        # session]" steer, which mattered: without one, a mature wiki is a flat
-        # list with no reason to prefer any pair. Approval is the trigger, so
-        # what was just approved is a better focus than the session ever was —
-        # and it works for an NPC a GM typed in by hand, which the old flag
-        # could not serve at all (#289).
-        focus_ids = await lore_service.collect_relationship_focus(cid)
-        focused = [e for e in entries if e.id in focus_ids]
-        if focused:
-            logger.info(
-                "propose_lore_relationships: campaign %s — %d of %d entries "
-                "newly approved, prioritising pairs involving them",
-                campaign_id,
-                len(focused),
-                len(entries),
-            )
-
-        entry_lines = [
-            f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
-            + (" [newly approved]" if e.id in focus_ids else "")
-            for e in entries
-        ]
-
-        prompt = (
-            f"Campaign: {campaign_id}\n\n"
-            "The following are wiki entries for a tabletop RPG campaign.\n\n"
-            + "\n\n".join(entry_lines)
-            + (
-                "\n\nEntries marked [newly approved] have just been added to the "
-                "wiki. Prioritise pairs where at least one entry is newly approved."
-                if focused
-                else ""
-            )
-            + "\n\nPropose directed relationships between these entries where a real narrative "
-            "connection exists (e.g. membership, location, ownership, alliance, opposition). "
-            "Do not invent connections not implied by the entry types and titles.\n\n"
-            "Return at most 12 high-signal relationship proposals. "
-            "Return JSON only:\n"
-            '{"proposals": [{"from_entry_id": "<uuid>", "to_entry_id": "<uuid>", '
-            '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
-        )
-
-        from app.services.audio_service import (
-            generate_structured_text,
-            extract_json_object,
-        )
-
-        try:
-            raw = await generate_structured_text(
-                prompt,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-            )
-            payload = extract_json_object(raw)
-        except Exception as exc:
-            logger.error(
-                "propose_lore_relationships: LLM call failed for campaign %s: %s",
-                campaign_id,
-                exc,
-            )
-            return
-
-        raw_proposals = payload.get("proposals")
-        if not isinstance(raw_proposals, list):
-            logger.warning(
-                "propose_lore_relationships: campaign %s — no proposals array in response",
-                campaign_id,
-            )
-            return
-
-        entry_id_set = {str(e.id) for e in entries}
-        valid_proposals = []
-        for p in raw_proposals:
-            if not isinstance(p, dict):
-                continue
-            from_id = str(p.get("from_entry_id") or "")
-            to_id = str(p.get("to_entry_id") or "")
-            label = (p.get("relation_label") or "").strip()
-            inverse = (p.get("inverse_label") or "").strip() or None
-            if not from_id or not to_id or not label:
-                continue
-            if from_id not in entry_id_set or to_id not in entry_id_set:
-                continue
-            if from_id == to_id:
-                continue
-            try:
-                valid_proposals.append(
-                    {
-                        "from_entry_id": _uuid.UUID(from_id),
-                        "to_entry_id": _uuid.UUID(to_id),
-                        "relation_label": label,
-                        "inverse_label": inverse,
-                    }
-                )
-            except ValueError:
-                continue
-
-        created = await create_bot_relationship_proposals(
-            db,
-            campaign_id=cid,
-            # relationship_service never persists session_id (LoreRelationship
-            # has no such column, and the parameter is otherwise unused) — this
-            # pass is now campaign-scoped and does not have a single triggering
-            # session to attribute it to. See #289.
-            session_id=None,
-            proposals=valid_proposals,
-        )
+    # Entries approved during the debounce window. Campaign scoping removed
+    # the single triggering session and with it the "[appeared this
+    # session]" steer, which mattered: without one, a mature wiki is a flat
+    # list with no reason to prefer any pair. Approval is the trigger, so
+    # what was just approved is a better focus than the session ever was —
+    # and it works for an NPC a GM typed in by hand, which the old flag
+    # could not serve at all (#289).
+    focus_ids = await lore_service.collect_relationship_focus(campaign_id)
+    focused = [e for e in entries if e.id in focus_ids]
+    if focused:
         logger.info(
-            "propose_lore_relationships: campaign %s — %d relationship proposals created",
+            "propose_lore_relationships: campaign %s — %d of %d entries "
+            "newly approved, prioritising pairs involving them",
             campaign_id,
-            len(created),
+            len(focused),
+            len(entries),
         )
+
+    entry_lines = [
+        f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
+        + (" [newly approved]" if e.id in focus_ids else "")
+        for e in entries
+    ]
+
+    prompt = (
+        f"Campaign: {campaign_id}\n\n"
+        "The following are wiki entries for a tabletop RPG campaign.\n\n"
+        + "\n\n".join(entry_lines)
+        + (
+            "\n\nEntries marked [newly approved] have just been added to the "
+            "wiki. Prioritise pairs where at least one entry is newly approved."
+            if focused
+            else ""
+        )
+        + "\n\nPropose directed relationships between these entries where a real narrative "
+        "connection exists (e.g. membership, location, ownership, alliance, opposition). "
+        "Do not invent connections not implied by the entry types and titles.\n\n"
+        "Return at most 12 high-signal relationship proposals. "
+        "Return JSON only:\n"
+        '{"proposals": [{"from_entry_id": "<uuid>", "to_entry_id": "<uuid>", '
+        '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
+    )
+
+    from app.services.audio_service import (
+        generate_structured_text,
+        extract_json_object,
+    )
+
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+        )
+        payload = extract_json_object(raw)
+    except Exception as exc:
+        logger.error(
+            "propose_lore_relationships: LLM call failed for campaign %s: %s",
+            campaign_id,
+            exc,
+        )
+        return
+
+    raw_proposals = payload.get("proposals")
+    if not isinstance(raw_proposals, list):
+        logger.warning(
+            "propose_lore_relationships: campaign %s — no proposals array in response",
+            campaign_id,
+        )
+        return
+
+    entry_id_set = {str(e.id) for e in entries}
+    valid_proposals = []
+    for p in raw_proposals:
+        if not isinstance(p, dict):
+            continue
+        from_id = str(p.get("from_entry_id") or "")
+        to_id = str(p.get("to_entry_id") or "")
+        label = (p.get("relation_label") or "").strip()
+        inverse = (p.get("inverse_label") or "").strip() or None
+        if not from_id or not to_id or not label:
+            continue
+        if from_id not in entry_id_set or to_id not in entry_id_set:
+            continue
+        if from_id == to_id:
+            continue
+        try:
+            valid_proposals.append(
+                {
+                    "from_entry_id": _uuid.UUID(from_id),
+                    "to_entry_id": _uuid.UUID(to_id),
+                    "relation_label": label,
+                    "inverse_label": inverse,
+                }
+            )
+        except ValueError:
+            continue
+
+    created = await create_bot_relationship_proposals(
+        db,
+        campaign_id=campaign_id,
+        # relationship_service never persists session_id (LoreRelationship
+        # has no such column, and the parameter is otherwise unused) — this
+        # pass is now campaign-scoped and does not have a single triggering
+        # session to attribute it to. See #289.
+        session_id=None,
+        proposals=valid_proposals,
+    )
+    logger.info(
+        "propose_lore_relationships: campaign %s — %d relationship proposals created",
+        campaign_id,
+        len(created),
+    )
 
 
 @celery_app.task(
@@ -4323,100 +4266,82 @@ def update_campaign_storyline(
     )
 
 
+@task_body(task_name="update_campaign_storyline", subject="session", loads=Session)
 async def _update_campaign_storyline_async(
-    session_id: str, *, full_regenerate: bool = False
+    db, session, *, full_regenerate: bool = False
 ) -> None:
-    import logging
-    import uuid as _uuid
     from datetime import datetime, timezone
 
-    from app.database import task_session
+    from sqlalchemy import select
+    from app.models.session import SessionStatus
+    from app.models.campaign_storyline import CampaignStoryline
 
-    logger = logging.getLogger(__name__)
+    campaign_id = session.campaign_id
 
-    try:
-        sid = _uuid.UUID(session_id)
-    except ValueError:
-        logger.error("update_campaign_storyline: invalid session_id %s", session_id)
-        return
-
-    async with task_session() as db:
-        from sqlalchemy import select
-        from app.models.session import Session, SessionStatus
-        from app.models.campaign_storyline import CampaignStoryline
-
-        session = await db.get(Session, sid)
-        if session is None:
-            logger.warning(
-                "update_campaign_storyline: session %s not found", session_id
-            )
-            return
-
-        campaign_id = session.campaign_id
-
-        # All summarised sessions for this campaign in chronological order.
-        # Include confirmed — process_audio fires before auto_complete_sessions.
-        completed_sessions = list(
-            (
-                await db.execute(
-                    select(Session)
-                    .where(
-                        Session.campaign_id == campaign_id,
-                        Session.status.in_(
-                            [SessionStatus.completed, SessionStatus.confirmed]
-                        ),
-                        Session.summary.isnot(None),
-                    )
-                    .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
+    # All summarised sessions for this campaign in chronological order.
+    # Include confirmed — process_audio fires before auto_complete_sessions.
+    completed_sessions = list(
+        (
+            await db.execute(
+                select(Session)
+                .where(
+                    Session.campaign_id == campaign_id,
+                    Session.status.in_(
+                        [SessionStatus.completed, SessionStatus.confirmed]
+                    ),
+                    Session.summary.isnot(None),
+                )
+                .order_by(
+                    Session.confirmed_time.nulls_last(),
+                    Session.created_at,
                 )
             )
-            .scalars()
-            .all()
         )
+        .scalars()
+        .all()
+    )
 
-        if not completed_sessions:
-            logger.info(
-                "update_campaign_storyline: no summarised sessions for campaign %s",
-                campaign_id,
-            )
-            return
-
-        # Build body: one chapter per session, title + summary concatenated.
-        def _chapter(i: int, s: Session) -> str:
-            title = s.title or f"Session {i + 1}"
-            return f"Chapter {i + 1} — {title}\n\n{s.summary or ''}"
-
-        if full_regenerate:
-            new_body = "\n\n---\n\n".join(
-                _chapter(i, s) for i, s in enumerate(completed_sessions)
-            )
-        else:
-            # Append only the sessions not yet in the existing body by rebuilding
-            # from scratch — cheaper than diffing and guarantees correct numbering
-            # if any earlier summaries were edited.
-            new_body = "\n\n---\n\n".join(
-                _chapter(i, s) for i, s in enumerate(completed_sessions)
-            )
-
-        storyline = await db.scalar(
-            select(CampaignStoryline).where(
-                CampaignStoryline.campaign_id == campaign_id
-            )
-        )
-        if storyline is None:
-            storyline = CampaignStoryline(campaign_id=campaign_id)
-            db.add(storyline)
-            await db.flush()
-
-        storyline.body = new_body
-        storyline.last_updated_session_id = session.id
-        storyline.generated_at = datetime.now(timezone.utc)
-        await db.commit()
+    if not completed_sessions:
         logger.info(
-            "update_campaign_storyline: campaign %s updated (%d chapters)",
+            "update_campaign_storyline: no summarised sessions for campaign %s",
             campaign_id,
-            len(completed_sessions),
         )
+        return
+
+    # Build body: one chapter per session, title + summary concatenated.
+    def _chapter(i: int, s: Session) -> str:
+        title = s.title or f"Session {i + 1}"
+        return f"Chapter {i + 1} — {title}\n\n{s.summary or ''}"
+
+    if full_regenerate:
+        new_body = "\n\n---\n\n".join(
+            _chapter(i, s) for i, s in enumerate(completed_sessions)
+        )
+    else:
+        # Append only the sessions not yet in the existing body by rebuilding
+        # from scratch — cheaper than diffing and guarantees correct numbering
+        # if any earlier summaries were edited.
+        new_body = "\n\n---\n\n".join(
+            _chapter(i, s) for i, s in enumerate(completed_sessions)
+        )
+
+    storyline = await db.scalar(
+        select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+    )
+    if storyline is None:
+        storyline = CampaignStoryline(campaign_id=campaign_id)
+        db.add(storyline)
+        await db.flush()
+
+    storyline.body = new_body
+    storyline.last_updated_session_id = session.id
+    storyline.generated_at = datetime.now(timezone.utc)
+    await db.commit()
+    logger.info(
+        "update_campaign_storyline: campaign %s updated (%d chapters)",
+        campaign_id,
+        len(completed_sessions),
+    )
 
 
 # ── Campaign journal auto-entry ───────────────────────────────────────────────
@@ -4445,141 +4370,124 @@ def generate_journal_entry(self, session_id: str) -> None:
     asyncio.run(_generate_journal_entry_async(session_id))
 
 
-async def _generate_journal_entry_async(session_id: str) -> None:
-    import uuid as _uuid
-
+@llm_task(
+    task_name="generate_journal_entry",
+    subject="session",
+    loads=Session,
+    llm=LlmPolicy.SKIP,
+)
+async def _generate_journal_entry_async(db, session, llm) -> None:
     from sqlalchemy import select
 
-    from app.database import task_session
-    from app.models.campaign import Campaign, CampaignMember
-    from app.models.session import Session
+    from app.models.campaign import CampaignMember
     from app.models.session_note import NoteVisibility, SessionNote
-    from app.services import settings_service
 
-    try:
-        sid = _uuid.UUID(session_id)
-    except ValueError:
-        logger.error("generate_journal_entry: invalid session_id %s", session_id)
+    if not session.summary:
+        logger.info(
+            "generate_journal_entry: session %s has no summary, skipping",
+            session.id,
+        )
         return
 
-    async with task_session() as db:
-        session = await db.get(Session, sid)
-        if session is None:
-            logger.warning("generate_journal_entry: session %s not found", session_id)
-            return
-
-        if not session.summary:
-            logger.info(
-                "generate_journal_entry: session %s has no summary, skipping",
-                session_id,
-            )
-            return
-
-        # Skip if a public note already exists for this session.
-        existing = await db.scalar(
-            select(SessionNote).where(
-                SessionNote.session_id == sid,
-                SessionNote.visibility == NoteVisibility.public,
-            )
+    # Skip if a public note already exists for this session.
+    existing = await db.scalar(
+        select(SessionNote).where(
+            SessionNote.session_id == session.id,
+            SessionNote.visibility == NoteVisibility.public,
         )
-        if existing is not None:
-            logger.info(
-                "generate_journal_entry: public note already exists for session %s, skipping",
-                session_id,
-            )
-            return
+    )
+    if existing is not None:
+        logger.info(
+            "generate_journal_entry: public note already exists for session %s, skipping",
+            session.id,
+        )
+        return
 
-        # Policy 3 (skip, with a warning) — the journal entry is an optional
-        # narrative extra, gated separately by campaign.journal_entry_enabled.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.warning(
-                "generate_journal_entry: LLM not configured, skipping session %s",
-                session_id,
-            )
-            return
+    # Policy 3 (skip, with a warning) — the journal entry is an optional
+    # narrative extra, gated separately by campaign.journal_entry_enabled.
+    llm_cfg = await llm()
 
-        campaign = await db.get(Campaign, session.campaign_id)
-        if campaign is None or not campaign.journal_entry_enabled:
-            logger.info(
-                "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
-                session.campaign_id,
-                session_id,
-            )
-            return
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign is None or not campaign.journal_entry_enabled:
+        logger.info(
+            "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
+            session.campaign_id,
+            session.id,
+        )
+        return
 
-        # Fetch member pronouns to guide the LLM.
-        members = list(
-            (
-                await db.execute(
-                    select(CampaignMember).where(
-                        CampaignMember.campaign_id == session.campaign_id
-                    )
+    # Fetch member pronouns to guide the LLM.
+    members = list(
+        (
+            await db.execute(
+                select(CampaignMember).where(
+                    CampaignMember.campaign_id == session.campaign_id
                 )
             )
-            .scalars()
-            .all()
         )
-        pc_pronouns = [
-            f"{m.character_name} ({m.character_pronouns})"
-            for m in members
-            if m.character_name and m.character_pronouns
-        ]
+        .scalars()
+        .all()
+    )
+    pc_pronouns = [
+        f"{m.character_name} ({m.character_pronouns})"
+        for m in members
+        if m.character_name and m.character_pronouns
+    ]
 
-        # Truncate long summaries so the prompt stays well within context limits.
-        summary_words = session.summary.split()
-        summary_excerpt = " ".join(summary_words[:800])
+    # Truncate long summaries so the prompt stays well within context limits.
+    summary_words = session.summary.split()
+    summary_excerpt = " ".join(summary_words[:800])
 
-        prompt_parts = [
-            f"Session title: {session.title or 'Untitled Session'}",
-        ]
-        if pc_pronouns:
-            prompt_parts.append("Character pronouns: " + "; ".join(pc_pronouns))
-        prompt_parts += [
-            summary_excerpt,
-            "Write one short paragraph summarising this session. Use the correct pronouns for each character.",
-        ]
-        prompt = "\n\n".join(prompt_parts)
+    prompt_parts = [
+        f"Session title: {session.title or 'Untitled Session'}",
+    ]
+    if pc_pronouns:
+        prompt_parts.append("Character pronouns: " + "; ".join(pc_pronouns))
+    prompt_parts += [
+        summary_excerpt,
+        "Write one short paragraph summarising this session. Use the correct pronouns for each character.",
+    ]
+    prompt = "\n\n".join(prompt_parts)
 
-        from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
+    from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
 
-        try:
-            raw = await generate_structured_text(
-                prompt,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-                system_prompt=_JOURNAL_SYSTEM_PROMPT,
-                max_tokens=4096,
-                json_mode=False,
-                timeout=_PROSE_TIMEOUT,
-            )
-            entry_text = raw.strip()
-        except Exception as exc:
-            logger.error(
-                "generate_journal_entry: LLM call failed for session %s: %s",
-                session_id,
-                exc,
-            )
-            return
-
-        if not entry_text:
-            logger.warning(
-                "generate_journal_entry: empty LLM response for session %s", session_id
-            )
-            return
-
-        note = SessionNote(
-            session_id=sid,
-            user_id=session.created_by,
-            content=entry_text,
-            visibility=NoteVisibility.public,
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+            system_prompt=_JOURNAL_SYSTEM_PROMPT,
+            max_tokens=4096,
+            json_mode=False,
+            timeout=_PROSE_TIMEOUT,
         )
-        db.add(note)
-        await db.commit()
-        logger.info(
-            "generate_journal_entry: journal entry created for session %s", session_id
+        entry_text = raw.strip()
+    except Exception as exc:
+        logger.error(
+            "generate_journal_entry: LLM call failed for session %s: %s",
+            session.id,
+            exc,
         )
+        return
+
+    if not entry_text:
+        logger.warning(
+            "generate_journal_entry: empty LLM response for session %s", session.id
+        )
+        return
+
+    note = SessionNote(
+        session_id=session.id,
+        user_id=session.created_by,
+        content=entry_text,
+        visibility=NoteVisibility.public,
+    )
+    db.add(note)
+    await db.commit()
+    logger.info(
+        "generate_journal_entry: journal entry created for session %s", session.id
+    )
 
 
 # ── Next-session title suggestions (#23) ──────────────────────────────────────
@@ -4619,138 +4527,116 @@ def generate_session_title_suggestions(self, campaign_id: str) -> None:
     asyncio.run(_generate_session_title_suggestions_async(campaign_id))
 
 
-async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
-    import uuid as _uuid
+@llm_task(
+    task_name="generate_session_title_suggestions",
+    subject="campaign",
+    loads=Campaign,
+    llm=LlmPolicy.SKIP,
+    # Logged at INFO rather than the SKIP default of WARNING — this task
+    # fires on a schedule, not on user action, so an install with no LLM
+    # configured would otherwise warn forever instead of just once per run.
+    skip_level=logging.INFO,
+)
+async def _generate_session_title_suggestions_async(db, campaign, llm) -> None:
     from datetime import datetime, timezone
 
     from sqlalchemy import select
 
-    from app.database import task_session
-    from app.models.campaign import Campaign
     from app.models.campaign_storyline import CampaignStoryline
-    from app.models.session import Session, SessionStatus
-    from app.services import settings_service
+    from app.models.session import SessionStatus
+
+    # Policy 3 (skip, with a warning) — suggestions are a convenience; the
+    # GM can always title a session by hand. See settings_service's module
+    # docstring.
+    llm_cfg = await llm()
+
+    # Bounded "campaign so far" context: identity, the living storyline
+    # (if any), and the last few completed sessions' summaries — each
+    # truncated so the prompt stays well within context limits.
+    context_parts = [f"Campaign: {campaign.name}"]
+    if campaign.game_system:
+        context_parts.append(f"System: {campaign.game_system}")
+    if campaign.description:
+        context_parts.append(f"Description: {campaign.description}")
+
+    storyline = await db.scalar(
+        select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign.id)
+    )
+    if storyline is not None and storyline.body:
+        # The storyline is the concatenation of every session's chapter, so
+        # it grows without limit — roughly 35k tokens by session 50, in a
+        # prompt whose comment claimed everything here was truncated (#340).
+        # Middle-out, because for a *next session* title the most recent
+        # chapters matter most and the opening establishes the premise.
+        from app.services.llm_service import truncate_keeping_ends
+
+        context_parts.append(
+            "Campaign storyline so far:\n"
+            + truncate_keeping_ends(storyline.body, _SESSION_TITLE_STORYLINE_CHARS)
+        )
+
+    recent_sessions = list(
+        (
+            await db.execute(
+                select(Session)
+                .where(
+                    Session.campaign_id == campaign.id,
+                    # Include confirmed — process_audio fires before
+                    # auto_complete_sessions, so a just-summarised session
+                    # is often still 'confirmed' rather than 'completed'.
+                    Session.status.in_(
+                        [SessionStatus.completed, SessionStatus.confirmed]
+                    ),
+                    Session.summary.isnot(None),
+                )
+                .order_by(
+                    Session.confirmed_time.desc().nulls_last(),
+                    Session.created_at.desc(),
+                )
+                .limit(_SESSION_TITLE_RECENT_SESSIONS)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for s in recent_sessions:
+        words = (s.summary or "").split()
+        excerpt = " ".join(words[:_SESSION_TITLE_SUMMARY_WORD_CAP])
+        title = s.title or "Untitled Session"
+        context_parts.append(f"Recent session — {title}:\n{excerpt}")
+
+    context = "\n\n".join(context_parts)
 
     try:
-        cid = _uuid.UUID(campaign_id)
-    except ValueError:
+        from app.services.audio_service import generate_session_titles
+
+        suggestions = await generate_session_titles(
+            context,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+            count=_SESSION_TITLE_SUGGESTION_COUNT,
+        )
+    except Exception as exc:
+        # Return early without writing anything on failure — a transient
+        # LLM timeout must not overwrite a previously-good suggestion set
+        # (or its generated_at) with an empty one.
         logger.error(
-            "generate_session_title_suggestions: invalid campaign_id %s", campaign_id
+            "generate_session_title_suggestions: generation failed for "
+            "campaign %s: %s",
+            campaign.id,
+            type(exc).__name__,
         )
         return
 
-    async with task_session() as db:
-        campaign = await db.get(Campaign, cid)
-        if campaign is None:
-            logger.warning(
-                "generate_session_title_suggestions: campaign %s not found",
-                campaign_id,
-            )
-            return
-
-        # Policy 3 (skip, with a warning) — suggestions are a convenience; the
-        # GM can always title a session by hand. Logged at INFO rather than
-        # WARNING because this fires on a schedule, not on user action, so on an
-        # install with no LLM it would otherwise warn forever.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.info(
-                "generate_session_title_suggestions: LLM not configured, "
-                "skipping campaign %s",
-                campaign_id,
-            )
-            return
-
-        # Bounded "campaign so far" context: identity, the living storyline
-        # (if any), and the last few completed sessions' summaries — each
-        # truncated so the prompt stays well within context limits.
-        context_parts = [f"Campaign: {campaign.name}"]
-        if campaign.game_system:
-            context_parts.append(f"System: {campaign.game_system}")
-        if campaign.description:
-            context_parts.append(f"Description: {campaign.description}")
-
-        storyline = await db.scalar(
-            select(CampaignStoryline).where(CampaignStoryline.campaign_id == cid)
-        )
-        if storyline is not None and storyline.body:
-            # The storyline is the concatenation of every session's chapter, so
-            # it grows without limit — roughly 35k tokens by session 50, in a
-            # prompt whose comment claimed everything here was truncated (#340).
-            # Middle-out, because for a *next session* title the most recent
-            # chapters matter most and the opening establishes the premise.
-            from app.services.llm_service import truncate_keeping_ends
-
-            context_parts.append(
-                "Campaign storyline so far:\n"
-                + truncate_keeping_ends(storyline.body, _SESSION_TITLE_STORYLINE_CHARS)
-            )
-
-        recent_sessions = list(
-            (
-                await db.execute(
-                    select(Session)
-                    .where(
-                        Session.campaign_id == cid,
-                        # Include confirmed — process_audio fires before
-                        # auto_complete_sessions, so a just-summarised session
-                        # is often still 'confirmed' rather than 'completed'.
-                        Session.status.in_(
-                            [SessionStatus.completed, SessionStatus.confirmed]
-                        ),
-                        Session.summary.isnot(None),
-                    )
-                    .order_by(
-                        Session.confirmed_time.desc().nulls_last(),
-                        Session.created_at.desc(),
-                    )
-                    .limit(_SESSION_TITLE_RECENT_SESSIONS)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for s in recent_sessions:
-            words = (s.summary or "").split()
-            excerpt = " ".join(words[:_SESSION_TITLE_SUMMARY_WORD_CAP])
-            title = s.title or "Untitled Session"
-            context_parts.append(f"Recent session — {title}:\n{excerpt}")
-
-        context = "\n\n".join(context_parts)
-
-        try:
-            from app.services.audio_service import generate_session_titles
-
-            suggestions = await generate_session_titles(
-                context,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-                count=_SESSION_TITLE_SUGGESTION_COUNT,
-            )
-        except Exception as exc:
-            # Return early without writing anything on failure — a transient
-            # LLM timeout must not overwrite a previously-good suggestion set
-            # (or its generated_at) with an empty one.
-            logger.error(
-                "generate_session_title_suggestions: generation failed for "
-                "campaign %s: %s",
-                campaign_id,
-                type(exc).__name__,
-            )
-            return
-
-        campaign.next_session_title_suggestions = suggestions
-        campaign.next_session_title_suggestions_generated_at = datetime.now(
-            timezone.utc
-        )
-        await db.commit()
-        logger.info(
-            "generate_session_title_suggestions: campaign %s — %d suggestions "
-            "generated",
-            campaign_id,
-            len(suggestions),
-        )
+    campaign.next_session_title_suggestions = suggestions
+    campaign.next_session_title_suggestions_generated_at = datetime.now(timezone.utc)
+    await db.commit()
+    logger.info(
+        "generate_session_title_suggestions: campaign %s — %d suggestions " "generated",
+        campaign.id,
+        len(suggestions),
+    )
 
 
 # ── Startup backfill ──────────────────────────────────────────────────────────
