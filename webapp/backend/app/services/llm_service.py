@@ -204,6 +204,7 @@ async def generate_structured_text(
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
     context_tokens: int | None = None,
+    json_schema: dict | None = None,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -216,6 +217,14 @@ async def generate_structured_text(
     producing visible output (e.g. local reasoning models). Anthropic still
     requires a value, so a high fallback is used there; OpenAI / llama.cpp
     omit the field when None.
+
+    Pass *json_schema* to constrain the response to a shape rather than merely
+    asking for "some JSON". Every provider here supports it, and each spells it
+    differently — see :func:`_apply_json_schema`. It is worth passing wherever
+    the shape is known: on llama.cpp and Ollama the schema becomes a decoding
+    grammar, so a small local model *cannot* emit malformed JSON, which is the
+    difference between a 3B model being usable for this and not. Callers
+    without a fixed shape omit it and rely on the tolerant parser as before.
     """
     if "anthropic.com" in endpoint_url:
         return await _structured_anthropic(
@@ -227,6 +236,7 @@ async def generate_structured_text(
             max_tokens=max_tokens,
             json_mode=json_mode,
             timeout=timeout,
+            json_schema=json_schema,
         )
     if "openai.com" in endpoint_url:
         return await _structured_openai(
@@ -238,6 +248,7 @@ async def generate_structured_text(
             max_tokens=max_tokens,
             json_mode=json_mode,
             timeout=timeout,
+            json_schema=json_schema,
         )
     if _is_ollama_url(endpoint_url):
         return await _structured_ollama(
@@ -248,6 +259,7 @@ async def generate_structured_text(
             json_mode=json_mode,
             timeout=timeout,
             context_tokens=context_tokens,
+            json_schema=json_schema,
         )
     return await _structured_llamacpp(
         prompt,
@@ -258,7 +270,45 @@ async def generate_structured_text(
         max_tokens=max_tokens,
         json_mode=json_mode,
         timeout=timeout,
+        json_schema=json_schema,
     )
+
+
+def _apply_json_schema(body: dict, provider: str, schema: dict | None) -> None:
+    """Attach *schema* to *body* in the shape *provider* expects, in place.
+
+    Four providers, four spellings — including two that look alike and are not:
+    llama.cpp puts the schema directly under ``response_format`` while OpenAI
+    nests it one level deeper under a ``json_schema`` key. Getting that wrong
+    fails only at runtime, against a backend the developer may not have, which
+    is the same shape of bug as the Anthropic prefill this replaced. Keeping all
+    four in one place is the point.
+
+    A ``None`` schema leaves *body* alone: the caller has already set whatever
+    "just give me JSON" mode the provider offers.
+    """
+    if not schema:
+        return
+    if provider == "anthropic":
+        # Only json_schema exists here — there is no free-form JSON mode — and
+        # every object in the schema must set additionalProperties: false.
+        body["output_config"] = {"format": {"type": "json_schema", "schema": schema}}
+    elif provider == "openai":
+        body["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": "quest_board_response",
+                "schema": schema,
+                "strict": True,
+            },
+        }
+    elif provider == "llamacpp":
+        # Note the shape: the schema sits directly under response_format, NOT
+        # under a nested "json_schema" key as OpenAI wants it.
+        body["response_format"] = {"type": "json_schema", "schema": schema}
+    elif provider == "ollama":
+        # `format` takes the schema object itself, in place of the string "json".
+        body["format"] = schema
 
 
 async def _structured_ollama(
@@ -270,6 +320,7 @@ async def _structured_ollama(
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
     context_tokens: int | None = None,
+    json_schema: dict | None = None,
 ) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
@@ -289,6 +340,7 @@ async def _structured_ollama(
         body["options"] = {**body.get("options", {}), "num_ctx": int(context_tokens)}
     if json_mode:
         body["format"] = "json"
+        _apply_json_schema(body, "ollama", json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
@@ -318,6 +370,7 @@ async def _structured_llamacpp(
     max_tokens: int | None,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
+    json_schema: dict | None = None,
 ) -> str:
     if not model:
         raise RuntimeError(
@@ -342,6 +395,10 @@ async def _structured_llamacpp(
         # silently ignored by those that don't. Structured output never benefits
         # from reasoning tokens, so disabling it is always safe under json_mode.
         body["chat_template_kwargs"] = {"enable_thinking": False}
+        # Replaces the json_object mode above: llama.cpp compiles the schema
+        # into a GBNF grammar, so a malformed response becomes impossible
+        # rather than merely discouraged.
+        _apply_json_schema(body, "llamacpp", json_schema)
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
     async with httpx.AsyncClient(timeout=timeout) as client:
@@ -383,24 +440,31 @@ async def _structured_anthropic(
     max_tokens: int | None,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
+    json_schema: dict | None = None,
 ) -> str:
     headers = {
         "x-api-key": api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
-    messages = [{"role": "user", "content": prompt}]
-    if json_mode:
-        # Prefill with "{" to steer the model toward a JSON response.
-        messages.append({"role": "assistant", "content": "{"})
     body = {
         "model": model or "claude-haiku-4-5-20251001",
         # Anthropic requires max_tokens; treat None as "no caller-imposed cap"
         # by using a high value that's unlikely to clip wiki-scale prose.
         "max_tokens": max_tokens if max_tokens is not None else 16384,
         "system": system_prompt,
-        "messages": messages,
+        "messages": [{"role": "user", "content": prompt}],
     }
+    if json_mode:
+        # JSON output used to be steered by prefilling the assistant turn with
+        # "{". That was removed from Claude 4.6 onward and now returns a 400, so
+        # configuring any current model broke every structured feature in the
+        # product at once — with an error that reads like a Quest Board bug
+        # (#339). The pinned default still accepted it, which is what kept this
+        # latent. Callers that declare a shape get it enforced; the rest fall
+        # back to the system prompt plus the tolerant parser, same as any other
+        # provider without a schema.
+        _apply_json_schema(body, "anthropic", json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
@@ -418,7 +482,9 @@ async def _structured_anthropic(
         provider="Anthropic",
         completion_tokens=(data.get("usage") or {}).get("output_tokens"),
     )
-    return ("{" + text) if json_mode else text
+    # No longer re-attaches a leading "{" — nothing is prefilled any more, so the
+    # model's own response is already the complete object.
+    return text
 
 
 async def _structured_openai(
@@ -431,6 +497,7 @@ async def _structured_openai(
     max_tokens: int | None,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
+    json_schema: dict | None = None,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     body: dict = {
@@ -444,6 +511,7 @@ async def _structured_openai(
         body["max_tokens"] = max_tokens
     if json_mode:
         body["response_format"] = {"type": "json_object"}
+        _apply_json_schema(body, "openai", json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:

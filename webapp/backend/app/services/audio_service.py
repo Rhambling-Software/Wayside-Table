@@ -1546,6 +1546,32 @@ _HIGHLIGHTS_SYSTEM_PROMPT = (
 )
 
 
+# The shape _HIGHLIGHTS_SYSTEM_PROMPT describes, in the form providers enforce.
+# Every property required and additionalProperties false throughout: Anthropic
+# mandates the latter, OpenAI's strict mode mandates both.
+_HIGHLIGHTS_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["quotes", "moments"],
+    "properties": {
+        "quotes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["speaker", "quote", "timestamp_ref"],
+                "properties": {
+                    "speaker": {"type": "string"},
+                    "quote": {"type": "string"},
+                    "timestamp_ref": {"type": "string"},
+                },
+            },
+        },
+        "moments": {"type": "array", "items": {"type": "string"}},
+    },
+}
+
+
 def _normalize_for_match(s: str) -> str:
     """Lowercase and collapse all runs of whitespace to a single space.
 
@@ -1636,6 +1662,7 @@ async def extract_highlights(
             model,
             system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
             json_mode=True,
+            json_schema=_HIGHLIGHTS_SCHEMA,
         )
     except Exception as exc:
         log.warning("extract_highlights: LLM call failed: %s", type(exc).__name__)

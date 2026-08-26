@@ -178,6 +178,192 @@ async def test_ollama_rejects_truncated_json():
             )
 
 
+# --- Structured outputs, four spellings (#339) -------------------------------
+#
+# JSON output on Anthropic used to be steered by prefilling the assistant turn
+# with "{". That was removed on Claude 4.6 and the 5-family and now returns a
+# 400, so an operator configuring any current model broke every structured
+# feature at once. The replacement is a real schema — which every provider here
+# supports, each spelling it differently, and two of them (llama.cpp, Ollama)
+# compiling it into a decoding grammar so a small local model *cannot* emit
+# malformed JSON.
+
+_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["ok"],
+    "properties": {"ok": {"type": "boolean"}},
+}
+
+
+async def test_anthropic_no_longer_prefills_the_assistant_turn():
+    """The 400 this exists to prevent: no assistant message may be sent."""
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": '{"ok": true}'}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "make some json", _ANTHROPIC_URL, model="claude-opus-5", json_mode=True
+        )
+
+    roles = [m["role"] for m in captured["json"]["messages"]]
+    assert roles == ["user"]
+    # And the response is returned whole rather than having a "{" glued back on
+    # to compensate for the prefill that is no longer sent.
+    assert out == '{"ok": true}'
+
+
+async def test_anthropic_sends_the_schema_as_output_config_format():
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": '{"ok": true}'}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _ANTHROPIC_URL,
+            model="claude-opus-5",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    assert captured["json"]["output_config"] == {
+        "format": {"type": "json_schema", "schema": _SCHEMA}
+    }
+
+
+async def test_llamacpp_puts_the_schema_directly_under_response_format():
+    """Not nested under a "json_schema" key — that is OpenAI's shape, not this one.
+
+    The two look interchangeable and are not, and getting it wrong fails only at
+    runtime against a backend the developer may not have to hand.
+    """
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    assert captured["json"]["response_format"] == {
+        "type": "json_schema",
+        "schema": _SCHEMA,
+    }
+
+
+async def test_openai_nests_the_schema_under_a_named_json_schema():
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _OPENAI_URL,
+            model="gpt-4o-mini",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    assert captured["json"]["response_format"]["type"] == "json_schema"
+    assert captured["json"]["response_format"]["json_schema"]["schema"] == _SCHEMA
+    assert captured["json"]["response_format"]["json_schema"]["strict"] is True
+
+
+async def test_ollama_replaces_the_json_string_with_the_schema():
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    assert captured["json"]["format"] == _SCHEMA
+
+
+async def test_no_schema_leaves_each_provider_in_plain_json_mode():
+    """Most callers have no fixed shape and must keep working unchanged."""
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+        )
+    assert captured["json"]["response_format"] == {"type": "json_object"}
+
+    ollama: dict = {}
+    with patch.object(
+        httpx.AsyncClient,
+        "post",
+        _capturing_post(ollama, {"response": '{"ok": true}', "done_reason": "stop"}),
+    ):
+        await llm_service.generate_structured_text(
+            "make some json", _OLLAMA_URL, model="llama3", json_mode=True
+        )
+    assert ollama["json"]["format"] == "json"
+
+    anthropic: dict = {}
+    with patch.object(
+        httpx.AsyncClient,
+        "post",
+        _capturing_post(anthropic, {"content": [{"type": "text", "text": "{}"}]}),
+    ):
+        await llm_service.generate_structured_text(
+            "make some json", _ANTHROPIC_URL, model="claude-opus-5", json_mode=True
+        )
+    assert "output_config" not in anthropic["json"]
+
+
+async def test_prose_mode_never_carries_a_schema():
+    # json_mode=False is prose; a schema would turn a storyline into JSON.
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": "a short tale"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "tell me a tale",
+            _ANTHROPIC_URL,
+            model="claude-opus-5",
+            json_mode=False,
+            json_schema=_SCHEMA,
+        )
+
+    assert out == "a short tale"
+    assert "output_config" not in captured["json"]
+
+
+async def test_the_shipped_schemas_satisfy_the_strictest_provider():
+    """Anthropic requires additionalProperties: false on every object, and
+    OpenAI's strict mode additionally requires every property in `required`.
+    A schema that misses either is rejected at request time, on a provider the
+    developer may not be testing against."""
+    from app.services.audio_service import _HIGHLIGHTS_SCHEMA
+    from app.services.beat_service import EXTRACT_SCHEMA
+
+    def _check(node):
+        if not isinstance(node, dict):
+            return
+        if node.get("type") == "object":
+            assert node.get("additionalProperties") is False, node
+            assert set(node.get("required", [])) == set(
+                node.get("properties", {})
+            ), node
+        for child in (node.get("properties") or {}).values():
+            _check(child)
+        _check(node.get("items"))
+
+    _check(EXTRACT_SCHEMA)
+    _check(_HIGHLIGHTS_SCHEMA)
+
+
 async def test_truncated_json_would_otherwise_repair_into_a_partial_result():
     """Pins the reason the guard exists.
 

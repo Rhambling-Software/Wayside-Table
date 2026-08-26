@@ -320,6 +320,60 @@ EXTRACT_SYSTEM_PROMPT = (
     "- If the excerpt contains no real events, return an empty list."
 )
 
+# The same shape the prompt describes, in the form providers can enforce.
+# Constrained rather than merely requested: on llama.cpp and Ollama this becomes
+# a decoding grammar, so the beats path stops being something only a large model
+# can hold — which is the whole premise of extracting beats instead of trusting
+# a model to keep a session in order.
+#
+# Every property is listed in `required` and every object sets
+# `additionalProperties: false`, because Anthropic mandates the latter and
+# OpenAI's strict mode mandates both. Timestamps are plain strings here: the
+# formats vocabulary has no HH:MM:SS, and `parse_timestamp` already accepts what
+# models actually produce.
+EXTRACT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["beats"],
+    "properties": {
+        "beats": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "t_start",
+                    "t_end",
+                    "actors",
+                    "type",
+                    "summary",
+                    "evidence",
+                    "narrated",
+                ],
+                "properties": {
+                    "t_start": {"type": "string"},
+                    "t_end": {"type": "string"},
+                    "actors": {"type": "array", "items": {"type": "string"}},
+                    "type": {
+                        "type": "string",
+                        "enum": [
+                            "combat",
+                            "decision",
+                            "reveal",
+                            "travel",
+                            "social",
+                            "other",
+                        ],
+                    },
+                    "summary": {"type": "string"},
+                    "evidence": {"type": "array", "items": {"type": "string"}},
+                    "narrated": {"type": "boolean"},
+                },
+            },
+        }
+    },
+}
+
 COMPOSE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
     "You are given a list of verified events from ONE session, already in "
@@ -360,6 +414,7 @@ async def extract_beats(
         system_prompt=EXTRACT_SYSTEM_PROMPT,
         json_mode=True,
         context_tokens=context_tokens,
+        json_schema=EXTRACT_SCHEMA,
     )
     try:
         payload = extract_json_object(raw)
