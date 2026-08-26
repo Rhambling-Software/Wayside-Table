@@ -101,7 +101,7 @@ async def _run(**kwargs):
 async def test_beats_are_preferred_when_identities_are_available(wired):
     result = await _run()
 
-    assert wired["extract_calls"] == 1
+    assert wired["extract_calls"] == beat_service.BEAT_EXTRACTION_PASSES
     assert result == wired["summary"]
     # Exactly one prose call, and it is the compose step — not the old
     # whole-transcript summarisation.
@@ -180,7 +180,7 @@ async def test_the_speaker_legend_reaches_the_extractor(wired):
 
     # The extractor decides who did what; without the legend it would be
     # guessing which labels are players and which is the GM.
-    assert wired["extract_calls"] == 1
+    assert wired["extract_calls"] == beat_service.BEAT_EXTRACTION_PASSES
     assert legend in wired["prose"][0]["prompt"]
 
 
@@ -231,3 +231,50 @@ async def test_a_retry_that_recovers_nothing_keeps_the_first_draft(wired, monkey
 
     assert len(wired["prose"]) == 2
     assert result == "The party had an eventful evening in the shrine."
+
+
+async def test_repeated_passes_do_not_duplicate_an_event_in_the_compose_input(wired):
+    """The point of a second pass is more events, not the same event twice.
+
+    Both passes here return the same beat, so the compose step must see it
+    once. A duplicate would have the summary say the same thing twice, which
+    is the obvious way this change could make output worse rather than better.
+    """
+    await _run()
+
+    prompt = wired["prose"][0]["prompt"]
+    assert wired["extract_calls"] == beat_service.BEAT_EXTRACTION_PASSES
+    assert prompt.count("Kira disarmed the rune trap") == 1
+
+
+async def test_an_event_only_the_second_pass_finds_still_reaches_compose(
+    wired, monkeypatch
+):
+    """Extraction is not deterministic, and the draws are not nested — this is
+    the whole reason for running it more than once."""
+    second_only = {
+        "t_start": "00:02:00",
+        "t_end": "00:02:00",
+        "actors": [GM_LABEL],
+        "type": "reveal",
+        "summary": "The shrine door grinds open",
+        "evidence": ["00:02:00"],
+    }
+    calls = {"n": 0}
+
+    async def fake_extract(prompt, **kwargs):
+        calls["n"] += 1
+        wired["extract_calls"] += 1
+        return [GOOD_BEAT] if calls["n"] == 1 else [GOOD_BEAT, second_only]
+
+    monkeypatch.setattr(beat_service, "extract_beats", fake_extract)
+    monkeypatch.setattr(audio_service.beat_service, "extract_beats", fake_extract)
+
+    await _run()
+
+    prompt = wired["prose"][0]["prompt"]
+    assert "Kira disarmed the rune trap" in prompt
+    assert (
+        "The shrine door grinds open" in prompt
+    ), "a beat only the second pass found must survive into compose"
+    assert prompt.count("Kira disarmed the rune trap") == 1

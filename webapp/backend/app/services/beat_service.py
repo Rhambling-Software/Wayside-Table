@@ -582,3 +582,59 @@ def render_missing_beats_reminder(missing: list[Beat]) -> str:
         "Rewrite the summary so every event above is present, keeping "
         "everything you already covered and the same chronological order."
     )
+
+
+# ── Extracting more than once (#423) ─────────────────────────────────────────
+
+# How many independent extraction passes to run over each window. Two, not one,
+# because extraction is not deterministic even at temperature 0 — three
+# identical calls on one real session returned 26, 26 and 25 beats, and the 25
+# was not a subset. Different draws surface different events, so a second pass
+# is the cheapest way to raise the ceiling on what compose has to work with.
+#
+# Two, not more, because this doubles the most expensive call in the pipeline.
+# On a self-hosted box that is time; on a metered provider it is money.
+BEAT_EXTRACTION_PASSES = 2
+
+
+def _same_event(a: Beat, b: Beat) -> bool:
+    """Do two beats describe the same event?
+
+    Judged on **cited evidence**, not on how alike the two summaries read. Two
+    passes over one transcript will word the same event differently, so text
+    similarity would be a guess; citing the same transcript line is a fact, and
+    keeping the merge grounded in the transcript is the same principle the
+    validator works on.
+
+    Actors must overlap too. One transcript line can carry two different
+    people's actions — "I shoot it" / "and I close the door" — so shared
+    evidence alone would merge events that only happened at the same moment.
+    """
+    if not (set(a.evidence) & set(b.evidence)):
+        return False
+    actors_a = {actor.casefold() for actor in a.actors}
+    actors_b = {actor.casefold() for actor in b.actors}
+    if not actors_a and not actors_b:
+        return True
+    return bool(actors_a & actors_b)
+
+
+def dedupe_beats(validations: list[BeatValidation]) -> list[BeatValidation]:
+    """Collapse beats from repeated extraction passes onto one per event.
+
+    Biased towards keeping. A duplicate costs a sentence written twice, which a
+    reader notices and shrugs at; an over-merge silently loses an event, which
+    is the failure this whole milestone exists to stop. When two beats do
+    describe one event the better-evidenced one is kept, since more citations
+    give the validator and any later check more to work with.
+    """
+    kept: list[BeatValidation] = []
+    for candidate in validations:
+        for index, existing in enumerate(kept):
+            if _same_event(existing.beat, candidate.beat):
+                if len(candidate.beat.evidence) > len(existing.beat.evidence):
+                    kept[index] = candidate
+                break
+        else:
+            kept.append(candidate)
+    return kept

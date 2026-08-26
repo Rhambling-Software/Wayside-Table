@@ -530,3 +530,89 @@ def test_the_reminder_names_every_missing_event():
     assert "Kira picks the lock" in reminder
     assert "Bryn splits the gold" in reminder
     assert "must appear" in reminder
+
+
+# ── Repeated extraction passes (#423) ────────────────────────────────────────
+
+
+def _v(summary, actors=("Kira",), evidence=(25,), t=25):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=tuple(evidence),
+        )
+    )
+
+
+def test_two_passes_describing_one_event_collapse_to_one():
+    """Two passes word the same event differently, so the merge is judged on
+    the transcript lines they cite, not on how alike the wording is."""
+    from app.services.beat_service import dedupe_beats
+
+    merged = dedupe_beats(
+        [
+            _v("Kira disarms the rune trap", evidence=(25, 65)),
+            _v("Kira defuses the trap on the shrine door", evidence=(65,)),
+        ]
+    )
+
+    assert len(merged) == 1
+    # The better-evidenced one survives — more citations give the validator and
+    # anything downstream more to work with.
+    assert merged[0].beat.evidence == (25, 65)
+
+
+def test_distinct_events_are_not_merged_just_for_sharing_a_moment():
+    """One transcript line can carry two people's actions, so shared evidence
+    alone must not collapse them."""
+    from app.services.beat_service import dedupe_beats
+
+    merged = dedupe_beats(
+        [
+            _v("Kira shoots the mimic", actors=("Kira",), evidence=(25,)),
+            _v("Bryn bars the door", actors=("Bryn",), evidence=(25,)),
+        ]
+    )
+
+    assert len(merged) == 2
+
+
+def test_the_same_actor_doing_two_things_at_different_moments_is_kept_twice():
+    from app.services.beat_service import dedupe_beats
+
+    merged = dedupe_beats(
+        [
+            _v("Kira picks the lock", evidence=(25,), t=25),
+            _v("Kira splits the gold", evidence=(900,), t=900),
+        ]
+    )
+
+    assert len(merged) == 2
+
+
+def test_dedupe_keeps_a_beat_that_matches_nothing():
+    from app.services.beat_service import dedupe_beats
+
+    only = [_v("Kira picks the lock")]
+    assert dedupe_beats(only) == only
+
+
+def test_dedupe_is_a_no_op_on_a_single_pass():
+    """A single pass has no duplicates to find, so nothing may be lost —
+    an over-eager merge here would silently drop events for every user who
+    never enabled a second pass."""
+    from app.services.beat_service import dedupe_beats
+
+    beats = [
+        _v("Kira picks the lock", evidence=(25,), t=25),
+        _v("Bryn watches the corridor", actors=("Bryn",), evidence=(40,), t=40),
+        _v("Kira splits the gold", evidence=(900,), t=900),
+    ]
+
+    assert dedupe_beats(beats) == beats

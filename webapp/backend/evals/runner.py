@@ -75,21 +75,17 @@ def _build_header(fixture: Fixture) -> str:
 async def _gather_beats(
     provider: EvalProvider, header: str, transcript: str, context_tokens: int
 ) -> list[dict]:
+    """Windowing and extraction, run through the production implementation.
+
+    This used to be its own copy of the loop. That is precisely how a fix to
+    the real pipeline once measured as doing nothing (#423): the harness never
+    executed it. Now the only thing that differs is where the beats come from.
+    """
     budget = max(1, context_tokens - estimate_tokens(header) - _PROMPT_OVERHEAD_TOKENS)
     windows = split_transcript_windows(transcript, budget)
-    raw_beats: list[dict] = []
-    for window in windows:
-        prompt = (
-            f"{header}Transcript excerpt {window.index + 1} of {window.total} "
-            f"({window.range_label}):\n{window.text}\n\n"
-            f"Extract the beats from this excerpt now."
-        )
-        raw_beats.extend(
-            await provider.get_beats(
-                prompt, window_index=window.index, total_windows=window.total
-            )
-        )
-    return raw_beats
+    return await audio_service.gather_beats_over_windows(
+        windows, header, extract=provider.get_beats
+    )
 
 
 async def run_fixture(
@@ -122,8 +118,8 @@ async def run_fixture(
             beat_validation=None,
         )
 
-    validations = beat_service.validate_beats(
-        raw_beats, transcript, list(fixture.identities)
+    validations = beat_service.dedupe_beats(
+        beat_service.validate_beats(raw_beats, transcript, list(fixture.identities))
     )
     rendered = beat_service.render_beats_for_compose(validations)
 
