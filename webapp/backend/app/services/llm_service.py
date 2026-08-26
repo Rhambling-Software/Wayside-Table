@@ -486,6 +486,18 @@ async def _structured_ollama(
         # reasoning tokens, so turning it off is always safe here, whereas
         # prose generation may genuinely want them (see _structured_llamacpp).
         body["think"] = False
+        # Greedy decoding, as on the llama.cpp path (#423) and for the same
+        # reason: extraction against a fixed schema has one right answer, and
+        # sampling variety can only move away from it.
+        #
+        # Honesty about verification: the llama.cpp change was measured against
+        # real hardware, this one was not — no Ollama instance was reachable.
+        # It goes in anyway because self-hosted is a first-class target and
+        # leaving Ollama with an 8x variance bug is worse than the small risk
+        # here; ``options`` is already the shape this function uses for num_ctx
+        # above, so it is a proven envelope, not a guess at one. Worth probing
+        # on a real Ollama alongside the ``format: <schema>`` question.
+        body["options"] = {**body.get("options", {}), "temperature": 0}
         _apply_json_schema(body, "ollama", json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, json=body)
@@ -547,6 +559,26 @@ async def _structured_llamacpp(
         # narrative quality — turning it off there would be a quality
         # trade-off this module has no basis to make on the operator's behalf.
         body["chat_template_kwargs"] = {"enable_thinking": False}
+        # Greedy decoding, for the same reason and with the same boundary as
+        # enable_thinking above (#423). llama.cpp's default sampling is tuned
+        # for creative writing, and we were sending none of our own — so every
+        # structured extraction ran at that default. Extraction against a fixed
+        # schema has nothing to gain from sampling diversity: there is one right
+        # answer in the transcript and variety can only move away from it.
+        #
+        # Measured, not assumed. Against the dev llama.cpp server, three
+        # identical beat-extraction requests returned three different bodies;
+        # with temperature 0, five identical requests returned five identical
+        # bodies. End to end that showed up as summary coverage varying 8x run
+        # to run on one real session — a GM could get 1 of 11 events or 8 of 11
+        # from the same recording, with nothing reporting that anything was
+        # wrong. ``top_k: 1`` was also tried and is redundant: temperature 0 is
+        # already greedy here, and it produced a byte-identical response.
+        #
+        # Not sent for prose (json_mode=False), matching #232's reasoning: for
+        # narrative the operator may well want the variety, and that is not a
+        # trade-off this module should make on their behalf.
+        body["temperature"] = 0
         # Replaces the json_object mode above: llama.cpp compiles the schema
         # into a GBNF grammar, so a malformed response becomes impossible
         # rather than merely discouraged.
@@ -624,6 +656,11 @@ async def _structured_anthropic(
         "messages": [{"role": "user", "content": prompt}],
     }
     if json_mode:
+        # No temperature here either, for the same reason as the OpenAI path
+        # (#423): extended thinking requires temperature 1 and rejects anything
+        # else, so sending 0 would break exactly the models a GM is most likely
+        # to pick for this. Deferred to v4.2.0's capability flags.
+        #
         # JSON output used to be steered by prefilling the assistant turn with
         # "{". That was removed from Claude 4.6 onward and now returns a 400, so
         # configuring any current model broke every structured feature in the
@@ -679,6 +716,15 @@ async def _structured_openai(
         body["max_tokens"] = max_tokens
     if json_mode:
         body["response_format"] = {"type": "json_object"}
+        # No temperature here, unlike the self-hosted paths (#423). Not an
+        # oversight: the o-series reasoning models reject any temperature other
+        # than the default with a 400, so sending 0 would break every hosted
+        # user who has configured one — trading an intermittent quality problem
+        # for a total outage. #339 was exactly that shape of mistake, from
+        # trusting a documented request field without putting it against the
+        # real endpoint, and there is no OpenAI key here to check with.
+        # Belongs with v4.2.0's capability flags, which is where "can this
+        # provider take a temperature" is supposed to be answerable.
         _apply_json_schema(body, "openai", json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)

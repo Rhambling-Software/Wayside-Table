@@ -586,3 +586,117 @@ async def test_openai_probe_reports_reasoning_only_when_billed_but_no_text():
         out = await test_llm(_OPENAI_URL, api_key="sk-test", model="o1-mini")
 
     assert out == _TEST_LLM_REASONING_ONLY_REPLY
+
+
+# ── Deterministic sampling for structured extraction (#423) ───────────────────
+
+
+async def test_llamacpp_json_mode_requests_greedy_decoding():
+    """Structured extraction is sent at temperature 0.
+
+    We previously sent no sampling parameters at all, so every extraction ran at
+    llama.cpp's creative-writing default. Measured end to end that made summary
+    coverage vary 8x run to run on one real session — a GM could get 1 of 11
+    events or 8 of 11 from the same recording, with nothing reporting a problem.
+    Extraction against a fixed schema has one right answer in the transcript;
+    variety can only move away from it.
+    """
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=True,
+        )
+
+    assert captured["json"]["temperature"] == 0
+
+
+async def test_llamacpp_prose_mode_leaves_sampling_alone():
+    """Prose keeps the operator's sampling, exactly as it keeps their thinking.
+
+    The same boundary #232 drew: for narrative the variety may be wanted, and
+    that is not a call this module gets to make on the operator's behalf.
+    """
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "a short tale"}}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "tell me a tale",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=False,
+        )
+
+    assert "temperature" not in captured["json"]
+
+
+async def test_ollama_json_mode_requests_greedy_decoding():
+    """Same rule on the other self-hosted path, carried in Ollama's `options`."""
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+        )
+
+    assert captured["json"]["options"]["temperature"] == 0
+
+
+async def test_ollama_greedy_decoding_does_not_clobber_num_ctx():
+    """`options` carries the context window too — setting one must not drop the
+    other, which a plain assignment rather than a merge would do."""
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            context_tokens=32768,
+        )
+
+    assert captured["json"]["options"]["temperature"] == 0
+    assert captured["json"]["options"]["num_ctx"] == 32768
+
+
+async def test_hosted_providers_are_left_at_their_default_temperature():
+    """OpenAI and Anthropic deliberately get no temperature (#423).
+
+    Both reject a non-default temperature on their reasoning models, so sending
+    0 would turn an intermittent quality problem into a hard 400 for exactly the
+    models a GM is most likely to choose. #339 was that mistake already — a
+    documented request field that was never put against the real endpoint.
+    """
+    for url, model, payload in (
+        (
+            _OPENAI_URL,
+            "gpt-4o",
+            {
+                "choices": [
+                    {"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}
+                ]
+            },
+        ),
+        (
+            _ANTHROPIC_URL,
+            "claude-sonnet-4-5",
+            {"content": [{"type": "text", "text": '{"ok": true}'}]},
+        ),
+    ):
+        captured: dict = {}
+        with patch.object(
+            httpx.AsyncClient, "post", _capturing_post(captured, payload)
+        ):
+            await llm_service.generate_structured_text(
+                "extract some json", url, model=model, json_mode=True
+            )
+        assert "temperature" not in captured["json"], url
