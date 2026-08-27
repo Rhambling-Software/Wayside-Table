@@ -217,3 +217,42 @@ async def test_an_empty_transcript_raises_rather_than_summarising_nothing(monkey
         await audio_service.summarise(
             "", "Campaign", None, "http://llm.example", context_tokens=2_000
         )
+
+
+# ── Extraction windows are capped, not context-sized (#423) ──────────────────
+
+
+def test_a_huge_context_does_not_mean_a_huge_extraction_window():
+    """The finding that finally raised the floor.
+
+    Window size used to follow the provider's declared context, so a 131k model
+    got a whole 77-minute session in one window and was asked to find every
+    event in it. Cutting the window raised the worst-case events-found from 7 of
+    11 to 9 of 11 on a real session — the only thing tried in #423 that moved
+    the floor at all.
+    """
+    transcript = "\n".join(
+        f"[{i // 60:02d}:{i % 60:02d}:00] Kira: line number {i} with enough words "
+        f"in it to take up a realistic amount of room"
+        for i in range(600)
+    )
+
+    windows = audio_service.extraction_windows(transcript, "Campaign: X\n\n", 131_072)
+
+    assert (
+        len(windows) > 1
+    ), "a large context must still be split for extraction, not swallowed whole"
+
+
+def test_a_small_context_is_still_respected():
+    """The cap is a ceiling, not a floor — a provider with less context than the
+    cap must not be handed windows it cannot fit."""
+    transcript = "\n".join(
+        f"[00:{i:02d}:00] Kira: line number {i} with several words in it"
+        for i in range(60)
+    )
+
+    small = audio_service.extraction_windows(transcript, "Campaign: X\n\n", 2048)
+    large = audio_service.extraction_windows(transcript, "Campaign: X\n\n", 131_072)
+
+    assert len(small) >= len(large)

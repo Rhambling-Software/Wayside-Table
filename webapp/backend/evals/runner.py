@@ -16,11 +16,7 @@ from pathlib import Path
 
 from app.services import beat_service
 from app.services import audio_service
-from app.services.audio_service import (
-    compact_transcript,
-    estimate_tokens,
-    split_transcript_windows,
-)
+from app.services.audio_service import compact_transcript
 from app.services.speaker_service import format_legend
 
 from evals import scoring
@@ -34,10 +30,6 @@ RESULTS_PATH = Path(__file__).parent / "results" / "history.jsonl"
 # Deliberately generous: fixtures are short session excerpts, not full
 # multi-hour sessions, so this comfortably fits one in a single window.
 DEFAULT_CONTEXT_TOKENS = 32_768
-
-# Reserved headroom subtracted from the window budget for the instruction
-# text wrapped around each excerpt (mirrors audio_service's own margin).
-_PROMPT_OVERHEAD_TOKENS = 512
 
 
 @dataclass(frozen=True)
@@ -87,8 +79,7 @@ async def _gather_beats(
     which means the adaptive pass count and the dedupe rule are measured as the
     pipeline actually runs them rather than as the harness remembers them.
     """
-    budget = max(1, context_tokens - estimate_tokens(header) - _PROMPT_OVERHEAD_TOKENS)
-    windows = split_transcript_windows(transcript, budget)
+    windows = audio_service.extraction_windows(transcript, header, context_tokens)
     return await audio_service.gather_validated_beats(
         windows,
         header,

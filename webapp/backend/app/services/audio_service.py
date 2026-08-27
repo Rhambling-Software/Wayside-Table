@@ -29,6 +29,7 @@ import array
 import asyncio
 import json
 import logging
+import os
 import re
 import subprocess
 import tempfile
@@ -1877,6 +1878,45 @@ async def _dispatch_prose(
     )
 
 
+# Extraction windows are capped here rather than sized by the provider's whole
+# context (#423).
+#
+# Window size used to follow the declared context window, so a 131k model was
+# handed an entire 77-minute session — ~17k tokens of transcript — and asked to
+# find every event in it. Measured on a real session, cutting the extraction
+# window to roughly a quarter of that raised the *floor* on every metric:
+# events found went from 7 of 11 to 9 of 11 at worst, and summary coverage from
+# 5 of 11 to 7 of 11. Nothing else tried in #423 moved the floor at all.
+#
+# It costs no extra tokens — the same transcript is read either way, in more and
+# smaller pieces. #340 and #341 were right to fit more into a window for *cost*;
+# this says the opposite is true for extraction *quality*, and the two do not
+# actually conflict.
+#
+# Only extraction is capped. Compose is handed a beat list, not a transcript,
+# and wants all the context it can get to write across the whole session.
+#
+# Overridable because 8192 is the best value *measured on one model and one
+# session*, not a derived constant, and the useful window almost certainly moves
+# with the model. Smaller is also not automatically better: windows carry a
+# couple of lines of overlap, so past some point an event spanning a boundary
+# starts getting lost rather than found, and there should be an optimum rather
+# than a slope. Tune it with the #349 harness rather than by argument.
+_EXTRACTION_CONTEXT_CAP = int(os.environ.get("QB_EXTRACTION_CONTEXT_CAP") or 8192)
+
+
+def extraction_windows(transcript: str, header: str, context_tokens: int) -> list:
+    """Split *transcript* into windows small enough to be read attentively.
+
+    Shared with the #349 eval harness so both size windows identically — the
+    harness having its own copy of this arithmetic is how an earlier fix
+    measured as doing nothing.
+    """
+    effective = min(context_tokens, _EXTRACTION_CONTEXT_CAP)
+    budget = max(1, prompt_budget_tokens(effective) - estimate_tokens(header) - 512)
+    return split_transcript_windows(transcript, budget)
+
+
 async def _extract_one_pass(windows, header: str, *, extract, attempt: int) -> list:
     """One extraction pass over every window.
 
@@ -1973,11 +2013,14 @@ async def _summarise_from_beats(
     being matters of trust. Chronology is a ``sorted()`` over beat start times,
     and every claimed actor is checked against the lines the model cited.
     """
-    budget = prompt_budget_tokens(context_tokens)
-    window_budget = max(1, budget - estimate_tokens(header) - 512)
-    windows = split_transcript_windows(transcript, window_budget)
+    windows = extraction_windows(transcript, header, context_tokens)
     if not windows:
         return None
+    log.info(
+        "Extracting beats from %d window(s) of a %d-token context",
+        len(windows),
+        context_tokens,
+    )
 
     async def _extract(prompt: str, *, window_index: int, total_windows: int) -> list:
         return await beat_service.extract_beats(
