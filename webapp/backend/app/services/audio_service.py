@@ -1881,28 +1881,46 @@ async def _dispatch_prose(
 # Extraction windows are capped here rather than sized by the provider's whole
 # context (#423).
 #
-# Window size used to follow the declared context window, so a 131k model was
-# handed an entire 77-minute session — ~17k tokens of transcript — and asked to
-# find every event in it. Measured on a real session, cutting the extraction
-# window to roughly a quarter of that raised the *floor* on every metric:
-# events found went from 7 of 11 to 9 of 11 at worst, and summary coverage from
-# 5 of 11 to 7 of 11. Nothing else tried in #423 moved the floor at all.
+# Window size used to follow the declared context, so a 131k model was handed an
+# entire 77-minute session — 21,346 tokens of transcript — and asked to find
+# every event in it. Nothing else tried in #423 moved the floor; this did.
+#
+# Swept on a real session, four runs per point, qwen3.5-9B:
+#
+#   windows  coverage floor  coverage mean  attribution  beat validation
+#      1          0.455          0.568         0.533          0.747
+#      2          0.545          0.614         0.810          0.729
+#      3          0.455          0.523         0.425          0.736
+#      4          0.727          0.818         0.804          0.795
+#      7          0.727          0.773         0.615          0.723
+#
+# Four windows — a ~7,000-token budget — is best or tied-best on everything. The
+# floor goes from 5 of 11 events to 8 of 11 worst-case.
+#
+# The tail is the interesting part. Going finer than four does *not* cost
+# coverage: seven windows holds the same floor. What it costs is **attribution**
+# (0.804 to 0.615) and validation rate (0.795 to 0.723). Each window carries less
+# surrounding dialogue, so the model has less to ground "who did this" in and
+# cites less reliably. Window size trades finding events against attributing
+# them, which is not the boundary-loss effect predicted here before the sweep.
+#
+# The dip at three is unexplained and is probably where the boundaries happen to
+# fall in this one transcript; four runs cannot separate that from noise. It does
+# not change where the optimum is, and it is recorded rather than smoothed over.
 #
 # It costs no extra tokens — the same transcript is read either way, in more and
 # smaller pieces. #340 and #341 were right to fit more into a window for *cost*;
-# this says the opposite is true for extraction *quality*, and the two do not
-# actually conflict.
+# the opposite holds for extraction *quality*, and they do not conflict because
+# they concern different calls.
 #
 # Only extraction is capped. Compose is handed a beat list, not a transcript,
 # and wants all the context it can get to write across the whole session.
 #
-# Overridable because 8192 is the best value *measured on one model and one
-# session*, not a derived constant, and the useful window almost certainly moves
-# with the model. Smaller is also not automatically better: windows carry a
-# couple of lines of overlap, so past some point an event spanning a boundary
-# starts getting lost rather than found, and there should be an optimum rather
-# than a slope. Tune it with the #349 harness rather than by argument.
-_EXTRACTION_CONTEXT_CAP = int(os.environ.get("QB_EXTRACTION_CONTEXT_CAP") or 8192)
+# A token budget rather than a window count, so a three-hour session gets more
+# windows of the same size rather than four huge ones. Overridable because this
+# is one model on one session, and the useful size will move with the model —
+# tune it with the #349 harness rather than by argument.
+_EXTRACTION_CONTEXT_CAP = int(os.environ.get("QB_EXTRACTION_CONTEXT_CAP") or 11264)
 
 
 def extraction_windows(transcript: str, header: str, context_tokens: int) -> list:
