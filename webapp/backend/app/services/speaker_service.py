@@ -48,6 +48,35 @@ from app.models.platform_link import PlatformLink, PlatformType
 GM_LABEL = "GM"
 
 
+def resolved_speaker_name(name: str | None, discord_id: str) -> str:
+    """Return *name*, or a readable stand-in when it is missing or a snowflake.
+
+    The backend half of #344's snowflake guard, and the reason it is symmetric
+    rather than a plain ``or``.
+
+    A bare Discord id must never reach the transcript: the LLM reads
+    ``[00:12:01] 184623847362: ...`` as a person's name and merges it into, or
+    guesses at, a real player. The bot stopped *writing* those in 2114f42 — but
+    that only fixed the producer, and ``speakers.get(stem) or default`` catches
+    just a *missing* key. A snowflake present as the value is perfectly truthy
+    and passes straight through.
+
+    Which is a live path, not a hypothetical. Every ``speakers.json`` written
+    before that fix has exactly that shape; the per-session audio directory is
+    never deleted automatically; and reprocess is one of four documented routes
+    back into ``process_audio``. So an old recording reprocessed on a new
+    backend reproduces the original bug in full.
+
+    Mirrors ``recording_status.unknown_speaker_label`` on the bot side — the same
+    string from both directions, so a track handled by either path reads the same
+    to a GM.
+    """
+    cleaned = (name or "").strip()
+    if not cleaned or cleaned == str(discord_id):
+        return f"Unknown speaker {str(discord_id)[-4:]}"
+    return cleaned
+
+
 @dataclass(frozen=True)
 class SpeakerIdentity:
     """One track owner, resolved to the identity that appears in the transcript."""

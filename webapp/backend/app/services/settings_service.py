@@ -636,8 +636,15 @@ class VADConfig:
 async def get_vad_config(db: AsyncSession) -> VADConfig:
     """Return the VAD silence-trim configuration, with defaults if not set.
 
-    ``enabled`` defaults to False so the transcribe path stays byte-identical to
-    the untrimmed behaviour until an admin opts in.
+    ``enabled`` follows ``VAD_DEFAULT_ENABLED``, which has been **True** since
+    #323 — see the reasoning there: with per-speaker tracks correctly spanning
+    the whole session, each one is mostly silence, which is Whisper's documented
+    worst case for hallucinating phantom speech.
+
+    This docstring said "defaults to False so the transcribe path stays
+    byte-identical to the untrimmed behaviour until an admin opts in" long after
+    that stopped being true, which is exactly backwards for anyone sizing the
+    blast radius of a change to either transcription path.
     """
     value = await get_setting(db, KEY_VAD) or {}
     enabled = bool(value.get("enabled", VAD_DEFAULT_ENABLED))

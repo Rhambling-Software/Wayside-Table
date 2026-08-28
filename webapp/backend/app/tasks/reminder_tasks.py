@@ -2099,7 +2099,11 @@ def process_audio(
             summarise,
             transcribe_with_optional_vad,
         )
-        from app.services.speaker_service import format_legend, resolve_speakers
+        from app.services.speaker_service import (
+            format_legend,
+            resolve_speakers,
+            resolved_speaker_name,
+        )
         from app.services.game_system_service import resolve_system_prompt_context
         from app.services.settings_service import (
             get_llm_config,
@@ -2132,8 +2136,17 @@ def process_audio(
         # speakers.json previously fell through as a raw Discord snowflake in
         # the transcript, which the LLM would then read as a person's name and
         # merge into or guess at (#344).
+        #
+        # `or` alone is not enough, and 2114f42 fixed only the producer. It
+        # catches a *missing* key; a snowflake **present as the value** is
+        # truthy and walks straight through. That is not hypothetical: every
+        # speakers.json the bot wrote before 2114f42 has exactly that shape, the
+        # per-session audio directory is never deleted automatically, and
+        # reprocess is one of four documented ways back into this task. So an
+        # old recording reprocessed on a new backend would reproduce #344
+        # verbatim. Checked symmetrically against the stem instead.
         speakers = {
-            wav.stem: (speakers.get(wav.stem) or f"Unknown speaker {wav.stem[-4:]}")
+            wav.stem: resolved_speaker_name(speakers.get(wav.stem), wav.stem)
             for wav in wav_files
         }
 

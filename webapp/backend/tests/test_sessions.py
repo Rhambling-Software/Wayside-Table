@@ -394,6 +394,7 @@ async def test_select_canonical_name_refreshes_summary_for_transcribed_session(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
+        context_tokens=128_000,
     )
     mock_summarise.return_value = "Refreshed summary using Blackwake."
 

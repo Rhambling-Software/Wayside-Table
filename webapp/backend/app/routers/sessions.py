@@ -364,6 +364,15 @@ async def select_canonical_name(
                     llm_cfg.api_key,
                     llm_cfg.model,
                     session.canonical_names or [],
+                    # Without this `summarise` sees window=0, skips the
+                    # fits_in_context branch entirely and sends the whole
+                    # transcript in one prompt — the exact defect #331 exists
+                    # for, on the one summarise call site that is not
+                    # process_audio. #336 threaded the window through every
+                    # generate_structured_text caller and missed this one,
+                    # because it reaches the provider through `summarise`
+                    # instead.
+                    context_tokens=llm_cfg.context_tokens,
                 )
                 await db.commit()
 

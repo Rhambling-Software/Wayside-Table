@@ -380,3 +380,56 @@ async def test_a_session_override_pins_the_character_that_was_active_then(
     )
     assert with_override["6004"].character_name == "Kira"
     assert with_override["6004"].label == "ash (Kira)"
+
+
+# ── The snowflake guard, from the consuming side (#344) ──────────────────────
+#
+# 2114f42 stopped the *bot* writing a bare Discord id as a speaker name, and its
+# own message notes that `speakers.get(stem) or default` catches only a missing
+# key. The backend consumer kept that `or`, so a snowflake present as the value
+# stayed truthy and passed through — and every speakers.json written before that
+# commit has exactly that shape. The audio directory is never deleted
+# automatically and reprocess is a supported path, so those files are still on
+# disk and still reachable.
+
+
+def test_a_snowflake_as_the_name_is_replaced_not_passed_through():
+    """The case a plain `or` misses: present, truthy, and wrong.
+
+    A bare id in the transcript is read by the LLM as a person's name and merged
+    into or guessed at as a real player — #344's original symptom.
+    """
+    from app.services.speaker_service import resolved_speaker_name
+
+    assert resolved_speaker_name("184623847362", "184623847362") == (
+        "Unknown speaker 7362"
+    )
+
+
+def test_a_missing_name_is_replaced():
+    from app.services.speaker_service import resolved_speaker_name
+
+    assert resolved_speaker_name(None, "184623847362") == "Unknown speaker 7362"
+    assert resolved_speaker_name("", "184623847362") == "Unknown speaker 7362"
+    assert resolved_speaker_name("   ", "184623847362") == "Unknown speaker 7362"
+
+
+def test_a_real_name_survives():
+    """The guard must not eat a legitimate display name — including a numeric
+    one, which is a permitted Discord nickname and is not this speaker's id."""
+    from app.services.speaker_service import resolved_speaker_name
+
+    assert resolved_speaker_name("Kira", "184623847362") == "Kira"
+    assert resolved_speaker_name("  Kira  ", "184623847362") == "Kira"
+    assert resolved_speaker_name("2001", "184623847362") == "2001"
+
+
+def test_it_matches_the_bot_side_label():
+    """Both directions must produce the same string, or a track handled by one
+    path reads differently to a GM than the same track handled by the other."""
+    from app.services.speaker_service import resolved_speaker_name
+
+    # bot/questboard_bot/services/recording_status.py:unknown_speaker_label
+    assert resolved_speaker_name(None, "184623847362") == (
+        f"Unknown speaker {'184623847362'[-4:]}"
+    )

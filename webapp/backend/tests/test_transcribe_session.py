@@ -213,3 +213,58 @@ async def test_empty_and_whitespace_only_segments_are_filtered_without_failing(
 
     texts = [s["text"] for s in segments]
     assert texts == ["real words", "also real"]
+
+
+# ── The per-track path, tested directly (#342) ───────────────────────────────
+#
+# `transcribe_track` is the function whose whole claim is that it never reads
+# the server's echoed speaker field — and it is the *default* production path,
+# because VAD is on by default (settings_service.VAD_DEFAULT_ENABLED) and the
+# VAD path routes every span through it.
+#
+# It had no direct test. Every VAD test patches it out and its doubles return a
+# pre-baked `"speaker": track.label`, so reverting the fix to
+# `seg.get("speaker") or track.label` — the exact defect #342 names as its
+# second site — passed the entire suite. Verified by mutation, not assumed.
+
+
+async def test_transcribe_track_ignores_the_servers_echoed_speaker(tmp_path):
+    """The file was sent for a known owner; the echo is advisory at most.
+
+    Fails if `transcribe_track` ever prefers the echo again.
+    """
+    from app.services.audio_service import transcribe_track
+
+    track = _track(tmp_path, "111", "Kira")
+    payload = {
+        "segments": [
+            # A diarization label, and a real other participant's name — the two
+            # shapes that silently relabelled a whole track.
+            {
+                "start": 0.0,
+                "end": 2.0,
+                "text": "I check the rune.",
+                "speaker": "SPEAKER_00",
+            },
+            {"start": 2.0, "end": 4.0, "text": "It goes dark.", "speaker": "Bryn"},
+        ]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        segments = await transcribe_track(track, "http://asr.lan:9000")
+
+    assert [s["speaker"] for s in segments] == ["Kira", "Kira"]
+    assert [s["track_owner_id"] for s in segments] == ["111", "111"]
+
+
+async def test_transcribe_track_attributes_a_segment_with_no_speaker_field(tmp_path):
+    """A server that omits `speaker` entirely must still attribute correctly —
+    ownership is known from the upload, not recovered from the response."""
+    from app.services.audio_service import transcribe_track
+
+    track = _track(tmp_path, "222", "Bryn")
+    payload = {"segments": [{"start": 0.0, "end": 1.0, "text": "Hello."}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        segments = await transcribe_track(track, "http://asr.lan:9000")
+
+    assert segments[0]["speaker"] == "Bryn"
+    assert segments[0]["track_owner_id"] == "222"

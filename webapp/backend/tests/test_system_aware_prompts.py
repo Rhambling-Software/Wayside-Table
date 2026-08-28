@@ -113,6 +113,7 @@ async def test_canonical_name_summarise_gets_prompt_hint_for_linked_campaign(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
+        context_tokens=128_000,
     )
     mock_summarise.return_value = "Refreshed summary."
 
@@ -157,6 +158,7 @@ async def test_canonical_name_summarise_unchanged_for_free_form_campaign(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
+        context_tokens=128_000,
     )
     mock_summarise.return_value = "Refreshed summary."
 
