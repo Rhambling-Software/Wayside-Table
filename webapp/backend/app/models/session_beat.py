@@ -101,6 +101,23 @@ class SummarisationRun(Base):
     """How many passes the adaptive loop took (#423). A run that needed four is
     a run where the model was struggling, which is worth being able to see."""
 
+    truncated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    """The model hit its output cap while writing this summary's prose (#338).
+
+    Prose truncated at ``max_tokens`` is returned rather than raised — half a
+    summary a GM can read and correct beats no summary at all — but that is only
+    defensible if they can *tell*. Before this the sole trace was a line in a
+    worker log, so a summary that stopped mid-sentence was indistinguishable
+    from one that ended there, and the GM's reasonable reading of the second is
+    "the model missed the last hour".
+
+    Structured output never reaches here: it raises instead, because a partial
+    JSON object cannot be trusted. See ``llm_service._reject_if_truncated`` for
+    why the two differ.
+    """
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         # clock_timestamp(), not now(): now() is transaction-start time, so two

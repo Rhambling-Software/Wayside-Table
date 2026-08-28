@@ -128,7 +128,14 @@ def recorded_calls(monkeypatch):
     calls: list[dict] = []
 
     async def fake_dispatch(
-        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+        prompt,
+        *,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt,
+        context_tokens=None,
+        record=None,
     ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
         if system_prompt is audio_service._REDUCE_SYSTEM_PROMPT:
@@ -256,3 +263,143 @@ def test_a_small_context_is_still_respected():
     large = audio_service.extraction_windows(transcript, "Campaign: X\n\n", 131_072)
 
     assert len(small) >= len(large)
+
+
+# ── Truncation reaches the record, end to end (#338) ─────────────────────────
+#
+# The persistence tests in test_summarisation_runs.py build a SummarisationRecord
+# by hand, so they prove the column and the API carry the flag — and would go on
+# passing if nothing ever *set* it. These patch the HTTP layer instead and drive
+# a real `summarise()`, so they fail if the record stops being threaded through
+# `_dispatch_prose` into the provider functions. That wiring is the whole fix.
+
+
+def _truncated_post(payload):
+    async def _post(self, url, **kwargs):
+        import httpx as _httpx
+
+        return _httpx.Response(200, json=payload)
+
+    return _post
+
+
+_LLAMACPP = "http://gpu.lan:8090"
+_SHORT_TRANSCRIPT = "[00:00:05] Kira: I check the rune for a disarm sequence."
+
+
+async def test_a_truncated_prose_summary_marks_the_record(monkeypatch):
+    """The GM-visible half of #338: prose cut off at the output cap is returned,
+    and the run says so."""
+    import httpx
+
+    record = audio_service.SummarisationRecord()
+    monkeypatch.setattr(
+        httpx.AsyncClient,
+        "post",
+        _truncated_post(
+            {
+                "choices": [
+                    {
+                        "message": {"content": "The party entered the shrine and"},
+                        "finish_reason": "length",
+                    }
+                ],
+                "usage": {"completion_tokens": 4096},
+            }
+        ),
+    )
+
+    summary = await audio_service.summarise(
+        _SHORT_TRANSCRIPT,
+        "Campaign",
+        None,
+        _LLAMACPP,
+        model="qwen3.5",
+        context_tokens=32768,
+        record=record,
+    )
+
+    # Returned, not raised — that is the decision recorded on #338.
+    assert summary == "The party entered the shrine and"
+    # ...and flagged, which is what makes returning it defensible.
+    assert record.truncated is True
+
+
+async def test_an_untruncated_prose_summary_leaves_the_record_clear(monkeypatch):
+    """A flag set on every run would be worth nothing to a GM."""
+    import httpx
+
+    record = audio_service.SummarisationRecord()
+    monkeypatch.setattr(
+        httpx.AsyncClient,
+        "post",
+        _truncated_post(
+            {
+                "choices": [
+                    {
+                        "message": {"content": "The party entered the shrine."},
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"completion_tokens": 12},
+            }
+        ),
+    )
+
+    await audio_service.summarise(
+        _SHORT_TRANSCRIPT,
+        "Campaign",
+        None,
+        _LLAMACPP,
+        model="qwen3.5",
+        context_tokens=32768,
+        record=record,
+    )
+
+    assert record.truncated is False
+
+
+async def test_truncation_in_a_window_marks_the_record_too(monkeypatch):
+    """Chunked runs make many prose calls, and a GM reading the result cannot
+    tell which one was clipped — any of them being cut short means the summary
+    they are looking at is short. The map step is the easiest to lose, because
+    its output is consumed by the reduce step rather than shown."""
+    import httpx
+
+    record = audio_service.SummarisationRecord()
+    calls = {"n": 0}
+
+    async def _post(self, url, **kwargs):
+        calls["n"] += 1
+        # Only the first window's note is truncated; the reduce step completes
+        # normally, so nothing downstream of it looks wrong.
+        truncated = calls["n"] == 1
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": "notes about the shrine"},
+                        "finish_reason": "length" if truncated else "stop",
+                    }
+                ],
+                "usage": {"completion_tokens": 4096 if truncated else 20},
+            },
+        )
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", _post)
+
+    # A transcript comfortably over the prompt budget for this window, so
+    # summarise takes the chunked path rather than the single-shot one.
+    await audio_service._summarise_chunked(
+        _transcript(400),
+        header="Campaign: X\n\n",
+        endpoint_url=_LLAMACPP,
+        api_key="",
+        model="qwen3.5",
+        context_tokens=2048,
+        record=record,
+    )
+
+    assert calls["n"] > 1, "this must exercise the multi-window path to mean anything"
+    assert record.truncated is True

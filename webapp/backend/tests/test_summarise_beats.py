@@ -75,7 +75,14 @@ def wired(monkeypatch):
         return list(result)
 
     async def fake_dispatch(
-        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+        prompt,
+        *,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt,
+        context_tokens=None,
+        record=None,
     ):
         state["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
         return state["summary"]
@@ -202,7 +209,14 @@ async def test_a_dropped_event_is_re_requested_and_the_better_draft_kept(
     )
 
     async def fake_dispatch(
-        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+        prompt,
+        *,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt,
+        context_tokens=None,
+        record=None,
     ):
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
         return next(drafts)
@@ -221,7 +235,14 @@ async def test_a_retry_that_recovers_nothing_keeps_the_first_draft(wired, monkey
     has no upside and may have drifted in ways the first had not."""
 
     async def fake_dispatch(
-        prompt, *, endpoint_url, api_key, model, system_prompt, context_tokens=None
+        prompt,
+        *,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt,
+        context_tokens=None,
+        record=None,
     ):
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
         return "The party had an eventful evening in the shrine."

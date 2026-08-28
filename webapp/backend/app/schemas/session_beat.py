@@ -68,6 +68,14 @@ class SummarisationRunResponse(BaseModel):
     """How many passes the adaptive loop needed (#423). A run that took four is
     a run where the model was struggling."""
 
+    truncated: bool
+    """The model ran out of output budget mid-summary (#338).
+
+    True means the prose stops early — it is not a signal that the *events* are
+    incomplete, which is what `beats_extracted` and `beats_valid` speak to. A
+    client should say so plainly rather than casting doubt on the whole run.
+    """
+
     speaker_legend: list | None
     beats: list[SessionBeatResponse]
 

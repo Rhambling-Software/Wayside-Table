@@ -827,3 +827,41 @@ def test_preflight_counts_the_system_prompt_too():
     assert not llm_service.preflight_prompt(
         prompt=body, context_tokens=8192, provider="llama.cpp", system_prompt=system
     )
+
+
+# ── Prose flags, structured raises (#338) ─────────────────────────────────────
+#
+# The asymmetry is deliberate and these pin it down in both directions, because
+# it is the kind of inconsistency a later reader "tidies up" — making prose raise
+# would lose GMs half-summaries they could have used; making JSON return would
+# hand `repair_json_object` a partial object to salvage, which is #293.
+
+
+def test_truncated_prose_reports_the_truncation_rather_than_raising():
+    """Returning is only defensible if the caller is *told* — the return value
+    is what carries the flag up to SummarisationRun.truncated."""
+    assert (
+        llm_service._reject_if_truncated(
+            truncated=True, json_mode=False, provider="llama.cpp"
+        )
+        is True
+    )
+
+
+def test_truncated_structured_output_still_raises():
+    with pytest.raises(RuntimeError, match="partial JSON object cannot be trusted"):
+        llm_service._reject_if_truncated(
+            truncated=True, json_mode=True, provider="llama.cpp"
+        )
+
+
+@pytest.mark.parametrize("json_mode", [True, False])
+def test_an_untruncated_response_reports_nothing(json_mode):
+    """The flag must mean "cut off", not "we checked" — a run marked truncated
+    on every summary tells a GM nothing."""
+    assert (
+        llm_service._reject_if_truncated(
+            truncated=False, json_mode=json_mode, provider="llama.cpp"
+        )
+        is False
+    )

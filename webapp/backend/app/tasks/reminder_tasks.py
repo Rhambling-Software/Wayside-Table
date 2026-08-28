@@ -4915,7 +4915,8 @@ async def _persist_summarisation_run(
     identities,
     model: str,
 ) -> None:
-    """Store the events a summary was built from, and the verdict on each.
+    """Store the events a summary was built from, the verdict on each, and
+    whether the model ran out of budget before finishing the prose (#338).
 
     Best-effort by design: a failure here must not fail audio processing. The
     summary is the thing the GM asked for, and losing it because a provenance
@@ -4927,7 +4928,13 @@ async def _persist_summarisation_run(
     of what an earlier summary was actually built from, at exactly the moment a
     GM is trying to compare.
     """
-    if record is None or not record.validations:
+    # A run with no beats is normally not worth a row: the prose fallback
+    # produces none, and an empty row later reads as "this run found no events".
+    # Truncation is the exception (#338). A prose run that was cut off has
+    # nothing else to report and is exactly the thing a GM needs told, so
+    # "nothing to say" and "nothing to say except that it was clipped" have to
+    # be distinguishable.
+    if record is None or not (record.validations or record.truncated):
         return
 
     from app.models.session_beat import SessionBeat, SummarisationRun
@@ -4952,6 +4959,10 @@ async def _persist_summarisation_run(
             beats_extracted=len(record.validations),
             beats_valid=sum(1 for v in record.validations if v.ok),
             extraction_passes=record.extraction_passes or 1,
+            # The prose stopped at the model's output cap somewhere in this run
+            # (#338). Orthogonal to the beat counts: the events can be complete
+            # and verified while the summary written from them is still cut off.
+            truncated=bool(record.truncated),
         )
         db.add(run)
         await db.flush()
@@ -4974,10 +4985,13 @@ async def _persist_summarisation_run(
             )
         await db.flush()
         logger.info(
-            "process_audio: recorded %d beat(s), %d verified, from %d pass(es)",
+            "process_audio: recorded %d beat(s), %d verified, from %d pass(es)%s",
             run.beats_extracted,
             run.beats_valid,
             run.extraction_passes,
+            " — the summary prose was truncated at the output cap"
+            if run.truncated
+            else "",
         )
     except Exception as exc:  # noqa: BLE001 — provenance must not cost a summary
         logger.warning(

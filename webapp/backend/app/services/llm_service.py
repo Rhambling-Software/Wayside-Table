@@ -243,24 +243,39 @@ def _reject_if_truncated(
     json_mode: bool,
     provider: str,
     completion_tokens: int | None = None,
-) -> None:
-    """Fail loudly when the model stopped because it ran out of output budget.
+) -> bool:
+    """Handle a response the model stopped because it ran out of output budget.
 
-    A response cut off at ``max_tokens`` is not a short answer. Under
-    ``json_mode`` it is a structurally incomplete object, and
-    ``repair_json_object`` will faithfully salvage the longest parsing prefix
-    from it — turning "12 proposals, 9 of them lost" into "3 proposals", with
-    nothing to distinguish that from a session which genuinely had 3 (#293).
-    Rejecting is the only honest option: the caller can retry with a larger
-    budget, but it cannot detect the loss on its own.
+    Returns whether the response was truncated. **Raises for structured output
+    and returns for prose**, and that asymmetry is deliberate — see below before
+    "fixing" either half to match the other.
 
-    Prose output (``json_mode=False``) is merely cut short rather than
-    corrupted, so it is logged and returned.
+    Structured output (``json_mode=True``) **raises.** A response cut off at
+    ``max_tokens`` is not a short answer, it is a structurally incomplete
+    object, and ``repair_json_object`` will faithfully salvage the longest
+    parsing prefix from it — turning "12 proposals, 9 of them lost" into
+    "3 proposals", with nothing to distinguish that from a session which
+    genuinely had 3 (#293). Rejecting is the only honest option: the caller can
+    retry with a larger budget, but it cannot detect the loss on its own.
+
+    Prose output (``json_mode=False``) **returns, flagged.** Ryan's call on
+    #338, recorded 2026-08-28: half a summary a GM can read and correct beats no
+    summary at all, which is what raising here would produce. Partial prose is
+    merely short; partial JSON is untrustworthy. A GM can see that a summary
+    stops mid-sentence and fix it — nobody can see that a proposal list quietly
+    lost nine entries.
+
+    That leniency is only defensible while the truncation is *visible*. Callers
+    on the summary path pass a record through so it reaches
+    ``SummarisationRun.truncated`` and, from there, the GM; the return value is
+    what carries it up. A caller that ignores the return value and logs nothing
+    turns "returned, flagged" back into "silently clipped", which is the bug and
+    not the policy.
 
     Neither the prompt nor the response is logged — only the token count.
     """
     if not truncated:
-        return
+        return False
     log.warning(
         "%s hit the output cap (completion_tokens=%s); response is truncated — %s",
         provider,
@@ -275,6 +290,7 @@ def _reject_if_truncated(
             "A partial JSON object cannot be trusted — retry with a higher "
             "max_tokens, or send less context."
         )
+    return True
 
 
 def preflight_prompt(

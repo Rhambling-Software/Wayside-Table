@@ -104,6 +104,7 @@ def to_response(
         beats_extracted=run.beats_extracted,
         beats_valid=run.beats_valid,
         extraction_passes=run.extraction_passes,
+        truncated=run.truncated,
         speaker_legend=run.speaker_legend,
         beats=[
             SessionBeatResponse(

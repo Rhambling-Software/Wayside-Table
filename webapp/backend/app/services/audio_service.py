@@ -1886,8 +1886,15 @@ async def _dispatch_prose(
     model: str,
     system_prompt: str,
     context_tokens: int | None = None,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
-    """Send one prose generation to whichever provider *endpoint_url* names."""
+    """Send one prose generation to whichever provider *endpoint_url* names.
+
+    *record*, when given, is marked if the provider cut the response off at its
+    output cap (#338). Every prose call in a run shares one record: a summary is
+    truncated if *any* of its parts was, and a GM asking "is what I am reading
+    cut short" does not care which call it happened in.
+    """
     # Same resolve-then-preflight as generate_structured_text (#336, #337). The
     # prose paths carry the largest prompts in the product, so an undeclared
     # window mattered most here.
@@ -1901,7 +1908,12 @@ async def _dispatch_prose(
             system_prompt=system_prompt,
         )
         return await _summarise_anthropic(
-            prompt, endpoint_url, api_key, model, system_prompt=system_prompt
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=system_prompt,
+            record=record,
         )
     if "openai.com" in endpoint_url:
         preflight_prompt(
@@ -1911,7 +1923,12 @@ async def _dispatch_prose(
             system_prompt=system_prompt,
         )
         return await _summarise_openai(
-            prompt, endpoint_url, api_key, model, system_prompt=system_prompt
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=system_prompt,
+            record=record,
         )
     if _is_ollama_url(endpoint_url):
         preflight_prompt(
@@ -1921,7 +1938,12 @@ async def _dispatch_prose(
             system_prompt=system_prompt,
         )
         return await _summarise_ollama(
-            prompt, endpoint_url, model, window, system_prompt=system_prompt
+            prompt,
+            endpoint_url,
+            model,
+            window,
+            system_prompt=system_prompt,
+            record=record,
         )
     preflight_prompt(
         prompt=prompt,
@@ -1930,7 +1952,12 @@ async def _dispatch_prose(
         system_prompt=system_prompt,
     )
     return await _summarise_llamacpp(
-        prompt, endpoint_url, api_key, model, system_prompt=system_prompt
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=system_prompt,
+        record=record,
     )
 
 
@@ -2171,6 +2198,7 @@ async def _summarise_from_beats(
             api_key=api_key,
             model=model,
             context_tokens=context_tokens,
+            record=record,
         )
         compose_prompt = (
             f"{header}Verified events, in order:\n{rendered}\n\n"
@@ -2184,6 +2212,7 @@ async def _summarise_from_beats(
         model=model,
         system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
         context_tokens=context_tokens,
+        record=record,
     )
 
     async def _compose(prompt: str) -> str:
@@ -2194,6 +2223,7 @@ async def _summarise_from_beats(
             model=model,
             system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
             context_tokens=context_tokens,
+            record=record,
         )
 
     composed = await recover_dropped_events(
@@ -2335,6 +2365,7 @@ async def _summarise_chunked(
     api_key: str,
     model: str,
     context_tokens: int,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     """Summarise a transcript too large for one prompt, in order.
 
@@ -2378,6 +2409,7 @@ async def _summarise_chunked(
             model=model,
             system_prompt=_WINDOW_SYSTEM_PROMPT,
             context_tokens=context_tokens,
+            record=record,
         )
         if note.strip():
             notes.append(f"--- {window.range_label} ---\n{note.strip()}")
@@ -2409,6 +2441,7 @@ async def _summarise_chunked(
             api_key=api_key,
             model=model,
             context_tokens=context_tokens,
+            record=record,
         )
 
     return await _dispatch_prose(
@@ -2418,6 +2451,7 @@ async def _summarise_chunked(
         model=model,
         system_prompt=_REDUCE_SYSTEM_PROMPT,
         context_tokens=context_tokens,
+        record=record,
     )
 
 
@@ -2449,6 +2483,21 @@ class SummarisationRecord:
     summary gets stored. The critic is log-only: this is provenance, not a
     gate, and a nonzero count here never means the summary was changed or
     withheld."""
+
+    truncated: bool = False
+    """The model ran out of output budget somewhere in this run (#338).
+
+    Prose cut off at ``max_tokens`` is returned rather than raised — half a
+    summary a GM can read and correct beats no summary at all — and that stays
+    defensible only while the GM can *tell*. Until this, the sole trace was a
+    worker log line, so a summary that stopped mid-sentence was indistinguishable
+    from one that ended there.
+
+    Set by any prose call in the run: the single-shot summary, a window note, the
+    reduce step, or the compose step. It is deliberately not per-call, because
+    what a GM needs to know is "is what I am reading cut short", and any one of
+    those being clipped makes the answer yes.
+    """
 
 
 async def summarise(
@@ -2555,6 +2604,7 @@ async def summarise(
                 api_key=api_key,
                 model=model,
                 context_tokens=window,
+                record=record,
             )
         else:
             summary = await _dispatch_prose(
@@ -2564,6 +2614,7 @@ async def summarise(
                 model=model,
                 system_prompt=_SUMMARISE_SYSTEM_PROMPT,
                 context_tokens=context_tokens,
+                record=record,
             )
 
     if not summary:
@@ -3892,6 +3943,18 @@ async def generate_session_titles(
     return unique
 
 
+def _mark_truncated(record: "SummarisationRecord | None") -> None:
+    """Record that a prose call in this run was cut off at the output cap.
+
+    A tiny helper rather than four copies of the same ``if record is not None``,
+    because the flag is only worth having if *every* prose path sets it — a
+    provider that quietly forgets to is indistinguishable from a run that was
+    never truncated, which is the state #338 exists to end.
+    """
+    if record is not None:
+        record.truncated = True
+
+
 async def _summarise_ollama(
     prompt: str,
     base_url: str,
@@ -3899,6 +3962,8 @@ async def _summarise_ollama(
     context_tokens: int | None = None,
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
@@ -3906,18 +3971,40 @@ async def _summarise_ollama(
         "system": system_prompt,
         "prompt": prompt,
         "stream": False,
+        # Previously absent, so this path took whatever Ollama's default
+        # num_predict happens to be on the operator's version — and, with no
+        # truncation check below either, a clipped summary was returned with
+        # nothing recording it anywhere (#338). The same bound the other three
+        # prose paths use; a 3-6 paragraph summary needs 400-900 tokens.
+        "options": {"num_predict": int(max_tokens)},
     }
     # See _structured_ollama: unset, Ollama silently truncates to a 2-4k
     # default, which on this path means summarising a fraction of a session and
     # presenting it as the whole (#337). Unconditional for the reason given
     # there — an undeclared window resolves to the conservative default rather
     # than switching the protection off.
-    body["options"] = {"num_ctx": resolve_window(context_tokens)}
+    #
+    # Merged, not assigned: `options` already carries num_predict above, and a
+    # plain assignment would drop it. That is the same mistake
+    # test_ollama_greedy_decoding_does_not_clobber_num_ctx pins down on the
+    # structured path.
+    body["options"] = {**body["options"], "num_ctx": resolve_window(context_tokens)}
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
+    # This path checked nothing at all before #338 — the other three prose
+    # providers rejected/flagged a response cut off at the output cap and Ollama
+    # simply returned it. On a self-hosted-first product that was the provider
+    # most likely to be doing it.
+    if _reject_if_truncated(
+        truncated=data.get("done_reason") == "length",
+        json_mode=False,
+        provider="Ollama",
+        completion_tokens=data.get("eval_count"),
+    ):
+        _mark_truncated(record)
     _warn_if_prompt_truncated(
         prompt=prompt,
         consumed_tokens=data.get("prompt_eval_count"),
@@ -3934,6 +4021,7 @@ async def _summarise_llamacpp(
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     if not model:
         raise RuntimeError(
@@ -3971,12 +4059,13 @@ async def _summarise_llamacpp(
         finish_reason,
         len(content),
     )
-    _reject_if_truncated(
+    if _reject_if_truncated(
         truncated=finish_reason == "length",
         json_mode=False,
         provider="llama.cpp",
         completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
-    )
+    ):
+        _mark_truncated(record)
     _warn_if_prompt_truncated(
         prompt=prompt,
         consumed_tokens=(data.get("usage") or {}).get("prompt_tokens"),
@@ -3993,6 +4082,7 @@ async def _summarise_anthropic(
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     headers = {
         "x-api-key": api_key,
@@ -4014,12 +4104,13 @@ async def _summarise_anthropic(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
         )
     data = resp.json()
-    _reject_if_truncated(
+    if _reject_if_truncated(
         truncated=data.get("stop_reason") == "max_tokens",
         json_mode=False,
         provider="Anthropic",
         completion_tokens=(data.get("usage") or {}).get("output_tokens"),
-    )
+    ):
+        _mark_truncated(record)
     content = data.get("content", [])
     return "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
@@ -4034,6 +4125,7 @@ async def _summarise_openai(
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     body = {
@@ -4053,12 +4145,13 @@ async def _summarise_openai(
     choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
-    _reject_if_truncated(
+    if _reject_if_truncated(
         truncated=choices[0].get("finish_reason") == "length",
         json_mode=False,
         provider="OpenAI",
         completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
-    )
+    ):
+        _mark_truncated(record)
     return choices[0]["message"]["content"].strip()
 
 

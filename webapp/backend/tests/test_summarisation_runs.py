@@ -206,7 +206,12 @@ async def test_evidence_is_stored_as_seconds_not_rendered_text(db):
 
 async def test_a_run_with_no_beats_records_nothing(db):
     """The prose fallback has no beats to record, and an empty run row would be
-    a record of nothing that later reads as a run that found nothing."""
+    a record of nothing that later reads as a run that found nothing.
+
+    One exception, added by #338: a run with nothing to say *except* that the
+    model ran out of budget is worth a row. See
+    `test_a_truncated_prose_run_is_recorded_despite_having_no_beats`.
+    """
     session = await _session(db)
 
     await _persist_summarisation_run(
@@ -334,3 +339,71 @@ async def test_runs_come_back_newest_first(db):
 
     runs = await session_beat_service.list_runs(db, session.id)
     assert [r.model for r in runs] == ["second", "first"]
+
+
+# ── A summary the model ran out of budget to finish (#338) ────────────────────
+
+
+async def test_a_truncated_prose_run_is_recorded_despite_having_no_beats(db):
+    """The one case where an empty run row earns its place.
+
+    `test_a_run_with_no_beats_records_nothing` is the general rule and still
+    holds. Truncation is the exception: the prose fallback produces no beats, so
+    under that rule a summary cut off mid-sentence left no trace anywhere a GM
+    could reach — only a line in a worker log. That is what made "return the
+    partial prose" shade from lenient into silent.
+    """
+    session = await _session(db)
+
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(truncated=True),
+        identities=IDENTITIES,
+        model="qwen3.5",
+    )
+
+    runs = await _run_rows(db, session.id)
+    assert len(runs) == 1
+    assert runs[0].truncated is True
+    assert runs[0].beats_extracted == 0
+
+
+async def test_an_untruncated_run_is_not_marked(db):
+    """A flag set on every run tells a GM nothing."""
+    session = await _session(db)
+
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(validations=[_validation("Kira disarmed it")]),
+        identities=IDENTITIES,
+        model="qwen3.5",
+    )
+
+    assert (await _run_rows(db, session.id))[0].truncated is False
+
+
+async def test_truncation_reaches_the_api(db):
+    """Persisting it is only half the point — #424 renders this to the GM."""
+    from app.services import session_beat_service
+
+    session = await _session(db)
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(
+            validations=[_validation("Kira disarmed it")], truncated=True
+        ),
+        identities=IDENTITIES,
+        model="qwen3.5",
+    )
+
+    run = await session_beat_service.latest_run(db, session.id)
+    body = session_beat_service.to_response(run, session.transcript or "")
+
+    assert body.truncated is True
+    # Truncation is about the prose stopping early, not about the events being
+    # incomplete — a client must be able to tell those apart.
+    assert len(body.beats) == 1
+    assert body.beats[0].verified is True
