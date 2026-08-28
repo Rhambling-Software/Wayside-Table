@@ -28,6 +28,7 @@ from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session_beat import SummarisationRunResponse
+from app.schemas.transcript_qa import SpeakerTranscriptStats
 from app.schemas.session import (
     ApplyAttendanceProposalsResponse,
     AttendanceEntry,
@@ -59,6 +60,7 @@ from app.services import (
     session_note_service,
     session_service,
     settings_service,
+    transcript_qa_service,
 )
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
 from app.schemas.highlight import (
@@ -1321,3 +1323,29 @@ async def get_latest_summarisation_run(
             ),
         )
     return session_beat_service.to_response(run, session.transcript)
+
+
+@router.get(
+    "/sessions/{session_id}/transcript-qa/speakers",
+    response_model=list[SpeakerTranscriptStats],
+)
+async def get_speaker_transcript_stats(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[SpeakerTranscriptStats]:
+    """Per-speaker transcript stats for this session's persisted rows (#335).
+
+    GM-only, for the same reason ``summarisation-runs`` is: this can surface
+    the content of a speaker's transcribed lines indirectly (e.g. via segment
+    count next to a suspiciously short spoken duration for a track known to
+    have talked a lot).
+
+    Answers "how much did each speaker's transcript contain", not "was this
+    track transcribed at all when it had speech" — see
+    ``transcript_qa_service``'s module docstring for why those are different
+    questions. Returns an empty list for a session with no ``transcript_segments``
+    rows, including every session recorded before #335 (rows were
+    deliberately not backfilled).
+    """
+    return await transcript_qa_service.get_speaker_transcript_stats(db, session.id)

@@ -736,17 +736,49 @@ Updates editable session fields. Requires GM role.
   "title": "string | null",
   "description": "string | null",
   "proposed_times": ["datetime"],
-  "reschedule_time": "datetime | null"
+  "reschedule_time": "datetime | null",
+  "summary": "string | null",
+  "transcript": "string | null"
 }
 ```
 
 - `proposed_times` replaces all slots on a non-confirmed session.
 - `reschedule_time` moves a confirmed session to a new time and reschedules all reminder tasks.
+- `summary` / `transcript` let a GM hand-edit the AI-generated text before approving it. See "Editing the transcript" below for what a hand edit does to the persisted `transcript_segments` rows.
 
 **Response `200`:** Updated `SessionResponse`.
 
 **Error responses:**
 - `400` — Using `proposed_times` on a confirmed session, or `reschedule_time` on a non-confirmed session
+
+---
+
+**Editing the transcript.** Since #335, every transcribed utterance is also
+persisted as its own row in `transcript_segments`; the `transcript` field
+above is a rendered *view* of those rows
+(`audio_service.render_transcript_from_rows`). Writing `transcript` through
+this endpoint does not write back to the rows — a GM's hand edit and the rows
+can diverge, and nothing here reconciles them automatically.
+
+That divergence is detected, not prevented, at the point where it matters: a
+row-derived operation (currently, member erasure) compares the stored
+`transcript` byte-for-byte against a fresh render of the rows before it acts.
+If they still match — nobody has hand-edited this transcript since it was
+last generated or reprocessed — the rows are redacted and the transcript is
+re-rendered from them, so the two stay identical. If a GM *has* edited the
+transcript, the rows are still redacted (so they remain an accurate record for
+any future query or reprocessing), but the visible text is redacted in place
+instead of being overwritten by a fresh render — using the speaker labels
+resolved from the rows, so a speaker renamed since the edit is still caught,
+not just whatever label a plain string match against the current text would
+find. Either way, both the rows and the visible text are updated by every
+erasure; neither is authoritative and left to drift.
+
+This is a deliberate third option, distinct from the two #335 originally
+weighed — "edits write back to rows" and "the blob overrides the rows, which
+are then frozen as provenance". The rows are never discarded to protect a
+hand edit, and a hand edit is never silently thrown away by a re-render from
+rows.
 
 ---
 
@@ -802,6 +834,117 @@ available.
 **Error responses:**
 - `400` — Session has no summary/transcript context yet
 - `503` — LLM endpoint is not configured or the model call failed
+
+---
+
+### `GET /api/sessions/{session_id}/summarisation-runs`
+
+Every summarisation of this session, newest first, with the beats (extracted
+events) each run produced and the code validator's verdict on each one
+(#332, #333, #424). Requires GM role.
+
+Reprocessing a session appends a new run rather than replacing the old one,
+so a session can have more than one entry here — comparing two runs over the
+same audio is a real use case, not noise to be collapsed away.
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "created_at": "datetime",
+    "model": "string | null",
+    "beats_extracted": 4,
+    "beats_valid": 3,
+    "extraction_passes": 1,
+    "used_beats": true,
+    "unsupported_sentences": 0,
+    "schema_degraded": false,
+    "truncated": false,
+    "speaker_legend": [],
+    "beats": [
+      {
+        "id": "uuid",
+        "t_start": 12.0,
+        "t_end": 34.0,
+        "range_label": "string",
+        "actors": ["string"],
+        "kind": "string",
+        "summary": "string",
+        "narrated": false,
+        "verified": true,
+        "repairs": [],
+        "problems": [],
+        "evidence": [
+          {
+            "seconds": 12,
+            "timestamp": "00:00:12",
+            "speaker": "string | null",
+            "text": "string | null"
+          }
+        ]
+      }
+    ]
+  }
+]
+```
+
+`used_beats: false` means this run fell back to prose — chronology and
+attribution were trusted rather than checked, and `beats` is empty because
+there were none, not because none were found. A beat's `problems` can quote
+transcript content, including a line another member has since had erased, so
+this is not player-visible.
+
+Sessions summarised before beats were persisted (before #332) return an empty
+list, not an error — nothing was recorded for them and a plausible
+re-derivation would produce rows that look authoritative and are not.
+
+---
+
+### `GET /api/sessions/{session_id}/summarisation-runs/latest`
+
+The run behind the summary currently on the session — the common "what is
+this summary made of" case, without a client fetching every historical run
+to answer it. Requires GM role.
+
+**Response `200`:** One run object, same shape as an entry in the list above.
+
+**Error responses:**
+- `404` — No summarisation run has been recorded for this session (sessions summarised before this was tracked have none)
+
+---
+
+### `GET /api/sessions/{session_id}/transcript-qa/speakers`
+
+Per-speaker statistics read from this session's persisted `transcript_segments`
+rows (#335): segment count, total spoken duration, and first/last timestamp,
+one entry per `(track_owner_id, speaker_label)` pair. Requires GM role.
+
+Answers "how much did each speaker's transcript contain" — useful for
+spotting a track with a suspiciously low segment count or spoken duration
+next to the others. It does **not** answer "was this track transcribed at
+all when it had speech" — the audio duration captured per track is not
+stored alongside the rows, so confirming that requires listening to (or
+reprocessing) the source audio; this endpoint can only raise the suspicion,
+not resolve it on its own.
+
+Returns an empty list for a session with no `transcript_segments` rows,
+including every session recorded before #335 (rows were deliberately not
+backfilled).
+
+**Response `200`:**
+```json
+[
+  {
+    "track_owner_id": "string",
+    "speaker_label": "string",
+    "segment_count": 42,
+    "spoken_seconds": 610.5,
+    "first_seconds": 12.0,
+    "last_seconds": 5400.0
+  }
+]
+```
 
 ---
 

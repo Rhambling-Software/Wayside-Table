@@ -15,7 +15,6 @@ These tests pin that directly against the HTTP layer, following the
 ``httpx.AsyncClient.post`` patching pattern in ``test_llm_transport.py``.
 """
 
-import json
 from pathlib import Path
 from unittest.mock import patch
 
