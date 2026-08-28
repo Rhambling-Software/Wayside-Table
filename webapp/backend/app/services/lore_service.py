@@ -4,6 +4,7 @@ import logging
 import re
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, select
@@ -20,6 +21,7 @@ from app.models.lore_entry import (
     LoreType,
 )
 from app.models.session import Session
+from app.models.transcript_segment import TranscriptSegment
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
 _MAX_CONTEXT_BODY_CHARS = 1200
@@ -283,6 +285,108 @@ def chunk_text(
         pos = max(pos + 1, cut - overlap_chars)
 
     return [c for c in chunks if c]
+
+
+# ── Segment-aware chunking (#335) ─────────────────────────────────────────
+# chunk_text above hard-cuts by character count with a boundary preference —
+# it has no idea where one person's utterance ends and another's begins, so a
+# cut can open a chunk on half a sentence with no speaker attached, or close
+# one mid-statement so the extractor sees a claim nobody actually made.
+# TranscriptSegment rows (#335) carry that boundary; chunk_segments packs
+# whole rows instead of characters, so a chunk edge only ever falls between
+# two utterances, never inside one.
+#
+# Rows are deliberately not backfilled for sessions recorded before #335 —
+# the migration left history untouched rather than fabricate structure a
+# regex re-parse could not reliably assert. chunk_transcript_for_extraction
+# is the one entry point a caller should use: it packs rows when they exist
+# and falls back to the character-based chunk_text for sessions that will
+# never have any.
+
+
+def _format_segment_timestamp(seconds: float) -> str:
+    total = int(seconds or 0)
+    h, remainder = divmod(total, 3600)
+    m, s = divmod(remainder, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def _render_segment_line(segment: TranscriptSegment) -> str:
+    stamp = _format_segment_timestamp(segment.start_seconds)
+    return f"[{stamp}] {segment.speaker_label}: {segment.text}"
+
+
+def chunk_segments(
+    segments: Sequence[TranscriptSegment],
+    target_chars: int = _CHUNK_TARGET_CHARS,
+) -> list[str]:
+    """Pack whole ``TranscriptSegment`` rows into chunks of about *target_chars*.
+
+    Rows are rendered one per line (``[start] speaker: text``) in ``seq``
+    order and packed greedily: a chunk is closed and a new one started the
+    moment adding the next line would push it over *target_chars*. A chunk's
+    text is therefore always a run of *whole* lines — a segment is either
+    entirely in a chunk or entirely in the next one, never split across the
+    join.
+
+    A segment longer than *target_chars* on its own is still emitted as a
+    (oversized) chunk by itself, unconditionally, rather than being dropped
+    or endlessly retried — hard-cutting it would put us right back to the
+    mid-utterance splits this function exists to avoid.
+
+    Returns an empty list for an empty *segments*.
+    """
+    ordered = sorted(segments, key=lambda s: s.seq)
+    chunks: list[str] = []
+    current: list[str] = []
+    current_len = 0
+    for segment in ordered:
+        line = _render_segment_line(segment)
+        added_len = len(line) if not current else len(line) + 1  # +1 for "\n"
+        if current and current_len + added_len > target_chars:
+            chunks.append("\n".join(current))
+            current = [line]
+            current_len = len(line)
+        else:
+            current.append(line)
+            current_len += added_len
+    if current:
+        chunks.append("\n".join(current))
+    return chunks
+
+
+def chunk_transcript_for_extraction(
+    summary: str | None,
+    transcript: str | None,
+    segments: Sequence[TranscriptSegment] | None,
+    target_chars: int = _CHUNK_TARGET_CHARS,
+    overlap_chars: int = _CHUNK_OVERLAP_CHARS,
+) -> list[str]:
+    """Chunk a session's material for the multi-pass lore extractor.
+
+    Prefers packing whole *segments* (see :func:`chunk_segments`) so no chunk
+    opens or closes mid-utterance. *summary*, when present, becomes its own
+    leading chunk rather than being merged into a segment-packed chunk — it
+    has no segment boundaries of its own, so it is kept out of the packing
+    logic that exists to respect them.
+
+    Falls back to the character-based :func:`chunk_text` over
+    ``summary + transcript`` when *segments* is empty or ``None`` — the case
+    for every session recorded before #335, whose rows were deliberately not
+    backfilled. Without this fallback, switching a caller over to this
+    function would silently stop producing lore for every session that
+    predates it.
+    """
+    prefix = (summary or "").strip()
+    if segments:
+        segment_chunks = chunk_segments(segments, target_chars=target_chars)
+        if prefix:
+            return [prefix, *segment_chunks]
+        return segment_chunks
+
+    source = f"{prefix}\n\n" if prefix else ""
+    source += (transcript or "").strip()
+    return chunk_text(source, target_chars, overlap_chars)
 
 
 def _validate_lore_type(value: str) -> LoreType:

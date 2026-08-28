@@ -12,7 +12,8 @@ thing a fixed-size fixture cannot catch.
 
 from unittest.mock import AsyncMock, patch
 
-from app.services import audio_service
+from app.models.transcript_segment import TranscriptSegment
+from app.services import audio_service, lore_service
 from app.services.llm_service import (
     rank_by_word_overlap,
     sample_evenly,
@@ -205,3 +206,38 @@ def test_lore_matching_compares_against_the_entries_most_like_the_candidates():
     assert len(ranked) == _LORE_MATCH_MAX_EXISTING
     # The entry a candidate would duplicate is present to be matched against.
     assert any(e["title"] == "Selle Marrowick" for e in ranked)
+
+
+# ── Segment-aware lore chunking: per-chunk size stays bounded (#335) ─────────
+
+
+def _segments(n):
+    return [
+        TranscriptSegment(
+            session_id=None,
+            seq=i,
+            track_owner_id=str(i % 5),
+            speaker_label=f"Speaker{i % 5}",
+            start_seconds=float(i),
+            end_seconds=float(i) + 1.0,
+            text=f"Line {i}. " * 5,
+        )
+        for i in range(n)
+    ]
+
+
+def test_segment_chunking_stays_bounded_as_a_session_grows():
+    """A chunker that only checked the budget once per session (instead of
+    once per chunk) would let a single chunk balloon to the size of the whole
+    transcript once a session got long enough -- silently reintroducing the
+    unbounded-prompt failure this file exists to catch, just via
+    TranscriptSegment rows instead of a raw transcript string."""
+    small = lore_service.chunk_segments(_segments(500), target_chars=4000)
+    large = lore_service.chunk_segments(_segments(5000), target_chars=4000)
+
+    assert max(len(c) for c in small) <= 4000
+    assert max(len(c) for c in large) <= 4000
+    # Ten times the segments should produce roughly ten times the chunks, not
+    # a handful of enormous ones -- the signature of a budget that stopped
+    # being enforced per-chunk.
+    assert len(small) * 7 <= len(large) <= len(small) * 13

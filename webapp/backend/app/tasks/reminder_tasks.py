@@ -505,13 +505,35 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     session.lore_generation_error = None
                     await db.commit()
 
-                    # Chunk the source text (prefer summary + transcript).
-                    source = ""
-                    if session.summary:
-                        source += session.summary.strip() + "\n\n"
-                    if session.transcript:
-                        source += session.transcript.strip()
-                    chunks = lore_service.chunk_text(source)
+                    # Chunk on segment boundaries where the rows exist (#335).
+                    #
+                    # A chunk that starts mid-utterance hands the extractor half
+                    # a sentence with no speaker attached, and one that ends
+                    # mid-utterance truncates a statement so the extractor reads
+                    # a claim nobody made. Since #335 the structure to avoid
+                    # that exists — but only for sessions recorded after it, as
+                    # the migration deliberately did not backfill. Sessions
+                    # without rows fall back to the character-based chunker and
+                    # behave exactly as they did before.
+                    from sqlalchemy import select as _seg_select
+
+                    from app.models.transcript_segment import TranscriptSegment
+
+                    segment_rows = list(
+                        (
+                            await db.execute(
+                                _seg_select(TranscriptSegment).where(
+                                    TranscriptSegment.session_id
+                                    == _uuid.UUID(session_id)
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    chunks = lore_service.chunk_transcript_for_extraction(
+                        session.summary, session.transcript, segment_rows
+                    )
 
                     if not chunks:
                         session.lore_generation_status = LoreGenerationStatus.failed
