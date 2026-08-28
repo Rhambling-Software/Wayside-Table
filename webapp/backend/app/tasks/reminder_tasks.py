@@ -2106,7 +2106,9 @@ def process_audio(
         )
         from app.services.game_system_service import resolve_system_prompt_context
         from app.services.settings_service import (
+            SUMMARISATION_MODE_BEATS,
             get_llm_config,
+            get_summarisation_mode,
             get_vad_config,
             get_whisper_config,
         )
@@ -2333,6 +2335,11 @@ def process_audio(
                     context_tokens=llm_cfg.context_tokens,
                     identities=identities,
                     record=summarisation_record,
+                    # The one-release rollback lever (#334). Defaults to the
+                    # verified path; an operator has to choose otherwise.
+                    use_beats=(
+                        await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
+                    ),
                 )
 
                 # The events the summary was built from, kept (#332, #333).

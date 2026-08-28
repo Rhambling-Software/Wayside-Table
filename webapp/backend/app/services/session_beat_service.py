@@ -21,6 +21,7 @@ from sqlalchemy.orm import selectinload
 
 from app.models.session_beat import SessionBeat, SummarisationRun
 from app.schemas.session_beat import (
+    BeatAnchor,
     BeatEvidenceLine,
     SessionBeatResponse,
     SummarisationRunResponse,
@@ -108,6 +109,23 @@ def to_response(
         used_beats=run.used_beats,
         unsupported_sentences=run.unsupported_sentences,
         schema_degraded=run.schema_degraded,
+        # Built here from the stored rows rather than recomputed from the
+        # transcript, so an anchor always points at a line this run actually
+        # cited — even after a GM edit moved the surrounding text (#334).
+        anchors=[
+            BeatAnchor(
+                timestamp=beat_service.format_timestamp(
+                    int(
+                        min(beat.evidence_seconds)
+                        if beat.evidence_seconds
+                        else beat.t_start
+                    )
+                ),
+                summary=beat.summary,
+            )
+            for beat in beats
+            if beat.ok
+        ],
         speaker_legend=run.speaker_legend,
         beats=[
             SessionBeatResponse(

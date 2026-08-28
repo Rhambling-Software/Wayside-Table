@@ -1051,3 +1051,59 @@ async def test_a_clean_response_does_not_report_degradation(monkeypatch):
     )
 
     assert noted == []
+
+
+# ── Timestamp anchors back into the transcript (#334) ────────────────────────
+
+
+def test_anchors_point_at_the_first_cited_line():
+    """A GM checking the summary jumps to where it was actually said, and the
+    anchor is built from a citation the validator already confirmed — so it
+    cannot point at a line nobody spoke."""
+    from app.services.beat_service import render_summary_anchors
+
+    [result] = validate_beats(
+        [_beat(evidence=["00:00:25", "00:01:05"])], TRANSCRIPT, IDENTITIES
+    )
+
+    assert render_summary_anchors([result]) == [
+        ("00:00:25", "Kira disarmed the rune trap")
+    ]
+
+
+def test_anchors_are_chronological():
+    from app.services.beat_service import render_summary_anchors
+
+    results = validate_beats(
+        [
+            _beat(
+                t_start="00:03:15",
+                t_end="00:03:15",
+                evidence=["00:03:15"],
+                narrated=True,
+                summary="Kira spotted a second trap",
+            ),
+            _beat(evidence=["00:00:25"]),
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert [t for t, _ in render_summary_anchors(results)] == ["00:00:25", "00:03:15"]
+
+
+def test_an_unverified_beat_gets_no_anchor():
+    """An anchor invites a GM to go and look. Sending them to a timestamp for an
+    event the validator rejected spends their trust on the one claim already
+    known to be unsupported — those stay visible, with reasons, on the runs API.
+    """
+    from app.services.beat_service import render_summary_anchors
+
+    results = validate_beats(
+        [_beat(evidence=["00:00:25"]), _beat(actors=["Bryn"], evidence=["00:00:25"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert len([r for r in results if not r.ok]) == 1
+    assert len(render_summary_anchors(results)) == 1

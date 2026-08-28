@@ -492,3 +492,73 @@ async def set_lore_pipeline_mode_endpoint(
         )
     await set_setting(db, KEY_LORE_PIPELINE_MODE, {"mode": data.mode})
     return {"mode": data.mode}
+
+
+# ── Summarisation mode (#334) ──────────────────────────────────────────────────
+
+
+class SummarisationModeRequest(BaseModel):
+    mode: str  # "beats" or "prose"
+
+
+@router.get("/admin/settings/summarisation", status_code=status.HTTP_200_OK)
+async def get_summarisation_mode_endpoint(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return the current summarisation mode, and what choosing it costs."""
+    from app.services.settings_service import get_summarisation_mode
+
+    mode = await get_summarisation_mode(db)
+    return {
+        "mode": mode,
+        "description": (
+            "'beats' extracts structured events, checks each one against the "
+            "transcript in code, and writes the summary only from those that "
+            "pass — so chronology and attribution are verified rather than "
+            "trusted. 'prose' is the pre-v4.0.0 path: the transcript goes "
+            "straight to prose and neither is checked. Keep 'beats' unless you "
+            "are working around a specific problem with it."
+        ),
+    }
+
+
+@router.put("/admin/settings/summarisation", status_code=status.HTTP_200_OK)
+async def set_summarisation_mode_endpoint(
+    data: SummarisationModeRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Set the summarisation mode ('beats' or 'prose').
+
+    A rollback lever kept for one release (#334), distinct from the automatic
+    fallback: that already handles a provider which cannot hold a JSON shape,
+    whereas this exists so a self-hoster who hits a problem with the verified
+    path mid-campaign can get last release's behaviour without editing code.
+    """
+    from app.services.settings_service import (
+        KEY_SUMMARISATION_MODE,
+        SUMMARISATION_MODE_BEATS,
+        SUMMARISATION_MODE_PROSE,
+        set_setting,
+    )
+
+    if data.mode not in (SUMMARISATION_MODE_BEATS, SUMMARISATION_MODE_PROSE):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"mode must be '{SUMMARISATION_MODE_BEATS}' or "
+                f"'{SUMMARISATION_MODE_PROSE}'"
+            ),
+        )
+    if data.mode == SUMMARISATION_MODE_PROSE:
+        import logging
+
+        # Loud on purpose. Someone should be able to find out from the logs why
+        # a session has no verified beats behind it.
+        logging.getLogger(__name__).warning(
+            "Summarisation mode set to 'prose' — chronology and attribution "
+            "will no longer be checked against the transcript (#334)."
+        )
+    await set_setting(db, KEY_SUMMARISATION_MODE, {"mode": data.mode})
+    return {"mode": data.mode}

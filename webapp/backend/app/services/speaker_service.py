@@ -73,8 +73,32 @@ def resolved_speaker_name(name: str | None, discord_id: str) -> str:
     """
     cleaned = (name or "").strip()
     if not cleaned or cleaned == str(discord_id):
-        return f"Unknown speaker {str(discord_id)[-4:]}"
+        return unknown_speaker_label(discord_id)
     return cleaned
+
+
+def unknown_speaker_label(discord_id: str) -> str:
+    """The readable stand-in for a speaker whose name could not be resolved.
+
+    Mirrors ``recording_status.unknown_speaker_label`` on the bot side, so a
+    track handled by either path reads the same to a GM.
+    """
+    return f"Unknown speaker {str(discord_id)[-4:]}"
+
+
+def is_unresolved_name(name: str | None, discord_id: str) -> bool:
+    """True when *name* is a placeholder rather than a real display name.
+
+    Either side can fail to name a speaker — the bot on a cache miss, the
+    backend on a ``speakers.json`` that never had the entry — and both produce
+    the same stand-in. Recognising it is what lets the backend recover a name the
+    bot could not find (#344).
+    """
+    cleaned = (name or "").strip()
+    return not cleaned or cleaned in {
+        str(discord_id),
+        unknown_speaker_label(discord_id),
+    }
 
 
 @dataclass(frozen=True)
@@ -144,6 +168,29 @@ def _disambiguate(preferred: list[tuple[str, str]]) -> dict[str, str]:
     return resolved
 
 
+def _best_display_name(
+    owner_id: str, speakers: dict[str, str], users_by_discord: dict[str, str]
+) -> str:
+    """The best name available for a track owner.
+
+    The bot's answer wins when it has one: it reads Discord directly and prefers
+    the guild nickname, which is normally what the table calls each other. Only
+    when it produced a placeholder does the linked account's own display name
+    take over — the backend knowing who somebody is while the transcript calls
+    them "Unknown speaker 7362" is the gap #344's last criterion describes, and
+    recovering the name is a better answer than flagging that it is missing.
+
+    A speaker who is neither named by the bot nor linked to a member keeps the
+    placeholder, and surfaces to the GM through
+    ``session.attendance_unmatched_speakers`` — the attendance screen being
+    exactly where someone goes to say who an unrecognised speaker was.
+    """
+    from_bot = speakers.get(owner_id)
+    if not is_unresolved_name(from_bot, owner_id):
+        return str(from_bot).strip()
+    return users_by_discord.get(owner_id) or resolved_speaker_name(from_bot, owner_id)
+
+
 async def resolve_speakers(
     db: AsyncSession,
     campaign_id: uuid.UUID,
@@ -201,6 +248,28 @@ async def resolve_speakers(
             if discord_id:
                 members_by_discord[discord_id] = member
 
+    # Account display names for linked members, used only to recover a speaker
+    # the *bot* could not name (#344). The bot resolves names from Discord and
+    # prefers the guild nickname, which is normally what a table calls each
+    # other — so its answer wins whenever it has one. But on a cache miss it
+    # writes a placeholder, and for a linked member with no character set that
+    # placeholder became the transcript label even though this database knows
+    # exactly who they are. Recovering the name is better than flagging it.
+    users_by_discord: dict[str, str] = {}
+    if discord_by_user:
+        from app.models.user import User
+
+        users = (
+            (await db.execute(select(User).where(User.id.in_(list(discord_by_user)))))
+            .scalars()
+            .all()
+        )
+        for user in users:
+            discord_id = discord_by_user.get(user.id)
+            name = (user.display_name_override or user.display_name or "").strip()
+            if discord_id and name:
+                users_by_discord[discord_id] = name
+
     gm_ids = {
         discord_id
         for discord_id, member in members_by_discord.items()
@@ -232,7 +301,7 @@ async def resolve_speakers(
 
     preferred: list[tuple[str, str]] = []
     for owner_id in discord_ids:
-        display_name = speakers.get(owner_id) or owner_id
+        display_name = _best_display_name(owner_id, speakers, users_by_discord)
         member = members_by_discord.get(owner_id)
         characters = characters_for(member)
         if owner_id in gm_ids:
@@ -256,7 +325,7 @@ async def resolve_speakers(
 
     identities: list[SpeakerIdentity] = []
     for owner_id in discord_ids:
-        display_name = speakers.get(owner_id) or owner_id
+        display_name = _best_display_name(owner_id, speakers, users_by_discord)
         member = members_by_discord.get(owner_id)
         if owner_id in gm_ids:
             role = "gm"

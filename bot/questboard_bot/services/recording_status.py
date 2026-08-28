@@ -68,7 +68,12 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             continue
         uncaptured_members.append({
             "user_id": str(member_id),
-            "display_name": getattr(member, "display_name", str(member_id)),
+            # The one bare-snowflake fallback #344's sweep missed. Lower stakes
+            # than the transcript path — this is the live dashboard, not a name
+            # the LLM will read as a person — but it is the same unreadable
+            # string in front of the same GM, and there is a helper for it.
+            "display_name": getattr(member, "display_name", None)
+            or unknown_speaker_label(member_id),
         })
 
     return {

@@ -467,3 +467,61 @@ async def test_the_record_stays_zero_when_nothing_is_unsupported(wired):
     await _run(record=record)
 
     assert record.unsupported_sentences == 0
+
+
+# ── The one-release rollback lever (#334) ────────────────────────────────────
+#
+# "The old single-shot path stays available behind a setting for one release."
+# The path existed but only as an automatic fallback, which triggers when a
+# provider cannot hold a JSON shape. That is a different question from "the new
+# path is misbehaving on my data and I need last release's behaviour while it is
+# looked at" — and a self-hoster cannot answer the second by editing code
+# mid-campaign.
+
+
+async def test_prose_mode_skips_the_beats_path_entirely(wired, monkeypatch):
+    """use_beats=False must not merely fall back after trying — a rollback that
+    still runs the thing being rolled back is not a rollback."""
+    result = await audio_service.summarise(
+        TRANSCRIPT,
+        "Campaign",
+        None,
+        "http://llm.example",
+        identities=IDENTITIES,
+        context_tokens=200_000,
+        use_beats=False,
+    )
+
+    assert wired["extract_calls"] == 0, "no extraction may run in prose mode"
+    assert result == wired["summary"]
+
+
+async def test_prose_mode_says_so_in_the_logs(wired, caplog):
+    """A session summarised without checks must not be silently indistinguishable
+    from one that passed them."""
+    with caplog.at_level("WARNING"):
+        await audio_service.summarise(
+            TRANSCRIPT,
+            "Campaign",
+            None,
+            "http://llm.example",
+            identities=IDENTITIES,
+            context_tokens=200_000,
+            use_beats=False,
+        )
+
+    assert "not being checked against the transcript" in caplog.text
+
+
+async def test_beats_are_the_default(wired):
+    """Omitting the flag must give the verified path, not the old one."""
+    await audio_service.summarise(
+        TRANSCRIPT,
+        "Campaign",
+        None,
+        "http://llm.example",
+        identities=IDENTITIES,
+        context_tokens=200_000,
+    )
+
+    assert wired["extract_calls"] > 0

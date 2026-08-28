@@ -433,3 +433,94 @@ def test_it_matches_the_bot_side_label():
     assert resolved_speaker_name(None, "184623847362") == (
         f"Unknown speaker {'184623847362'[-4:]}"
     )
+
+
+# ── Recovering a name the bot could not find (#344) ──────────────────────────
+#
+# The bot resolves speaker names from Discord and writes them to speakers.json.
+# On a cache miss it writes a placeholder — and for a *linked* member with no
+# character set, that placeholder became the transcript label, even though this
+# database knows exactly who they are. A linked member with a character was
+# already fine, because the character name wins; this is the gap between those
+# two cases.
+
+
+def test_is_unresolved_name_recognises_both_placeholder_forms():
+    from app.services.speaker_service import is_unresolved_name
+
+    assert is_unresolved_name(None, "184623847362")
+    assert is_unresolved_name("", "184623847362")
+    assert is_unresolved_name("184623847362", "184623847362")  # bare snowflake
+    assert is_unresolved_name("Unknown speaker 7362", "184623847362")
+    assert not is_unresolved_name("Kira", "184623847362")
+    # A numeric nickname that is not this speaker's id is a real name.
+    assert not is_unresolved_name("2001", "184623847362")
+
+
+def test_the_bots_name_wins_when_it_has_one():
+    """The bot prefers the guild nickname, which is what the table actually calls
+    each other — the account name must not override it."""
+    from app.services.speaker_service import _best_display_name
+
+    assert (
+        _best_display_name("111", {"111": "Kira"}, {"111": "some-account-name"})
+        == "Kira"
+    )
+
+
+def test_a_linked_members_account_name_recovers_a_bot_cache_miss():
+    from app.services.speaker_service import _best_display_name
+
+    uid = "184623847362"
+    # Both placeholder forms the bot or the backend can produce.
+    assert _best_display_name(uid, {uid: "Unknown speaker 7362"}, {uid: "ash"}) == "ash"
+    assert _best_display_name(uid, {uid: uid}, {uid: "ash"}) == "ash"
+    assert _best_display_name(uid, {}, {uid: "ash"}) == "ash"
+
+
+def test_an_unlinked_speaker_keeps_the_readable_placeholder():
+    """Nothing to recover from — but it must still never be a bare snowflake,
+    and it surfaces to the GM through attendance_unmatched_speakers."""
+    from app.services.speaker_service import _best_display_name
+
+    assert (
+        _best_display_name("184623847362", {"184623847362": "184623847362"}, {})
+        == "Unknown speaker 7362"
+    )
+
+
+async def test_a_cache_missed_linked_member_is_named_from_the_database(
+    db: AsyncSession, campaign: Campaign
+):
+    """End to end, through the real lookup — not just the helper.
+
+    The bot could not name this speaker, so `speakers.json` carries a
+    placeholder. They are a linked member with no character set, which is the
+    one combination where the placeholder used to survive all the way into the
+    transcript: a character name would have won, and an unlinked speaker has
+    nothing to recover from. The backend knows exactly who they are.
+    """
+    uid = "184623847362"
+    await _member(db, campaign, discord_id=uid, display_name="Bryn")
+
+    identities = _by_owner(
+        await resolve_speakers(db, campaign.id, {uid: f"Unknown speaker {uid[-4:]}"})
+    )
+
+    assert identities[uid].label == "Bryn"
+    assert identities[uid].role == "player"
+
+
+async def test_a_cache_missed_unlinked_speaker_keeps_the_placeholder(
+    db: AsyncSession, campaign: Campaign
+):
+    """Nothing to recover from. It must stay readable rather than becoming a
+    bare snowflake, and the GM reaches it through attendance_unmatched_speakers.
+    """
+    uid = "184623847999"
+    identities = _by_owner(
+        await resolve_speakers(db, campaign.id, {uid: f"Unknown speaker {uid[-4:]}"})
+    )
+
+    assert identities[uid].label == "Unknown speaker 7999"
+    assert identities[uid].role == "unknown"

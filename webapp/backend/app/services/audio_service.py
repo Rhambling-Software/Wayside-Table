@@ -2630,6 +2630,7 @@ async def summarise(
     context_tokens: int | None = None,
     identities: list | None = None,
     record: "SummarisationRecord | None" = None,
+    use_beats: bool = True,
 ) -> str:
     """Return a summary string for *transcript*.
 
@@ -2692,7 +2693,19 @@ async def summarise(
     summary = None
     window = context_tokens or 0
 
-    if identities:
+    if not use_beats:
+        # The pre-v4.0.0 path, kept behind an admin setting for one release
+        # (#334). Distinct from the automatic fallback below, which handles a
+        # provider that cannot hold a JSON shape: this is an operator choosing
+        # last release's behaviour deliberately. Logged every time, because a
+        # session summarised this way has no verified beats behind it and the
+        # reason should not have to be guessed at later.
+        log.warning(
+            "Summarisation mode is 'prose' — chronology and attribution are not "
+            "being checked against the transcript for this session (#334)."
+        )
+
+    if identities and use_beats:
         # Preferred path: structured beats, validated in code, then composed
         # (#332, #333, #334). Requires resolved speaker identities, because the
         # validator checks a claimed actor against the speakers of the lines the

@@ -514,6 +514,40 @@ EXTRACT_SCHEMA = {
     },
 }
 
+
+def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str, str]]:
+    """Timestamp anchors from a summary back into the transcript (#334).
+
+    Returns ``(timestamp, what happened)`` pairs in chronological order, one per
+    *verified* beat, where the timestamp is the beat's first cited line — the
+    place in the transcript a GM would jump to in order to check the summary
+    against what was actually said.
+
+    Built in code, never asked of the model. The compose prompt explicitly
+    forbids mentioning time ranges, because a model writing its own citations is
+    the thing this milestone replaced; these come from beats that have already
+    been checked against the transcript, so an anchor cannot point at a line that
+    was never spoken.
+
+    Unverified beats are excluded. An anchor is an invitation to go and look, and
+    sending a GM to a timestamp for an event the validator rejected would spend
+    their trust on the one claim we already know not to make. Those are still
+    visible with their reasons through the summarisation-runs API.
+
+    Anchors on the *first cited line* rather than ``t_start``: after #333's
+    re-anchoring those usually agree, but where they do not, the citation is the
+    value that was checked.
+    """
+    anchors: list[tuple[str, str]] = []
+    for result in sorted(validations, key=lambda r: (r.beat.t_start, r.beat.t_end)):
+        if not result.ok:
+            continue
+        cited = sorted(result.beat.evidence)
+        stamp = cited[0] if cited else result.beat.t_start
+        anchors.append((format_timestamp(stamp), result.beat.summary))
+    return anchors
+
+
 # Used only when a session produces more verified beats than the compose step
 # can hold (#334). The beat list is condensed first, and the condensing pass was
 # being handed `_WINDOW_SYSTEM_PROMPT` — which tells the model it is reading

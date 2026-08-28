@@ -64,6 +64,15 @@ class SessionBeatResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class BeatAnchor(BaseModel):
+    """One point in the transcript a GM can jump to in order to check the summary."""
+
+    timestamp: str
+    summary: str
+
+    model_config = {"from_attributes": True}
+
+
 class SummarisationRunResponse(BaseModel):
     """One summarisation of a session, with the events it produced."""
 
@@ -103,6 +112,16 @@ class SummarisationRunResponse(BaseModel):
     True means the prose stops early — it is not a signal that the *events* are
     incomplete, which is what `beats_extracted` and `beats_valid` speak to. A
     client should say so plainly rather than casting doubt on the whole run.
+    """
+
+    anchors: list[BeatAnchor]
+    """Timestamp anchors from the summary back into the transcript (#334).
+
+    One per *verified* beat, chronological, pointing at the beat's first cited
+    line. Optional by construction: a client renders them alongside the summary
+    or not, and the summary text itself is untouched — the compose prompt
+    forbids the model mentioning time ranges, and these are built in code from
+    beats already checked against the transcript.
     """
 
     speaker_legend: list | None

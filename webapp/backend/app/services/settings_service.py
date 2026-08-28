@@ -80,6 +80,7 @@ KEY_BOT_URL = "bot_url"
 KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
+KEY_SUMMARISATION_MODE = "summarisation_mode"
 KEY_VAD = "vad_config"
 KEY_AUDIT_LOG_RETENTION_YEARS = "audit_log_retention_years"
 KEY_AUDIO_RETENTION_POLICY = "audio_retention_policy"
@@ -110,6 +111,24 @@ TRANSCRIPT_RETENTION_MODES = frozenset(
 
 LORE_PIPELINE_MULTI_PASS = "multi_pass"
 LORE_PIPELINE_SINGLE_PASS = "single_pass"
+
+# ── Summarisation mode (#334) ─────────────────────────────────────────────────
+#
+# "The old single-shot path stays available behind a setting for one release."
+#
+# `beats` is the v4.0.0 path: extract structured beats, validate them in code,
+# compose only from what survived. `prose` is what shipped before it — the whole
+# transcript (or windowed excerpts) straight to prose, with chronology and
+# attribution trusted rather than checked.
+#
+# This is a rollback lever, not a preference, and it is deliberately not the same
+# thing as the automatic fallback. That fallback already covers "this provider
+# cannot hold a JSON shape"; this covers "the new path is doing something wrong
+# on my data and I need last release's behaviour while it is investigated"
+# — a question an operator cannot answer by editing code on a self-hosted box
+# mid-campaign. Expected to be removed once v4.0.0 has a release behind it.
+SUMMARISATION_MODE_BEATS = "beats"
+SUMMARISATION_MODE_PROSE = "prose"
 
 # Keys whose values contain secrets and must be stored encrypted at rest.
 _ENCRYPTED_KEYS = {
@@ -624,6 +643,18 @@ async def get_lore_pipeline_mode(db: AsyncSession) -> str:
     if value and value.get("mode") == LORE_PIPELINE_SINGLE_PASS:
         return LORE_PIPELINE_SINGLE_PASS
     return LORE_PIPELINE_MULTI_PASS
+
+
+async def get_summarisation_mode(db: AsyncSession) -> str:
+    """Return 'beats' (default) or 'prose' based on admin setting (#334).
+
+    Defaults to the verified path. An operator has to choose the unverified one
+    deliberately, and the setting's description says what they are giving up.
+    """
+    value = await get_setting(db, KEY_SUMMARISATION_MODE)
+    if value and value.get("mode") == SUMMARISATION_MODE_PROSE:
+        return SUMMARISATION_MODE_PROSE
+    return SUMMARISATION_MODE_BEATS
 
 
 @dataclass
