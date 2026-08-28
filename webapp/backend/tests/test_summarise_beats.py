@@ -367,6 +367,13 @@ async def test_a_pass_of_pure_hallucination_does_not_keep_the_loop_running(
     Otherwise a model emitting fresh invented events every pass would look like
     steady progress and run to the cap every time, paying maximum cost for
     nothing.
+
+    The invented beat must be **distinct every pass** for this test to mean
+    anything. It previously reused one evidence stamp and one actor, so
+    `dedupe_beats` collapsed the hallucinations into each other and the loop
+    stopped for that reason — the test passed while `gained` counted flagged
+    beats, and would have gone on passing if the `.ok` filter it is named for
+    were deleted, which it then was, because it never existed (#333).
     """
     calls = {"n": 0}
 
@@ -374,12 +381,15 @@ async def test_a_pass_of_pure_hallucination_does_not_keep_the_loop_running(
         wired["extract_calls"] += 1
         calls["n"] += 1
         invented = {
+            # A different actor and a different bogus stamp each pass, so
+            # `_same_event` cannot merge them and only the verdict can stop the
+            # loop.
             "t_start": "00:00:25",
             "t_end": "00:01:05",
-            "actors": ["Kira"],
+            "actors": [f"Dragonslayer{calls['n']}"],
             "type": "combat",
             "summary": f"Kira fought dragon number {calls['n']}",
-            "evidence": ["07:00:00"],  # never happened
+            "evidence": [f"0{6 + calls['n']}:00:00"],  # never happened
         }
         return [GOOD_BEAT, invented]
 

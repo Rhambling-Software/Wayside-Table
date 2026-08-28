@@ -101,6 +101,35 @@ class SummarisationRun(Base):
     """How many passes the adaptive loop took (#423). A run that needed four is
     a run where the model was struggling, which is worth being able to see."""
 
+    used_beats: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    """False when the run fell back to prose (#333).
+
+    Worth recording in its own right: it means chronology and attribution were
+    *trusted* for this session rather than checked, which is precisely the
+    property this milestone exists to remove. `SummarisationRecord.used_beats`
+    carried it and nothing wrote it down, so "how many sessions actually got the
+    verified path" — the question that says whether any of this is working — was
+    unanswerable.
+    """
+
+    unsupported_sentences: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    """How many composed sentences the critic could not ground (#334).
+
+    A count, never the sentences — this table must not become a second place the
+    prose summary is stored. Log-only before, despite #334's commit message
+    saying it landed here.
+    """
+
+    schema_degraded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    """The extractor's JSON needed repair, so the schema grammar was not enforced
+    (#332). These beats came from the tolerant parser rather than a guarantee."""
+
     truncated: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
@@ -183,6 +212,22 @@ class SessionBeat(Base):
     passed. This is the column that makes a flagged beat visible to someone
     other than a log reader, which is the whole point of flagging rather than
     dropping (#333)."""
+
+    repairs: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default="{}"
+    )
+    """What the validator corrected so this beat could be trusted (#333).
+
+    Distinct from ``problems``: a repaired beat *passed*. The commonest entry is
+    a range re-anchored onto the beat's own verified citations, because the model
+    declared a time its evidence does not support — the failure the
+    ``scrambled_chronology`` eval fixture was built to demonstrate.
+
+    Recorded because a silent correction is indistinguishable from a correct
+    answer, and a GM comparing a summary against their memory of the session
+    deserves to know which timestamps the model got right and which the code
+    fixed for it.
+    """
 
     run: Mapped["SummarisationRun"] = relationship(back_populates="beats")
 

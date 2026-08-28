@@ -253,14 +253,126 @@ def test_an_invented_actor_is_flagged():
 
 
 def test_a_beat_starting_after_the_session_ends_is_flagged():
+    """It must be *flagged*, not merely clamped.
+
+    This test used to assert only `result.beat.t_start <= max(index)` — which
+    the clamp in `_coerce_beat` guarantees unconditionally, so it could not
+    fail. Worse, the check it was named for was unreachable: `validate_beats`
+    compared against the bound `_coerce_beat` had already clamped to, so
+    "starts after the session ends" was never appended under any input (#333).
+    """
     [result] = validate_beats(
         [_beat(t_start="09:00:00", t_end="09:01:00", evidence=["00:00:25"])],
         TRANSCRIPT,
         IDENTITIES,
     )
-    # Clamped into the session, so the range problem may resolve — what must not
-    # happen is a beat sitting hours past the end of the recording.
+    # Still clamped — a beat hours past the end of the recording must not sit
+    # there and drag the chronology with it.
     assert result.beat.t_start <= max(build_transcript_index(TRANSCRIPT))
+    # ...and the correction is now recorded rather than performed in silence.
+    # A repair, not a problem: the beat is usable once the code has fixed it.
+    assert result.ok is True
+    assert "starts after the session ends" in result.repairs
+
+
+def test_an_inverted_range_is_flagged_as_well_as_repaired():
+    """Collapsing it keeps a possibly-real event; saying nothing hides that the
+    model produced a range that cannot exist."""
+    [result] = validate_beats(
+        [_beat(t_start="00:01:05", t_end="00:00:25", evidence=["00:01:05"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.beat.t_end == result.beat.t_start
+    assert "ends before it starts" in result.repairs
+
+
+def test_a_beat_with_no_end_is_not_treated_as_a_defect():
+    """An absent `t_end` is the model declining to guess a duration, not an
+    error — flagging it would train a GM to ignore the flag."""
+    [result] = validate_beats(
+        [_beat(t_start="00:00:25", t_end=None, evidence=["00:00:25"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.beat.t_end == result.beat.t_start
+    assert result.ok is True
+
+
+def test_a_beat_citing_nothing_inside_its_own_range_is_re_anchored():
+    """Check 3's missing third clause (#333).
+
+    Every other check passes here: the citation is real, its speaker is the
+    actor, the range is well-formed and inside the session. Only the range and
+    the evidence disagree — and chronology is `sorted()` on `t_start`, so this
+    beat sorted into a place nothing supported. The `scrambled_chronology` eval
+    fixture is five of these.
+
+    Corrected rather than rejected. The evidence has been checked against the
+    transcript; the declared range has not been checked by anything, so when the
+    two disagree the verified value wins. Rejecting would lose a real,
+    correctly-attributed event over a field the transcript can fix.
+    """
+    [result] = validate_beats(
+        [_beat(t_start="00:00:20", t_end="00:00:30", evidence=["00:01:05"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.beat.t_start == 65  # 00:01:05, where its evidence actually is
+    assert result.ok is True
+    assert any("re-anchored" in r for r in result.repairs)
+
+
+def test_a_re_anchored_beat_spans_all_of_its_citations():
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:09:00", t_end="00:09:10", evidence=["00:00:25", "00:01:05"]
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert (result.beat.t_start, result.beat.t_end) == (25, 65)
+
+
+def test_a_beat_whose_range_covers_one_of_its_citations_is_left_alone():
+    """The correction must not fire on a beat that cites a supporting line
+    outside its span as well as one inside it — that is normal, not a defect,
+    and rewriting its range would be exactly the silent damage this guards
+    against."""
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:00:20", t_end="00:00:30", evidence=["00:00:25", "00:01:05"]
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.ok is True
+    assert result.repairs == ()
+    assert (result.beat.t_start, result.beat.t_end) == (20, 30)
+
+
+def test_a_hallucinated_citation_is_never_used_as_an_anchor():
+    """Re-anchoring onto a timestamp that is not in the transcript would move
+    the beat somewhere nothing supports — trading a wrong time the validator
+    reported for a wrong time it invented."""
+    [result] = validate_beats(
+        [_beat(t_start="00:00:20", t_end="00:00:30", evidence=["07:00:00"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.ok is False  # the bogus citation is still a problem
+    assert result.repairs == ()
+    assert (result.beat.t_start, result.beat.t_end) == (20, 30)
 
 
 # ── Chronology is applied in code ─────────────────────────────────────────────
@@ -751,3 +863,191 @@ def test_the_critic_never_alters_the_summary():
     unsupported_sentences(validations, IDENTITIES, summary)
 
     assert summary == "Afterward, the party met Elyndra, a hooded stranger."
+
+
+# ── A verified beat outranks an unverified duplicate (#333) ──────────────────
+#
+# `dedupe_beats` kept whichever duplicate had more citations, with no reference
+# to the verdict — and `gather_validated_beats` validates each pass *before*
+# merging, so both sides already carry one. A second-pass beat citing the same
+# real line plus one hallucinated stamp therefore beat a clean single-citation
+# beat, and since `render_beats_for_compose` skips failing beats, the event
+# disappeared from the summary having been both correctly extracted and
+# correctly checked.
+
+
+def _flagged(summary, actors=("Kira",), evidence=(25,), t=25, problems=("bad",)):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=tuple(evidence),
+        ),
+        problems=tuple(problems),
+    )
+
+
+def test_a_verified_beat_survives_a_better_cited_unverified_duplicate():
+    """More citations are only better when they are real."""
+    from app.services.beat_service import dedupe_beats
+
+    clean = _v("Kira disarmed the rune trap", evidence=(25,))
+    # Same event, one extra citation — which is the hallucinated one.
+    hallucinating = _flagged(
+        "Kira disarmed the rune trap", evidence=(25, 25200), problems=("bogus cite",)
+    )
+
+    [survivor] = dedupe_beats([clean, hallucinating])
+
+    assert survivor is clean
+    assert survivor.ok
+
+
+def test_order_does_not_decide_which_duplicate_survives():
+    """The verified one wins whichever pass produced it."""
+    from app.services.beat_service import dedupe_beats
+
+    clean = _v("Kira disarmed the rune trap", evidence=(25,))
+    hallucinating = _flagged(
+        "Kira disarmed the rune trap", evidence=(25, 25200), problems=("bogus cite",)
+    )
+
+    [survivor] = dedupe_beats([hallucinating, clean])
+
+    assert survivor is clean
+
+
+def test_between_two_verified_duplicates_the_better_cited_one_wins():
+    """The original rule still applies once the verdicts match — more real
+    citations give the validator and any later check more to work with."""
+    from app.services.beat_service import dedupe_beats
+
+    thin = _v("Kira disarmed the rune trap", evidence=(25,))
+    rich = _v("Kira disarmed the rune trap", evidence=(25, 65))
+
+    [survivor] = dedupe_beats([thin, rich])
+
+    assert survivor is rich
+
+
+def test_between_two_unverified_duplicates_the_better_cited_one_wins():
+    """Neither is usable, but the record should keep the more informative one."""
+    from app.services.beat_service import dedupe_beats
+
+    thin = _flagged("Kira fought a dragon", evidence=(25,))
+    rich = _flagged("Kira fought a dragon", evidence=(25, 65))
+
+    [survivor] = dedupe_beats([thin, rich])
+
+    assert survivor is rich
+
+
+# ── extract_beats, actually invoked (#332) ───────────────────────────────────
+#
+# Every test in the suite monkeypatches this function out, and the doubles
+# return pre-parsed dicts — so the parsing it exists to do had no coverage at
+# all. "Tests cover a well-formed response, a malformed one, and a truncated
+# one" was met one layer down at the transport, never here.
+
+
+def _extract_payload(monkeypatch, raw: str):
+    """Make generate_structured_text return *raw* verbatim."""
+
+    async def _fake(*args, **kwargs):
+        return raw
+
+    from app.services import llm_service
+
+    monkeypatch.setattr(llm_service, "generate_structured_text", _fake)
+    return _fake
+
+
+_ONE_BEAT = (
+    '{"beats":[{"t_start":"00:00:25","t_end":"00:01:05","actors":["Kira"],'
+    '"type":"decision","summary":"Kira disarmed the rune trap",'
+    '"evidence":["00:00:25"],"narrated":false}]}'
+)
+
+
+async def test_extract_beats_parses_a_well_formed_response(monkeypatch):
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, _ONE_BEAT)
+    beats = await extract_beats(
+        "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+    )
+
+    assert len(beats) == 1
+    assert beats[0]["summary"] == "Kira disarmed the rune trap"
+
+
+async def test_extract_beats_returns_empty_on_unparseable_output(monkeypatch):
+    """One barren window must not fail a whole session."""
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, "I'm sorry, I can't help with that.")
+    assert (
+        await extract_beats(
+            "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+        )
+        == []
+    )
+
+
+async def test_extract_beats_returns_empty_when_there_is_no_beats_key(monkeypatch):
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, '{"events": []}')
+    assert (
+        await extract_beats(
+            "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+        )
+        == []
+    )
+
+
+async def test_a_repaired_response_reports_the_schema_was_not_enforced(monkeypatch):
+    """A grammar-constrained endpoint cannot emit malformed JSON. If repair was
+    needed, the schema was not applied — and #281 is the reason that has to be
+    visible rather than inferred from a green test."""
+    from app.services.beat_service import extract_beats
+
+    # Truncated mid-object: the tolerant parser recovers the complete first beat
+    # and drops the partial second one.
+    truncated = _ONE_BEAT.rstrip("]}") + ',{"t_start":"00:02:00","sum'
+    _extract_payload(monkeypatch, truncated)
+
+    noted = []
+    beats = await extract_beats(
+        "prompt",
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        on_repair=lambda: noted.append(True),
+    )
+
+    assert noted == [True]
+    assert len(beats) == 1
+
+
+async def test_a_clean_response_does_not_report_degradation(monkeypatch):
+    """The flag must mean "the grammar was not enforced", not "we checked"."""
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, _ONE_BEAT)
+
+    noted = []
+    await extract_beats(
+        "prompt",
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        on_repair=lambda: noted.append(True),
+    )
+
+    assert noted == []

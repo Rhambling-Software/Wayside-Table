@@ -105,6 +105,9 @@ def to_response(
         beats_valid=run.beats_valid,
         extraction_passes=run.extraction_passes,
         truncated=run.truncated,
+        used_beats=run.used_beats,
+        unsupported_sentences=run.unsupported_sentences,
+        schema_degraded=run.schema_degraded,
         speaker_legend=run.speaker_legend,
         beats=[
             SessionBeatResponse(
@@ -120,6 +123,7 @@ def to_response(
                 summary=beat.summary,
                 narrated=beat.narrated,
                 verified=beat.ok,
+                repairs=list(beat.repairs),
                 problems=list(beat.problems),
                 evidence=_resolve_evidence(beat, index),
             )

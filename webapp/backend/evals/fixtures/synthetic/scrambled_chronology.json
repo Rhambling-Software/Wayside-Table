@@ -1,11 +1,13 @@
 {
   "id": "scrambled-chronology",
-  "title": "Scrambled Chronology — Correct Evidence, Wrong Reported Timestamps",
+  "title": "Scrambled Chronology — Wrong Reported Timestamps, Corrected From Evidence",
   "provenance": "Synthetic fixture authored for the eval harness (#349). Entirely invented content — no real player data.",
   "notes": [
     "Same transcript, same events, same evidence and actors as clean_run.json. Every stub beat here declares a t_start wildly different from when its cited evidence actually occurs, while still citing real, correctly-attributed lines.",
-    "This is deliberately the #320 failure mode reproduced at the beat layer: beat_service.validate_beats never cross-checks a beat's declared t_start against its own evidence timestamps, so a beat can be perfectly grounded (the actor really did speak the cited line) and still get sorted into the wrong position by render_beats_for_compose's chronological sort, because that sort trusts t_start. Coverage and attribution are unaffected — the summary text is unchanged — but chronology should collapse.",
-    "The five fake t_start values are chosen as an exact reversal of the true window order, so tau-b should land at exactly -1.0, not merely 'very negative' — this doubles as a hand-checkable regression value."
+    "This is deliberately the #320 failure mode reproduced at the beat layer. When this fixture was written, beat_service.validate_beats never cross-checked a beat's declared t_start against its own evidence timestamps, so a beat could be perfectly grounded (the actor really did speak the cited line) and still be sorted into the wrong position by render_beats_for_compose's chronological sort, because that sort trusts t_start. The expected block recorded that gap: chronology_tau -1.0.",
+    "The gap is now closed (#333). validate_beats re-anchors a beat whose declared range contains none of its own resolvable citations onto those citations, and records 're-anchored ...' in BeatValidation.repairs. Corrected rather than rejected on purpose: the evidence has been checked against the transcript and the declared range has not been checked by anything, so when they disagree the verified value is the one to keep — and rejecting would lose five real, correctly-attributed events over a field the transcript can fix.",
+    "So the expectation is now the inverse of what it was: tau-b lands at exactly +1.0. The five fake t_start values are still an exact reversal of the true window order, which is what makes this a hand-checkable regression value in both directions — delete the re-anchoring and this fixture returns to -1.0 rather than merely drifting.",
+    "beat_validation_rate stays 1.0 throughout, and that is the point of the repairs/problems split: a beat the code could fix from verified data did not fail validation. What changed is that the fix is now recorded instead of the misplacement being silent."
   ],
   "transcript": "[00:00:15] GM: The corridor narrows as you press deeper into the flooded crypt, torchlight flickering across old stonework.\n[00:00:40] Astrid: I keep my axe ready. This place reeks of rot.\n[00:01:05] GM: A gelatinous ooze rises from a cracked sarcophagus, dripping acid onto the stone floor.\n[00:01:22] Astrid: I swing hard, aiming for the seam where it's thinnest!\n[00:01:24] GM: Roll it.\n[00:01:40] Astrid: Natural twenty! That is a critical hit, and I follow it with another swing.\n[00:01:58] GM: The ooze splits apart under the second blow and collapses into a puddle of harmless slime.\n[00:02:05] Fenwick: Nice work! That ooze never stood a chance against you.\n[00:04:30] GM: Ahead, an iron door bars the way, its lock crusted with verdigris.\n[00:05:10] Fenwick: I kneel down and get my picks into the lock.\n[00:05:45] Fenwick: There, I've picked it. The door swings open on rusty hinges.\n[00:06:50] Belric: Astrid, you're bleeding from that ooze's acid. Hold still.\n[00:07:00] Astrid: I'm fine, just a scrape.\n[00:07:15] Belric: I lay my hand on her shoulder and cast Cure Wounds.\n[00:07:30] GM: Warmth spreads through Astrid's arm as the wound closes.\n[00:09:40] GM: Beyond the door, a back chamber opens into candlelit dark.\n[00:10:20] Fenwick: I creep forward and find a bone altar, its surface caked in ash.\n[00:10:35] Astrid: An altar? Out here?\n[00:12:50] Belric: Let's count what we found and split it fairly.\n[00:13:10] Fenwick: All told it's sixty silver. Twenty each.\n[00:13:25] Astrid: Works for me.\n[00:13:40] Belric: Agreed, twenty silver each.",
   "identities": [
@@ -106,8 +108,8 @@
   "expected": {
     "coverage": 1.0,
     "attribution": 1.0,
-    "chronology_tau": -1.0,
-    "chronology_normalised": 0.0,
+    "chronology_tau": 1.0,
+    "chronology_normalised": 1.0,
     "beat_validation_rate": 1.0
   }
 }

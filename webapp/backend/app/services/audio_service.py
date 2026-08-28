@@ -2114,7 +2114,14 @@ async def gather_validated_beats(
         merged = beat_service.dedupe_beats(
             validations + beat_service.validate_beats(raw, transcript, identities)
         )
-        gained = len(merged) - len(validations)
+        # Only beats that *survived checking* count as progress — which is what
+        # the docstring above has always claimed and what the code did not do
+        # (#333). `len(merged) - len(validations)` counted flagged beats too, so
+        # a pass returning fresh, distinct hallucinations looked exactly like a
+        # pass finding real events and kept the loop running to the cap. Each
+        # extra pass is a full re-extraction over every window, so that is real
+        # money spent on being told nothing.
+        gained = sum(1 for r in merged if r.ok) - sum(1 for r in validations if r.ok)
         validations = merged
         log.info(
             "Beat extraction pass %d: %d new beat(s), %d total",
@@ -2124,7 +2131,10 @@ async def gather_validated_beats(
         )
         if record is not None:
             record.extraction_passes = attempt + 1
-        if attempt + 1 >= beat_service.MIN_BEAT_EXTRACTION_PASSES and gained == 0:
+        # `<= 0`, not `== 0`: dedupe now prefers a verified beat over an
+        # unverified duplicate, so a pass can legitimately leave the verified
+        # count unchanged or lower it while improving the set.
+        if attempt + 1 >= beat_service.MIN_BEAT_EXTRACTION_PASSES and gained <= 0:
             break
     return validations
 
@@ -2160,6 +2170,10 @@ async def _summarise_from_beats(
         context_tokens,
     )
 
+    def _note_schema_not_enforced() -> None:
+        if record is not None:
+            record.schema_degraded = True
+
     async def _extract(prompt: str, *, window_index: int, total_windows: int) -> list:
         return await beat_service.extract_beats(
             prompt,
@@ -2167,6 +2181,7 @@ async def _summarise_from_beats(
             api_key=api_key,
             model=model,
             context_tokens=context_tokens,
+            on_repair=_note_schema_not_enforced,
         )
 
     validations = await gather_validated_beats(
@@ -2511,6 +2526,17 @@ class SummarisationRecord:
     summary gets stored. The critic is log-only: this is provenance, not a
     gate, and a nonzero count here never means the summary was changed or
     withheld."""
+
+    schema_degraded: bool = False
+    """The extractor's response needed repair, so the schema was not enforced.
+
+    On llama.cpp and Ollama the beat schema compiles to a decoding grammar: a
+    conforming server *cannot* emit malformed JSON. Repair being necessary means
+    the grammar was not applied, and every beat in this run came from the
+    tolerant parser instead — which #332 asks be recorded, because #281 showed a
+    documented request shape being silently ignored while unit tests stayed green
+    the whole time.
+    """
 
     truncated: bool = False
     """The model ran out of output budget somewhere in this run (#338).

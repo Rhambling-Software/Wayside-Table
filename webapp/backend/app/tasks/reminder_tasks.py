@@ -4950,62 +4950,90 @@ async def _persist_summarisation_run(
     of what an earlier summary was actually built from, at exactly the moment a
     GM is trying to compare.
     """
-    # A run with no beats is normally not worth a row: the prose fallback
-    # produces none, and an empty row later reads as "this run found no events".
-    # Truncation is the exception (#338). A prose run that was cut off has
-    # nothing else to report and is exactly the thing a GM needs told, so
-    # "nothing to say" and "nothing to say except that it was clipped" have to
-    # be distinguishable.
-    if record is None or not (record.validations or record.truncated):
+    # Every run gets a row.
+    #
+    # This used to skip a run with no beats, reasoning that an empty row "later
+    # reads as a run that found no events". That was true when the only columns
+    # were counts — an empty row was genuinely ambiguous between "the prose
+    # fallback ran" and "beats were extracted and all of them failed".
+    #
+    # `used_beats` removes the ambiguity (#333), and once it does, skipping is
+    # strictly worse: the prose fallback is the case where chronology and
+    # attribution were *trusted rather than checked*, which is the exact thing
+    # this milestone exists to eliminate — and it was the one case that left no
+    # trace. "Validation results recorded per session so accuracy can be tracked
+    # over time" cannot mean anything if the sessions that skipped validation
+    # are invisible.
+    if record is None:
         return
 
     from app.models.session_beat import SessionBeat, SummarisationRun
 
     try:
-        run = SummarisationRun(
-            session_id=session.id,
-            model=model or None,
-            # Stored as it was used, not as it would be recomputed. A member's
-            # active character can change (#330), so re-deriving this later
-            # would describe the session with names nobody used at the time.
-            speaker_legend=[
-                {
-                    "owner_id": ident.owner_id,
-                    "label": ident.label,
-                    "role": ident.role,
-                    "display_name": ident.display_name,
-                    "characters": list(ident.characters),
-                }
-                for ident in (identities or [])
-            ],
-            beats_extracted=len(record.validations),
-            beats_valid=sum(1 for v in record.validations if v.ok),
-            extraction_passes=record.extraction_passes or 1,
-            # The prose stopped at the model's output cap somewhere in this run
-            # (#338). Orthogonal to the beat counts: the events can be complete
-            # and verified while the summary written from them is still cut off.
-            truncated=bool(record.truncated),
-        )
-        db.add(run)
-        await db.flush()
-
-        for result in record.validations:
-            beat = result.beat
-            db.add(
-                SessionBeat(
-                    run_id=run.id,
-                    t_start=float(beat.t_start),
-                    t_end=float(beat.t_end),
-                    actors=list(beat.actors),
-                    kind=beat.kind,
-                    summary=beat.summary,
-                    evidence_seconds=[int(e) for e in beat.evidence],
-                    narrated=bool(beat.narrated),
-                    # The validator's own words. Empty means it passed.
-                    problems=list(result.problems),
-                )
+        # A savepoint, not a bare try/except (#332). Catching the exception is
+        # not enough to keep the promise this function's docstring makes: a
+        # `flush()` that raises leaves the AsyncSession needing a rollback, and
+        # swallowing the error does not clear that. The next `commit()` — the one
+        # at the end of process_audio that writes the transcript and the summary
+        # — would then raise PendingRollbackError, so a failure to record
+        # *provenance* would destroy the artifact the GM actually asked for.
+        # Exactly backwards, and the attendance block a few hundred lines below
+        # already had this right.
+        async with db.begin_nested():
+            run = SummarisationRun(
+                session_id=session.id,
+                model=model or None,
+                # Stored as it was used, not as it would be recomputed. A member's
+                # active character can change (#330), so re-deriving this later
+                # would describe the session with names nobody used at the time.
+                speaker_legend=[
+                    {
+                        "owner_id": ident.owner_id,
+                        "label": ident.label,
+                        "role": ident.role,
+                        "display_name": ident.display_name,
+                        "characters": list(ident.characters),
+                    }
+                    for ident in (identities or [])
+                ],
+                beats_extracted=len(record.validations),
+                beats_valid=sum(1 for v in record.validations if v.ok),
+                extraction_passes=record.extraction_passes or 1,
+                # The prose stopped at the model's output cap somewhere in this run
+                # (#338). Orthogonal to the beat counts: the events can be complete
+                # and verified while the summary written from them is still cut off.
+                truncated=bool(record.truncated),
+                # All three were computed on every run and then discarded (#332,
+                # #333, #334). Without them a GM reading their summary cannot
+                # tell a verified run from a trusted one, and nobody can tell
+                # whether the milestone's checks are actually running.
+                used_beats=bool(record.used_beats),
+                unsupported_sentences=int(record.unsupported_sentences or 0),
+                schema_degraded=bool(record.schema_degraded),
             )
-        await db.flush()
+            db.add(run)
+            await db.flush()
+
+            for result in record.validations:
+                beat = result.beat
+                db.add(
+                    SessionBeat(
+                        run_id=run.id,
+                        t_start=float(beat.t_start),
+                        t_end=float(beat.t_end),
+                        actors=list(beat.actors),
+                        kind=beat.kind,
+                        summary=beat.summary,
+                        evidence_seconds=[int(e) for e in beat.evidence],
+                        narrated=bool(beat.narrated),
+                        # The validator's own words. Empty means it passed.
+                        problems=list(result.problems),
+                        # What it corrected so the beat *could* pass — a
+                        # re-anchored time range, mostly (#333).
+                        repairs=list(result.repairs),
+                    )
+                )
+            await db.flush()
         logger.info(
             "process_audio: recorded %d beat(s), %d verified, from %d pass(es)%s",
             run.beats_extracted,

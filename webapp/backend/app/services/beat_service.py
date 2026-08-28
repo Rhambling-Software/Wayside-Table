@@ -129,29 +129,70 @@ class Beat:
 class BeatValidation:
     beat: Beat
     problems: tuple[str, ...] = field(default_factory=tuple)
+    """Reasons this beat cannot be trusted. Non-empty means it does not reach
+    compose."""
+
+    repairs: tuple[str, ...] = field(default_factory=tuple)
+    """Corrections applied so that it *can* be trusted — deliberately separate
+    from ``problems`` and deliberately not affecting ``ok``.
+
+    A beat the validator could fix from verified data is not a beat that failed.
+    Rejecting it would lose a real event over a field the model got wrong and
+    the transcript can correct, which is the trade this milestone exists to
+    refuse. But a silent fix is how a repair becomes indistinguishable from a
+    correct answer, so every one is named here and shown to the GM (#333).
+    """
 
     @property
     def ok(self) -> bool:
         return not self.problems
 
 
-def _coerce_beat(raw: dict, transcript_seconds: int) -> Beat | None:
-    """Turn one raw extractor object into a Beat, or None if unusable."""
+def _coerce_beat(raw: dict, transcript_seconds: int) -> tuple[Beat | None, tuple]:
+    """Turn one raw extractor object into a Beat and the repairs it needed.
+
+    Returns ``(beat, repairs)``. ``repairs`` describes every value this function
+    had to change to make the object usable, in the validator's own vocabulary,
+    so :func:`validate_beats` can record them as problems.
+
+    Repairing silently was the bug (#333). A beat whose range this function
+    rewrote is *evidence the model is confused about time*, and time ordering is
+    the one guarantee this pipeline makes in code — but the repair happened here
+    and the beat then presented to the validator as if the model had produced it
+    correctly. Worse, the clamp below made the validator's own
+    "starts after the session ends" check unreachable: it compared against the
+    value this function had already clamped to that same bound.
+
+    Repair rather than reject, still. A beat with a mangled range may be a real
+    event, and dropping it trades a visible wrong timestamp for an invisible
+    missing one — the trade #333 exists to refuse.
+    """
     if not isinstance(raw, dict):
-        return None
+        return None, ()
 
     summary = str(raw.get("summary") or "").strip()
     if not summary:
-        return None
+        return None, ()
 
     t_start = parse_timestamp(raw.get("t_start"))
     t_end = parse_timestamp(raw.get("t_end"))
     if t_start is None:
-        return None
-    if t_end is None or t_end < t_start:
-        # A missing or inverted end is recoverable — collapse it to a point in
-        # time rather than throwing away a beat that may be perfectly real.
+        return None, ()
+
+    repairs: list[str] = []
+    if t_end is None:
+        # Simply absent. Not a defect — the model was not asked for a duration
+        # it could not see — so collapse to a point and say nothing.
         t_end = t_start
+    elif t_end < t_start:
+        repairs.append("ends before it starts")
+        t_end = t_start
+
+    if transcript_seconds and t_start > transcript_seconds:
+        # The check that used to live in validate_beats, moved to where the
+        # value is actually known to be wrong. There it ran *after* this clamp
+        # and could never fire.
+        repairs.append("starts after the session ends")
 
     raw_actors = raw.get("actors")
     if isinstance(raw_actors, str):
@@ -171,14 +212,17 @@ def _coerce_beat(raw: dict, transcript_seconds: int) -> Beat | None:
     if kind not in BEAT_TYPES:
         kind = "other"
 
-    return Beat(
-        t_start=min(t_start, transcript_seconds) if transcript_seconds else t_start,
-        t_end=min(t_end, transcript_seconds) if transcript_seconds else t_end,
-        actors=actors,
-        kind=kind,
-        summary=summary,
-        evidence=evidence,
-        narrated=bool(raw.get("narrated")),
+    return (
+        Beat(
+            t_start=min(t_start, transcript_seconds) if transcript_seconds else t_start,
+            t_end=min(t_end, transcript_seconds) if transcript_seconds else t_end,
+            actors=actors,
+            kind=kind,
+            summary=summary,
+            evidence=evidence,
+            narrated=bool(raw.get("narrated")),
+        ),
+        tuple(repairs),
     )
 
 
@@ -198,7 +242,17 @@ def validate_beats(
        of at least one cited line — or, for an action the GM described rather
        than a player performing it on-mic, the beat is treated as narrated and
        the actor must appear *in the text* of a cited GM line.
-    3. **The range is sane** and lies inside the session.
+    3. **The range is sane**, lies inside the session, and is consistent with
+       the evidence. That last clause is the one that matters most and was the
+       one missing: chronology is ``sorted()`` on ``t_start``, so a beat whose
+       range points somewhere its citations do not sorts into the wrong place
+       while passing every other check.
+
+    Checks 1 and 2 produce ``problems`` — reasons a beat cannot be trusted.
+    Check 3 produces ``repairs``: the range is corrected from the already-verified
+    evidence rather than the beat being rejected, because a mis-stamped real
+    event is fixable and a discarded one is not. Both are recorded; only
+    ``problems`` stops a beat reaching compose.
 
     Ordering is applied here by ``sorted()``. That is the whole chronology
     guarantee: it does not depend on the model getting anything right.
@@ -219,12 +273,22 @@ def validate_beats(
             alias_to_labels.setdefault(character.casefold(), set()).add(ident.label)
 
     results: list[BeatValidation] = []
+    discarded = 0
     for raw in raw_beats or []:
-        beat = _coerce_beat(raw, transcript_seconds)
+        beat, repairs = _coerce_beat(raw, transcript_seconds)
         if beat is None:
+            # Not a beat that failed checking — an object with no summary, no
+            # parseable start, or no dict at all. There is nothing to flag and
+            # surface, so it is counted rather than described. The count is what
+            # distinguishes "the model found three events" from "the model
+            # emitted twelve objects and nine were unusable" (#333).
+            discarded += 1
             continue
 
         problems: list[str] = []
+        # Everything _coerce_beat had to rewrite to make the object usable.
+        # Recorded, not fatal — see BeatValidation.repairs.
+        applied: list[str] = list(repairs)
 
         missing = [stamp for stamp in beat.evidence if stamp not in index]
         if not beat.evidence:
@@ -275,8 +339,46 @@ def validate_beats(
                 ):
                     problems.append(f"{actor!r} is not named in any cited line")
 
-        if transcript_seconds and beat.t_start > transcript_seconds:
-            problems.append("starts after the session ends")
+        # Check 3's third clause, which was never implemented: the range has to
+        # be *consistent with the evidence* (#333).
+        #
+        # A beat claiming 00:05:00-00:06:00 while citing only 01:40:00 passed
+        # every other check — its citation is real, its actor spoke it, its
+        # range is sane — and then sorted into the wrong place, because
+        # chronology is `sorted()` on `t_start`. That is the one guarantee this
+        # module makes, and nothing was checking the field it sorts on. The
+        # `scrambled_chronology` eval fixture exists precisely to demonstrate
+        # that gap.
+        #
+        # Re-anchored rather than rejected, and that choice is the whole point.
+        # The evidence has *already been checked against the transcript* three
+        # lines up; the declared range has not been checked by anything. When
+        # they disagree, the verified value is the one to keep. Flagging instead
+        # would throw away a real, correctly-attributed event because the model
+        # mis-stamped it — turning a fixable ordering error into a missing event,
+        # which is strictly the worse failure and the one #333 was written to
+        # stop.
+        #
+        # This also makes the chronology guarantee stronger than it was: the
+        # sort key is now derived from transcript-verified timestamps rather
+        # than from a field the model was trusted to fill in.
+        #
+        # Only resolvable stamps count. A citation that is not in the transcript
+        # is reported above and must not also become an anchor — re-anchoring
+        # onto a hallucinated timestamp would move the beat somewhere nothing
+        # supports.
+        resolvable = sorted(stamp for stamp in beat.evidence if stamp in index)
+        if resolvable and not any(
+            beat.t_start <= stamp <= beat.t_end for stamp in resolvable
+        ):
+            applied.append(f"re-anchored from {beat.range_label} to its cited evidence")
+            beat = Beat(
+                **{
+                    **beat.__dict__,
+                    "t_start": resolvable[0],
+                    "t_end": max(resolvable[-1], resolvable[0]),
+                }
+            )
 
         results.append(
             BeatValidation(
@@ -286,7 +388,16 @@ def validate_beats(
                     else Beat(**{**beat.__dict__, "narrated": narrated})
                 ),
                 problems=tuple(problems),
+                repairs=tuple(applied),
             )
+        )
+
+    if discarded:
+        log.warning(
+            "Discarded %d extracted object(s) that could not be read as a beat "
+            "(no summary, no parseable start, or not an object) out of %d",
+            discarded,
+            len(raw_beats or []),
         )
 
     # Chronology, applied in code. This is the guarantee.
@@ -435,14 +546,29 @@ async def extract_beats(
     api_key: str,
     model: str,
     context_tokens: int | None = None,
+    on_repair=None,
 ) -> list:
     """Run one beat-extraction call and return the raw beat objects.
 
     Returns an empty list rather than raising when the model produces nothing
     usable: one barren window should not fail a whole session, and the caller
     logs and falls back when *every* window comes back empty.
+
+    *on_repair* is called (no arguments) when the response did not parse as-is
+    and the tolerant parser had to repair it. That is the observable signature of
+    **schema enforcement not happening** (#332): on llama.cpp and Ollama the
+    schema compiles to a decoding grammar, so a conforming server *cannot* emit
+    malformed JSON — if repair was needed, the grammar was not applied, and the
+    beats for this window came from the tolerant parser rather than a guarantee.
+
+    That distinction is not hypothetical. #281 records that llama.cpp's own
+    documented ``response_format`` shape is silently ignored by real servers, so
+    every ``json_schema`` call in production was doing nothing at all while every
+    unit test stayed green. A callback rather than a changed return type
+    deliberately: the return shape is monkeypatched by a dozen tests, and the
+    signal is worth having without churning all of them.
     """
-    from app.services.llm_service import extract_json_object, generate_structured_text
+    from app.services.llm_service import generate_structured_text, repair_json_object
 
     raw = await generate_structured_text(
         prompt,
@@ -467,11 +593,21 @@ async def extract_beats(
         # failed. Found by the #349 eval harness on its first real run.
         max_tokens=None,
     )
-    try:
-        payload = extract_json_object(raw)
-    except Exception as exc:
-        log.warning("Beat extraction returned unparseable JSON: %s", exc)
+    payload, repaired = repair_json_object(raw)
+    if payload is None:
+        # The response itself is never logged — only its size.
+        log.warning(
+            "Beat extraction returned unparseable JSON (%d chars)", len(raw or "")
+        )
         return []
+    if repaired:
+        log.warning(
+            "Beat extraction response needed structural repair — the json_schema "
+            "grammar was not enforced by this endpoint, so these beats came from "
+            "the tolerant parser rather than a guarantee"
+        )
+        if on_repair is not None:
+            on_repair()
 
     beats = payload.get("beats") if isinstance(payload, dict) else None
     if not isinstance(beats, list):
@@ -632,20 +768,38 @@ def dedupe_beats(validations: list[BeatValidation]) -> list[BeatValidation]:
 
     Biased towards keeping. A duplicate costs a sentence written twice, which a
     reader notices and shrugs at; an over-merge silently loses an event, which
-    is the failure this whole milestone exists to stop. When two beats do
-    describe one event the better-evidenced one is kept, since more citations
-    give the validator and any later check more to work with.
+    is the failure this whole milestone exists to stop.
+
+    When two beats do describe one event, **a beat that passed validation always
+    beats one that did not**, and only then does citation count decide.
+
+    Citation count alone was the rule, and it inverted the milestone's whole
+    premise (#333). ``gather_validated_beats`` validates each pass *before*
+    merging, so both sides carry a verdict by the time they get here — and a
+    second-pass beat citing the same real line plus one hallucinated stamp has
+    two citations against a clean beat's one. It won. A verified event was
+    replaced by an unverified one describing the same thing, the replacement
+    never reached compose (``render_beats_for_compose`` skips failing beats),
+    and the event vanished from the summary having been correctly extracted and
+    correctly checked. More citations are only better when they are real.
     """
     kept: list[BeatValidation] = []
     for candidate in validations:
         for index, existing in enumerate(kept):
             if _same_event(existing.beat, candidate.beat):
-                if len(candidate.beat.evidence) > len(existing.beat.evidence):
+                if _outranks(candidate, existing):
                     kept[index] = candidate
                 break
         else:
             kept.append(candidate)
     return kept
+
+
+def _outranks(candidate: BeatValidation, existing: BeatValidation) -> bool:
+    """Should *candidate* replace *existing* as the surviving duplicate?"""
+    if candidate.ok != existing.ok:
+        return candidate.ok
+    return len(candidate.beat.evidence) > len(existing.beat.evidence)
 
 
 # ── Did compose introduce anyone unverified? (#334) ───────────────────────────

@@ -204,13 +204,16 @@ async def test_evidence_is_stored_as_seconds_not_rendered_text(db):
     assert beat.evidence_seconds == [25, 65]
 
 
-async def test_a_run_with_no_beats_records_nothing(db):
-    """The prose fallback has no beats to record, and an empty run row would be
-    a record of nothing that later reads as a run that found nothing.
+async def test_a_prose_fallback_run_is_recorded_as_one(db):
+    """The prose fallback is the case most worth recording, and it was the one
+    case that left no trace at all.
 
-    One exception, added by #338: a run with nothing to say *except* that the
-    model ran out of budget is worth a row. See
-    `test_a_truncated_prose_run_is_recorded_despite_having_no_beats`.
+    This test used to assert the opposite — that a run with no beats records
+    nothing — on the reasoning that an empty row reads as "this run found no
+    events". That reasoning held only while the columns were all counts. With
+    `used_beats` the row is unambiguous, and skipping it meant the sessions
+    where chronology and attribution were *trusted rather than checked* were
+    exactly the sessions with no provenance (#333).
     """
     session = await _session(db)
 
@@ -218,7 +221,47 @@ async def test_a_run_with_no_beats_records_nothing(db):
         db, session, record=SummarisationRecord(), identities=IDENTITIES, model=""
     )
 
-    assert await _run_rows(db, session.id) == []
+    [run] = await _run_rows(db, session.id)
+    assert run.used_beats is False
+    assert run.beats_extracted == 0
+
+
+async def test_a_beats_run_is_marked_as_having_used_them(db):
+    session = await _session(db)
+
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(
+            validations=[_validation("Kira disarmed it")], used_beats=True
+        ),
+        identities=IDENTITIES,
+        model="",
+    )
+
+    assert (await _run_rows(db, session.id))[0].used_beats is True
+
+
+async def test_the_critic_count_and_the_schema_flag_are_persisted(db):
+    """Both were computed on every run and dropped on the floor — #334's commit
+    message claimed the first one landed here, and it did not (#332, #334)."""
+    session = await _session(db)
+
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(
+            validations=[_validation("Kira disarmed it")],
+            unsupported_sentences=3,
+            schema_degraded=True,
+        ),
+        identities=IDENTITIES,
+        model="",
+    )
+
+    [run] = await _run_rows(db, session.id)
+    assert run.unsupported_sentences == 3
+    assert run.schema_degraded is True
 
 
 async def test_a_failure_to_record_never_costs_the_summary(db, caplog):
@@ -226,6 +269,10 @@ async def test_a_failure_to_record_never_costs_the_summary(db, caplog):
 
     If this raised, a bad write here would fail audio processing and lose a
     summary that was otherwise fine — trading a small gap for a large one.
+
+    Note this exercises the *pre-database* failure only — see
+    `test_a_database_failure_leaves_the_session_still_committable` for the one
+    that matters.
     """
     session = await _session(db)
     record = SummarisationRecord(validations=[_validation("x")])
@@ -236,6 +283,41 @@ async def test_a_failure_to_record_never_costs_the_summary(db, caplog):
     )
 
     assert await _run_rows(db, session.id) == []
+
+
+async def test_a_database_failure_leaves_the_session_still_committable(db):
+    """The failure mode the test above cannot reach (#332).
+
+    Passing `identities=[object()]` raises inside the legend comprehension,
+    *before* any DB call — so it never touches the transaction and would pass
+    unchanged whether or not the write is protected. The real hazard is a
+    `flush()` that raises: that leaves the AsyncSession needing rollback, and
+    catching the exception does not clear it, so the *next* commit — the one
+    writing transcript and summary — fails with PendingRollbackError. Losing
+    the summary because provenance failed is exactly backwards.
+
+    A NUL byte is the realistic trigger: Postgres rejects \\x00 in a text
+    column, and a model can emit one.
+    """
+    session = await _session(db)
+    session.summary = "A summary the GM asked for."
+
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(
+            validations=[_validation("a beat with a \x00 in it")]
+        ),
+        identities=IDENTITIES,
+        model="qwen3.5",
+    )
+
+    # Provenance was lost...
+    assert await _run_rows(db, session.id) == []
+    # ...and the session is still writable, which is the whole point.
+    await db.commit()
+    refreshed = await db.get(Session, session.id)
+    assert refreshed.summary == "A summary the GM asked for."
 
 
 # ── Reading them back (#424's API surface) ───────────────────────────────────

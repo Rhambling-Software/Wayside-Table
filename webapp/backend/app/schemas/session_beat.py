@@ -43,6 +43,14 @@ class SessionBeatResponse(BaseModel):
     """The GM described this rather than a player performing it on-mic."""
 
     verified: bool
+    repairs: list[str]
+    """What the validator corrected so this beat could be trusted (#333).
+
+    Non-empty with ``verified: true`` is normal and is the interesting case: the
+    beat passed *because* the code fixed something the model got wrong. Usually a
+    time range re-anchored onto the beat's own verified citations.
+    """
+
     problems: list[str]
     """Why validation rejected it, in the validator's own words.
 
@@ -67,6 +75,27 @@ class SummarisationRunResponse(BaseModel):
     extraction_passes: int
     """How many passes the adaptive loop needed (#423). A run that took four is
     a run where the model was struggling."""
+
+    used_beats: bool
+    """False when this run fell back to prose (#333).
+
+    The single most important field here for reading the rest: when it is False,
+    chronology and attribution were trusted rather than checked, and `beats` is
+    empty because there were none — not because none were found.
+    """
+
+    unsupported_sentences: int
+    """Sentences the critic could not ground in a verified beat or speaker (#334).
+
+    A tripwire, not a verdict. It never changed or withheld the summary.
+    """
+
+    schema_degraded: bool
+    """The extractor's JSON needed repair, so the schema was not enforced (#332).
+
+    Beats from such a run came from the tolerant parser rather than a decoding
+    grammar, which is worth knowing before trusting them.
+    """
 
     truncated: bool
     """The model ran out of output budget mid-summary (#338).
