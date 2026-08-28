@@ -89,6 +89,39 @@ After first sign-in:
 
 ---
 
+## Choosing an LLM
+
+The summarisation and lore pipelines talk to whatever endpoint you set in
+`Admin -> Bot Settings`. The provider is detected from the URL:
+
+| Endpoint contains | Provider | Model field |
+|---|---|---|
+| `anthropic.com` | Anthropic Messages API | e.g. `claude-opus-5`; defaults to `claude-haiku-4-5-20251001` |
+| `openai.com` | OpenAI Chat Completions | e.g. `gpt-4o-mini` |
+| `:11434` or `ollama` | Ollama | e.g. `llama3` — **set the context window too**, see below |
+| anything else | llama.cpp / vLLM (OpenAI-compatible) | required, no default |
+
+Self-hosted backends are a first-class target, not a fallback. Where the shape
+of a response is known, Quest Board sends a JSON schema with the request; on
+llama.cpp and Ollama that becomes a decoding grammar, so a small local model
+cannot emit malformed JSON at all. That is what makes the accuracy-critical
+paths — beat extraction and quote highlights — work on a 7B model rather than
+only on a frontier one.
+
+**Set the context window.** `Admin -> Bot Settings -> Context tokens` must match
+what the endpoint actually serves. Ollama in particular defaults to a few
+thousand tokens and **silently truncates** anything longer, which produces a
+confident summary of the first few minutes of a session. On llama.cpp the usable
+figure is `--ctx-size` divided by `--parallel`, not `--ctx-size`.
+
+**A note on Anthropic model ids.** Dated snapshots and current ids do not behave
+identically. Quest Board no longer uses the assistant-prefill trick to force JSON
+— that was removed on Claude 4.6 and the 5-family and returns a 400 — so both
+old and current ids work. If you pin an older snapshot for cost reasons, check
+its release notes rather than assuming parity.
+
+---
+
 ## Cutting a Release
 
 Releases are tagged from `main`. Pushing a `v*.*.*` tag fires

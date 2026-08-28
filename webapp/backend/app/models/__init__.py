@@ -74,3 +74,14 @@ from app.models.generation_result import (
 from app.models.shelf_card import ShelfCard as ShelfCard  # noqa: F401
 from app.models.shelf_pin import ShelfPin as ShelfPin  # noqa: F401
 from app.models.shelf_reveal import ShelfReveal as ShelfReveal  # noqa: F401
+from app.models.transcript_segment import (
+    TranscriptSegment as TranscriptSegment,
+)  # noqa: F401
+from app.models.campaign_character import (
+    CampaignCharacter as CampaignCharacter,
+    SessionCharacterOverride as SessionCharacterOverride,
+)  # noqa: F401
+from app.models.session_beat import (
+    SessionBeat as SessionBeat,
+    SummarisationRun as SummarisationRun,
+)  # noqa: F401

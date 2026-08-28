@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
 from app.models.lore_entry import (
     LoreEntry,
     LoreEntryAlias,
@@ -2021,7 +2022,7 @@ async def test_export_data_json_schema_version(
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
     zf = zipfile.ZipFile(io.BytesIO(resp.content))
     data = json.loads(zf.read("data.json"))
-    assert data["schema_version"] == "8"
+    assert data["schema_version"] == "9"
     assert "exported_at" in data
 
 
@@ -2090,17 +2091,18 @@ async def test_export_data_json_includes_members_with_character_info(
     player_user: User,
 ):
     import json
-    from app.models.campaign import CampaignMember
 
-    member = await db.scalar(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign.id,
-            CampaignMember.user_id == player_user.id,
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=player_user.id,
+            name="Zara",
+            pronouns="they/them",
+            sheet_notes="Level 5 Rogue",
+            is_active=True,
+            position=0,
         )
     )
-    member.character_name = "Zara"
-    member.character_pronouns = "they/them"
-    member.character_sheet_notes = "Level 5 Rogue"
     await db.flush()
 
     resp = await gm_client.get(f"/api/campaigns/{campaign.id}/export")
@@ -2136,14 +2138,16 @@ async def test_export_data_json_includes_character_lore_links_and_owners(
     db.add(entry)
     await db.flush()
 
-    gm_member = await db.scalar(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign.id,
-            CampaignMember.user_id == gm_user.id,
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=gm_user.id,
+            name="Captain Zara",
+            lore_entry_id=entry.id,
+            is_active=True,
+            position=0,
         )
     )
-    gm_member.character_name = "Captain Zara"
-    gm_member.character_lore_entry_id = entry.id
     db.add(
         LoreEntryOwner(
             lore_entry_id=entry.id,
@@ -2825,15 +2829,17 @@ async def test_import_preserves_member_stub_character_lore_link(
     db.add(entry)
     await db.flush()
 
-    gm_member = await db.scalar(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign.id,
-            CampaignMember.user_id == gm_user.id,
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=gm_user.id,
+            name="Captain Zara",
+            pronouns="she/her",
+            lore_entry_id=entry.id,
+            is_active=True,
+            position=0,
         )
     )
-    gm_member.character_name = "Captain Zara"
-    gm_member.character_pronouns = "she/her"
-    gm_member.character_lore_entry_id = entry.id
     await db.flush()
 
     zip_bytes = await _export_zip(gm_client, campaign)
@@ -2874,7 +2880,6 @@ async def test_import_preserves_unlinked_lore_entry_owners(
         campaign_id=campaign.id,
         user_id=player_user.id,
         role=MemberRole.player,
-        character_name="Captain Zara",
     )
     db.add(player_member)
     entry = LoreEntry(
@@ -2887,15 +2892,26 @@ async def test_import_preserves_unlinked_lore_entry_owners(
     db.add(entry)
     await db.flush()
 
-    gm_member = await db.scalar(
-        select(CampaignMember).where(
-            CampaignMember.campaign_id == campaign.id,
-            CampaignMember.user_id == gm_user.id,
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=gm_user.id,
+            name="Captain Zara",
+            lore_entry_id=entry.id,
+            is_active=True,
+            position=0,
         )
     )
-    gm_member.character_name = "Captain Zara"
-    gm_member.character_lore_entry_id = entry.id
-    player_member.character_lore_entry_id = entry.id
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=player_user.id,
+            name="Captain Zara",
+            lore_entry_id=entry.id,
+            is_active=True,
+            position=0,
+        )
+    )
 
     db.add(
         LoreEntryOwner(

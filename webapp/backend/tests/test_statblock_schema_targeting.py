@@ -28,7 +28,14 @@ from app.models.user import User
 from app.services import game_system_service
 
 _FAKE_LLM_CFG = type(
-    "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+    "LLM",
+    (),
+    {
+        "endpoint_url": "http://fake",
+        "api_key": "",
+        "model": "",
+        "context_tokens": 128_000,
+    },
 )()
 
 # A dnd5e npc `values` object that conforms to the seeded v1 schema.

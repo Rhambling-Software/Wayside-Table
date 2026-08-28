@@ -205,14 +205,31 @@ async def admin_retry_audio(
     guild_id = campaign.guild_id or "" if campaign else ""
     channel_id = campaign.notification_channel_id or "" if campaign else ""
 
+    from app.services.audio_service import derive_session_duration
     from app.tasks.reminder_tasks import process_audio
+
+    # Recovered from the tracks rather than passed as 0, so the duration
+    # invariants actually run on a reprocess — see derive_session_duration
+    # (#421). The admin path had the same hole as the GM-facing one.
+    duration_seconds = derive_session_duration(audio_path)
+    if not duration_seconds:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "reprocess_audio: could not size session %s from its audio; the "
+            "track and transcript coverage guards will not run",
+            session_id,
+        )
 
     process_audio.delay(
         str(session_id),
         str(audio_path),
         guild_id,
         channel_id,
-        0,
+        duration_seconds,
+        # Reprocessing is the whole point of this endpoint, so replacing
+        # existing content is deliberate here (#397).
+        True,
     )
     return {"detail": "Audio processing re-queued."}
 
@@ -474,4 +491,74 @@ async def set_lore_pipeline_mode_endpoint(
             detail=f"mode must be '{LORE_PIPELINE_MULTI_PASS}' or '{LORE_PIPELINE_SINGLE_PASS}'",
         )
     await set_setting(db, KEY_LORE_PIPELINE_MODE, {"mode": data.mode})
+    return {"mode": data.mode}
+
+
+# ── Summarisation mode (#334) ──────────────────────────────────────────────────
+
+
+class SummarisationModeRequest(BaseModel):
+    mode: str  # "beats" or "prose"
+
+
+@router.get("/admin/settings/summarisation", status_code=status.HTTP_200_OK)
+async def get_summarisation_mode_endpoint(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Return the current summarisation mode, and what choosing it costs."""
+    from app.services.settings_service import get_summarisation_mode
+
+    mode = await get_summarisation_mode(db)
+    return {
+        "mode": mode,
+        "description": (
+            "'beats' extracts structured events, checks each one against the "
+            "transcript in code, and writes the summary only from those that "
+            "pass — so chronology and attribution are verified rather than "
+            "trusted. 'prose' is the pre-v4.0.0 path: the transcript goes "
+            "straight to prose and neither is checked. Keep 'beats' unless you "
+            "are working around a specific problem with it."
+        ),
+    }
+
+
+@router.put("/admin/settings/summarisation", status_code=status.HTTP_200_OK)
+async def set_summarisation_mode_endpoint(
+    data: SummarisationModeRequest,
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Set the summarisation mode ('beats' or 'prose').
+
+    A rollback lever kept for one release (#334), distinct from the automatic
+    fallback: that already handles a provider which cannot hold a JSON shape,
+    whereas this exists so a self-hoster who hits a problem with the verified
+    path mid-campaign can get last release's behaviour without editing code.
+    """
+    from app.services.settings_service import (
+        KEY_SUMMARISATION_MODE,
+        SUMMARISATION_MODE_BEATS,
+        SUMMARISATION_MODE_PROSE,
+        set_setting,
+    )
+
+    if data.mode not in (SUMMARISATION_MODE_BEATS, SUMMARISATION_MODE_PROSE):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"mode must be '{SUMMARISATION_MODE_BEATS}' or "
+                f"'{SUMMARISATION_MODE_PROSE}'"
+            ),
+        )
+    if data.mode == SUMMARISATION_MODE_PROSE:
+        import logging
+
+        # Loud on purpose. Someone should be able to find out from the logs why
+        # a session has no verified beats behind it.
+        logging.getLogger(__name__).warning(
+            "Summarisation mode set to 'prose' — chronology and attribution "
+            "will no longer be checked against the transcript (#334)."
+        )
+    await set_setting(db, KEY_SUMMARISATION_MODE, {"mode": data.mode})
     return {"mode": data.mode}

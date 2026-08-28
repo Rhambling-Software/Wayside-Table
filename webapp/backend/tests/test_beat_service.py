@@ -1,0 +1,1109 @@
+"""Tests for structured beats and their code-side validation (#332, #333).
+
+The summary was free prose with no citations, so a total corruption of the input
+(#320) produced output that read fine to a human for months. These tests are the
+guarantee that replaced that trust:
+
+* chronology comes from ``sorted()``, not from the model
+* a claimed actor is checked against the lines the model cited
+
+Both checks are pure code, so they behave identically on a 9B local model and a
+frontier hosted one — a small model loses more beats, but cannot produce a
+confidently wrong summary.
+"""
+
+import pytest
+
+from app.services import beat_service
+from app.services.beat_service import (
+    GM_LABEL,
+    build_transcript_index,
+    format_timestamp,
+    parse_timestamp,
+    render_beats_for_compose,
+    validate_beats,
+)
+from app.services.speaker_service import SpeakerIdentity
+
+
+TRANSCRIPT = "\n".join(
+    [
+        "[00:00:10] GM: You come to a shrine, its door sealed with a rune trap.",
+        "[00:00:25] Kira: I check the rune for a disarm sequence.",
+        "[00:00:40] Bryn: Careful — the last one took my eyebrows.",
+        "[00:01:05] Kira: Got it. The rune goes dark.",
+        "[00:02:00] GM: The door grinds open. Vex the archivist steps out.",
+        "[00:03:15] GM: Behind them, Kira spots a second trap on the floor.",
+    ]
+)
+
+IDENTITIES = [
+    SpeakerIdentity(owner_id="1", label=GM_LABEL, role="gm", display_name="Ryan"),
+    SpeakerIdentity(
+        owner_id="2",
+        label="Kira",
+        role="player",
+        display_name="ash",
+        character_name="Kira",
+    ),
+    SpeakerIdentity(
+        owner_id="3",
+        label="Bryn",
+        role="player",
+        display_name="bryn",
+        character_name="Bryn",
+    ),
+]
+
+
+def _beat(**overrides):
+    base = {
+        "t_start": "00:00:25",
+        "t_end": "00:01:05",
+        "actors": ["Kira"],
+        "type": "decision",
+        "summary": "Kira disarmed the rune trap",
+        "evidence": ["00:00:25", "00:01:05"],
+    }
+    base.update(overrides)
+    return base
+
+
+# ── Timestamp handling ────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [("00:00:10", 10), ("[00:01:05]", 65), ("01:02:03", 3723), ("at 00:00:40", 40)],
+)
+def test_parse_timestamp_is_tolerant_of_the_bracketed_form(value, expected):
+    # A model asked for HH:MM:SS routinely returns the bracketed form it saw.
+    assert parse_timestamp(value) == expected
+
+
+@pytest.mark.parametrize("value", ["", "nonsense", None, 42, "12:34"])
+def test_parse_timestamp_rejects_non_timestamps(value):
+    assert parse_timestamp(value) is None
+
+
+def test_format_timestamp_round_trips():
+    assert format_timestamp(3723) == "01:02:03"
+    assert parse_timestamp(format_timestamp(3723)) == 3723
+
+
+def test_transcript_index_keys_lines_by_second():
+    index = build_transcript_index(TRANSCRIPT)
+    assert index[25][0].speaker == "Kira"
+    assert "disarm sequence" in index[25][0].text
+    assert index[10][0].speaker == GM_LABEL
+
+
+def test_transcript_index_keeps_several_speakers_on_one_second():
+    # The rendered format truncates to whole seconds, so collisions are normal.
+    index = build_transcript_index("[00:00:05] Kira: first\n[00:00:05] Bryn: second")
+    assert {line.speaker for line in index[5]} == {"Kira", "Bryn"}
+
+
+def test_transcript_index_ignores_unparseable_lines():
+    index = build_transcript_index("a hand-edited note\n[00:00:05] Kira: real")
+    assert list(index) == [5]
+
+
+# ── Overlap ranges (#345) ─────────────────────────────────────────────────────
+
+
+def test_transcript_index_parses_both_the_old_and_the_range_form():
+    # Every transcript already stored in production is in the old, single-stamp
+    # form, and beat evidence over it must keep resolving. A line that overlapped
+    # another track renders a [start-end] range instead; either way the index
+    # keys off the leading *start* second.
+    index = build_transcript_index(
+        "\n".join(
+            [
+                "[00:00:10] GM: old form, unchanged.",
+                "[00:00:25-00:00:40] Kira: overlapped Bryn here.",
+            ]
+        )
+    )
+    assert index[10][0].speaker == GM_LABEL
+    assert index[25][0].speaker == "Kira"
+    assert "overlapped Bryn" in index[25][0].text
+    # Keyed by start only — the range's end second is not a separate key.
+    assert 40 not in index
+
+
+def test_line_re_matches_a_range_form_line():
+    match = beat_service.LINE_RE.match("[00:00:25-00:00:40] Kira: hello")
+    assert match is not None
+    assert match.group(1) == "00:00:25-00:00:40"
+    assert match.group(2) == "Kira"
+    assert match.group(3) == "hello"
+    assert parse_timestamp(match.group(1)) == 25
+
+
+# ── Validation: the core guarantees ───────────────────────────────────────────
+
+
+def test_a_well_cited_beat_validates():
+    [result] = validate_beats([_beat()], TRANSCRIPT, IDENTITIES)
+    assert result.ok, result.problems
+    assert result.beat.actors == ("Kira",)
+
+
+def test_a_beat_citing_a_line_that_does_not_exist_is_flagged():
+    # The signature of an invented event.
+    [result] = validate_beats(
+        [_beat(evidence=["00:09:99", "00:44:00"])], TRANSCRIPT, IDENTITIES
+    )
+    assert not result.ok
+    assert any("not in the transcript" in p for p in result.problems)
+
+
+def test_a_beat_citing_nothing_is_flagged():
+    [result] = validate_beats([_beat(evidence=[])], TRANSCRIPT, IDENTITIES)
+    assert not result.ok
+    assert any("cites no transcript line" in p for p in result.problems)
+
+
+def test_an_actor_who_never_spoke_a_cited_line_is_flagged():
+    # This is the misattribution case: the quote is real, the actor is wrong.
+    [result] = validate_beats(
+        [_beat(actors=["Bryn"], evidence=["00:00:25", "00:01:05"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert not result.ok
+    assert any("did not speak any cited line" in p for p in result.problems)
+
+
+def test_a_gm_narrated_action_validates_when_the_gm_names_the_actor():
+    # "Behind them, Kira spots a second trap" — Kira did not speak, but the GM
+    # named her, which is exactly how a GM describes a player's action.
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:03:15",
+                t_end="00:03:15",
+                actors=["Kira"],
+                evidence=["00:03:15"],
+                narrated=True,
+                summary="Kira spotted a second trap",
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+    assert result.beat.narrated
+
+
+def test_a_gm_line_that_does_not_name_the_actor_is_flagged():
+    # Guards the exact hazard the old prompt invited: crediting a player with an
+    # action purely because the GM was talking nearby.
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:02:00",
+                t_end="00:02:00",
+                actors=["Bryn"],
+                evidence=["00:02:00"],
+                narrated=True,
+                summary="Bryn opened the door",
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert not result.ok
+
+
+def test_an_npc_named_by_the_gm_is_accepted():
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:02:00",
+                t_end="00:02:00",
+                actors=["Vex"],
+                evidence=["00:02:00"],
+                summary="Vex the archivist emerged",
+                type="reveal",
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert result.ok, result.problems
+
+
+def test_an_invented_actor_is_flagged():
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:02:00",
+                t_end="00:02:00",
+                actors=["Mordenkainen"],
+                evidence=["00:02:00"],
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert not result.ok
+    assert any("not named in any cited line" in p for p in result.problems)
+
+
+def test_a_beat_starting_after_the_session_ends_is_flagged():
+    """It must be *flagged*, not merely clamped.
+
+    This test used to assert only `result.beat.t_start <= max(index)` — which
+    the clamp in `_coerce_beat` guarantees unconditionally, so it could not
+    fail. Worse, the check it was named for was unreachable: `validate_beats`
+    compared against the bound `_coerce_beat` had already clamped to, so
+    "starts after the session ends" was never appended under any input (#333).
+    """
+    [result] = validate_beats(
+        [_beat(t_start="09:00:00", t_end="09:01:00", evidence=["00:00:25"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    # Still clamped — a beat hours past the end of the recording must not sit
+    # there and drag the chronology with it.
+    assert result.beat.t_start <= max(build_transcript_index(TRANSCRIPT))
+    # ...and the correction is now recorded rather than performed in silence.
+    # A repair, not a problem: the beat is usable once the code has fixed it.
+    assert result.ok is True
+    assert "starts after the session ends" in result.repairs
+
+
+def test_an_inverted_range_is_flagged_as_well_as_repaired():
+    """Collapsing it keeps a possibly-real event; saying nothing hides that the
+    model produced a range that cannot exist."""
+    [result] = validate_beats(
+        [_beat(t_start="00:01:05", t_end="00:00:25", evidence=["00:01:05"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.beat.t_end == result.beat.t_start
+    assert "ends before it starts" in result.repairs
+
+
+def test_a_beat_with_no_end_is_not_treated_as_a_defect():
+    """An absent `t_end` is the model declining to guess a duration, not an
+    error — flagging it would train a GM to ignore the flag."""
+    [result] = validate_beats(
+        [_beat(t_start="00:00:25", t_end=None, evidence=["00:00:25"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.beat.t_end == result.beat.t_start
+    assert result.ok is True
+
+
+def test_a_beat_citing_nothing_inside_its_own_range_is_re_anchored():
+    """Check 3's missing third clause (#333).
+
+    Every other check passes here: the citation is real, its speaker is the
+    actor, the range is well-formed and inside the session. Only the range and
+    the evidence disagree — and chronology is `sorted()` on `t_start`, so this
+    beat sorted into a place nothing supported. The `scrambled_chronology` eval
+    fixture is five of these.
+
+    Corrected rather than rejected. The evidence has been checked against the
+    transcript; the declared range has not been checked by anything, so when the
+    two disagree the verified value wins. Rejecting would lose a real,
+    correctly-attributed event over a field the transcript can fix.
+    """
+    [result] = validate_beats(
+        [_beat(t_start="00:00:20", t_end="00:00:30", evidence=["00:01:05"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.beat.t_start == 65  # 00:01:05, where its evidence actually is
+    assert result.ok is True
+    assert any("re-anchored" in r for r in result.repairs)
+
+
+def test_a_re_anchored_beat_spans_all_of_its_citations():
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:09:00", t_end="00:09:10", evidence=["00:00:25", "00:01:05"]
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert (result.beat.t_start, result.beat.t_end) == (25, 65)
+
+
+def test_a_beat_whose_range_covers_one_of_its_citations_is_left_alone():
+    """The correction must not fire on a beat that cites a supporting line
+    outside its span as well as one inside it — that is normal, not a defect,
+    and rewriting its range would be exactly the silent damage this guards
+    against."""
+    [result] = validate_beats(
+        [
+            _beat(
+                t_start="00:00:20", t_end="00:00:30", evidence=["00:00:25", "00:01:05"]
+            )
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.ok is True
+    assert result.repairs == ()
+    assert (result.beat.t_start, result.beat.t_end) == (20, 30)
+
+
+def test_a_hallucinated_citation_is_never_used_as_an_anchor():
+    """Re-anchoring onto a timestamp that is not in the transcript would move
+    the beat somewhere nothing supports — trading a wrong time the validator
+    reported for a wrong time it invented."""
+    [result] = validate_beats(
+        [_beat(t_start="00:00:20", t_end="00:00:30", evidence=["07:00:00"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert result.ok is False  # the bogus citation is still a problem
+    assert result.repairs == ()
+    assert (result.beat.t_start, result.beat.t_end) == (20, 30)
+
+
+# ── Chronology is applied in code ─────────────────────────────────────────────
+
+
+def test_beats_are_ordered_by_time_regardless_of_extraction_order():
+    """The chronology guarantee. Order does not depend on the model."""
+    scrambled = [
+        _beat(
+            t_start="00:03:15",
+            t_end="00:03:15",
+            evidence=["00:03:15"],
+            narrated=True,
+            summary="third",
+        ),
+        _beat(
+            t_start="00:00:10",
+            t_end="00:00:10",
+            actors=[GM_LABEL],
+            evidence=["00:00:10"],
+            summary="first",
+        ),
+        _beat(t_start="00:00:25", t_end="00:01:05", summary="second"),
+    ]
+    results = validate_beats(scrambled, TRANSCRIPT, IDENTITIES)
+    assert [r.beat.summary for r in results] == ["first", "second", "third"]
+
+
+def test_ordering_holds_even_for_flagged_beats():
+    # A flagged beat still has to sit in the right place, so the log reads in
+    # session order and a reviewer can find it.
+    results = validate_beats(
+        [
+            _beat(t_start="00:03:15", evidence=["00:44:00"], summary="late but broken"),
+            _beat(t_start="00:00:25", summary="early and fine"),
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    assert [r.beat.summary for r in results] == ["early and fine", "late but broken"]
+
+
+# ── Coercion of sloppy model output ───────────────────────────────────────────
+
+
+def test_a_beat_with_no_summary_is_discarded():
+    assert validate_beats([_beat(summary="  ")], TRANSCRIPT, IDENTITIES) == []
+
+
+def test_a_beat_with_no_start_is_discarded():
+    assert validate_beats([_beat(t_start="soon")], TRANSCRIPT, IDENTITIES) == []
+
+
+def test_non_dict_entries_are_discarded():
+    assert validate_beats(["nonsense", None, 5], TRANSCRIPT, IDENTITIES) == []
+
+
+def test_an_inverted_range_collapses_rather_than_losing_the_beat():
+    [result] = validate_beats(
+        [_beat(t_start="00:01:05", t_end="00:00:25")], TRANSCRIPT, IDENTITIES
+    )
+    assert result.beat.t_end == result.beat.t_start
+
+
+def test_scalar_actors_and_evidence_are_accepted():
+    [result] = validate_beats(
+        [_beat(actors="Kira", evidence="00:00:25")], TRANSCRIPT, IDENTITIES
+    )
+    assert result.beat.actors == ("Kira",)
+    assert result.ok, result.problems
+
+
+def test_an_unknown_beat_type_normalises_rather_than_failing():
+    [result] = validate_beats([_beat(type="banter")], TRANSCRIPT, IDENTITIES)
+    assert result.beat.kind == "other"
+    assert result.ok
+
+
+def test_empty_input_validates_to_nothing():
+    assert validate_beats([], TRANSCRIPT, IDENTITIES) == []
+    assert validate_beats(None, TRANSCRIPT, IDENTITIES) == []
+
+
+# ── Rendering for the compose step ────────────────────────────────────────────
+
+
+def test_only_validated_beats_reach_the_compose_step():
+    results = validate_beats(
+        [
+            _beat(summary="verified event"),
+            _beat(evidence=["00:44:00"], summary="unverified event"),
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+    rendered = render_beats_for_compose(results)
+    assert "verified event" in rendered
+    assert "unverified event" not in rendered
+
+
+def test_rendered_beats_carry_time_and_actor():
+    results = validate_beats([_beat()], TRANSCRIPT, IDENTITIES)
+    rendered = render_beats_for_compose(results)
+    assert "00:00:25-00:01:05" in rendered
+    assert "Kira" in rendered
+
+
+# ── Several characters through one account (#330) ─────────────────────────────
+
+MULTI_IDENTITIES = [
+    SpeakerIdentity(owner_id="1", label=GM_LABEL, role="gm", display_name="Ryan"),
+    SpeakerIdentity(
+        owner_id="2",
+        label="ash (Kira)",
+        role="player",
+        display_name="ash",
+        character_name="Kira",
+        characters=("Kira", "Whiskers"),
+    ),
+]
+
+
+def test_a_sidekick_named_as_actor_is_grounded_by_its_players_line():
+    """The acceptance criterion: any of a member's characters counts as a valid
+    actor for that speaker's lines.
+
+    Without the alias map this beat is rejected — 'Whiskers' is not a transcript
+    label, so the validator would call it an invented name, even though the
+    player who runs Whiskers demonstrably spoke the cited line.
+    """
+    transcript = "[00:00:25] ash (Kira): Whiskers darts under the table.\n"
+    results = validate_beats(
+        [_beat(actors=["Whiskers"], evidence=["00:00:25"])],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert len(results) == 1
+    assert results[0].problems == (), results[0].problems
+
+
+def test_the_main_character_is_still_grounded_by_the_same_line():
+    transcript = "[00:00:25] ash (Kira): I open the door.\n"
+    results = validate_beats(
+        [_beat(actors=["Kira"], evidence=["00:00:25"])],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert results[0].problems == ()
+
+
+def test_a_character_belonging_to_nobody_is_still_rejected():
+    # The alias map must not become a way for any invented name to pass.
+    transcript = "[00:00:25] ash (Kira): I open the door.\n"
+    results = validate_beats(
+        [_beat(actors=["Gorbag"], evidence=["00:00:25"])],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert results[0].problems, "an unknown actor must not be silently accepted"
+
+
+def test_a_character_whose_player_did_not_speak_the_cited_line_is_rejected():
+    transcript = (
+        "[00:00:25] GM: The door creaks open.\n"
+        "[00:00:30] ash (Kira): I step through.\n"
+    )
+    results = validate_beats(
+        [_beat(actors=["Whiskers"], evidence=["00:00:25"], narrated=False)],
+        transcript,
+        MULTI_IDENTITIES,
+    )
+
+    assert any("did not speak" in p for p in results[0].problems), results[0].problems
+
+
+# ── Did compose keep what it was given? (#423) ───────────────────────────────
+
+
+def _validated(summary, actors=("Kira",), t=25):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=(t,),
+        )
+    )
+
+
+def test_an_event_absent_from_the_prose_is_reported_missing():
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [
+        _validated("Kira picks the lock on the iron strongbox"),
+        _validated("Kira follows the tracks to a corridor of clay amphora", t=60),
+    ]
+    prose = "Kira picked the lock on the strongbox and found a pile of coins."
+
+    missing = unrepresented_beats(validations, prose)
+
+    assert [b.summary for b in missing] == [
+        "Kira follows the tracks to a corridor of clay amphora"
+    ]
+
+
+def test_the_actor_name_alone_does_not_count_as_representation():
+    """The failure this guards against: a player is named all over a summary,
+    so matching on their name would call every dropped event of theirs present.
+    """
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [_validated("Kira disarms the pressure plate in the vestibule")]
+    prose = "Kira did several things this session, and the party moved on."
+
+    assert len(unrepresented_beats(validations, prose)) == 1
+
+
+def test_a_beat_compressed_into_a_clause_still_counts_as_present():
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [_validated("Kira picks the lock on the iron strongbox")]
+    prose = "After picking the strongbox lock, the party divided what was inside."
+
+    assert unrepresented_beats(validations, prose) == []
+
+
+def test_unverified_beats_are_not_expected_in_the_prose():
+    """A beat that failed validation was never handed to compose, so its
+    absence is correct and must not trigger a retry."""
+    from app.services.beat_service import BeatValidation, unrepresented_beats
+
+    good = _validated("Kira picks the lock on the iron strongbox")
+    bad = BeatValidation(
+        beat=_validated("Bryn wrestles the kraken in the flooded nave", t=90).beat,
+        problems=("'Bryn' did not speak any cited line",),
+    )
+    prose = "Kira picked the strongbox lock."
+
+    assert unrepresented_beats([good, bad], prose) == []
+
+
+def test_a_beat_of_only_common_words_is_not_nagged_about():
+    from app.services.beat_service import unrepresented_beats
+
+    validations = [_validated("They go there and then come back")]
+
+    assert unrepresented_beats(validations, "An unrelated summary.") == []
+
+
+def test_the_reminder_names_every_missing_event():
+    from app.services.beat_service import render_missing_beats_reminder
+
+    missing = [
+        _validated("Kira picks the lock", actors=("Kira",)).beat,
+        _validated("Bryn splits the gold", actors=("Bryn",), t=99).beat,
+    ]
+
+    reminder = render_missing_beats_reminder(missing)
+
+    assert "Kira picks the lock" in reminder
+    assert "Bryn splits the gold" in reminder
+    assert "must appear" in reminder
+
+
+# ── Repeated extraction passes (#423) ────────────────────────────────────────
+
+
+def _v(summary, actors=("Kira",), evidence=(25,), t=25):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=tuple(evidence),
+        )
+    )
+
+
+def test_two_passes_describing_one_event_collapse_to_one():
+    """Two passes word the same event differently, so the merge is judged on
+    the transcript lines they cite, not on how alike the wording is."""
+    from app.services.beat_service import dedupe_beats
+
+    merged = dedupe_beats(
+        [
+            _v("Kira disarms the rune trap", evidence=(25, 65)),
+            _v("Kira defuses the trap on the shrine door", evidence=(65,)),
+        ]
+    )
+
+    assert len(merged) == 1
+    # The better-evidenced one survives — more citations give the validator and
+    # anything downstream more to work with.
+    assert merged[0].beat.evidence == (25, 65)
+
+
+def test_distinct_events_are_not_merged_just_for_sharing_a_moment():
+    """One transcript line can carry two people's actions, so shared evidence
+    alone must not collapse them."""
+    from app.services.beat_service import dedupe_beats
+
+    merged = dedupe_beats(
+        [
+            _v("Kira shoots the mimic", actors=("Kira",), evidence=(25,)),
+            _v("Bryn bars the door", actors=("Bryn",), evidence=(25,)),
+        ]
+    )
+
+    assert len(merged) == 2
+
+
+def test_the_same_actor_doing_two_things_at_different_moments_is_kept_twice():
+    from app.services.beat_service import dedupe_beats
+
+    merged = dedupe_beats(
+        [
+            _v("Kira picks the lock", evidence=(25,), t=25),
+            _v("Kira splits the gold", evidence=(900,), t=900),
+        ]
+    )
+
+    assert len(merged) == 2
+
+
+def test_dedupe_keeps_a_beat_that_matches_nothing():
+    from app.services.beat_service import dedupe_beats
+
+    only = [_v("Kira picks the lock")]
+    assert dedupe_beats(only) == only
+
+
+def test_dedupe_is_a_no_op_on_a_single_pass():
+    """A single pass has no duplicates to find, so nothing may be lost —
+    an over-eager merge here would silently drop events for every user who
+    never enabled a second pass."""
+    from app.services.beat_service import dedupe_beats
+
+    beats = [
+        _v("Kira picks the lock", evidence=(25,), t=25),
+        _v("Bryn watches the corridor", actors=("Bryn",), evidence=(40,), t=40),
+        _v("Kira splits the gold", evidence=(900,), t=900),
+    ]
+
+    assert dedupe_beats(beats) == beats
+
+
+# ── Did compose introduce anyone unverified? (#334) ──────────────────────────
+
+
+def _ok(summary, actors=("Kira",), t=25):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=(t,),
+        )
+    )
+
+
+def test_an_invented_person_is_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = (
+        "Afterward, the party met Elyndra, a hooded stranger with a hidden agenda."
+    )
+
+    findings = unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert len(findings) == 1
+    sentence, reason = findings[0]
+    assert "Elyndra" in sentence
+    assert "Elyndra" in reason
+
+
+def test_a_multi_word_invented_name_is_flagged_as_one_candidate():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Baron Thaddeus offered the party a reward for their discretion."
+
+    findings = unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert len(findings) == 1
+    assert findings[0][0].startswith("Baron Thaddeus")
+
+
+def test_a_gm_narrated_npc_named_in_a_beat_summary_is_not_flagged():
+    """The important false-positive guard: the beat validator accepts an NPC
+    the GM names in a cited line without ever adding them to `actors` (see
+    test_an_npc_named_by_the_gm_is_accepted above) — the critic must not then
+    call that same name invented just because it is not a listed actor."""
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Vex the archivist emerged from the vault", actors=())]
+    summary = "Vex the archivist stepped forward and greeted the party."
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_a_player_character_from_the_identity_set_is_not_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Kira carefully disarmed the trap guarding the shrine door."
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_a_possessive_form_of_a_known_name_is_not_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Kira's caution kept the party alive."
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "The party pressed on toward the shrine.",
+        "Meanwhile, the group regrouped outside the vault.",
+    ],
+)
+def test_a_sentence_initial_common_word_is_not_flagged(summary):
+    from app.services.beat_service import unsupported_sentences
+
+    assert unsupported_sentences([], IDENTITIES, summary) == []
+
+
+def test_a_bare_single_letter_capital_is_not_treated_as_a_name():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = 'Kira said, "I will handle this myself."'
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_empty_summary_is_never_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+
+    assert unsupported_sentences(validations, IDENTITIES, "") == []
+    assert unsupported_sentences(validations, IDENTITIES, "   ") == []
+
+
+def test_no_verified_beats_does_not_crash_or_flag_ordinary_prose():
+    """A beat that failed validation contributes nothing to the allowed set —
+    this must not crash, and ordinary prose naming nobody new must not be
+    flagged just because there was nothing verified to check it against."""
+    from app.services.beat_service import BeatValidation, unsupported_sentences
+
+    bad = BeatValidation(
+        beat=_ok("Bryn wrestles the kraken", actors=("Bryn",), t=90).beat,
+        problems=("'Bryn' did not speak any cited line",),
+    )
+    summary = "The party regrouped and pressed on toward the shrine."
+
+    assert unsupported_sentences([bad], IDENTITIES, summary) == []
+    assert unsupported_sentences([], IDENTITIES, summary) == []
+
+
+def test_the_critic_never_alters_the_summary():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Afterward, the party met Elyndra, a hooded stranger."
+
+    unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert summary == "Afterward, the party met Elyndra, a hooded stranger."
+
+
+# ── A verified beat outranks an unverified duplicate (#333) ──────────────────
+#
+# `dedupe_beats` kept whichever duplicate had more citations, with no reference
+# to the verdict — and `gather_validated_beats` validates each pass *before*
+# merging, so both sides already carry one. A second-pass beat citing the same
+# real line plus one hallucinated stamp therefore beat a clean single-citation
+# beat, and since `render_beats_for_compose` skips failing beats, the event
+# disappeared from the summary having been both correctly extracted and
+# correctly checked.
+
+
+def _flagged(summary, actors=("Kira",), evidence=(25,), t=25, problems=("bad",)):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=tuple(evidence),
+        ),
+        problems=tuple(problems),
+    )
+
+
+def test_a_verified_beat_survives_a_better_cited_unverified_duplicate():
+    """More citations are only better when they are real."""
+    from app.services.beat_service import dedupe_beats
+
+    clean = _v("Kira disarmed the rune trap", evidence=(25,))
+    # Same event, one extra citation — which is the hallucinated one.
+    hallucinating = _flagged(
+        "Kira disarmed the rune trap", evidence=(25, 25200), problems=("bogus cite",)
+    )
+
+    [survivor] = dedupe_beats([clean, hallucinating])
+
+    assert survivor is clean
+    assert survivor.ok
+
+
+def test_order_does_not_decide_which_duplicate_survives():
+    """The verified one wins whichever pass produced it."""
+    from app.services.beat_service import dedupe_beats
+
+    clean = _v("Kira disarmed the rune trap", evidence=(25,))
+    hallucinating = _flagged(
+        "Kira disarmed the rune trap", evidence=(25, 25200), problems=("bogus cite",)
+    )
+
+    [survivor] = dedupe_beats([hallucinating, clean])
+
+    assert survivor is clean
+
+
+def test_between_two_verified_duplicates_the_better_cited_one_wins():
+    """The original rule still applies once the verdicts match — more real
+    citations give the validator and any later check more to work with."""
+    from app.services.beat_service import dedupe_beats
+
+    thin = _v("Kira disarmed the rune trap", evidence=(25,))
+    rich = _v("Kira disarmed the rune trap", evidence=(25, 65))
+
+    [survivor] = dedupe_beats([thin, rich])
+
+    assert survivor is rich
+
+
+def test_between_two_unverified_duplicates_the_better_cited_one_wins():
+    """Neither is usable, but the record should keep the more informative one."""
+    from app.services.beat_service import dedupe_beats
+
+    thin = _flagged("Kira fought a dragon", evidence=(25,))
+    rich = _flagged("Kira fought a dragon", evidence=(25, 65))
+
+    [survivor] = dedupe_beats([thin, rich])
+
+    assert survivor is rich
+
+
+# ── extract_beats, actually invoked (#332) ───────────────────────────────────
+#
+# Every test in the suite monkeypatches this function out, and the doubles
+# return pre-parsed dicts — so the parsing it exists to do had no coverage at
+# all. "Tests cover a well-formed response, a malformed one, and a truncated
+# one" was met one layer down at the transport, never here.
+
+
+def _extract_payload(monkeypatch, raw: str):
+    """Make generate_structured_text return *raw* verbatim."""
+
+    async def _fake(*args, **kwargs):
+        return raw
+
+    from app.services import llm_service
+
+    monkeypatch.setattr(llm_service, "generate_structured_text", _fake)
+    return _fake
+
+
+_ONE_BEAT = (
+    '{"beats":[{"t_start":"00:00:25","t_end":"00:01:05","actors":["Kira"],'
+    '"type":"decision","summary":"Kira disarmed the rune trap",'
+    '"evidence":["00:00:25"],"narrated":false}]}'
+)
+
+
+async def test_extract_beats_parses_a_well_formed_response(monkeypatch):
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, _ONE_BEAT)
+    beats = await extract_beats(
+        "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+    )
+
+    assert len(beats) == 1
+    assert beats[0]["summary"] == "Kira disarmed the rune trap"
+
+
+async def test_extract_beats_returns_empty_on_unparseable_output(monkeypatch):
+    """One barren window must not fail a whole session."""
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, "I'm sorry, I can't help with that.")
+    assert (
+        await extract_beats(
+            "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+        )
+        == []
+    )
+
+
+async def test_extract_beats_returns_empty_when_there_is_no_beats_key(monkeypatch):
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, '{"events": []}')
+    assert (
+        await extract_beats(
+            "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+        )
+        == []
+    )
+
+
+async def test_a_repaired_response_reports_the_schema_was_not_enforced(monkeypatch):
+    """A grammar-constrained endpoint cannot emit malformed JSON. If repair was
+    needed, the schema was not applied — and #281 is the reason that has to be
+    visible rather than inferred from a green test."""
+    from app.services.beat_service import extract_beats
+
+    # Truncated mid-object: the tolerant parser recovers the complete first beat
+    # and drops the partial second one.
+    truncated = _ONE_BEAT.rstrip("]}") + ',{"t_start":"00:02:00","sum'
+    _extract_payload(monkeypatch, truncated)
+
+    noted = []
+    beats = await extract_beats(
+        "prompt",
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        on_repair=lambda: noted.append(True),
+    )
+
+    assert noted == [True]
+    assert len(beats) == 1
+
+
+async def test_a_clean_response_does_not_report_degradation(monkeypatch):
+    """The flag must mean "the grammar was not enforced", not "we checked"."""
+    from app.services.beat_service import extract_beats
+
+    _extract_payload(monkeypatch, _ONE_BEAT)
+
+    noted = []
+    await extract_beats(
+        "prompt",
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        on_repair=lambda: noted.append(True),
+    )
+
+    assert noted == []
+
+
+# ── Timestamp anchors back into the transcript (#334) ────────────────────────
+
+
+def test_anchors_point_at_the_first_cited_line():
+    """A GM checking the summary jumps to where it was actually said, and the
+    anchor is built from a citation the validator already confirmed — so it
+    cannot point at a line nobody spoke."""
+    from app.services.beat_service import render_summary_anchors
+
+    [result] = validate_beats(
+        [_beat(evidence=["00:00:25", "00:01:05"])], TRANSCRIPT, IDENTITIES
+    )
+
+    assert render_summary_anchors([result]) == [
+        ("00:00:25", "Kira disarmed the rune trap")
+    ]
+
+
+def test_anchors_are_chronological():
+    from app.services.beat_service import render_summary_anchors
+
+    results = validate_beats(
+        [
+            _beat(
+                t_start="00:03:15",
+                t_end="00:03:15",
+                evidence=["00:03:15"],
+                narrated=True,
+                summary="Kira spotted a second trap",
+            ),
+            _beat(evidence=["00:00:25"]),
+        ],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert [t for t, _ in render_summary_anchors(results)] == ["00:00:25", "00:03:15"]
+
+
+def test_an_unverified_beat_gets_no_anchor():
+    """An anchor invites a GM to go and look. Sending them to a timestamp for an
+    event the validator rejected spends their trust on the one claim already
+    known to be unsupported — those stay visible, with reasons, on the runs API.
+    """
+    from app.services.beat_service import render_summary_anchors
+
+    results = validate_beats(
+        [_beat(evidence=["00:00:25"]), _beat(actors=["Bryn"], evidence=["00:00:25"])],
+        TRANSCRIPT,
+        IDENTITIES,
+    )
+
+    assert len([r for r in results if not r.ok]) == 1
+    assert len(render_summary_anchors(results)) == 1

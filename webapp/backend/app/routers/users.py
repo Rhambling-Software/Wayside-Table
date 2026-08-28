@@ -124,6 +124,11 @@ class BotSettingsRequest(BaseModel):
     llm_endpoint_url: str = ""
     llm_api_key: str = ""
     llm_model: str = ""
+    # Usable context window in tokens. 0 or None = infer from the model, or fall
+    # back to a conservative default. Needed explicitly for self-hosted
+    # llama.cpp, whose usable window is --ctx-size divided by --parallel and
+    # cannot be inferred from outside the server (#331, #336).
+    llm_context_tokens: int | None = None
     # VAD silence trimming (None = leave existing value untouched).
     vad_trim_enabled: bool | None = None
     vad_min_silence_ms: int | None = None
@@ -137,6 +142,7 @@ class BotSettingsResponse(BaseModel):
     whisper_configured: bool
     llm_endpoint_url: str
     llm_model: str
+    llm_context_tokens: int
     llm_configured: bool
     api_key_configured: bool
     vad_trim_enabled: bool
@@ -683,6 +689,12 @@ def _build_bot_settings_response(
         whisper_configured=bool(whisper_raw and whisper_raw.get("endpoint_url")),
         llm_endpoint_url=(llm_raw or {}).get("endpoint_url", ""),
         llm_model=(llm_raw or {}).get("model", ""),
+        # Report the value actually in effect, not the raw setting — an admin
+        # who never set one should still see what the pipeline will budget for.
+        llm_context_tokens=settings_service.resolve_context_tokens(
+            (llm_raw or {}).get("context_tokens"),
+            (llm_raw or {}).get("model", ""),
+        ),
         llm_configured=bool(llm_raw and llm_raw.get("endpoint_url")),
         api_key_configured=bool(api_key_raw and api_key_raw.get("key")),
         vad_trim_enabled=bool(vad.get("enabled", settings_service.VAD_DEFAULT_ENABLED)),
@@ -803,6 +815,12 @@ async def admin_set_bot_settings(
             if data.llm_api_key
             else (existing_llm or {}).get("api_key", ""),
             "model": data.llm_model or (existing_llm or {}).get("model", ""),
+            # None leaves the existing value alone; 0 clears it back to inferred.
+            "context_tokens": (
+                max(0, int(data.llm_context_tokens))
+                if data.llm_context_tokens is not None
+                else (existing_llm or {}).get("context_tokens", 0)
+            ),
         },
     )
 

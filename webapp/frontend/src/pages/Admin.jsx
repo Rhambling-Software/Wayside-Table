@@ -316,6 +316,7 @@ function BotSettings() {
     llm_endpoint_url: "",
     llm_api_key: "",
     llm_model: "",
+    llm_context_tokens: 0,
     vad_trim_enabled: false,
     vad_min_silence_ms: 2000,
     vad_noise_floor_db: -30,
@@ -357,6 +358,7 @@ function BotSettings() {
           whisper_endpoint_url: s.whisper_endpoint_url || "",
           llm_endpoint_url: s.llm_endpoint_url || "",
           llm_model: s.llm_model || "",
+          llm_context_tokens: s.llm_context_tokens ?? 0,
           vad_trim_enabled: s.vad_trim_enabled ?? false,
           vad_min_silence_ms: s.vad_min_silence_ms ?? 2000,
           vad_noise_floor_db: s.vad_noise_floor_db ?? -30,
@@ -718,6 +720,40 @@ function BotSettings() {
               placeholder="gpt-4o"
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+          </div>
+          <div className="col-span-2">
+            <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+              Context window (tokens)
+            </label>
+            <input
+              type="number"
+              min="0"
+              value={form.llm_context_tokens}
+              onChange={(e) =>
+                // Coerce here: the whole form object is posted as-is, and an
+                // empty string would fail validation on an int field.
+                setForm((f) => ({
+                  ...f,
+                  llm_context_tokens: Number(e.target.value) || 0,
+                }))
+              }
+              placeholder="0 — infer from the model"
+              className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+              How much the session summariser may send in one prompt. Leave at 0
+              to infer it from the model name, which works for hosted providers.
+              {" "}
+              <strong>Set it explicitly for a self-hosted llama.cpp server:</strong>{" "}
+              its usable window is <code>--ctx-size</code> divided by{" "}
+              <code>--parallel</code>, and generation shares that same budget — so
+              a server started with <code>--ctx-size 131072 --parallel 2</code> has
+              65536, not 131072. Guessing high causes the prompt to be silently
+              truncated rather than rejected.
+              {settings?.llm_context_tokens ? (
+                <> Currently in effect: <strong>{settings.llm_context_tokens.toLocaleString()}</strong> tokens.</>
+              ) : null}
+            </p>
           </div>
         </div>
         {settings?.llm_configured && (

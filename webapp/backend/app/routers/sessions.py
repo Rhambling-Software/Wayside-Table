@@ -26,6 +26,9 @@ from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.user import User
+from app.schemas.campaign import SessionCharacterOverrideUpdate
+from app.schemas.session_beat import SummarisationRunResponse
+from app.schemas.transcript_qa import SpeakerTranscriptStats
 from app.schemas.session import (
     ApplyAttendanceProposalsResponse,
     AttendanceEntry,
@@ -53,9 +56,11 @@ from app.services import (
     game_system_service,
     lore_service,
     loot_service,
+    session_beat_service,
     session_note_service,
     session_service,
     settings_service,
+    transcript_qa_service,
 )
 from app.schemas.loot import GoldResponse, LootResponse, XpResponse
 from app.schemas.highlight import (
@@ -361,6 +366,15 @@ async def select_canonical_name(
                     llm_cfg.api_key,
                     llm_cfg.model,
                     session.canonical_names or [],
+                    # Without this `summarise` sees window=0, skips the
+                    # fits_in_context branch entirely and sends the whole
+                    # transcript in one prompt — the exact defect #331 exists
+                    # for, on the one summarise call site that is not
+                    # process_audio. #336 threaded the window through every
+                    # generate_structured_text caller and missed this one,
+                    # because it reaches the provider through `summarise`
+                    # instead.
+                    context_tokens=llm_cfg.context_tokens,
                 )
                 await db.commit()
 
@@ -926,14 +940,30 @@ async def retry_audio(
     guild_id = campaign.guild_id or "" if campaign else ""
     channel_id = campaign.notification_channel_id or "" if campaign else ""
 
+    from app.services.audio_service import derive_session_duration
     from app.tasks.reminder_tasks import process_audio
+
+    # Recovered from the tracks rather than passed as 0, so the duration
+    # invariants actually run on a retry — see derive_session_duration (#421).
+    duration_seconds = derive_session_duration(audio_path)
+    if not duration_seconds:
+        import logging
+
+        logging.getLogger(__name__).warning(
+            "retry_audio: could not size session %s from its audio; the track "
+            "and transcript coverage guards will not run for this reprocess",
+            session_id,
+        )
 
     process_audio.delay(
         str(session_id),
         str(audio_path),
         guild_id,
         channel_id,
-        0,  # duration unknown on retry
+        duration_seconds,
+        # Reprocessing is the whole point of this endpoint, so replacing
+        # existing content is deliberate here (#397).
+        True,
     )
     return {"detail": "Audio processing re-queued."}
 
@@ -1205,3 +1235,117 @@ async def list_session_gold(
         db, session.campaign_id, session_id=session.id
     )
     return [GoldResponse.model_validate(e) for e in entries]
+
+
+@router.put(
+    "/sessions/{session_id}/character-overrides/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def set_session_character_override(
+    session_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: SessionCharacterOverrideUpdate,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Pin (or clear) which character a member was running for this session (#330).
+
+    GM only. A null ``character_id`` clears the override, returning the session
+    to whatever that member's active character is.
+
+    This is what stops a mid-campaign character swap from rewriting the past:
+    without it, reprocessing an old recording relabels it with the character the
+    player runs now.
+    """
+    from app.services import campaign_character_service
+
+    try:
+        await campaign_character_service.set_session_override(
+            db,
+            session_id,
+            user_id,
+            data.character_id,
+            campaign_id=session.campaign_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await db.commit()
+
+
+# ── The events behind a summary (#332, #333, #424) ───────────────────────────
+
+
+@router.get(
+    "/sessions/{session_id}/summarisation-runs",
+    response_model=list[SummarisationRunResponse],
+)
+async def list_summarisation_runs(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[SummarisationRunResponse]:
+    """Every summarisation of this session, newest first, with its beats.
+
+    GM-only. A beat that failed validation carries the reason it failed, and
+    that reason can quote transcript content — including a line another member
+    has since had erased — so this is not player-visible.
+
+    Sessions summarised before beats were persisted return an empty list rather
+    than an error: nothing was recorded for them and nothing can be, since a
+    plausible re-derivation would produce rows that look authoritative and are
+    not. A client should read empty as "no record", not as "no events".
+    """
+    runs = await session_beat_service.list_runs(db, session.id)
+    return [session_beat_service.to_response(run, session.transcript) for run in runs]
+
+
+@router.get(
+    "/sessions/{session_id}/summarisation-runs/latest",
+    response_model=SummarisationRunResponse,
+)
+async def get_latest_summarisation_run(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SummarisationRunResponse:
+    """The run behind the summary currently on the session.
+
+    The common case — "what is this summary made of" — without a client having
+    to fetch every historical run to answer it.
+    """
+    run = await session_beat_service.latest_run(db, session.id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "No summarisation run has been recorded for this session. "
+                "Sessions summarised before this was tracked have none."
+            ),
+        )
+    return session_beat_service.to_response(run, session.transcript)
+
+
+@router.get(
+    "/sessions/{session_id}/transcript-qa/speakers",
+    response_model=list[SpeakerTranscriptStats],
+)
+async def get_speaker_transcript_stats(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[SpeakerTranscriptStats]:
+    """Per-speaker transcript stats for this session's persisted rows (#335).
+
+    GM-only, for the same reason ``summarisation-runs`` is: this can surface
+    the content of a speaker's transcribed lines indirectly (e.g. via segment
+    count next to a suspiciously short spoken duration for a track known to
+    have talked a lot).
+
+    Answers "how much did each speaker's transcript contain", not "was this
+    track transcribed at all when it had speech" — see
+    ``transcript_qa_service``'s module docstring for why those are different
+    questions. Returns an empty list for a session with no ``transcript_segments``
+    rows, including every session recorded before #335 (rows were
+    deliberately not backfilled).
+    """
+    return await transcript_qa_service.get_speaker_transcript_stats(db, session.id)

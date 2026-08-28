@@ -46,6 +46,9 @@ from app.schemas.campaign import (
     AddMemberRequest,
     AssignUnlinkedMemberRequest,
     CampaignUpdate,
+    CharacterCreate,
+    CharacterResponse,
+    CharacterUpdate,
     EraseRecordingsRequest,
     JoinRequest,
     MemberResponse,
@@ -59,6 +62,7 @@ from app.services import (
     analytics_service,
     audit_service,
     availability_service,
+    campaign_character_service,
     campaign_service,
     game_system_service,
     lore_service,
@@ -777,6 +781,38 @@ async def _normalise_timeline_events(
 # ── Collection endpoints ───────────────────────────────────────────────────────
 
 
+@router.get("/transcription-languages")
+async def list_transcription_languages(
+    current_user: User = Depends(get_current_user),
+) -> dict:
+    """Languages a campaign may pin its transcription to (#419).
+
+    Static, but served rather than hardcoded in the frontend so the allow-list
+    has exactly one definition. It is a safety list, not a preference list: a
+    language outside it makes the transcription service raise on every span, so
+    the UI must not offer one the backend would reject.
+    """
+    from app.services import language_service
+
+    return {
+        "detect": {
+            "value": None,
+            "label": "Detect automatically",
+            "description": (
+                "Established once per session from the longest stretch of "
+                "speech. Reliable when someone talks for a while; set a "
+                "language explicitly if your group is often brief."
+            ),
+        },
+        "languages": [
+            {"code": code, "name": name}
+            for code, name in sorted(
+                language_service.ALIGNABLE_LANGUAGES.items(), key=lambda kv: kv[1]
+            )
+        ],
+    }
+
+
 @router.get("", response_model=list[CampaignSummary])
 async def list_campaigns(
     current_user: User = Depends(get_current_user),
@@ -1391,6 +1427,222 @@ async def remove_member(
         context={"campaign_id": str(campaign_id), "removed_user_id": str(user_id)},
     )
     await db.commit()
+
+
+# ── Characters (#330) ──────────────────────────────────────────────────────────
+
+
+async def _authorise_character_action(
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    current_user: User,
+    db: AsyncSession,
+) -> bool:
+    """Authorise the GM of *campaign_id*, or *user_id* acting for themselves.
+
+    Mirrors the rule the legacy member PATCH endpoint already uses: acting on
+    someone else's characters requires the GM role; acting on your own does
+    not, even if you happen to be the GM. Returns True in the former case —
+    the caller uses that to decide whether GM-only fields (``lore_entry_id``)
+    may be set — and raises 403 if neither applies.
+    """
+    if current_user.id == user_id:
+        return False
+    gm_check = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+    )
+    if gm_check is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only manage your own characters",
+        )
+    return True
+
+
+def _strip_fields_the_actor_may_not_set(
+    fields: dict, acting_as_gm_for_other: bool
+) -> dict:
+    """Drop character fields this actor is not allowed to write.
+
+    #330 moved characters onto their own endpoints, and the split the legacy
+    member PATCH enforced has to survive that move intact — it runs in *both*
+    directions and it is easy to carry only half across:
+
+    * **Only a GM may set ``lore_entry_id``.** A player must not be able to
+      point their character row at an arbitrary wiki page.
+    * **Only the player may set ``sheet_url`` and ``sheet_notes``.** Those are
+      the player's own record of their character. A GM assigning who someone
+      plays is a table decision; a GM editing their sheet notes is not.
+    """
+    fields = dict(fields)
+    if acting_as_gm_for_other:
+        fields.pop("sheet_url", None)
+        fields.pop("sheet_notes", None)
+    else:
+        fields.pop("lore_entry_id", None)
+    return fields
+
+
+async def _get_owned_character(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+):
+    """Fetch a character, 404ing unless it belongs to this campaign + member."""
+    character = await campaign_character_service.get_character(db, character_id)
+    if (
+        character is None
+        or character.campaign_id != campaign_id
+        or character.user_id != user_id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Character not found"
+        )
+    return character
+
+
+@router.get(
+    "/{campaign_id}/members/{user_id}/characters",
+    response_model=list[CharacterResponse],
+)
+async def list_member_characters(
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    _: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[CharacterResponse]:
+    """List every character a member runs (any campaign member may read)."""
+    return await campaign_character_service.list_characters(db, campaign_id, user_id)
+
+
+@router.post(
+    "/{campaign_id}/members/{user_id}/characters",
+    response_model=CharacterResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_member_character(
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    data: CharacterCreate,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> CharacterResponse:
+    """Add a character to a membership (GM, or the member themselves).
+
+    A GM adding a character for someone else sets who they play, not their
+    sheet — see ``_strip_fields_the_actor_may_not_set``.
+    """
+    acting_as_gm_for_other = await _authorise_character_action(
+        campaign_id, user_id, current_user, db
+    )
+    fields = _strip_fields_the_actor_may_not_set(
+        {"sheet_url": data.sheet_url, "sheet_notes": data.sheet_notes},
+        acting_as_gm_for_other,
+    )
+    try:
+        character = await campaign_character_service.create_character(
+            db,
+            campaign_id,
+            user_id,
+            name=data.name,
+            pronouns=data.pronouns,
+            sheet_url=fields.get("sheet_url"),
+            sheet_notes=fields.get("sheet_notes"),
+            make_active=data.make_active,
+            actor_id=current_user.id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await db.commit()
+    await db.refresh(character)
+    return character
+
+
+@router.patch(
+    "/{campaign_id}/members/{user_id}/characters/{character_id}",
+    response_model=CharacterResponse,
+)
+async def update_member_character(
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    data: CharacterUpdate,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> CharacterResponse:
+    """Update a character (GM, or the member themselves).
+
+    Both directions of the pre-#330 boundary are preserved (see
+    ``_strip_fields_the_actor_may_not_set``): only a GM may set
+    ``lore_entry_id``, and only the player themselves may set their sheet URL
+    and sheet notes.
+    """
+    acting_as_gm_for_other = await _authorise_character_action(
+        campaign_id, user_id, current_user, db
+    )
+    character = await _get_owned_character(db, campaign_id, user_id, character_id)
+
+    fields = _strip_fields_the_actor_may_not_set(
+        data.model_dump(exclude_unset=True), acting_as_gm_for_other
+    )
+
+    try:
+        character = await campaign_character_service.update_character(
+            db, character, fields=fields, actor_id=current_user.id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await db.commit()
+    await db.refresh(character)
+    return character
+
+
+@router.delete(
+    "/{campaign_id}/members/{user_id}/characters/{character_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_member_character(
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """Delete a character, promoting another to active if needed (GM, or the member themselves)."""
+    await _authorise_character_action(campaign_id, user_id, current_user, db)
+    character = await _get_owned_character(db, campaign_id, user_id, character_id)
+    await campaign_character_service.delete_character(db, character)
+    await db.commit()
+
+
+@router.post(
+    "/{campaign_id}/members/{user_id}/characters/{character_id}/activate",
+    response_model=CharacterResponse,
+)
+async def activate_member_character(
+    campaign_id: uuid.UUID,
+    user_id: uuid.UUID,
+    character_id: uuid.UUID,
+    current_user: User = Depends(require_campaign_member),
+    db: AsyncSession = Depends(get_db),
+) -> CharacterResponse:
+    """Make one character the active one (GM, or the member themselves)."""
+    await _authorise_character_action(campaign_id, user_id, current_user, db)
+    await _get_owned_character(db, campaign_id, user_id, character_id)
+    try:
+        character = await campaign_character_service.set_active(
+            db, campaign_id, user_id, character_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    await db.commit()
+    await db.refresh(character)
+    return character
 
 
 @router.post(
@@ -3488,7 +3740,7 @@ async def regenerate_session_title_suggestions(
 
 # ── Campaign export ─────────────────────────────────────────────────────────────
 
-EXPORT_SCHEMA_VERSION = "8"
+EXPORT_SCHEMA_VERSION = "9"
 
 
 def _safe_filename(text: str, max_len: int = 60) -> str:
@@ -3806,6 +4058,23 @@ async def export_campaign(
                 else None,
                 "character_sheet_url": member.character_sheet_url,
                 "character_sheet_notes": member.character_sheet_notes,
+                # Every character this member runs (#330). The flat
+                # character_* keys above stay populated from the active one so
+                # a v9 export still restores into an older Quest Board.
+                "characters": [
+                    {
+                        "name": c.name,
+                        "pronouns": c.pronouns,
+                        "lore_entry_key": lore_key.get(c.lore_entry_id)
+                        if c.lore_entry_id
+                        else None,
+                        "sheet_url": c.sheet_url,
+                        "sheet_notes": c.sheet_notes,
+                        "is_active": c.is_active,
+                        "position": c.position,
+                    }
+                    for c in member.characters
+                ],
                 "joined_at": _iso(member.joined_at),
             }
             for member, user_obj in members_rows

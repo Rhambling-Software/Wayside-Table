@@ -234,7 +234,12 @@ async def test_task_stores_suggestions_on_campaign(
     fake_llm_cfg = type(
         "FakeLLMConfig",
         (),
-        {"endpoint_url": "http://llm.local", "api_key": "", "model": "m"},
+        {
+            "endpoint_url": "http://llm.local",
+            "api_key": "",
+            "model": "m",
+            "context_tokens": 128_000,
+        },
     )()
 
     with (
@@ -300,7 +305,12 @@ async def test_confirmed_session_with_summary_is_included_in_context(
     fake_llm_cfg = type(
         "FakeLLMConfig",
         (),
-        {"endpoint_url": "http://llm.local", "api_key": "", "model": "m"},
+        {
+            "endpoint_url": "http://llm.local",
+            "api_key": "",
+            "model": "m",
+            "context_tokens": 128_000,
+        },
     )()
 
     captured_context = {}

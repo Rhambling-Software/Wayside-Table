@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 from app.config import settings
 from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.campaign_character import CampaignCharacter
 from app.models.lore_extract_cache import LoreExtractCache
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import (
@@ -28,7 +29,7 @@ from app.models.session import (
 )
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.models.user import User
-from app.tasks.reminder_tasks import run_member_erasure
+from app.tasks.reminder_tasks import _scrub_transcript_for_labels, run_member_erasure
 
 # Unique tokens so FTS assertions are unambiguous. The *_WORD tokens live in the
 # speaker labels (character name / display name), which the scrub deliberately
@@ -73,9 +74,18 @@ async def _seed(db, *, with_discord=True):
                 campaign_id=campaign.id,
                 user_id=member.id,
                 role=MemberRole.player,
-                character_name=f"Thoradin {_CHAR_WORD}",
             ),
         ]
+    )
+    await db.flush()
+    db.add(
+        CampaignCharacter(
+            campaign_id=campaign.id,
+            user_id=member.id,
+            name=f"Thoradin {_CHAR_WORD}",
+            is_active=True,
+            position=0,
+        )
     )
     if with_discord:
         db.add(
@@ -141,6 +151,42 @@ async def _fts_hits(db, session_id, word) -> int:
             )
         )
     ).scalar_one()
+
+
+# ── Overlap-range lines are scrubbed like any other (#345) ────────────────────
+
+
+def test_scrub_redacts_an_old_form_line():
+    transcript = "\n".join(
+        [
+            "[00:00:01] Thorry: something incriminating.",
+            "[00:00:05] Alice: unrelated.",
+        ]
+    )
+    new_transcript, changed = _scrub_transcript_for_labels(transcript, {"Thorry"})
+    assert changed is True
+    assert new_transcript.split("\n") == [
+        "[00:00:01] Thorry: [removed]",
+        "[00:00:05] Alice: unrelated.",
+    ]
+
+
+def test_scrub_redacts_a_range_form_line_and_keeps_the_range():
+    # A line that overlapped another track renders `[start-end]` (#345); the
+    # scrub must still recognise it as that speaker's line, and the range
+    # stamp itself is preserved — only the spoken text is redacted.
+    transcript = "\n".join(
+        [
+            "[00:00:01-00:00:12] Thorry: something incriminating, overlapping GM.",
+            "[00:00:05] Alice: unrelated.",
+        ]
+    )
+    new_transcript, changed = _scrub_transcript_for_labels(transcript, {"Thorry"})
+    assert changed is True
+    assert new_transcript.split("\n") == [
+        "[00:00:01-00:00:12] Thorry: [removed]",
+        "[00:00:05] Alice: unrelated.",
+    ]
 
 
 # ── 1. Transcript scrub + FTS re-index ─────────────────────────────────────────
@@ -447,3 +493,71 @@ async def test_erase_endpoint_unknown_member_404(gm_client, campaign):
         )
     assert resp.status_code == 404
     mock_delay.assert_not_called()
+
+
+# ── Erasing one member must not destroy another's written work (#397) ────────
+
+
+async def test_a_gm_edited_summary_survives_erasure_with_regeneration(db):
+    """The gap the router-level guard did not cover.
+
+    `run_member_erasure(regenerate_summaries=True)` queues `process_audio`
+    directly, bypassing the bot-upload endpoint where the overwrite check used
+    to live. So erasing one member's recordings silently replaced a *different*
+    GM's edited summary — the same loss #397 was filed for, through a door the
+    guard did not cover. The check now lives with the write it protects.
+    """
+    from app.tasks import reminder_tasks
+
+    # Must live under the configured audio root, or validate_audio_path refuses
+    # it and the regeneration loop skips the session entirely.
+    root = Path(settings.audio_temp_dir)
+    root.mkdir(parents=True, exist_ok=True)
+    audio_dir = root / f"erase-regen-{uuid.uuid4()}"
+    audio_dir.mkdir(parents=True, exist_ok=True)
+    (audio_dir / f"{_DISCORD_ID}.wav").write_bytes(b"RIFFmember")
+    (audio_dir / "speakers.json").write_text("{}")
+
+    data = await _seed(db)
+    session = data["session"]
+    session.audio_file_path = str(audio_dir)
+    session.audio_processing_status = AudioProcessingStatus.ready
+    await db.flush()
+
+    queued: list[tuple] = []
+
+    class _Recorder:
+        @staticmethod
+        def delay(*args):
+            queued.append(args)
+
+    with patch.object(reminder_tasks, "process_audio", _Recorder):
+        await run_member_erasure(
+            db,
+            data["campaign"].id,
+            data["member"].id,
+            regenerate_summaries=True,
+        )
+
+    assert queued, "regeneration should have queued process_audio"
+    # Five positional args, not six: erasure never asks to replace existing
+    # content. The task's own default then refuses, so a GM-edited summary on
+    # a scrubbed session survives being caught up in someone else's erasure.
+    for call in queued:
+        assert len(call) == 5, f"erasure must not pass replace_existing; got {call!r}"
+
+
+async def test_reprocessing_deliberately_still_replaces():
+    """The other half: an explicit replace must still work, or retry and admin
+    reprocess would silently do nothing."""
+    import inspect
+
+    from app.tasks.reminder_tasks import process_audio
+
+    params = inspect.signature(process_audio).parameters
+    assert (
+        "replace_existing" in params
+    ), "callers that mean to replace need a way to say so"
+    assert (
+        params["replace_existing"].default is False
+    ), "the safe behaviour must be the default; replacing is what gets spelled out"

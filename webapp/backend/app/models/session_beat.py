@@ -1,0 +1,247 @@
+"""The verified events a summary was written from (#332, #333).
+
+Beats were computed inside one Celery task and thrown away the moment the prose
+was written. That made the summary the only artifact of a run: the events behind
+it, whether each one was checked, and why any failed, all existed for a few
+seconds and then did not.
+
+Three things wanted them and could not have them:
+
+* **The GM.** A beat that failed validation is flagged rather than dropped
+  (#333) precisely so a real event with a bad citation does not vanish — but
+  "flagged" meant a line in a worker log, which no GM reads. Showing someone the
+  events behind their summary is #424.
+* **Accuracy tracking.** #333 asks for validation results recorded per session
+  so quality can be watched over time. Without rows there is nothing to watch;
+  the #349 harness can only measure fixtures on demand.
+* **Everything downstream.** #332 lists a timeline UI, highlight input, lore
+  extraction and the `/ask` index as things beats would serve. None of them can
+  be built against a value that does not outlive the task that made it.
+
+## Why rows rather than a JSON column on the session
+
+Beats are queried by properties, not fetched whole: everything for a speaker,
+everything that failed validation, everything in a time range. A JSONB blob
+would make each of those a scan and a parse, which is the mistake #335 corrected
+for the transcript.
+
+## Runs, not last-write-wins
+
+A session can be summarised more than once — retry, admin reprocess, an erasure
+regenerate — and #423 established that two runs over the same audio genuinely
+differ. So beats belong to a **run**, and a run belongs to a session. That keeps
+the previous run's evidence when a GM reprocesses, which is exactly when they
+most want to compare, and it means a reprocess cannot silently replace the
+record of what an earlier summary was built from.
+"""
+
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    Boolean,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    Text,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from app.database import Base
+
+
+class SummarisationRun(Base):
+    """One end-to-end summarisation of a session.
+
+    Carries what the run was *given* as well as what it produced, because a
+    beat is only interpretable against the speaker legend it was validated
+    under — #329's legend was likewise computed and discarded, so a reprocess
+    or an external tool had to recompute it and hope it matched.
+    """
+
+    __tablename__ = "summarisation_runs"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("sessions.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The LLM this run used, so a quality change can be attributed to a swap."""
+
+    speaker_legend: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    """The resolved identities, as `speaker_service` produced them (#329).
+
+    Stored as written rather than recomputed later: a member's character can
+    change (#330), so re-deriving the legend for an old run would describe the
+    session with names nobody used at the time.
+    """
+
+    beats_extracted: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    beats_valid: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    """Counts kept alongside the rows so the validation *rate* — the cheapest
+    ongoing model-quality signal there is (#333) — is a column read rather than
+    an aggregate over beats."""
+
+    extraction_passes: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="1"
+    )
+    """How many passes the adaptive loop took (#423). A run that needed four is
+    a run where the model was struggling, which is worth being able to see."""
+
+    used_beats: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    """False when the run fell back to prose (#333).
+
+    Worth recording in its own right: it means chronology and attribution were
+    *trusted* for this session rather than checked, which is precisely the
+    property this milestone exists to remove. `SummarisationRecord.used_beats`
+    carried it and nothing wrote it down, so "how many sessions actually got the
+    verified path" — the question that says whether any of this is working — was
+    unanswerable.
+    """
+
+    unsupported_sentences: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default="0"
+    )
+    """How many composed sentences the critic could not ground (#334).
+
+    A count, never the sentences — this table must not become a second place the
+    prose summary is stored. Log-only before, despite #334's commit message
+    saying it landed here.
+    """
+
+    schema_degraded: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    """The extractor's JSON needed repair, so the schema grammar was not enforced
+    (#332). These beats came from the tolerant parser rather than a guarantee."""
+
+    truncated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    """The model hit its output cap while writing this summary's prose (#338).
+
+    Prose truncated at ``max_tokens`` is returned rather than raised — half a
+    summary a GM can read and correct beats no summary at all — but that is only
+    defensible if they can *tell*. Before this the sole trace was a line in a
+    worker log, so a summary that stopped mid-sentence was indistinguishable
+    from one that ended there, and the GM's reasonable reading of the second is
+    "the model missed the last hour".
+
+    Structured output never reaches here: it raises instead, because a partial
+    JSON object cannot be trusted. See ``llm_service._reject_if_truncated`` for
+    why the two differ.
+    """
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        # clock_timestamp(), not now(): now() is transaction-start time, so two
+        # runs written in one transaction tie and "newest first" stops meaning
+        # anything. In production each run is its own task and the distinction
+        # never shows, which is exactly how a sort key like this stays wrong
+        # until something depends on it.
+        server_default=text("clock_timestamp()"),
+        nullable=False,
+    )
+
+    beats: Mapped[list["SessionBeat"]] = relationship(
+        back_populates="run",
+        cascade="all, delete-orphan",
+        order_by="SessionBeat.t_start, SessionBeat.t_end",
+    )
+
+    __table_args__ = (
+        Index("ix_summarisation_runs_session", "session_id", "created_at"),
+    )
+
+
+class SessionBeat(Base):
+    """One extracted event, and the verdict the code validator reached on it."""
+
+    __tablename__ = "session_beats"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("summarisation_runs.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    t_start: Mapped[float] = mapped_column(Float, nullable=False)
+    t_end: Mapped[float] = mapped_column(Float, nullable=False)
+    actors: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default="{}"
+    )
+    kind: Mapped[str] = mapped_column(Text, nullable=False)
+    summary: Mapped[str] = mapped_column(Text, nullable=False)
+
+    evidence_seconds: Mapped[list[int]] = mapped_column(
+        ARRAY(Integer), nullable=False, server_default="{}"
+    )
+    """The transcript timestamps this beat cited.
+
+    Kept as the numbers rather than as rendered text so tracing a beat back to
+    its lines stays a lookup, and does not depend on the rendered transcript
+    format — which #345 changed once already.
+    """
+
+    narrated: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default="false"
+    )
+
+    problems: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default="{}"
+    )
+    """Why validation rejected it, in the validator's own words — empty when it
+    passed. This is the column that makes a flagged beat visible to someone
+    other than a log reader, which is the whole point of flagging rather than
+    dropping (#333)."""
+
+    repairs: Mapped[list[str]] = mapped_column(
+        ARRAY(Text), nullable=False, server_default="{}"
+    )
+    """What the validator corrected so this beat could be trusted (#333).
+
+    Distinct from ``problems``: a repaired beat *passed*. The commonest entry is
+    a range re-anchored onto the beat's own verified citations, because the model
+    declared a time its evidence does not support — the failure the
+    ``scrambled_chronology`` eval fixture was built to demonstrate.
+
+    Recorded because a silent correction is indistinguishable from a correct
+    answer, and a GM comparing a summary against their memory of the session
+    deserves to know which timestamps the model got right and which the code
+    fixed for it.
+    """
+
+    run: Mapped["SummarisationRun"] = relationship(back_populates="beats")
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+    __table_args__ = (
+        Index("ix_session_beats_run", "run_id", "t_start"),
+        # Finding every beat that failed, across a campaign's sessions, is the
+        # accuracy-over-time query #333 asks for; without this it is a scan.
+        Index(
+            "ix_session_beats_problems",
+            "run_id",
+            postgresql_where=text("array_length(problems, 1) > 0"),
+        ),
+    )

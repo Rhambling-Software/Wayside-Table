@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.services.backup_path_service import normalize_backup_destination
+from app.services.llm_service import DEFAULT_CONTEXT_TOKENS
 from app.services.url_policy_service import normalize_service_url
 from app.crypto import decrypt_setting, encrypt_setting
 from app.models.app_setting import AppSetting
@@ -79,6 +80,7 @@ KEY_BOT_URL = "bot_url"
 KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
+KEY_SUMMARISATION_MODE = "summarisation_mode"
 KEY_VAD = "vad_config"
 KEY_AUDIT_LOG_RETENTION_YEARS = "audit_log_retention_years"
 KEY_AUDIO_RETENTION_POLICY = "audio_retention_policy"
@@ -109,6 +111,24 @@ TRANSCRIPT_RETENTION_MODES = frozenset(
 
 LORE_PIPELINE_MULTI_PASS = "multi_pass"
 LORE_PIPELINE_SINGLE_PASS = "single_pass"
+
+# ── Summarisation mode (#334) ─────────────────────────────────────────────────
+#
+# "The old single-shot path stays available behind a setting for one release."
+#
+# `beats` is the v4.0.0 path: extract structured beats, validate them in code,
+# compose only from what survived. `prose` is what shipped before it — the whole
+# transcript (or windowed excerpts) straight to prose, with chronology and
+# attribution trusted rather than checked.
+#
+# This is a rollback lever, not a preference, and it is deliberately not the same
+# thing as the automatic fallback. That fallback already covers "this provider
+# cannot hold a JSON shape"; this covers "the new path is doing something wrong
+# on my data and I need last release's behaviour while it is investigated"
+# — a question an operator cannot answer by editing code on a self-hosted box
+# mid-campaign. Expected to be removed once v4.0.0 has a release behind it.
+SUMMARISATION_MODE_BEATS = "beats"
+SUMMARISATION_MODE_PROSE = "prose"
 
 # Keys whose values contain secrets and must be stored encrypted at rest.
 _ENCRYPTED_KEYS = {
@@ -148,6 +168,59 @@ _DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
 VAD_DEFAULT_ENABLED = True
 VAD_DEFAULT_MIN_SILENCE_MS = 2000
 VAD_DEFAULT_NOISE_FLOOR_DB = -45
+# ── LLM context window (#331, #336) ───────────────────────────────────────────
+#
+# Conservative by design. Under-estimating the window costs a few extra chunks;
+# over-estimating causes silent truncation, and a confidently wrong summary
+# built from part of a session is exactly the failure this pipeline has a
+# history of. Anything not explicitly known falls back to the small default
+# rather than an optimistic guess.
+#
+# Self-hosted llama.cpp is the case that most needs an explicit setting: its
+# usable window is the launch `--ctx-size` divided by `--parallel`, so a server
+# started with `--ctx-size 131072 --parallel 2` gives 65,536 per slot — and
+# generation shares that same slot with the prompt. Nothing outside the server
+# can infer that.
+#
+# Defined in the transport layer and aliased here, so the value this resolves to
+# and the value the transport falls back to when nobody declares one cannot
+# drift apart (#337).
+LLM_DEFAULT_CONTEXT_TOKENS = DEFAULT_CONTEXT_TOKENS
+
+# Known windows by model-id prefix. Deliberately short and explicit.
+_KNOWN_CONTEXT_TOKENS: tuple[tuple[str, int], ...] = (
+    ("claude-fable-5", 1_000_000),
+    ("claude-mythos-5", 1_000_000),
+    ("claude-opus-5", 1_000_000),
+    ("claude-opus-4-8", 1_000_000),
+    ("claude-opus-4-7", 1_000_000),
+    ("claude-opus-4-6", 1_000_000),
+    ("claude-sonnet-5", 1_000_000),
+    ("claude-sonnet-4-6", 1_000_000),
+    ("claude-haiku-4-5", 200_000),
+)
+
+
+def resolve_context_tokens(configured, model: str) -> int:
+    """Return the usable context window, preferring an explicit setting.
+
+    Resolution order: the admin-configured value, then a known window for the
+    model id, then the conservative default.
+    """
+    try:
+        explicit = int(configured)
+    except (TypeError, ValueError):
+        explicit = 0
+    if explicit > 0:
+        return explicit
+
+    model_id = (model or "").strip().lower()
+    for prefix, tokens in _KNOWN_CONTEXT_TOKENS:
+        if model_id.startswith(prefix):
+            return tokens
+    return LLM_DEFAULT_CONTEXT_TOKENS
+
+
 _ALLOWED_BOT_INTERNAL_HOSTS = {"bot"}
 _ALLOWED_AI_INTERNAL_HOSTS = {"whisper", "ollama", "llamacpp"}
 
@@ -249,6 +322,14 @@ class LLMConfig:
     endpoint_url: str
     api_key: str
     model: str
+    context_tokens: int = LLM_DEFAULT_CONTEXT_TOKENS
+    """Usable context window in tokens, for prompt budgeting (#331, #336).
+
+    Nothing in the pipeline knew this before, so prompts were assembled and sent
+    in hope. A transcript that overflowed produced a silent front-truncation on
+    some backends — losing the system prompt and the speaker legend with it, and
+    summarising the tail of a session as though it were the whole thing.
+    """
 
 
 async def get_bot_token(db: AsyncSession) -> str | None:
@@ -317,10 +398,12 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
             "treating as not configured"
         )
         return None
+    model = value.get("model", "")
     return LLMConfig(
         endpoint_url=endpoint_url,
         api_key=value.get("api_key", ""),
-        model=value.get("model", ""),
+        model=model,
+        context_tokens=resolve_context_tokens(value.get("context_tokens"), model),
     )
 
 
@@ -562,6 +645,18 @@ async def get_lore_pipeline_mode(db: AsyncSession) -> str:
     return LORE_PIPELINE_MULTI_PASS
 
 
+async def get_summarisation_mode(db: AsyncSession) -> str:
+    """Return 'beats' (default) or 'prose' based on admin setting (#334).
+
+    Defaults to the verified path. An operator has to choose the unverified one
+    deliberately, and the setting's description says what they are giving up.
+    """
+    value = await get_setting(db, KEY_SUMMARISATION_MODE)
+    if value and value.get("mode") == SUMMARISATION_MODE_PROSE:
+        return SUMMARISATION_MODE_PROSE
+    return SUMMARISATION_MODE_BEATS
+
+
 @dataclass
 class VADConfig:
     enabled: bool
@@ -572,8 +667,15 @@ class VADConfig:
 async def get_vad_config(db: AsyncSession) -> VADConfig:
     """Return the VAD silence-trim configuration, with defaults if not set.
 
-    ``enabled`` defaults to False so the transcribe path stays byte-identical to
-    the untrimmed behaviour until an admin opts in.
+    ``enabled`` follows ``VAD_DEFAULT_ENABLED``, which has been **True** since
+    #323 — see the reasoning there: with per-speaker tracks correctly spanning
+    the whole session, each one is mostly silence, which is Whisper's documented
+    worst case for hallucinating phantom speech.
+
+    This docstring said "defaults to False so the transcribe path stays
+    byte-identical to the untrimmed behaviour until an admin opts in" long after
+    that stopped being true, which is exactly backwards for anyone sizing the
+    blast radius of a change to either transcription path.
     """
     value = await get_setting(db, KEY_VAD) or {}
     enabled = bool(value.get("enabled", VAD_DEFAULT_ENABLED))

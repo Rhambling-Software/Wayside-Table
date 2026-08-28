@@ -1,6 +1,7 @@
 """Tests for RecordingCog — /record start|stop and the audio pipeline."""
 
 import asyncio
+import json
 import uuid
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,10 @@ from questboard_bot.cogs.recording import (
     PerUserPCMSink,
     RecordingCog,
     _RecordingSession,
+)
+from questboard_bot.services.recording_status import (
+    build_recording_status,
+    unknown_speaker_label,
 )
 
 
@@ -284,6 +289,9 @@ async def test_process_no_audio_sends_warning(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {}  # No audio captured.
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -313,6 +321,9 @@ async def test_process_success(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -358,6 +369,252 @@ async def test_process_success(cog, bot, channel, tmp_path):
     assert (session_dir / "123456.wav").exists()
 
 
+def _rec_for(tmp_path, channel, sink):
+    return _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+
+async def test_process_does_not_overwrite_an_earlier_take(cog, bot, channel, tmp_path):
+    """A second recording of one session must not destroy the first's audio (#397).
+
+    "Part 2 after the break" is the obvious way for a GM to record the same
+    session twice, and the loss was unrecoverable — no reprocess could bring
+    part 1 back once its WAVs were gone.
+    """
+    existing = tmp_path / str(SESSION_UUID)
+    existing.mkdir()
+    (existing / "123456.wav").write_bytes(b"the first take, already converted")
+
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"the second take")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
+
+    # The first take is untouched...
+    assert (existing / "123456.wav").read_bytes() == b"the first take, already converted"
+    # ...and the second landed beside it.
+    take2 = tmp_path / f"{SESSION_UUID}-take2"
+    assert (take2 / "123456.wav").read_bytes() == b"the second take"
+
+    submitted = bot.api.post_audio_tracks.call_args.kwargs["session_dir"]
+    assert submitted.endswith("-take2")
+
+
+async def test_process_reports_a_refused_resubmission_as_preserved_not_failed(
+    cog, bot, channel, tmp_path
+):
+    """A 409 is a deliberate refusal, not an outage — say so (#397)."""
+    from questboard_bot.api_client import AudioAlreadySubmittedError
+
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
+
+    bot.api.post_audio_tracks.side_effect = AudioAlreadySubmittedError(
+        "This session already has a transcript."
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
+
+    message = channel.send.call_args.args[0]
+    assert "already has a transcript" in message
+    assert "Nothing was lost" in message
+    # Must not read as a transient failure the GM should retry.
+    assert "could not be submitted" not in message
+
+    # No handoff marker: the backend does not own this directory.
+    assert not (tmp_path / str(SESSION_UUID) / HANDOFF_MARKER).exists()
+
+
+async def test_process_prefers_the_guild_nickname_for_speaker_names(
+    cog, bot, channel, tmp_path
+):
+    """speakers.json should use the server nickname, not the global name (#344).
+
+    A player whose nickname is their character name loses that identity if we
+    fall back to the global name — and the live recording dashboard already
+    resolves the guild member first, so the name the GM saw during the session
+    would not match the one in the transcript.
+    """
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+
+    member = SimpleNamespace(display_name="Kira")           # server nickname
+    global_user = SimpleNamespace(display_name="ash_2001")  # global handle
+    guild = MagicMock()
+    guild.get_member = MagicMock(return_value=member)
+    bot.get_guild = MagicMock(return_value=guild)
+    bot.get_user = MagicMock(return_value=global_user)
+
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(rec, channel, 60)
+
+    speakers = json.loads((tmp_path / str(SESSION_UUID) / "speakers.json").read_text())
+    assert speakers == {"123456": "Kira"}
+
+
+async def test_process_falls_back_to_the_global_name_outside_a_guild(
+    cog, bot, channel, tmp_path
+):
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+
+    bot.get_guild = MagicMock(return_value=None)
+    bot.get_user = MagicMock(return_value=SimpleNamespace(display_name="ash_2001"))
+
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="Test",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(rec, channel, 60)
+
+    speakers = json.loads((tmp_path / str(SESSION_UUID) / "speakers.json").read_text())
+    assert speakers == {"123456": "ash_2001"}
+
+
+async def test_process_uses_a_readable_placeholder_when_both_caches_miss(
+    cog, bot, channel, tmp_path
+):
+    """A cache miss must never write a bare snowflake into speakers.json (#344).
+
+    The `bot` fixture already defaults get_guild/get_user to None, but this
+    test sets them explicitly so the intent survives if that default changes.
+    """
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+
+    bot.get_guild = MagicMock(return_value=None)
+    bot.get_user = MagicMock(return_value=None)
+
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
+
+    speakers = json.loads((tmp_path / str(SESSION_UUID) / "speakers.json").read_text())
+    assert speakers == {"123456": "Unknown speaker 3456"}
+    assert "123456" not in speakers.values()
+
+
+def test_unknown_speaker_label_matches_the_backends_missing_key_shape():
+    """Shape must agree with reminder_tasks.py's fallback for an absent
+    speakers.json key (``f"Unknown speaker {stem[-4:]}"``) so a present-but-
+    unresolved name and an absent one read the same way to a GM (#344).
+    """
+    assert unknown_speaker_label(123456) == "Unknown speaker 3456"
+    assert unknown_speaker_label("99") == "Unknown speaker 99"
+
+
+async def test_live_dashboard_also_uses_the_placeholder_on_a_cache_miss(bot):
+    """The live status feed must not show a bare snowflake either (#344).
+
+    recording_status.py had the identical bare `str(user_id)` fallback as
+    recording.py — whatever the transcript side shows, the dashboard the GM
+    watches during the session must agree.
+    """
+    bot.get_user = MagicMock(return_value=None)
+    sink = MagicMock()
+    sink.bytes_written = MagicMock(return_value={123456: 1_920_000})
+    sink.speech_bytes_written = MagicMock(return_value={123456: 1_920_000})
+
+    voice_client = MagicMock()
+    voice_client.channel.members = []  # no guild-member cache hit either
+
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=sink,
+        voice_client=voice_client,
+    )
+
+    status = build_recording_status(bot, rec)
+    assert status["speakers"][0]["display_name"] == "Unknown speaker 3456"
+
+
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     raw_wav = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
     raw_wav.write_bytes(b"fake headerless 48k stereo s16le")
@@ -365,6 +622,9 @@ async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -404,6 +664,9 @@ async def test_process_cleans_up_raw_track_files(cog, bot, channel, tmp_path):
     sink = MagicMock()
     sink.audio_files = {123456: raw_wav}
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -449,6 +712,9 @@ async def test_auto_stop_sends_message_and_stops(cog, channel, mock_voice_client
     sink = MagicMock()
     sink.audio_files = {}  # Empty — just testing the stop flow.
     sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
 
     rec = _RecordingSession(
         session_id=SESSION_UUID,
@@ -737,3 +1003,99 @@ async def test_sink_no_packets_produces_no_files(tmp_path):
     assert sink.audio_files == {}
     assert sink.bytes_written() == {}
     assert sink.speech_bytes_written() == {}
+
+
+# ── Silent tracks are never uploaded (#348) ──────────────────────────────────
+#
+# A misattribution vector created by fixing the previous one. Since #320 the
+# sink pads every track to the full session length, so a player who joins voice
+# and never speaks now produces a full-length *silent* file rather than none.
+# Whisper hallucinates phantom text on silence, and attribution is per track —
+# those invented lines would be published under that person's name.
+
+
+async def _process_with_speech(cog, bot, channel, tmp_path, speech_by_user):
+    """Drive _process with one raw track per user and the given speech counts."""
+    audio_files = {}
+    for uid in speech_by_user:
+        raw = tmp_path / f"{SESSION_UUID}_{uid}_raw.s16le"
+        raw.write_bytes(b"fake headerless 48k stereo s16le")
+        audio_files[uid] = raw
+
+    sink = MagicMock()
+    sink.audio_files = audio_files
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(return_value=dict(speech_by_user))
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch(
+        "questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert
+    ):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 3600)
+
+
+async def test_a_member_who_never_spoke_is_not_uploaded(cog, bot, channel, tmp_path):
+    await _process_with_speech(cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 0})
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    session_dir = Path(kwargs["session_dir"])
+    assert (session_dir / "111.wav").exists()
+    assert not (session_dir / "222.wav").exists(), (
+        "a silent track must not reach Whisper — it comes back as hallucinated "
+        "speech attributed to this member"
+    )
+
+
+async def test_the_silent_member_is_reported_as_present_but_uncaptured(
+    cog, bot, channel, tmp_path
+):
+    """Dropping them quietly would be its own bug.
+
+    "Present, never captured" is a real state — it is what attendance autofill
+    shows as in_channel_silent. Simply omitting them would make a player who sat
+    in voice all evening look like they were never there.
+    """
+    await _process_with_speech(cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 0})
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    assert "222" in kwargs["uncaptured_member_ids"]
+
+
+async def test_comfort_noise_alone_does_not_qualify_as_speech(
+    cog, bot, channel, tmp_path
+):
+    # A DTX client emits a trickle of packets while its owner says nothing.
+    await _process_with_speech(
+        cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 4_000}
+    )
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    assert not (Path(kwargs["session_dir"]) / "222.wav").exists()
+
+
+async def test_one_short_utterance_is_enough_to_be_recorded(
+    cog, bot, channel, tmp_path
+):
+    """The quiet player must not be mistaken for the silent one.
+
+    In the 2026-08-26 session one player spoke for 163 seconds out of 4639 —
+    3.5% of the recording, and every word of it real.
+    """
+    await _process_with_speech(
+        cog, bot, channel, tmp_path, {111: 10 * 192_000, 222: 192_000}
+    )
+
+    kwargs = bot.api.post_audio_tracks.call_args.kwargs
+    assert (Path(kwargs["session_dir"]) / "222.wav").exists()
+    assert "222" not in kwargs["uncaptured_member_ids"]
+
+
+async def test_a_session_where_nobody_spoke_is_not_submitted(
+    cog, bot, channel, tmp_path
+):
+    await _process_with_speech(cog, bot, channel, tmp_path, {111: 0, 222: 0})
+
+    bot.api.post_audio_tracks.assert_not_called()
+    assert "Nobody was recorded speaking" in channel.send.call_args.args[0]

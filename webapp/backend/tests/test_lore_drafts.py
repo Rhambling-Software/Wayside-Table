@@ -401,7 +401,14 @@ async def test_worker_rephrase_writes_llm_result(
         )
 
     fake_llm_cfg = type(
-        "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+        "LLM",
+        (),
+        {
+            "endpoint_url": "http://fake",
+            "api_key": "",
+            "model": "",
+            "context_tokens": 128_000,
+        },
     )()
 
     with patch(
@@ -444,7 +451,14 @@ async def test_worker_merge_uses_proposal_body(
         )
 
     fake_llm_cfg = type(
-        "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+        "LLM",
+        (),
+        {
+            "endpoint_url": "http://fake",
+            "api_key": "",
+            "model": "",
+            "context_tokens": 128_000,
+        },
     )()
     merge_mock = AsyncMock(return_value="Existing body. Owner: Mira.")
 
@@ -482,7 +496,14 @@ async def test_worker_records_failure_on_llm_error(
         )
 
     fake_llm_cfg = type(
-        "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+        "LLM",
+        (),
+        {
+            "endpoint_url": "http://fake",
+            "api_key": "",
+            "model": "",
+            "context_tokens": 128_000,
+        },
     )()
 
     with patch(

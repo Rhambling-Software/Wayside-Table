@@ -30,6 +30,28 @@ def _validate_vote_notification_mode(v: str | None) -> str | None:
     return v
 
 
+def _validate_transcription_language(v: str | None) -> str | None:
+    """Accept a language transcription can align, or null to detect it (#419).
+
+    Refused at the boundary rather than at transcription time: an unalignable
+    code is a hard 500 on every span of every future session, which is exactly
+    the failure #347 fixed. Better a validation error while the GM is looking
+    at the form than a lost recording three weeks later.
+    """
+    from app.services import language_service
+
+    if v is None or not v.strip():
+        return None
+    code = language_service.normalise(v)
+    if not language_service.is_supported(code):
+        supported = ", ".join(sorted(language_service.ALIGNABLE_LANGUAGES))
+        raise ValueError(
+            f"'{v}' is not a language the transcription service can align. "
+            f"Leave it empty to detect automatically, or choose one of: {supported}"
+        )
+    return code
+
+
 def _validate_reminder_offsets(v: list[int] | None) -> list[int] | None:
     if v is None:
         return None
@@ -75,6 +97,7 @@ class CampaignCreate(BaseModel):
     recap_email_enabled: bool | None = None
     journal_entry_enabled: bool | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
+    transcription_language: str | None = Field(default=None, max_length=20)
 
     @field_validator("discord_webhook_url")
     @classmethod
@@ -85,6 +108,11 @@ class CampaignCreate(BaseModel):
     @classmethod
     def validate_vote_notification_mode(cls, v: str | None) -> str | None:
         return _validate_vote_notification_mode(v)
+
+    @field_validator("transcription_language")
+    @classmethod
+    def validate_transcription_language(cls, v: str | None) -> str | None:
+        return _validate_transcription_language(v)
 
     @field_validator("reminder_offsets_minutes")
     @classmethod
@@ -119,6 +147,7 @@ class CampaignUpdate(BaseModel):
     highlights_in_discord: bool | None = None
     attendance_autofill: AttendanceAutofillMode | None = None
     narrative_style: str | None = Field(default=None, max_length=200)
+    transcription_language: str | None = Field(default=None, max_length=20)
     recap_in_reminder: bool | None = None
     audio_retention_mode: str | None = None
     audio_retention_days: int | None = Field(default=None, ge=1)
@@ -134,6 +163,11 @@ class CampaignUpdate(BaseModel):
     @classmethod
     def validate_vote_notification_mode(cls, v: str | None) -> str | None:
         return _validate_vote_notification_mode(v)
+
+    @field_validator("transcription_language")
+    @classmethod
+    def validate_transcription_language(cls, v: str | None) -> str | None:
+        return _validate_transcription_language(v)
 
     @field_validator("reminder_offsets_minutes")
     @classmethod
@@ -231,6 +265,7 @@ class CampaignResponse(BaseModel):
     journal_entry_enabled: bool
     players_can_add_loot: bool = False
     highlights_max_quotes: int = 5
+    transcription_language: str | None = None
     highlights_in_discord: bool = True
     attendance_autofill: AttendanceAutofillMode = AttendanceAutofillMode.propose
     narrative_style: str | None
@@ -247,6 +282,21 @@ class CampaignResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CharacterResponse(BaseModel):
+    """One character a member runs in a campaign (#330)."""
+
+    id: uuid.UUID
+    name: str
+    pronouns: str | None
+    lore_entry_id: uuid.UUID | None = None
+    sheet_url: str | None
+    sheet_notes: str | None
+    is_active: bool
+    position: int
+
+    model_config = {"from_attributes": True}
+
+
 class MemberResponse(BaseModel):
     user_id: uuid.UUID
     display_name: str
@@ -258,6 +308,7 @@ class MemberResponse(BaseModel):
     character_lore_entry_id: uuid.UUID | None = None
     character_sheet_url: str | None
     character_sheet_notes: str | None
+    characters: list[CharacterResponse] = []
     joined_at: datetime
 
     model_config = {"from_attributes": True}
@@ -271,3 +322,36 @@ class MemberUpdate(BaseModel):
     character_lore_entry_id: uuid.UUID | None = None
     character_sheet_url: str | None = Field(default=None, max_length=2048)
     character_sheet_notes: str | None = Field(default=None, max_length=5000)
+
+
+# ── Characters (#330) ──────────────────────────────────────────────────────────
+
+
+class CharacterCreate(BaseModel):
+    """POST /{campaign_id}/members/{user_id}/characters."""
+
+    name: str = Field(max_length=100)
+    pronouns: str | None = Field(default=None, max_length=50)
+    sheet_url: str | None = Field(default=None, max_length=2048)
+    sheet_notes: str | None = Field(default=None, max_length=5000)
+    make_active: bool | None = None
+
+
+class CharacterUpdate(BaseModel):
+    """PATCH /{campaign_id}/members/{user_id}/characters/{character_id}."""
+
+    name: str | None = Field(default=None, max_length=100)
+    pronouns: str | None = Field(default=None, max_length=50)
+    sheet_url: str | None = Field(default=None, max_length=2048)
+    sheet_notes: str | None = Field(default=None, max_length=5000)
+    lore_entry_id: uuid.UUID | None = None
+
+
+class SessionCharacterOverrideUpdate(BaseModel):
+    """PUT /sessions/{session_id}/character-overrides/{user_id}.
+
+    A null ``character_id`` clears the override, returning the session to
+    whichever character is the member's active one.
+    """
+
+    character_id: uuid.UUID | None = None

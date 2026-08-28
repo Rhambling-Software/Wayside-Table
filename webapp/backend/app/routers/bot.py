@@ -31,6 +31,12 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
+# How many wiki entries /ask loads before ranking them against the question.
+# Deliberately far above the number that reaches the prompt: relevance ranking
+# needs candidates to choose from, but an unbounded read of a campaign wiki to
+# build a single prompt is what #340 is about.
+_ASK_LORE_FETCH_LIMIT = 500
+
 
 # ── Response schemas ──────────────────────────────────────────────────────────
 
@@ -862,6 +868,10 @@ class AudioUploadRequest(BaseModel):
     # captured audio (#114). Additive: an older bot omits this and the backend
     # simply proposes attendance from captured speakers only.
     uncaptured_member_ids: list[str] = Field(default_factory=list)
+    # Replace an existing transcript deliberately (#397). Additive and defaulting
+    # to False, so an older bot cannot destroy a transcript by accident — it
+    # simply gets a 409 it can report to the GM.
+    force: bool = False
 
 
 @router.post("/bot/sessions/{session_id}/audio", status_code=status.HTTP_202_ACCEPTED)
@@ -899,6 +909,28 @@ async def bot_upload_audio(
 
     from app.models.session import AudioProcessingStatus
 
+    # Refuse to overwrite work that already exists for this session (#397).
+    #
+    # There was no state guard here at all, and `process_audio` unconditionally
+    # overwrites transcript and summary and delete-reinserts every highlight.
+    # The natural trigger is not exotic: a GM who stops recording at the break
+    # and starts again for the second half submits the same session twice, and
+    # the second run destroys the first half's transcript, the GM's edits to it,
+    # and any curated highlights.
+    #
+    # `transcript_updated_at` is the marker rather than `transcript` itself,
+    # because it is set whenever the transcript is written or edited — so this
+    # catches a hand-edited transcript as readily as a generated one.
+    if session.transcript_updated_at is not None and not data.force:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=(
+                "This session already has a transcript. Submitting new audio "
+                "would replace it, along with the summary and any curated "
+                "highlights. Re-send with force=true to replace it deliberately."
+            ),
+        )
+
     session.audio_file_path = str(session_dir)
     session.audio_processing_status = AudioProcessingStatus.processing
     session.audio_processing_error = None
@@ -926,6 +958,11 @@ async def bot_upload_audio(
         data.guild_id,
         data.channel_id,
         data.duration_seconds,
+        # This endpoint already refused above unless the caller passed force,
+        # so reaching here with force set is an explicit decision to replace
+        # (#397). The task re-checks rather than trusting that, since it is
+        # reachable from three other places.
+        data.force,
     )
 
     return {"detail": "processing queued"}
@@ -1168,7 +1205,10 @@ async def bot_ask_question(
         for s in session_objs
     ]
 
-    # Fetch lore entries for additional context.
+    # Fetch lore entries for additional context. Capped well above what
+    # answer_question will actually use so it has something to rank (#340) —
+    # but capped, because this used to load an entire campaign wiki into memory
+    # to build one prompt, and a wiki has no upper bound.
     lore_rows = await db.execute(
         select(LoreEntry)
         .where(
@@ -1177,6 +1217,7 @@ async def bot_ask_question(
             LoreEntry.body.isnot(None),
         )
         .order_by(LoreEntry.entry_type, LoreEntry.title)
+        .limit(_ASK_LORE_FETCH_LIMIT)
     )
     lore_entries = [
         {"type": e.entry_type, "title": e.title, "body": e.body}

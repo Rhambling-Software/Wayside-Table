@@ -32,6 +32,7 @@ _LLM_CFG = SimpleNamespace(
     endpoint_url="https://api.openai.com/v1/chat/completions",
     api_key="test-key",
     model="gpt-4o-mini",
+    context_tokens=128_000,
 )
 # The `names` tool has a custom runner that delegates to
 # audio_service.generate_name_options, so that — not generate_structured_text —

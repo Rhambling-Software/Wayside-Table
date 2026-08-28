@@ -11,6 +11,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import {
+  activateCharacter,
   addMember,
   assignUnlinkedMember,
   searchNonMembers,
@@ -18,8 +19,10 @@ import {
   approveLoreEntry,
   startLoreDraft,
   archiveCampaign,
+  createCharacter,
   createMilestone,
   deleteCampaign,
+  deleteCharacter,
   deleteLoreEntry,
   deleteMilestone,
   eraseMemberRecordings,
@@ -30,6 +33,7 @@ import {
   fetchLoreEntries,
   fetchLoreProposals,
   fetchMembers,
+  fetchTranscriptionLanguages,
   fetchMilestones,
   fetchUnlinkedMembers,
   leaveCampaign,
@@ -37,8 +41,8 @@ import {
   removeMember,
   restoreCampaign,
   updateCampaign,
+  updateCharacter,
   updateLoreEntry,
-  updateMember,
   updateMilestone,
 } from "../api/campaigns.js";
 import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, upsertMyNote } from "../api/sessions.js";
@@ -298,6 +302,7 @@ export default function CampaignDetail() {
   // ── Campaign edit ──────────────────────────────────────────────────────────
   const [editing, setEditing]   = useState(false);
   const [editForm, setEditForm] = useState({});
+  const [transcriptionLanguages, setTranscriptionLanguages] = useState([]);
   const [editError, setEditError] = useState(null);
   const [saving, setSaving]     = useState(false);
   const [testNotifyStatus, setTestNotifyStatus] = useState(null);
@@ -324,19 +329,19 @@ export default function CampaignDetail() {
   const [convertQueueError, setConvertQueueError] = useState(null);
   const [convertStartingId, setConvertStartingId] = useState(null); // entry id being started
 
-  // ── Member / character ─────────────────────────────────────────────────────
-  const [editingCharName, setEditingCharName]       = useState(false);
-  const [charNameInput, setCharNameInput]           = useState("");
-  const [charPronounsInput, setCharPronounsInput]   = useState("");
-  const [charSheetUrlInput, setCharSheetUrlInput]   = useState("");
-  const [charSheetNotesInput, setCharSheetNotesInput] = useState("");
-  const [savingCharName, setSavingCharName]         = useState(false);
-  // GM editing another member's character name: stores the target user_id or null
-  const [gmEditingCharNameFor, setGmEditingCharNameFor] = useState(null);
-  const [gmCharNameInput, setGmCharNameInput]           = useState("");
-  const [gmCharPronounsInput, setGmCharPronounsInput]   = useState("");
-  const [gmCharLoreEntryIdInput, setGmCharLoreEntryIdInput] = useState("");
-  const [gmSavingCharName, setGmSavingCharName]         = useState(false);
+  // ── Member / characters (#330 — a member may run more than one) ────────────
+  // One shared add/edit form, used for both self-service and GM-on-behalf-of
+  // edits: `{ userId, characterId }` identifies whose form is open and
+  // whether it's editing an existing character (`characterId` set) or
+  // creating a new one (`characterId` null). Only one can be open at a time.
+  const [characterFormFor, setCharacterFormFor]   = useState(null);
+  const [characterForm, setCharacterForm]         = useState({
+    name: "", pronouns: "", sheet_url: "", sheet_notes: "", lore_entry_id: "",
+  });
+  const [savingCharacter, setSavingCharacter]     = useState(false);
+  const [characterFormError, setCharacterFormError] = useState(null);
+  const [activatingCharacterId, setActivatingCharacterId] = useState(null);
+  const [deletingCharacterId, setDeletingCharacterId]     = useState(null);
   const [copied, setCopied] = useState(false);
 
   // ── Erase member recordings (#118) ─────────────────────────────────────────
@@ -435,6 +440,7 @@ export default function CampaignDetail() {
           recap_email_enabled: c.recap_email_enabled ?? false,
           journal_entry_enabled: c.journal_entry_enabled ?? false,
           narrative_style: c.narrative_style ?? "",
+          transcription_language: c.transcription_language ?? "",
           players_can_add_loot: c.players_can_add_loot ?? false,
           highlights_max_quotes: c.highlights_max_quotes ?? 5,
           highlights_in_discord: c.highlights_in_discord ?? true,
@@ -445,21 +451,13 @@ export default function CampaignDetail() {
           transcript_retention_mode: c.transcript_retention_mode ?? null,
           transcript_retention_months: c.transcript_retention_months ?? null,
         });
-        const myMember = m.find((mem) => mem.user_id === user?.id);
-        setCharNameInput(myMember?.character_name ?? "");
-        setCharPronounsInput(myMember?.character_pronouns ?? "");
-        setCharSheetUrlInput(myMember?.character_sheet_url ?? "");
-        setCharSheetNotesInput(myMember?.character_sheet_notes ?? "");
       })
       .catch((e) => {
         if (e.name !== "AbortError") setError(e.message);
       })
       .finally(() => setLoading(false));
-    // `user?.id` is read above to seed the character inputs from this user's
-    // membership. AuthGuard resolves the session before this page renders, so
-    // in practice the id is stable and this effect still runs once per `id`.
     return () => controller.abort();
-  }, [id, user?.id]);
+  }, [id]);
 
   useEffect(() => {
     if (!isGm) return;
@@ -469,6 +467,16 @@ export default function CampaignDetail() {
       .catch(() => {});
     return () => controller.abort();
   }, [id, isGm]);
+
+  // Only a GM sees the settings form, so only a GM needs the language list.
+  // Failing quietly is right here: the select still offers "Detect
+  // automatically", which is the default and the safe answer.
+  useEffect(() => {
+    if (!isGm) return;
+    fetchTranscriptionLanguages()
+      .then((data) => setTranscriptionLanguages(data?.languages ?? []))
+      .catch(() => {});
+  }, [isGm]);
 
   useEffect(() => {
     if (!isGm) {
@@ -583,6 +591,7 @@ export default function CampaignDetail() {
         recap_email_enabled: editForm.recap_email_enabled,
         journal_entry_enabled: editForm.journal_entry_enabled,
         narrative_style: editForm.narrative_style || null,
+        transcription_language: editForm.transcription_language || null,
         players_can_add_loot: editForm.players_can_add_loot,
         // Column is NOT NULL (default 5) — never send null; fall back to the
         // default if the input was cleared to empty.
@@ -670,77 +679,160 @@ export default function CampaignDetail() {
     }
   };
 
-  const handleSaveCharName = async (e) => {
-    e.preventDefault();
-    setSavingCharName(true);
-    try {
-      const updated = await updateMember(id, user.id, {
-        character_name: charNameInput.trim() || null,
-        character_pronouns: charPronounsInput.trim() || null,
-        character_sheet_url: charSheetUrlInput.trim() || null,
-        character_sheet_notes: charSheetNotesInput.trim() || null,
-      });
-      setMembers((prev) =>
-        prev.map((m) => m.user_id === user.id ? {
-          ...m,
-          character_name: updated.character_name,
-          character_pronouns: updated.character_pronouns,
-          character_sheet_url: updated.character_sheet_url,
-          character_sheet_notes: updated.character_sheet_notes,
-        } : m)
-      );
-      setEditingCharName(false);
-    } catch (e) {
-      setActionError(e.message);
-    } finally {
-      setSavingCharName(false);
-    }
+  // ── Characters (#330) — one shared add/edit form for self and GM-on-behalf ─
+  //
+  // A member's characters are the source of truth for who they're playing;
+  // `lore_entry_id` may only be set when a GM is acting on someone *else's*
+  // character (mirrors the backend's `_authorise_character_action` rule), so
+  // the wiki-link selector only renders in that case.
+
+  const startAddCharacter = (targetUserId) => {
+    setActionError(null);
+    setCharacterFormError(null);
+    setCharacterForm({ name: "", pronouns: "", sheet_url: "", sheet_notes: "", lore_entry_id: "" });
+    setCharacterFormFor({ userId: targetUserId, characterId: null });
   };
 
-  const handleGmSaveCharName = async (targetUserId) => {
-    setGmSavingCharName(true);
-    try {
-      const updated = await updateMember(id, targetUserId, {
-        character_name: gmCharNameInput.trim() || null,
-        character_pronouns: gmCharPronounsInput.trim() || null,
-        character_lore_entry_id: gmCharLoreEntryIdInput || null,
-      });
-      setMembers((prev) =>
-        prev.map((m) => m.user_id === targetUserId ? {
-          ...m,
-          character_name: updated.character_name,
-          character_pronouns: updated.character_pronouns,
-          character_lore_entry_id: updated.character_lore_entry_id,
-        } : m)
-      );
-      const refreshedLore = await fetchLoreEntries(id);
-      setLoreEntries(refreshedLore ?? []);
-      setGmEditingCharNameFor(null);
-    } catch (e) {
-      setActionError(e.message);
-    } finally {
-      setGmSavingCharName(false);
-    }
+  const startEditCharacter = (targetUserId, character) => {
+    const exactMatch = !character.lore_entry_id
+      ? playerCharacterEntries.find(
+          (entry) => normaliseCharacterTitle(entry.title) === normaliseCharacterTitle(character.name)
+        )
+      : null;
+    setActionError(null);
+    setCharacterFormError(null);
+    setCharacterForm({
+      name: character.name ?? "",
+      pronouns: character.pronouns ?? "",
+      sheet_url: character.sheet_url ?? "",
+      sheet_notes: character.sheet_notes ?? "",
+      lore_entry_id: character.lore_entry_id ?? exactMatch?.id ?? "",
+    });
+    setCharacterFormFor({ userId: targetUserId, characterId: character.id });
   };
 
-  const handleGmCharacterPageChange = (entryId) => {
-    setGmCharLoreEntryIdInput(entryId);
+  const cancelCharacterForm = () => {
+    setCharacterFormFor(null);
+    setCharacterFormError(null);
+  };
+
+  const handleCharacterFormLoreChange = (entryId) => {
+    setCharacterForm((prev) => ({ ...prev, lore_entry_id: entryId }));
     if (!entryId) return;
     const entry = playerCharacterEntries.find((candidate) => candidate.id === entryId);
     if (!entry) return;
-    setGmCharNameInput(entry.title ?? "");
-    setGmCharPronounsInput(entry.pronouns ?? "");
+    setCharacterForm((prev) => ({
+      ...prev,
+      name: entry.title ?? prev.name,
+      pronouns: entry.pronouns ?? prev.pronouns,
+    }));
   };
 
-  const startGmCharacterEdit = (member) => {
-    const exactMatch = playerCharacterEntries.find(
-      (entry) => normaliseCharacterTitle(entry.title) === normaliseCharacterTitle(member.character_name)
-    );
+  const handleSaveCharacter = async (e) => {
+    e.preventDefault();
+    if (!characterFormFor) return;
+    const { userId: targetUserId, characterId } = characterFormFor;
+    const gmActingForOther = isGm && targetUserId !== user?.id;
+    setSavingCharacter(true);
+    setCharacterFormError(null);
+    try {
+      const payload = {
+        name: characterForm.name.trim(),
+        pronouns: characterForm.pronouns.trim() || null,
+      };
+      // A player's sheet URL and notes are theirs. The backend discards these
+      // from a GM acting on someone else, so sending them anyway would quietly
+      // throw away whatever the GM typed.
+      if (!gmActingForOther) {
+        payload.sheet_url = characterForm.sheet_url.trim() || null;
+        payload.sheet_notes = characterForm.sheet_notes.trim() || null;
+      }
+      let saved;
+      if (characterId) {
+        if (gmActingForOther) payload.lore_entry_id = characterForm.lore_entry_id || null;
+        saved = await updateCharacter(id, targetUserId, characterId, payload);
+        setMembers((prev) =>
+          prev.map((m) =>
+            m.user_id === targetUserId
+              ? { ...m, characters: (m.characters ?? []).map((c) => (c.id === saved.id ? saved : c)) }
+              : m
+          )
+        );
+      } else {
+        saved = await createCharacter(id, targetUserId, payload);
+        setMembers((prev) =>
+          prev.map((m) => {
+            if (m.user_id !== targetUserId) return m;
+            const existing = m.characters ?? [];
+            return {
+              ...m,
+              characters: saved.is_active
+                ? [...existing.map((c) => ({ ...c, is_active: false })), saved]
+                : [...existing, saved],
+            };
+          })
+        );
+      }
+      const refreshedLore = await fetchLoreEntries(id);
+      setLoreEntries(refreshedLore ?? []);
+      setCharacterFormFor(null);
+    } catch (e) {
+      setCharacterFormError(e.message);
+    } finally {
+      setSavingCharacter(false);
+    }
+  };
+
+  const handleActivateCharacter = async (targetUserId, character) => {
     setActionError(null);
-    setGmEditingCharNameFor(member.user_id);
-    setGmCharNameInput(member.character_name ?? "");
-    setGmCharPronounsInput(member.character_pronouns ?? "");
-    setGmCharLoreEntryIdInput(member.character_lore_entry_id ?? exactMatch?.id ?? "");
+    setActivatingCharacterId(character.id);
+    try {
+      const activated = await activateCharacter(id, targetUserId, character.id);
+      setMembers((prev) =>
+        prev.map((m) =>
+          m.user_id === targetUserId
+            ? {
+                ...m,
+                characters: (m.characters ?? []).map((c) => ({ ...c, is_active: c.id === activated.id })),
+              }
+            : m
+        )
+      );
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setActivatingCharacterId(null);
+    }
+  };
+
+  const handleDeleteCharacter = async (targetUserId, character) => {
+    if (!confirm(`Delete ${character.name}? This also drops its wiki link.`)) return;
+    setActionError(null);
+    setDeletingCharacterId(character.id);
+    try {
+      await deleteCharacter(id, targetUserId, character.id);
+      setMembers((prev) =>
+        prev.map((m) => {
+          if (m.user_id !== targetUserId) return m;
+          const remaining = (m.characters ?? []).filter((c) => c.id !== character.id);
+          if (character.is_active && remaining.length > 0) {
+            // Mirrors the backend's promotion rule (delete_character): the
+            // remaining character with the lowest `position` becomes active.
+            const promoted = remaining.reduce((min, c) => (c.position < min.position ? c : min));
+            return { ...m, characters: remaining.map((c) => ({ ...c, is_active: c.id === promoted.id })) };
+          }
+          return { ...m, characters: remaining };
+        })
+      );
+      // Close the edit form if it was open for the character we just deleted.
+      setCharacterFormFor((prev) =>
+        prev && prev.userId === targetUserId && prev.characterId === character.id ? null : prev
+      );
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setDeletingCharacterId(null);
+    }
   };
 
   const handleDelete = async () => {
@@ -1483,12 +1575,11 @@ export default function CampaignDetail() {
 
                     <ul className="space-y-1">
                       {members.map((m) => {
-                        const linkedCharacterEntry = m.character_lore_entry_id ? playerCharacterEntryById[m.character_lore_entry_id] : null;
-                        const matchingCharacterEntry = !m.character_lore_entry_id && m.character_name
-                          ? playerCharacterEntries.find(
-                              (entry) => normaliseCharacterTitle(entry.title) === normaliseCharacterTitle(m.character_name)
-                            )
-                          : null;
+                        const characters = [...(m.characters ?? [])].sort((a, b) => a.position - b.position);
+                        const hasMultipleCharacters = characters.length > 1;
+                        const soleCharacter = characters.length === 1 ? characters[0] : null;
+                        const canManageCharacters = isGm || m.user_id === user?.id;
+                        const isEditingThisMember = characterFormFor?.userId === m.user_id;
                         return (
                           <li key={m.user_id} className="rounded-lg px-2 py-1.5 hover:bg-gray-200/50 dark:hover:bg-gray-800/50 transition">
                             {/* Row 1: role pill + name + (you) */}
@@ -1503,26 +1594,26 @@ export default function CampaignDetail() {
                                 <span className="text-xs text-gray-500 dark:text-gray-600">(you)</span>
                               )}
                             </div>
-                            {/* Row 2: character name + pronouns */}
-                            {m.character_name && (
+
+                            {/* Row 2: character(s). A single character renders exactly like the
+                                pre-#330 one-character UI; 2+ render as a small marked list. */}
+                            {soleCharacter && (
                               <div className="mt-0.5 pl-1 flex items-center gap-1.5 flex-wrap text-xs">
                                 <span className="text-gray-500">as</span>
-                                {linkedCharacterEntry ? (
+                                {soleCharacter.lore_entry_id && playerCharacterEntryById[soleCharacter.lore_entry_id] ? (
                                   <Link
-                                    to={`/campaigns/${id}/wiki/${linkedCharacterEntry.id}`}
+                                    to={`/campaigns/${id}/wiki/${soleCharacter.lore_entry_id}`}
                                     className="hover:text-indigo-300 transition underline decoration-indigo-500/40"
                                   >
-                                    {m.character_name}
+                                    {soleCharacter.name}
                                   </Link>
-                                ) : matchingCharacterEntry ? (
-                                  <span className="text-amber-300">{m.character_name}</span>
                                 ) : (
-                                  <span className="text-indigo-400">{m.character_name}</span>
+                                  <span className="text-indigo-400">{soleCharacter.name}</span>
                                 )}
-                                {m.character_pronouns && <span className="text-gray-500">({m.character_pronouns})</span>}
-                                {m.character_sheet_url && (
+                                {soleCharacter.pronouns && <span className="text-gray-500">({soleCharacter.pronouns})</span>}
+                                {soleCharacter.sheet_url && (
                                   <a
-                                    href={m.character_sheet_url}
+                                    href={soleCharacter.sheet_url}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="text-gray-500 hover:text-indigo-400 transition"
@@ -1533,70 +1624,100 @@ export default function CampaignDetail() {
                                 )}
                               </div>
                             )}
-                            {/* Row 3: actions */}
-                            <div className="mt-0.5 pl-1 flex items-center gap-2 flex-wrap">
-                              {m.user_id === user?.id && (
-                                editingCharName ? (
-                                  <form onSubmit={handleSaveCharName} className="mt-1 space-y-1.5 w-48">
-                                    <input
-                                      autoFocus
-                                      placeholder="Character name"
-                                      value={charNameInput}
-                                      onChange={(e) => setCharNameInput(e.target.value)}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                    />
-                                    <input
-                                      placeholder="Pronouns (e.g. she/her)"
-                                      value={charPronounsInput}
-                                      onChange={(e) => setCharPronounsInput(e.target.value)}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                    />
-                                    <input
-                                      type="url"
-                                      placeholder="Sheet URL (optional)"
-                                      value={charSheetUrlInput}
-                                      onChange={(e) => setCharSheetUrlInput(e.target.value)}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                    />
-                                    <textarea
-                                      placeholder="Character notes (optional)"
-                                      value={charSheetNotesInput}
-                                      onChange={(e) => setCharSheetNotesInput(e.target.value)}
-                                      rows={2}
-                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
-                                    />
-                                    <div className="flex gap-2">
-                                      <button
-                                        type="submit"
-                                        disabled={savingCharName}
-                                        className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                                      >
-                                        {savingCharName ? "Saving…" : "Save"}
-                                      </button>
-                                      <button type="button" onClick={() => setEditingCharName(false)} className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition">
-                                        Cancel
-                                      </button>
+
+                            {hasMultipleCharacters && (
+                              <div className="mt-1 pl-1 space-y-1">
+                                {characters.map((character) => {
+                                  const linkedEntry = character.lore_entry_id ? playerCharacterEntryById[character.lore_entry_id] : null;
+                                  return (
+                                    <div
+                                      key={character.id}
+                                      className={`flex items-center gap-1.5 flex-wrap rounded px-1.5 py-1 text-xs ${
+                                        character.is_active ? "bg-indigo-950/40" : "opacity-70"
+                                      }`}
+                                    >
+                                      {character.is_active ? (
+                                        <span className="shrink-0 rounded-full bg-emerald-900/50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                                          Active
+                                        </span>
+                                      ) : (
+                                        <span className="text-gray-500">·</span>
+                                      )}
+                                      {linkedEntry ? (
+                                        <Link
+                                          to={`/campaigns/${id}/wiki/${linkedEntry.id}`}
+                                          className={`transition underline decoration-indigo-500/40 hover:text-indigo-300 ${
+                                            character.is_active ? "" : "text-gray-400"
+                                          }`}
+                                        >
+                                          {character.name}
+                                        </Link>
+                                      ) : (
+                                        <span className={character.is_active ? "text-indigo-400" : "text-gray-400"}>
+                                          {character.name}
+                                        </span>
+                                      )}
+                                      {character.pronouns && <span className="text-gray-500">({character.pronouns})</span>}
+                                      {character.sheet_url && (
+                                        <a
+                                          href={character.sheet_url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="text-gray-500 hover:text-indigo-400 transition"
+                                          onClick={(e) => e.stopPropagation()}
+                                        >
+                                          Sheet ↗
+                                        </a>
+                                      )}
+                                      {canManageCharacters && (
+                                        <span className="ml-auto flex items-center gap-2">
+                                          {!character.is_active && (
+                                            <button
+                                              onClick={() => handleActivateCharacter(m.user_id, character)}
+                                              disabled={activatingCharacterId === character.id}
+                                              aria-label={`Make ${character.name} active`}
+                                              className="text-xs text-gray-500 hover:text-emerald-400 transition disabled:opacity-50"
+                                            >
+                                              {activatingCharacterId === character.id ? "…" : "Make active"}
+                                            </button>
+                                          )}
+                                          <button
+                                            onClick={() => startEditCharacter(m.user_id, character)}
+                                            aria-label={`Edit ${character.name}`}
+                                            className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
+                                          >
+                                            Edit
+                                          </button>
+                                        </span>
+                                      )}
                                     </div>
-                                  </form>
-                                ) : (
-                                  m.character_name && (
+                                  );
+                                })}
+                              </div>
+                            )}
+
+                            {/* Row 3: character + membership actions */}
+                            <div className="mt-0.5 pl-1 flex items-center gap-2 flex-wrap">
+                              {canManageCharacters && !isEditingThisMember && (
+                                <>
+                                  {soleCharacter && (
                                     <button
-                                      onClick={() => setEditingCharName(true)}
+                                      onClick={() => startEditCharacter(m.user_id, soleCharacter)}
                                       className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
                                     >
                                       Edit character
                                     </button>
-                                  )
-                                )
+                                  )}
+                                  <button
+                                    onClick={() => startAddCharacter(m.user_id)}
+                                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                                  >
+                                    + Add character
+                                  </button>
+                                </>
                               )}
                               {isGm && m.user_id !== user?.id && (
                                 <>
-                                  <button
-                                    onClick={() => startGmCharacterEdit(m)}
-                                    className="text-xs text-gray-500 dark:text-gray-500 hover:text-indigo-400 transition"
-                                  >
-                                    {m.character_name ? "Edit character" : "Set character"}
-                                  </button>
                                   <button
                                     onClick={() => startEraseMember(m)}
                                     className="text-xs text-red-500/80 dark:text-red-500/70 hover:text-red-400 transition"
@@ -1612,57 +1733,90 @@ export default function CampaignDetail() {
                                 </>
                               )}
                             </div>
-                            {/* GM edit form — shown below the row when active */}
-                            {gmEditingCharNameFor === m.user_id && (
-                              <div className="mt-1.5 pl-1 flex items-center gap-1 flex-wrap">
+
+                            {/* Character add/edit form — shown below the row when active */}
+                            {isEditingThisMember && (
+                              <form onSubmit={handleSaveCharacter} className="mt-1 space-y-1.5 w-48">
                                 <input
                                   autoFocus
                                   placeholder="Character name"
-                                  value={gmCharNameInput}
-                                  onChange={(e) => setGmCharNameInput(e.target.value)}
-                                  onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
-                                  className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-28 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                  value={characterForm.name}
+                                  onChange={(e) => setCharacterForm((f) => ({ ...f, name: e.target.value }))}
+                                  className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                 />
                                 <input
-                                  placeholder="Pronouns"
-                                  value={gmCharPronounsInput}
-                                  onChange={(e) => setGmCharPronounsInput(e.target.value)}
-                                  onKeyDown={(e) => { if (e.key === "Escape") setGmEditingCharNameFor(null); }}
-                                  className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-24 focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                  placeholder="Pronouns (e.g. she/her)"
+                                  value={characterForm.pronouns}
+                                  onChange={(e) => setCharacterForm((f) => ({ ...f, pronouns: e.target.value }))}
+                                  className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
                                 />
-                                <select
-                                  value={gmCharLoreEntryIdInput}
-                                  onChange={(e) => handleGmCharacterPageChange(e.target.value)}
-                                  className="rounded bg-gray-200 dark:bg-gray-700 px-2 py-0.5 text-xs w-44 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-                                  title="Linked wiki page"
-                                >
-                                  <option value="">Create or auto-match from name</option>
-                                  {playerCharacterEntries.map((entry) => (
-                                    <option key={entry.id} value={entry.id}>{entry.title}</option>
-                                  ))}
-                                </select>
-                                {m.character_lore_entry_id && (
-                                  <Link
-                                    to={`/campaigns/${id}/wiki/${m.character_lore_entry_id}`}
-                                    className="text-xs text-indigo-400 hover:text-indigo-300 transition"
-                                  >
-                                    Open page
-                                  </Link>
+                                {/* The sheet and its notes belong to the player, so a GM editing
+                                    someone else's character does not get to touch them — the same
+                                    split the member PATCH endpoint has always enforced. */}
+                                {!(isGm && characterFormFor?.userId !== user?.id) && (
+                                  <>
+                                    <input
+                                      type="url"
+                                      placeholder="Sheet URL (optional)"
+                                      value={characterForm.sheet_url}
+                                      onChange={(e) => setCharacterForm((f) => ({ ...f, sheet_url: e.target.value }))}
+                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                    />
+                                    <textarea
+                                      placeholder="Character notes (optional)"
+                                      value={characterForm.sheet_notes}
+                                      onChange={(e) => setCharacterForm((f) => ({ ...f, sheet_notes: e.target.value }))}
+                                      rows={2}
+                                      className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 resize-none"
+                                    />
+                                  </>
                                 )}
-                                <button
-                                  onClick={() => handleGmSaveCharName(m.user_id)}
-                                  disabled={gmSavingCharName}
-                                  className="text-xs text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
-                                >
-                                  {gmSavingCharName ? "…" : "Save"}
-                                </button>
-                                <button
-                                  onClick={() => setGmEditingCharNameFor(null)}
-                                  className="text-xs text-gray-500 hover:text-gray-300 transition"
-                                >
-                                  Cancel
-                                </button>
-                              </div>
+                                {/* Only a GM acting on someone else's character may (re)link a wiki
+                                    page directly — matches the backend's lore_entry_id restriction. */}
+                                {isGm && characterFormFor?.userId !== user?.id && characterFormFor?.characterId && (
+                                  <select
+                                    value={characterForm.lore_entry_id}
+                                    onChange={(e) => handleCharacterFormLoreChange(e.target.value)}
+                                    className="w-full rounded bg-gray-200 dark:bg-gray-700 px-2 py-1 text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                                    title="Linked wiki page"
+                                  >
+                                    <option value="">Create or auto-match from name</option>
+                                    {playerCharacterEntries.map((entry) => (
+                                      <option key={entry.id} value={entry.id}>{entry.title}</option>
+                                    ))}
+                                  </select>
+                                )}
+                                {characterFormError && <p className="text-xs text-red-400">{characterFormError}</p>}
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="submit"
+                                    disabled={savingCharacter}
+                                    className="text-xs text-indigo-400 hover:text-indigo-300 transition disabled:opacity-50"
+                                  >
+                                    {savingCharacter ? "Saving…" : "Save"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={cancelCharacterForm}
+                                    className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
+                                  >
+                                    Cancel
+                                  </button>
+                                  {characterFormFor?.characterId && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        const target = characters.find((c) => c.id === characterFormFor.characterId);
+                                        if (target) handleDeleteCharacter(m.user_id, target);
+                                      }}
+                                      disabled={deletingCharacterId === characterFormFor.characterId}
+                                      className="ml-auto text-xs text-red-500/80 dark:text-red-500/70 hover:text-red-400 transition disabled:opacity-50"
+                                    >
+                                      {deletingCharacterId === characterFormFor.characterId ? "…" : "Delete character"}
+                                    </button>
+                                  )}
+                                </div>
+                              </form>
                             )}
                           </li>
                         );
@@ -2044,6 +2198,23 @@ export default function CampaignDetail() {
                     </select>
                     <p className="mt-1 text-xs text-gray-500">
                       Uses recorded speakers to suggest session attendance. "Apply automatically" never overwrites attendance you've already set manually.
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="transcription_language" className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Spoken language</label>
+                    <select
+                      id="transcription_language"
+                      value={editForm.transcription_language}
+                      onChange={(e) => setEditForm((f) => ({ ...f, transcription_language: e.target.value }))}
+                      className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    >
+                      <option value="">Detect automatically</option>
+                      {transcriptionLanguages.map((l) => (
+                        <option key={l.code} value={l.code}>{l.name}</option>
+                      ))}
+                    </select>
+                    <p className="mt-1 text-xs text-gray-500">
+                      The language your table speaks. Detection reads the longest stretch of speech in each session and is usually right — but it works from the audio, so a session where everyone is brief can be guessed wrong. Setting this removes the guess.
                     </p>
                   </div>
                   <div>

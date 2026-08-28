@@ -84,6 +84,7 @@ from pathlib import Path
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -130,6 +131,34 @@ def reset_rate_limiter():
 # ── Session-scoped engine + schema ────────────────────────────────────────────
 
 
+async def _reset_schema(conn) -> None:
+    """Empty the test database, whatever is actually in it.
+
+    ``Base.metadata.drop_all`` can only drop what the ORM knows about, and it
+    orders the drops from the foreign keys declared in the metadata. That is not
+    the same set as the objects in the database, and the gap is not theoretical:
+    the CI migration job runs ``alembic upgrade head`` before pytest, so the
+    schema pytest finds is the *migrated* one.
+
+    #330 is exactly that gap. It keeps the five ``campaign_members.character_*``
+    columns in the database — expand-only, so a downgrade risks no data — while
+    replacing them in the ORM with read-only properties over the active
+    ``CampaignCharacter``. The physical
+    ``fk_campaign_members_character_lore_entry_id_lore_entries`` constraint
+    therefore still exists while the metadata edge that described it does not,
+    so ``drop_all`` emitted ``DROP TABLE lore_entries`` before dropping
+    ``campaign_members`` and Postgres refused.
+
+    Dropping the schema outright sidesteps the whole class. It also takes stale
+    enum types with it, which ``drop_all`` likewise leaves behind. The pattern
+    that caused this — retain the columns now, drop them in a later contract
+    migration — is deliberate and will recur, so the reset should not depend on
+    the ORM agreeing with the database.
+    """
+    await conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
+    await conn.execute(text("CREATE SCHEMA public"))
+
+
 @pytest_asyncio.fixture(scope="session")
 async def engine():
     """Create all tables once for the test session; drop them on teardown.
@@ -140,11 +169,11 @@ async def engine():
     """
     _engine = create_async_engine(TEST_DATABASE_URL, echo=False, poolclass=NullPool)
     async with _engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await _reset_schema(conn)
         await conn.run_sync(Base.metadata.create_all)
     yield _engine
     async with _engine.begin() as conn:
-        await conn.run_sync(Base.metadata.drop_all)
+        await _reset_schema(conn)
     await _engine.dispose()
 
 

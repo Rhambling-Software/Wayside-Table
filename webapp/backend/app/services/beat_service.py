@@ -1,0 +1,1008 @@
+"""Structured session beats, validated in code before any prose is written.
+
+The session summary was free prose with no timestamps, no citations and no
+required evidence — nothing let a reader, or a downstream check, verify a claimed
+action against the transcript. That is why a total corruption of the input
+(#320) produced output that read fine to a human for months.
+
+This module makes both reported failure modes *checkable* rather than trusted:
+
+* **Chronology** is applied by ``sorted()`` over beat start times, in code. The
+  model is never asked to order the session and is never in a position to
+  reorder it.
+* **Attribution** is verified against the transcript. A beat claims actors and
+  cites the lines that support them; a beat whose actor never spoke a cited line
+  is flagged rather than believed.
+
+The codebase already proves the pattern works: ``extract_highlights`` validates
+every quote by normalised substring match against the transcript and drops what
+it cannot find. The summary was the one artifact with no such grounding.
+
+Crucially the validator is **pure code and free**. It behaves identically on a
+9B model running on a self-hoster's CPU and on a frontier hosted model — a small
+model loses more beats to validation, but it cannot produce a confidently wrong
+summary. That property is what makes a local-model tier honest, and it is why
+correctness here does not ride on model size.
+
+Beats that fail validation are **flagged, not silently dropped**. Silently
+dropping them would trade one invisible failure for another: a real event with a
+bad citation would simply vanish from the summary with nothing to show for it.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass, field
+
+from app.services.speaker_service import GM_LABEL, SpeakerIdentity
+
+log = logging.getLogger(__name__)
+
+# Beat kinds the extractor may use. Anything else is normalised to "other"
+# rather than rejected — the kind is a presentation hint, not load-bearing.
+BEAT_TYPES = ("combat", "decision", "reveal", "travel", "social", "other")
+
+# Group 1 captures the whole bracket content, which is either a plain
+# ``HH:MM:SS`` stamp or an ``HH:MM:SS-HH:MM:SS`` overlap range (#345) — the
+# audio_service form written for a line that overlapped a line from a
+# different track. ``parse_timestamp`` finds the leading (start) time in
+# either case, so every caller of LINE_RE keys off the start automatically.
+LINE_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2}(?:-\d{2}:\d{2}:\d{2})?)\]\s(.+?):\s(.*)$")
+_STAMP_RE = re.compile(r"(\d{2}):(\d{2}):(\d{2})")
+
+
+def parse_timestamp(value) -> int | None:
+    """Return *value* as whole seconds, or None if it is not a timestamp.
+
+    Tolerant of the bracketed form the transcript uses, since a model asked for
+    ``01:12:41`` will sometimes return ``[01:12:41]``.
+    """
+    if not isinstance(value, str):
+        return None
+    match = _STAMP_RE.search(value)
+    if not match:
+        return None
+    h, m, s = (int(part) for part in match.groups())
+    return h * 3600 + m * 60 + s
+
+
+def format_timestamp(seconds: int) -> str:
+    h, rem = divmod(max(0, int(seconds)), 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+@dataclass(frozen=True)
+class TranscriptLine:
+    seconds: int
+    speaker: str
+    text: str
+
+
+def build_transcript_index(transcript: str) -> dict[int, list[TranscriptLine]]:
+    """Index transcript lines by their timestamp in seconds.
+
+    A list per timestamp, because the rendered format truncates to whole seconds
+    and several speakers can legitimately land on the same one. A line rendered
+    as an overlap range (#345) is indexed by its *start* second only — the same
+    key an old-form, single-stamp transcript would use — so evidence citing
+    either form resolves the same way.
+    """
+    index: dict[int, list[TranscriptLine]] = {}
+    for raw in transcript.splitlines():
+        match = LINE_RE.match(raw.strip())
+        if not match:
+            continue
+        seconds = parse_timestamp(match.group(1))
+        if seconds is None:
+            continue
+        index.setdefault(seconds, []).append(
+            TranscriptLine(
+                seconds=seconds,
+                speaker=match.group(2).strip(),
+                text=match.group(3).strip(),
+            )
+        )
+    return index
+
+
+@dataclass(frozen=True)
+class Beat:
+    """One event the extractor claims happened, with the lines that support it."""
+
+    t_start: int
+    t_end: int
+    actors: tuple[str, ...]
+    kind: str
+    summary: str
+    evidence: tuple[int, ...]
+    narrated: bool = False
+    """True when the action was described by the GM rather than performed on-mic."""
+
+    @property
+    def range_label(self) -> str:
+        return f"{format_timestamp(self.t_start)}-{format_timestamp(self.t_end)}"
+
+
+@dataclass(frozen=True)
+class BeatValidation:
+    beat: Beat
+    problems: tuple[str, ...] = field(default_factory=tuple)
+    """Reasons this beat cannot be trusted. Non-empty means it does not reach
+    compose."""
+
+    repairs: tuple[str, ...] = field(default_factory=tuple)
+    """Corrections applied so that it *can* be trusted — deliberately separate
+    from ``problems`` and deliberately not affecting ``ok``.
+
+    A beat the validator could fix from verified data is not a beat that failed.
+    Rejecting it would lose a real event over a field the model got wrong and
+    the transcript can correct, which is the trade this milestone exists to
+    refuse. But a silent fix is how a repair becomes indistinguishable from a
+    correct answer, so every one is named here and shown to the GM (#333).
+    """
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def _coerce_beat(raw: dict, transcript_seconds: int) -> tuple[Beat | None, tuple]:
+    """Turn one raw extractor object into a Beat and the repairs it needed.
+
+    Returns ``(beat, repairs)``. ``repairs`` describes every value this function
+    had to change to make the object usable, in the validator's own vocabulary,
+    so :func:`validate_beats` can record them as problems.
+
+    Repairing silently was the bug (#333). A beat whose range this function
+    rewrote is *evidence the model is confused about time*, and time ordering is
+    the one guarantee this pipeline makes in code — but the repair happened here
+    and the beat then presented to the validator as if the model had produced it
+    correctly. Worse, the clamp below made the validator's own
+    "starts after the session ends" check unreachable: it compared against the
+    value this function had already clamped to that same bound.
+
+    Repair rather than reject, still. A beat with a mangled range may be a real
+    event, and dropping it trades a visible wrong timestamp for an invisible
+    missing one — the trade #333 exists to refuse.
+    """
+    if not isinstance(raw, dict):
+        return None, ()
+
+    summary = str(raw.get("summary") or "").strip()
+    if not summary:
+        return None, ()
+
+    t_start = parse_timestamp(raw.get("t_start"))
+    t_end = parse_timestamp(raw.get("t_end"))
+    if t_start is None:
+        return None, ()
+
+    repairs: list[str] = []
+    if t_end is None:
+        # Simply absent. Not a defect — the model was not asked for a duration
+        # it could not see — so collapse to a point and say nothing.
+        t_end = t_start
+    elif t_end < t_start:
+        repairs.append("ends before it starts")
+        t_end = t_start
+
+    if transcript_seconds and t_start > transcript_seconds:
+        # The check that used to live in validate_beats, moved to where the
+        # value is actually known to be wrong. There it ran *after* this clamp
+        # and could never fire.
+        repairs.append("starts after the session ends")
+
+    raw_actors = raw.get("actors")
+    if isinstance(raw_actors, str):
+        raw_actors = [raw_actors]
+    actors = tuple(str(a).strip() for a in (raw_actors or []) if str(a or "").strip())
+
+    raw_evidence = raw.get("evidence")
+    if isinstance(raw_evidence, str):
+        raw_evidence = [raw_evidence]
+    evidence = tuple(
+        stamp
+        for stamp in (parse_timestamp(e) for e in (raw_evidence or []))
+        if stamp is not None
+    )
+
+    kind = str(raw.get("type") or "other").strip().lower()
+    if kind not in BEAT_TYPES:
+        kind = "other"
+
+    return (
+        Beat(
+            t_start=min(t_start, transcript_seconds) if transcript_seconds else t_start,
+            t_end=min(t_end, transcript_seconds) if transcript_seconds else t_end,
+            actors=actors,
+            kind=kind,
+            summary=summary,
+            evidence=evidence,
+            narrated=bool(raw.get("narrated")),
+        ),
+        tuple(repairs),
+    )
+
+
+def validate_beats(
+    raw_beats: list,
+    transcript: str,
+    identities: list[SpeakerIdentity],
+) -> list[BeatValidation]:
+    """Validate extracted beats against the transcript, ordered by time.
+
+    Checks, in the order they matter:
+
+    1. **Evidence exists.** Every cited timestamp must correspond to a real
+       transcript line. A beat citing a line that was never spoken is the
+       signature of an invented event.
+    2. **The actor is grounded.** Every named actor must be the resolved speaker
+       of at least one cited line — or, for an action the GM described rather
+       than a player performing it on-mic, the beat is treated as narrated and
+       the actor must appear *in the text* of a cited GM line.
+    3. **The range is sane**, lies inside the session, and is consistent with
+       the evidence. That last clause is the one that matters most and was the
+       one missing: chronology is ``sorted()`` on ``t_start``, so a beat whose
+       range points somewhere its citations do not sorts into the wrong place
+       while passing every other check.
+
+    Checks 1 and 2 produce ``problems`` — reasons a beat cannot be trusted.
+    Check 3 produces ``repairs``: the range is corrected from the already-verified
+    evidence rather than the beat being rejected, because a mis-stamped real
+    event is fixable and a discarded one is not. Both are recorded; only
+    ``problems`` stops a beat reaching compose.
+
+    Ordering is applied here by ``sorted()``. That is the whole chronology
+    guarantee: it does not depend on the model getting anything right.
+    """
+    index = build_transcript_index(transcript)
+    transcript_seconds = max(index) if index else 0
+    known_labels = {ident.label for ident in identities}
+    gm_labels = {ident.label for ident in identities if ident.is_gm} or {GM_LABEL}
+
+    # A player running several characters speaks all of them under one label
+    # (#330), so an actor naming any of their characters is grounded by any line
+    # they spoke. Without this, a beat correctly attributed to the familiar
+    # would be rejected as "did not speak any cited line" purely because the
+    # transcript label names the player.
+    alias_to_labels: dict[str, set[str]] = {}
+    for ident in identities:
+        for character in ident.characters:
+            alias_to_labels.setdefault(character.casefold(), set()).add(ident.label)
+
+    results: list[BeatValidation] = []
+    discarded = 0
+    for raw in raw_beats or []:
+        beat, repairs = _coerce_beat(raw, transcript_seconds)
+        if beat is None:
+            # Not a beat that failed checking — an object with no summary, no
+            # parseable start, or no dict at all. There is nothing to flag and
+            # surface, so it is counted rather than described. The count is what
+            # distinguishes "the model found three events" from "the model
+            # emitted twelve objects and nine were unusable" (#333).
+            discarded += 1
+            continue
+
+        problems: list[str] = []
+        # Everything _coerce_beat had to rewrite to make the object usable.
+        # Recorded, not fatal — see BeatValidation.repairs.
+        applied: list[str] = list(repairs)
+
+        missing = [stamp for stamp in beat.evidence if stamp not in index]
+        if not beat.evidence:
+            problems.append("cites no transcript line")
+        elif missing:
+            problems.append(
+                "cites "
+                + ", ".join(format_timestamp(s) for s in missing)
+                + ", which is not in the transcript"
+            )
+
+        cited = [line for stamp in beat.evidence for line in index.get(stamp, [])]
+        cited_speakers = {line.speaker for line in cited}
+
+        narrated = beat.narrated or (
+            bool(cited_speakers) and cited_speakers <= gm_labels
+        )
+
+        for actor in beat.actors:
+            if actor in cited_speakers:
+                continue
+            # The actor is one of the characters played by someone who spoke a
+            # cited line (#330).
+            if alias_to_labels.get(actor.casefold(), set()) & cited_speakers:
+                continue
+            if narrated and any(
+                actor.lower() in line.text.lower()
+                for line in cited
+                if line.speaker in gm_labels
+            ):
+                continue
+            if (
+                actor in known_labels
+                or actor in gm_labels
+                or actor.casefold() in alias_to_labels
+            ):
+                problems.append(f"{actor!r} did not speak any cited line")
+            else:
+                # An actor who is not a recorded speaker at all — an NPC, or a
+                # name the model invented. Only acceptable if the GM named them.
+                if not (
+                    narrated
+                    and any(
+                        actor.lower() in line.text.lower()
+                        for line in cited
+                        if line.speaker in gm_labels
+                    )
+                ):
+                    problems.append(f"{actor!r} is not named in any cited line")
+
+        # Check 3's third clause, which was never implemented: the range has to
+        # be *consistent with the evidence* (#333).
+        #
+        # A beat claiming 00:05:00-00:06:00 while citing only 01:40:00 passed
+        # every other check — its citation is real, its actor spoke it, its
+        # range is sane — and then sorted into the wrong place, because
+        # chronology is `sorted()` on `t_start`. That is the one guarantee this
+        # module makes, and nothing was checking the field it sorts on. The
+        # `scrambled_chronology` eval fixture exists precisely to demonstrate
+        # that gap.
+        #
+        # Re-anchored rather than rejected, and that choice is the whole point.
+        # The evidence has *already been checked against the transcript* three
+        # lines up; the declared range has not been checked by anything. When
+        # they disagree, the verified value is the one to keep. Flagging instead
+        # would throw away a real, correctly-attributed event because the model
+        # mis-stamped it — turning a fixable ordering error into a missing event,
+        # which is strictly the worse failure and the one #333 was written to
+        # stop.
+        #
+        # This also makes the chronology guarantee stronger than it was: the
+        # sort key is now derived from transcript-verified timestamps rather
+        # than from a field the model was trusted to fill in.
+        #
+        # Only resolvable stamps count. A citation that is not in the transcript
+        # is reported above and must not also become an anchor — re-anchoring
+        # onto a hallucinated timestamp would move the beat somewhere nothing
+        # supports.
+        resolvable = sorted(stamp for stamp in beat.evidence if stamp in index)
+        if resolvable and not any(
+            beat.t_start <= stamp <= beat.t_end for stamp in resolvable
+        ):
+            applied.append(f"re-anchored from {beat.range_label} to its cited evidence")
+            beat = Beat(
+                **{
+                    **beat.__dict__,
+                    "t_start": resolvable[0],
+                    "t_end": max(resolvable[-1], resolvable[0]),
+                }
+            )
+
+        results.append(
+            BeatValidation(
+                beat=(
+                    beat
+                    if beat.narrated == narrated
+                    else Beat(**{**beat.__dict__, "narrated": narrated})
+                ),
+                problems=tuple(problems),
+                repairs=tuple(applied),
+            )
+        )
+
+    if discarded:
+        log.warning(
+            "Discarded %d extracted object(s) that could not be read as a beat "
+            "(no summary, no parseable start, or not an object) out of %d",
+            discarded,
+            len(raw_beats or []),
+        )
+
+    # Chronology, applied in code. This is the guarantee.
+    results.sort(key=lambda r: (r.beat.t_start, r.beat.t_end))
+    return results
+
+
+def render_beats_for_compose(validations: list[BeatValidation]) -> str:
+    """Render validated beats as the compose step's input, in time order."""
+    lines: list[str] = []
+    for result in validations:
+        if not result.ok:
+            continue
+        beat = result.beat
+        who = ", ".join(beat.actors) if beat.actors else "unclear"
+        narrated = " (described by the GM)" if beat.narrated else ""
+        lines.append(
+            f"[{beat.range_label}] ({beat.kind}) {who}{narrated}: {beat.summary}"
+        )
+    return "\n".join(lines)
+
+
+def summarise_validation(validations: list[BeatValidation]) -> str:
+    """One-line description of how a validation pass went, for logging."""
+    total = len(validations)
+    good = sum(1 for r in validations if r.ok)
+    return f"{good}/{total} beats validated"
+
+
+# ── Extraction ────────────────────────────────────────────────────────────────
+
+EXTRACT_SYSTEM_PROMPT = (
+    "You extract structured events from a tabletop RPG session transcript. "
+    "The transcript is lines in the exact format '[HH:MM:SS] Speaker: text'. "
+    "A line showing two timestamps spans that range and overlapped another "
+    "speaker — treat the two as simultaneous, not sequential. "
+    "Respond with JSON ONLY (no prose, no markdown fences), matching:\n"
+    '{"beats": [{"t_start": "HH:MM:SS", "t_end": "HH:MM:SS", '
+    '"actors": ["<speaker or character name>"], '
+    '"type": "combat|decision|reveal|travel|social|other", '
+    '"summary": "<one sentence, plain past tense>", '
+    '"evidence": ["HH:MM:SS", "HH:MM:SS"], "narrated": false}]}\n'
+    "Rules:\n"
+    "- 'evidence' MUST list the exact [HH:MM:SS] stamps of transcript lines that "
+    "show this event — for a line showing a range, cite only its first (start) "
+    "stamp. Copy them from the transcript; never invent one. A beat you cannot "
+    "cite will be discarded.\n"
+    "- 'actors' are who performed the action. Normally they must be speakers of "
+    "the cited lines.\n"
+    f"- Lines labelled {GM_LABEL} are narration and NPC dialogue. When the "
+    f'{GM_LABEL} describes something a character did, set "narrated": true and '
+    "name that character in 'actors' — their name must appear in the cited "
+    f"{GM_LABEL} line's text.\n"
+    "- Never attribute an action to a player character based on a "
+    f"{GM_LABEL} line unless it is narrated as above.\n"
+    "- Treat suggestions and table talk as NOT performed. Only record what "
+    "actually happened in the fiction.\n"
+    "- Record events in the order they occur. Do not summarise the excerpt as a "
+    "whole and do not add an introduction or conclusion.\n"
+    "- If the excerpt contains no real events, return an empty list."
+)
+
+# The same shape the prompt describes, in the form providers can enforce.
+# Constrained rather than merely requested: on llama.cpp and Ollama this becomes
+# a decoding grammar, so the beats path stops being something only a large model
+# can hold — which is the whole premise of extracting beats instead of trusting
+# a model to keep a session in order.
+#
+# Every property is listed in `required` and every object sets
+# `additionalProperties: false`, because Anthropic mandates the latter and
+# OpenAI's strict mode mandates both. Timestamps are plain strings here: the
+# formats vocabulary has no HH:MM:SS, and `parse_timestamp` already accepts what
+# models actually produce.
+EXTRACT_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["beats"],
+    "properties": {
+        "beats": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": [
+                    "t_start",
+                    "t_end",
+                    "actors",
+                    "type",
+                    "summary",
+                    "evidence",
+                    "narrated",
+                ],
+                "properties": {
+                    "t_start": {"type": "string"},
+                    "t_end": {"type": "string"},
+                    "actors": {"type": "array", "items": {"type": "string"}},
+                    "type": {
+                        "type": "string",
+                        "enum": [
+                            "combat",
+                            "decision",
+                            "reveal",
+                            "travel",
+                            "social",
+                            "other",
+                        ],
+                    },
+                    "summary": {"type": "string"},
+                    "evidence": {"type": "array", "items": {"type": "string"}},
+                    "narrated": {"type": "boolean"},
+                },
+            },
+        }
+    },
+}
+
+
+def render_summary_anchors(validations: list[BeatValidation]) -> list[tuple[str, str]]:
+    """Timestamp anchors from a summary back into the transcript (#334).
+
+    Returns ``(timestamp, what happened)`` pairs in chronological order, one per
+    *verified* beat, where the timestamp is the beat's first cited line — the
+    place in the transcript a GM would jump to in order to check the summary
+    against what was actually said.
+
+    Built in code, never asked of the model. The compose prompt explicitly
+    forbids mentioning time ranges, because a model writing its own citations is
+    the thing this milestone replaced; these come from beats that have already
+    been checked against the transcript, so an anchor cannot point at a line that
+    was never spoken.
+
+    Unverified beats are excluded. An anchor is an invitation to go and look, and
+    sending a GM to a timestamp for an event the validator rejected would spend
+    their trust on the one claim we already know not to make. Those are still
+    visible with their reasons through the summarisation-runs API.
+
+    Anchors on the *first cited line* rather than ``t_start``: after #333's
+    re-anchoring those usually agree, but where they do not, the citation is the
+    value that was checked.
+    """
+    anchors: list[tuple[str, str]] = []
+    for result in sorted(validations, key=lambda r: (r.beat.t_start, r.beat.t_end)):
+        if not result.ok:
+            continue
+        cited = sorted(result.beat.evidence)
+        stamp = cited[0] if cited else result.beat.t_start
+        anchors.append((format_timestamp(stamp), result.beat.summary))
+    return anchors
+
+
+# Used only when a session produces more verified beats than the compose step
+# can hold (#334). The beat list is condensed first, and the condensing pass was
+# being handed `_WINDOW_SYSTEM_PROMPT` — which tells the model it is reading
+# `'[HH:MM:SS] Speaker: text'` transcript excerpts and asks it not to speculate
+# about what came before. A rendered beat list is neither of those things, so the
+# model was being briefed on the wrong document at the one moment the pipeline is
+# already under pressure.
+CONDENSE_BEATS_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given part of a chronological list of VERIFIED EVENTS from one "
+    "session, in the format '[hh:mm:ss-hh:mm:ss] (kind) actors: what happened'. "
+    "Every entry has already been checked against the transcript — none is a "
+    "guess, and none may be dropped. "
+    "Compress them into fewer, denser lines, preserving the order, the actors "
+    "and the time ranges. Merge only entries describing the same moment. "
+    "Do not add events, people or places that are not listed, do not speculate "
+    "about what happened before or after, and do not write an introduction or a "
+    "conclusion — these lines will be combined with others."
+)
+
+
+COMPOSE_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given a list of verified events from ONE session, already in "
+    "chronological order, each with the time range it happened in and who did "
+    "it. "
+    "Write the session summary (3-6 paragraphs) from them, following that order. "
+    # This used to say "cover the key events", which invited the model to
+    # select — and it did, dropping about a quarter of the list, including one
+    # event it discarded in three consecutive runs (#423). The list has already
+    # been filtered twice before it gets here: extracted as a beat, then checked
+    # against the transcript. There is no second sieve to apply, so every entry
+    # has to survive.
+    "EVERY event in the list must be represented in the summary — the list has "
+    "already been narrowed to what matters, so leaving one out loses it. "
+    "Related events may share a sentence and minor ones need only a clause, but "
+    "none may be omitted. "
+    "Give weight to important NPC introductions or revelations and to "
+    "significant decisions, then end with a short 'What's next?' hook. "
+    "Use plain prose — no bullet lists, and do not mention the list, the time "
+    "ranges, or that you were given events. "
+    "You MUST NOT introduce any event, person or place that does not appear in "
+    "the list, and you MUST NOT change who did what."
+)
+
+
+async def extract_beats(
+    prompt: str,
+    *,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    context_tokens: int | None = None,
+    on_repair=None,
+) -> list:
+    """Run one beat-extraction call and return the raw beat objects.
+
+    Returns an empty list rather than raising when the model produces nothing
+    usable: one barren window should not fail a whole session, and the caller
+    logs and falls back when *every* window comes back empty.
+
+    *on_repair* is called (no arguments) when the response did not parse as-is
+    and the tolerant parser had to repair it. That is the observable signature of
+    **schema enforcement not happening** (#332): on llama.cpp and Ollama the
+    schema compiles to a decoding grammar, so a conforming server *cannot* emit
+    malformed JSON — if repair was needed, the grammar was not applied, and the
+    beats for this window came from the tolerant parser rather than a guarantee.
+
+    That distinction is not hypothetical. #281 records that llama.cpp's own
+    documented ``response_format`` shape is silently ignored by real servers, so
+    every ``json_schema`` call in production was doing nothing at all while every
+    unit test stayed green. A callback rather than a changed return type
+    deliberately: the return shape is monkeypatched by a dozen tests, and the
+    signal is worth having without churning all of them.
+    """
+    from app.services.llm_service import generate_structured_text, repair_json_object
+
+    raw = await generate_structured_text(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=EXTRACT_SYSTEM_PROMPT,
+        json_mode=True,
+        context_tokens=context_tokens,
+        json_schema=EXTRACT_SCHEMA,
+        # No output cap. This is the one structured call whose response length
+        # scales with the *input* — a window's worth of beats — and it was
+        # silently inheriting generate_structured_text's 2048-token default
+        # while nearly every other call in the pipeline passes None.
+        #
+        # The failure it caused gets worse as models get better: window size is
+        # derived from the provider's context, so a 131k-context model puts a
+        # whole 77-minute session in one window and asks for every beat in it,
+        # which does not fit in 2048 tokens. `_reject_if_truncated` then throws
+        # the entire extraction away rather than trust half a JSON object — so
+        # the larger the context window, the more completely beat extraction
+        # failed. Found by the #349 eval harness on its first real run.
+        max_tokens=None,
+    )
+    payload, repaired = repair_json_object(raw)
+    if payload is None:
+        # The response itself is never logged — only its size.
+        log.warning(
+            "Beat extraction returned unparseable JSON (%d chars)", len(raw or "")
+        )
+        return []
+    if repaired:
+        log.warning(
+            "Beat extraction response needed structural repair — the json_schema "
+            "grammar was not enforced by this endpoint, so these beats came from "
+            "the tolerant parser rather than a guarantee"
+        )
+        if on_repair is not None:
+            on_repair()
+
+    beats = payload.get("beats") if isinstance(payload, dict) else None
+    if not isinstance(beats, list):
+        log.warning("Beat extraction returned no 'beats' list")
+        return []
+    return beats
+
+
+# ── Did compose actually keep what it was given? (#423) ──────────────────────
+
+# Words too common to be evidence that a specific event survived. Deliberately
+# small: this is not linguistics, it is a filter to stop "the party went to the
+# room" matching every paragraph ever written about a dungeon.
+_COMMON_WORDS = frozenset(
+    """
+    a an and are as at be been but by can did do does for from get go goes got
+    had has have he her hers him his how i if in into is it its me my no not of
+    off on one or our out over she so some that the their them then there these
+    they this those to too two up us was we were what when where which who will
+    with would you your
+    about after again all also another any back because before being between
+    both come came down during each even every few first give given here just
+    like made make many more most much must never new now only other own said
+    same see seen should since still such take taken than through time under
+    very well went while
+    """.split()
+)
+
+_TOKEN_RE = re.compile(r"[a-z0-9']+")
+
+
+def _content_tokens(beat: "Beat") -> set[str]:
+    """Content words from a beat's summary.
+
+    Actor names are excluded on purpose: they recur across every beat that
+    player appears in, so matching on them would call a dropped event present
+    whenever its player is mentioned anywhere in the summary.
+    """
+    actor_words = {
+        word for actor in beat.actors for word in _TOKEN_RE.findall(actor.lower())
+    }
+    return {
+        token
+        for token in _TOKEN_RE.findall(beat.summary.lower())
+        if len(token) >= 4 and token not in _COMMON_WORDS and token not in actor_words
+    }
+
+
+def unrepresented_beats(validations: list[BeatValidation], summary: str) -> list[Beat]:
+    """Verified beats with no discernible trace in *summary*.
+
+    The compose step is handed events that are already filtered — extracted,
+    then checked against the transcript — and it was still dropping about a
+    quarter of them (#423). One real event was extracted and verified in three
+    consecutive runs and left out of the prose in all three, so this is a
+    consistent editorial choice rather than sampling noise, and no amount of
+    decoding determinism addresses it.
+
+    Matching is on words unique to a beat *within its own session*, not merely
+    uncommon in English. The first version of this counted any two content
+    words and found nothing missing on a real session where events demonstrably
+    were: a session's beats share heavily specific vocabulary — mimic, amphora,
+    amulet — so a dropped beat's words turn up anyway because the beat next to
+    it got written about. Session-relative rarity is what separates "this event
+    was covered" from "this event's subject matter was".
+
+    A heuristic, and still wrong in both directions: a beat with no words of its
+    own cannot be checked, and one compressed into a clause that avoids its
+    distinctive words reads as absent. It is therefore only ever used to *ask
+    again* and to log — never to fail a summary or discard one. Being
+    occasionally wrong about which events to re-request is cheap; silently
+    losing a verified event is what this exists to stop.
+    """
+    haystack = summary.lower()
+    verified = [result.beat for result in validations if result.ok]
+
+    document_frequency: dict[str, int] = {}
+    tokens_by_beat: list[set[str]] = []
+    for beat in verified:
+        tokens = _content_tokens(beat)
+        tokens_by_beat.append(tokens)
+        for token in tokens:
+            document_frequency[token] = document_frequency.get(token, 0) + 1
+
+    missing: list[Beat] = []
+    for beat, tokens in zip(verified, tokens_by_beat):
+        own = {token for token in tokens if document_frequency[token] == 1}
+        if not own:
+            # Nothing distinguishes this beat from its neighbours, so its
+            # absence cannot be detected without guessing. Assume it is fine
+            # rather than re-request an event that may well be there.
+            continue
+        if not any(token in haystack for token in own):
+            missing.append(beat)
+    return missing
+
+
+def render_missing_beats_reminder(missing: list[Beat]) -> str:
+    """The follow-up instruction naming events the first draft left out."""
+    lines = "\n".join(
+        f"[{beat.range_label}] {', '.join(beat.actors) or 'unclear'}: {beat.summary}"
+        for beat in missing
+    )
+    return (
+        "Your previous draft left out these verified events, which did happen "
+        "and must appear:\n"
+        f"{lines}\n\n"
+        "Rewrite the summary so every event above is present, keeping "
+        "everything you already covered and the same chronological order."
+    )
+
+
+# ── Extracting more than once (#423) ─────────────────────────────────────────
+
+# Extraction passes, adaptive rather than fixed (#423).
+#
+# Extraction is not deterministic even at temperature 0, and the draws are not
+# nested — three identical calls on one real session returned 26, 26 and 25
+# beats, and the 25 was not a subset. Different passes surface different events,
+# so a second pass reliably finds things the first missed.
+#
+# Fixed at two, that raised the *mean* (coverage 0.545 to 0.667) and left the
+# floor exactly where it was: the worst run is the one where both draws happened
+# to be poor, and a fixed count cannot help it. So passes continue while they
+# are still paying — stop as soon as one adds no new validated beat.
+#
+# The cost lands where the benefit is. A session whose first two passes agree
+# costs what it costs today; only the sessions that are going badly buy more
+# draws, and those are the ones setting the floor.
+MIN_BEAT_EXTRACTION_PASSES = 2
+MAX_BEAT_EXTRACTION_PASSES = 4
+
+
+def _same_event(a: Beat, b: Beat) -> bool:
+    """Do two beats describe the same event?
+
+    Judged on **cited evidence**, not on how alike the two summaries read. Two
+    passes over one transcript will word the same event differently, so text
+    similarity would be a guess; citing the same transcript line is a fact, and
+    keeping the merge grounded in the transcript is the same principle the
+    validator works on.
+
+    Actors must overlap too. One transcript line can carry two different
+    people's actions — "I shoot it" / "and I close the door" — so shared
+    evidence alone would merge events that only happened at the same moment.
+    """
+    if not (set(a.evidence) & set(b.evidence)):
+        return False
+    actors_a = {actor.casefold() for actor in a.actors}
+    actors_b = {actor.casefold() for actor in b.actors}
+    if not actors_a and not actors_b:
+        return True
+    return bool(actors_a & actors_b)
+
+
+def dedupe_beats(validations: list[BeatValidation]) -> list[BeatValidation]:
+    """Collapse beats from repeated extraction passes onto one per event.
+
+    Biased towards keeping. A duplicate costs a sentence written twice, which a
+    reader notices and shrugs at; an over-merge silently loses an event, which
+    is the failure this whole milestone exists to stop.
+
+    When two beats do describe one event, **a beat that passed validation always
+    beats one that did not**, and only then does citation count decide.
+
+    Citation count alone was the rule, and it inverted the milestone's whole
+    premise (#333). ``gather_validated_beats`` validates each pass *before*
+    merging, so both sides carry a verdict by the time they get here — and a
+    second-pass beat citing the same real line plus one hallucinated stamp has
+    two citations against a clean beat's one. It won. A verified event was
+    replaced by an unverified one describing the same thing, the replacement
+    never reached compose (``render_beats_for_compose`` skips failing beats),
+    and the event vanished from the summary having been correctly extracted and
+    correctly checked. More citations are only better when they are real.
+    """
+    kept: list[BeatValidation] = []
+    for candidate in validations:
+        for index, existing in enumerate(kept):
+            if _same_event(existing.beat, candidate.beat):
+                if _outranks(candidate, existing):
+                    kept[index] = candidate
+                break
+        else:
+            kept.append(candidate)
+    return kept
+
+
+def _outranks(candidate: BeatValidation, existing: BeatValidation) -> bool:
+    """Should *candidate* replace *existing* as the surviving duplicate?"""
+    if candidate.ok != existing.ok:
+        return candidate.ok
+    return len(candidate.beat.evidence) > len(existing.beat.evidence)
+
+
+# ── Did compose introduce anyone unverified? (#334) ───────────────────────────
+#
+# ``unrepresented_beats`` (#423) checks the omission direction: a verified
+# event with no trace in the prose. This is the complement — a *sentence* in
+# the prose naming someone no verified beat, speaker or character accounts
+# for. Together they cover both ways compose can disagree with what it was
+# given; neither substitutes for the other.
+#
+# Today the only defence against invention is a prompt instruction ("You MUST
+# NOT introduce any event, person or place that does not appear in the
+# list."). That is trust, and this is what replaces it with a check — for the
+# actor half of that sentence, not the event half, which #423 already covers.
+#
+# Content overlap was tried for the omission direction and failed twice
+# (#423): a session's beats share heavily specific vocabulary, so token
+# overlap cannot separate "covered" from "adjacent". Named actors avoid that
+# failure because the set is *closed* — every speaker, every character they
+# run, and every actor a verified beat named is known in advance, so a
+# capitalised name outside that set is either an invented person or a
+# GM-narrated NPC the validator already accepted without ever putting them in
+# `actors` (see `test_an_npc_named_by_the_gm_is_accepted`). The second check —
+# does the name appear anywhere in a verified beat's own summary text — is
+# what tells those two apart.
+
+# Sentence splitting deliberately simple: a run of whitespace following
+# sentence-ending punctuation. This only ever reads prose this pipeline itself
+# composed, so it does not need to survive abbreviations or nested quotation
+# the way a general-purpose sentence splitter would.
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+# A capitalised word, or a run of them — the shape a person or place name
+# takes in English prose ("Kira", "Baron Thaddeus"). A lowercase word (an
+# article, a preposition) breaks the run, so "the Sunken Keep" reads as one
+# candidate ("Sunken Keep") rather than swallowing "the".
+_NAME_RUN_RE = re.compile(r"[A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*)*")
+
+# Words that legitimately open a sentence in composed prose without being a
+# name. Beyond `_COMMON_WORDS` (which is about content-word rarity, not
+# capitalisation), these are the transition adverbs a scribe reaches for
+# between beats — "Meanwhile", "Afterward" — which read exactly like a name to
+# a check that only looks at capitalisation.
+_SENTENCE_OPENERS = frozenset(
+    """
+    meanwhile afterward afterwards eventually elsewhere suddenly finally
+    later next once following instead nevertheless nonetheless however
+    therefore thus moreover furthermore consequently regardless meantime
+    """.split()
+)
+
+_NOT_A_NAME = _COMMON_WORDS | _SENTENCE_OPENERS
+
+# A trailing possessive must not turn "Kira's" into a name the allowed set
+# does not recognise just because it does not literally say "Kira".
+_POSSESSIVE_RE = re.compile(r"['’]s$")
+
+
+def _capitalised_names(sentence: str) -> list[str]:
+    """Capitalised word runs in *sentence*, minus a sentence-initial common word.
+
+    Only the first run found is ever excluded for being a common word — a name
+    never legitimately opens a sentence with "The" or "Meanwhile", but a real
+    name is free to follow one ("Meanwhile, Baron Thaddeus arrived" must still
+    surface "Baron Thaddeus"). Single-letter runs are dropped outright: they
+    are "I" far more often than an initial, and matching them turns any
+    quoted first-person line into a false positive.
+    """
+    names: list[str] = []
+    for index, match in enumerate(_NAME_RUN_RE.finditer(sentence)):
+        text = match.group(0)
+        if len(text) < 2:
+            continue
+        if index == 0 and text.split()[0].casefold() in _NOT_A_NAME:
+            continue
+        names.append(text)
+    return names
+
+
+def unsupported_sentences(
+    validations: list[BeatValidation],
+    identities: list[SpeakerIdentity],
+    summary: str,
+) -> list[tuple[str, str]]:
+    """Prose sentences naming someone no verified beat or speaker accounts for.
+
+    Returns ``(sentence, reason)`` pairs. Never used to alter or reject
+    *summary* — a summary the GM can read beats one withheld because a
+    heuristic was unsure, which is why the caller only ever logs this.
+
+    The allowed set is closed by construction: every identity's label,
+    display name and characters, plus every actor named in any *verified*
+    beat. A capitalised name outside that set is checked once more before
+    being called unsupported — against the verified beats' own summary text —
+    because an NPC the GM narrates legitimately appears there without ever
+    being listed as an `actor` (the beat validator accepts exactly that
+    shape). Only a name that clears neither check is reported.
+
+    Deliberately conservative in both directions, and asymmetrically so: a
+    false positive here is a line in a log; a false negative is the status quo
+    this milestone is improving on, so ties are broken towards silence.
+    Known ways it still gets this wrong:
+
+    * **False positives** — a place or NPC name the GM narrated in a way no
+      verified beat's summary text happens to repeat verbatim (a paraphrase,
+      a nickname); a legitimate name that collides with an excluded
+      sentence-opener when it is the only word before punctuation.
+    * **False negatives** — an invented name that happens to match an
+      existing identity or character name; one folded into a verified beat's
+      own summary text by coincidence; anything not shaped like a capitalised
+      word run (lowercased, or referred to only by pronoun).
+    """
+    if not summary or not summary.strip():
+        return []
+
+    verified = [result.beat for result in validations if result.ok]
+
+    allowed: set[str] = set()
+    for ident in identities or ():
+        allowed.add(ident.label.casefold())
+        if ident.display_name:
+            allowed.add(ident.display_name.casefold())
+        for character in ident.characters:
+            allowed.add(character.casefold())
+
+    beat_text_parts: list[str] = []
+    for beat in verified:
+        for actor in beat.actors:
+            allowed.add(actor.casefold())
+        beat_text_parts.append(beat.summary.casefold())
+    beat_text = " ".join(beat_text_parts)
+
+    findings: list[tuple[str, str]] = []
+    for raw_sentence in _SENTENCE_SPLIT_RE.split(summary.strip()):
+        sentence = raw_sentence.strip()
+        if not sentence:
+            continue
+        for name in _capitalised_names(sentence):
+            key = _POSSESSIVE_RE.sub("", name).casefold()
+            if key in allowed or key in beat_text:
+                # Either a known speaker/character/actor, or present in a
+                # verified beat's own text — most likely a GM-narrated NPC.
+                continue
+            findings.append(
+                (
+                    sentence,
+                    f"{name!r} is not a known speaker, character or "
+                    "verified-beat actor",
+                )
+            )
+    return findings

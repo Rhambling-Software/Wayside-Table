@@ -31,7 +31,14 @@ from app.services import generation_result_service as results_svc
 from app.tasks.reminder_tasks import run_lore_entry_draft_generation
 
 _FAKE_LLM = type(
-    "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+    "LLM",
+    (),
+    {
+        "endpoint_url": "http://fake",
+        "api_key": "",
+        "model": "",
+        "context_tokens": 128_000,
+    },
 )()
 
 

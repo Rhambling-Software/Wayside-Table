@@ -495,3 +495,43 @@ async def test_admin_set_backup_config_rejects_traversal(admin_client: AsyncClie
     )
     assert resp.status_code == 400
     assert "traversal" in resp.json()["detail"]
+
+
+# ── Summarisation mode: the one-release rollback lever (#334) ────────────────
+
+
+async def test_summarisation_mode_defaults_to_the_verified_path(admin_client):
+    """An operator must have to choose the unchecked path deliberately."""
+    resp = await admin_client.get("/api/admin/settings/summarisation")
+
+    assert resp.status_code == 200
+    assert resp.json()["mode"] == "beats"
+
+
+async def test_summarisation_mode_says_what_choosing_prose_costs(admin_client):
+    """A setting that silently disables chronology and attribution checking, with
+    no explanation, is a trap rather than a lever."""
+    body = (await admin_client.get("/api/admin/settings/summarisation")).json()
+
+    assert "verified rather than" in body["description"]
+    assert "neither is checked" in body["description"]
+
+
+async def test_summarisation_mode_round_trips(admin_client):
+    assert (
+        await admin_client.put(
+            "/api/admin/settings/summarisation", json={"mode": "prose"}
+        )
+    ).status_code == 200
+
+    assert (await admin_client.get("/api/admin/settings/summarisation")).json()[
+        "mode"
+    ] == "prose"
+
+
+async def test_an_unknown_summarisation_mode_is_rejected(admin_client):
+    resp = await admin_client.put(
+        "/api/admin/settings/summarisation", json={"mode": "whatever"}
+    )
+
+    assert resp.status_code == 400

@@ -6,11 +6,15 @@ import html
 import logging
 
 from app.metrics import backup_failed_total, bot_event_delivery_failed_total
+from app.models.campaign import Campaign
+from app.models.lore_entry import LoreEntry
+from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services.bot_pubsub import publish_bot_event, stamp_event_id
 from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
+from app.tasks.llm_task import LlmPolicy, llm_task, task_body
 
 # All active notification backends — add new ones here as they are implemented.
 _BACKENDS = [discord_backend, email_backend]
@@ -22,6 +26,12 @@ _VOTE_NONRESPONDER_DELAY = timedelta(days=3)
 # created only up to today + this many days, so the task is cheap and re-runs
 # safely as time advances.
 SERIES_MATERIALIZE_WINDOW_DAYS = 28
+
+# How many existing lore entries of one type a match prompt may compare against.
+# At 800 chars each this is ~12k characters — bounded, where it previously grew
+# with the wiki (#340). Ranked by relevance to the candidates rather than cut
+# arbitrarily, because a dropped entry becomes a duplicate wiki page.
+_LORE_MATCH_MAX_EXISTING = 60
 
 
 def lore_match_chunk_index(entry_type: str) -> int:
@@ -495,13 +505,35 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     session.lore_generation_error = None
                     await db.commit()
 
-                    # Chunk the source text (prefer summary + transcript).
-                    source = ""
-                    if session.summary:
-                        source += session.summary.strip() + "\n\n"
-                    if session.transcript:
-                        source += session.transcript.strip()
-                    chunks = lore_service.chunk_text(source)
+                    # Chunk on segment boundaries where the rows exist (#335).
+                    #
+                    # A chunk that starts mid-utterance hands the extractor half
+                    # a sentence with no speaker attached, and one that ends
+                    # mid-utterance truncates a statement so the extractor reads
+                    # a claim nobody made. Since #335 the structure to avoid
+                    # that exists — but only for sessions recorded after it, as
+                    # the migration deliberately did not backfill. Sessions
+                    # without rows fall back to the character-based chunker and
+                    # behave exactly as they did before.
+                    from sqlalchemy import select as _seg_select
+
+                    from app.models.transcript_segment import TranscriptSegment
+
+                    segment_rows = list(
+                        (
+                            await db.execute(
+                                _seg_select(TranscriptSegment).where(
+                                    TranscriptSegment.session_id
+                                    == _uuid.UUID(session_id)
+                                )
+                            )
+                        )
+                        .scalars()
+                        .all()
+                    )
+                    chunks = lore_service.chunk_transcript_for_extraction(
+                        session.summary, session.transcript, segment_rows
+                    )
 
                     if not chunks:
                         session.lore_generation_status = LoreGenerationStatus.failed
@@ -666,6 +698,7 @@ def lore_chunk_extract(
                     llm_cfg.endpoint_url,
                     llm_cfg.api_key,
                     llm_cfg.model,
+                    context_tokens=llm_cfg.context_tokens,
                 )
                 import uuid as _uuid
 
@@ -753,6 +786,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                     llm_cfg.endpoint_url,
                     llm_cfg.api_key,
                     llm_cfg.model,
+                    context_tokens=llm_cfg.context_tokens,
                 )
                 _logger.info(
                     "lore_deduplicate_extracts: session=%s %d→%d after dedup",
@@ -845,6 +879,32 @@ def lore_match_category(
                     for e in same_type
                 ]
 
+                # Bounded per entry but not in count, so 200 NPCs was ~45k
+                # tokens of prompt (#340). Ranked against what we are actually
+                # trying to match rather than truncated arbitrarily: dropping
+                # the wrong entry here does not just cost context, it creates a
+                # duplicate wiki page for someone who already exists.
+                from app.services.llm_service import rank_by_word_overlap
+
+                needle = " ".join(
+                    f"{c.get('title') or ''} {c.get('description') or ''}"
+                    for c in candidates
+                    if isinstance(c, dict)
+                )
+                ranked = rank_by_word_overlap(
+                    needle, existing_for_prompt, _LORE_MATCH_MAX_EXISTING
+                )
+                if len(ranked) < len(existing_for_prompt):
+                    _logger.info(
+                        "lore_match_category: session=%s type=%s comparing against "
+                        "%d of %d existing entries (most relevant first)",
+                        session_id,
+                        entry_type,
+                        len(ranked),
+                        len(existing_for_prompt),
+                    )
+                existing_for_prompt = ranked
+
                 # Policy 1 (require it) — see settings_service's module docstring.
                 llm_cfg = await settings_service.require_llm_config(db)
 
@@ -854,6 +914,7 @@ def lore_match_category(
                     llm_cfg.endpoint_url,
                     llm_cfg.api_key,
                     llm_cfg.model,
+                    context_tokens=llm_cfg.context_tokens,
                 )
                 _logger.info(
                     "lore_match_category: session=%s type=%s %d candidates→%d proposals",
@@ -1991,6 +2052,7 @@ def process_audio(
     guild_id: str,
     channel_id: str,
     duration_seconds: int,
+    replace_existing: bool = False,
 ) -> None:
     """Transcribe and summarise per-speaker WAVs uploaded by the Discord bot.
 
@@ -2018,21 +2080,35 @@ def process_audio(
         import uuid as _uuid
 
         from app.database import task_session
-        from app.models.campaign import Campaign, CampaignMember, MemberRole
-        from app.models.platform_link import PlatformLink, PlatformType
+        from sqlalchemy import delete as _delete
+
+        from app.models.campaign import Campaign
         from app.models.session import AudioProcessingStatus, Session
+        from app.models.transcript_segment import TranscriptSegment
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
+            Track,
+            anchor_highlights,
             check_tracks_cover_session,
+            drop_silent_tracks,
             check_transcript_covers_session,
             extract_highlights,
             merge_attributed_transcript,
+            merge_uncaptured_members,
+            order_segments,
             summarise,
             transcribe_with_optional_vad,
         )
+        from app.services.speaker_service import (
+            format_legend,
+            resolve_speakers,
+            resolved_speaker_name,
+        )
         from app.services.game_system_service import resolve_system_prompt_context
         from app.services.settings_service import (
+            SUMMARISATION_MODE_BEATS,
             get_llm_config,
+            get_summarisation_mode,
             get_vad_config,
             get_whisper_config,
         )
@@ -2058,16 +2134,51 @@ def process_audio(
         else:
             speakers = {}
 
-        tracks = [(wav, speakers.get(wav.stem, wav.stem)) for wav in wav_files]
-
-        # Fail before a byte reaches the GPU if the tracks cannot possibly
-        # produce a correct transcript (#324).
-        check_tracks_cover_session(tracks, duration_seconds)
+        # Normalise so every discovered track has an entry. A WAV missing from
+        # speakers.json previously fell through as a raw Discord snowflake in
+        # the transcript, which the LLM would then read as a person's name and
+        # merge into or guess at (#344).
+        #
+        # `or` alone is not enough, and 2114f42 fixed only the producer. It
+        # catches a *missing* key; a snowflake **present as the value** is
+        # truthy and walks straight through. That is not hypothetical: every
+        # speakers.json the bot wrote before 2114f42 has exactly that shape, the
+        # per-session audio directory is never deleted automatically, and
+        # reprocess is one of four documented ways back into this task. So an
+        # old recording reprocessed on a new backend would reproduce #344
+        # verbatim. Checked symmetrically against the stem instead.
+        speakers = {
+            wav.stem: resolved_speaker_name(speakers.get(wav.stem), wav.stem)
+            for wav in wav_files
+        }
 
         async with task_session() as db:
             session = await db.get(Session, _uuid.UUID(session_id_str))
             if session is None:
                 logger.warning("process_audio: session %s not found", session_id_str)
+                return
+
+            # The GM's work is not ours to overwrite (#397, #425 sweep).
+            #
+            # This check used to live only in the bot-upload router, but there
+            # are four ways into this task and the router guarded one of them.
+            # Erasing one member's recordings with regenerate_summaries=True
+            # reached here directly and silently replaced a *different* GM's
+            # edited summary — the same loss the router was added to prevent,
+            # through a door it did not cover.
+            #
+            # So the rule lives with the write it protects. A caller that
+            # genuinely means to replace existing content says so; retry and
+            # admin reprocess do, and erasure does not, which makes the
+            # dangerous case the one that has to be spelled out.
+            if session.transcript_updated_at is not None and not replace_existing:
+                logger.warning(
+                    "process_audio: session %s already has a transcript "
+                    "(updated %s) and replace_existing was not set — refusing to "
+                    "overwrite it",
+                    session_id_str,
+                    session.transcript_updated_at.isoformat(),
+                )
                 return
 
             campaign = await db.get(Campaign, session.campaign_id)
@@ -2076,64 +2187,52 @@ def process_audio(
                 await resolve_system_prompt_context(db, campaign) if campaign else None
             )
 
-            # ── Resolve character names and GM status from linked accounts ────
-            # Build display_name → character_name and collect GM display names.
-            character_map: dict[str, str] = {}
-            gm_names: list[str] = []
-            if speakers:
-                discord_ids = list(speakers.keys())
-                from sqlalchemy import select as sel
+            # ── Resolve every track owner to a transcript identity (#329) ──────
+            # Attribution is settled here, in code, before the model sees
+            # anything: labels are derived from the Discord user id that owns
+            # each file, are unique within the session, and the GM is always
+            # GM. The prompt is no longer asked to rename anyone or to guess
+            # which lines are NPCs speaking.
+            identities = await resolve_speakers(
+                db, session.campaign_id, speakers, session_id=session.id
+            )
+            by_owner = {ident.owner_id: ident for ident in identities}
+            speaker_legend = format_legend(identities)
 
-                links_result = await db.execute(
-                    sel(PlatformLink).where(
-                        PlatformLink.platform == PlatformType.discord,
-                        PlatformLink.platform_user_id.in_(discord_ids),
-                    )
-                )
-                links = links_result.scalars().all()
-                user_id_to_discord: dict = {
-                    str(lnk.user_id): lnk.platform_user_id for lnk in links
-                }
-                linked_user_ids = [lnk.user_id for lnk in links]
+            tracks = [
+                Track(path=wav, label=by_owner[wav.stem].label, owner_id=wav.stem)
+                for wav in wav_files
+            ]
 
-                if linked_user_ids:
-                    members_result = await db.execute(
-                        sel(CampaignMember).where(
-                            CampaignMember.campaign_id == session.campaign_id,
-                            CampaignMember.user_id.in_(linked_user_ids),
-                        )
-                    )
-                    for member in members_result.scalars().all():
-                        discord_id = user_id_to_discord.get(str(member.user_id))
-                        if not discord_id:
-                            continue
-                        display_name = speakers.get(discord_id)
-                        if not display_name:
-                            continue
-                        if member.character_name:
-                            character_map[display_name] = member.character_name
-                        if member.role == MemberRole.gm:
-                            gm_names.append(display_name)
+            logger.info(
+                "process_audio: session=%s speakers=%s",
+                session_id_str,
+                [(i.label, i.role) for i in identities],
+            )
 
+            # Fail before a byte reaches the GPU if the tracks cannot possibly
+            # produce a correct transcript (#324).
+            check_tracks_cover_session(tracks, duration_seconds)
+
+            # A track with no speech in it must not be transcribed (#348).
+            # Whisper hallucinates phantom text on silence and attribution is
+            # per track, so it would be published under that speaker's name.
+            # The bot already declines to upload these, but it cannot be the
+            # only line of defence — this also catches an older recording, a
+            # hand-placed directory, or a bot one version behind.
+            tracks, silent_tracks = drop_silent_tracks(tracks)
+            if silent_tracks:
                 logger.info(
-                    "process_audio: session=%s character_map=%s gm_names=%s",
+                    "process_audio: skipping %d silent track(s) (session=%s): %s",
+                    len(silent_tracks),
                     session_id_str,
-                    list(character_map.keys()),
-                    gm_names,
+                    ", ".join(t.label for t in silent_tracks),
                 )
-
-            # Apply character names to segment speaker labels so the transcript
-            # itself uses character names for linked players.
-            def _apply_character_names(segments: list[dict]) -> list[dict]:
-                if not character_map:
-                    return segments
-                return [
-                    {
-                        **seg,
-                        "speaker": character_map.get(seg["speaker"], seg["speaker"]),
-                    }
-                    for seg in segments
-                ]
+            if not tracks:
+                raise RuntimeError(
+                    "Every track in this recording is silent — there is nothing "
+                    "to transcribe. Check that the bot could hear the channel."
+                )
 
             whisper_cfg = await get_whisper_config(db)
             llm_cfg = await get_llm_config(db)
@@ -2152,11 +2251,25 @@ def process_audio(
                 # path (single /transcribe/session request).  When enabled, each
                 # track is trimmed to its speech spans, transcribed per-span, and
                 # every segment offset back onto the session timeline.
+                # A GM who has told us what their table speaks beats any guess
+                # from a three-second clip (#419). Unset means detect, which is
+                # the default and must stay so — see language_service.
+                configured_language = (
+                    campaign.transcription_language if campaign is not None else None
+                )
+                logger.info(
+                    "process_audio: transcription language %s (session=%s)",
+                    f"pinned to {configured_language!r} by campaign setting"
+                    if configured_language
+                    else "will be detected from the audio",
+                    session_id_str,
+                )
                 all_segments, original_s, kept_s = await transcribe_with_optional_vad(
                     tracks,
                     whisper_cfg.endpoint_url,
                     whisper_cfg.api_key,
                     vad_cfg,
+                    language=configured_language,
                 )
                 if original_s is not None:
                     logger.info(
@@ -2165,9 +2278,10 @@ def process_audio(
                         (kept_s or 0.0) / 3600.0,
                         session_id_str,
                     )
-                all_segments = _apply_character_names(all_segments)
-
-                check_transcript_covers_session(all_segments, duration_seconds)
+                # No relabelling step here any more: segments already carry the
+                # resolved label and the owning Discord id, set from the track
+                # rather than from the transcription server's echo (#342).
+                check_transcript_covers_session(all_segments, duration_seconds, tracks)
 
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():
@@ -2175,6 +2289,40 @@ def process_audio(
                         "Transcript was empty — audio may have contained no speech."
                     )
 
+                # Persist the structured form alongside the text (#335). The
+                # text column stays what the GM edits and the UI renders; these
+                # rows are what erasure, highlight validation and per-speaker QA
+                # query instead of re-parsing that text with a regex.
+                #
+                # Replaced wholesale on a reprocess, because they describe this
+                # transcription run — unlike the transcript and summary, which
+                # may carry GM edits and are guarded separately (#397).
+                await db.execute(
+                    _delete(TranscriptSegment).where(
+                        TranscriptSegment.session_id == session.id
+                    )
+                )
+                for seq, seg in enumerate(order_segments(all_segments)):
+                    db.add(
+                        TranscriptSegment(
+                            session_id=session.id,
+                            seq=seq,
+                            track_owner_id=str(seg.get("track_owner_id") or ""),
+                            speaker_label=seg["speaker"],
+                            start_seconds=float(seg["start"]),
+                            end_seconds=float(seg.get("end", seg["start"])),
+                            text=seg["text"],
+                        )
+                    )
+                logger.info(
+                    "process_audio: persisted %d transcript segment(s) (session=%s)",
+                    len(all_segments),
+                    session_id_str,
+                )
+
+                from app.services.audio_service import SummarisationRecord
+
+                summarisation_record = SummarisationRecord()
                 summary = await summarise(
                     transcript,
                     campaign_name,
@@ -2183,8 +2331,27 @@ def process_audio(
                     llm_cfg.api_key,
                     llm_cfg.model,
                     session.canonical_names or [],
-                    character_map=character_map or None,
-                    gm_names=gm_names or None,
+                    speaker_legend=speaker_legend,
+                    context_tokens=llm_cfg.context_tokens,
+                    identities=identities,
+                    record=summarisation_record,
+                    # The one-release rollback lever (#334). Defaults to the
+                    # verified path; an operator has to choose otherwise.
+                    use_beats=(
+                        await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
+                    ),
+                )
+
+                # The events the summary was built from, kept (#332, #333).
+                # They used to live for the length of this task and then not
+                # exist, which meant a beat "flagged rather than dropped" was
+                # flagged only into a log nobody reads.
+                await _persist_summarisation_run(
+                    db,
+                    session,
+                    record=summarisation_record,
+                    identities=identities,
+                    model=llm_cfg.model,
                 )
 
                 from datetime import datetime, timezone
@@ -2223,6 +2390,7 @@ def process_audio(
                         llm_cfg.api_key,
                         llm_cfg.model,
                         max_quotes=max_quotes,
+                        context_tokens=llm_cfg.context_tokens,
                     )
                     if not highlights:
                         # Extraction yielded nothing. Deliberately do NOT run the
@@ -2240,11 +2408,31 @@ def process_audio(
                             session_id_str,
                         )
                     else:
-                        # Delete-then-reinsert: clear any highlights from a prior
-                        # run of this session before writing the fresh set.
+                        # The quote text is verified; the speaker and timestamp
+                        # printed beside it on the quote board were not. Take
+                        # both from the utterance the words came from (#346).
+                        # Done here, not above, so that anchoring dropping every
+                        # quote is not mistaken for "extraction found nothing".
+                        highlights, anchoring = anchor_highlights(
+                            highlights, all_segments
+                        )
+                        if anchoring.total:
+                            logger.info(
+                                "process_audio: highlight anchoring (session=%s): %s",
+                                session_id_str,
+                                anchoring.summary,
+                            )
+
+                        # Delete-then-reinsert, but never over the GM's own work
+                        # (#397). The delete was previously by session_id alone,
+                        # so a reprocess destroyed hand-edited rows, approved
+                        # rows, and any highlight the GM had added manually —
+                        # silently, and with no way to get them back.
                         await db.execute(
                             _delete(SessionHighlight).where(
-                                SessionHighlight.session_id == session.id
+                                SessionHighlight.session_id == session.id,
+                                SessionHighlight.approved.is_(False),
+                                SessionHighlight.edited_by_id.is_(None),
                             )
                         )
                         for h in highlights:
@@ -2294,6 +2482,14 @@ def process_audio(
                         )
                     else:
                         uncaptured_member_ids = []
+
+                    # A track the backend dropped for silence puts its owner in
+                    # the same state as one the bot declined to upload: present,
+                    # never captured. Only the bot's own drops reached this list
+                    # (#425).
+                    uncaptured_member_ids = merge_uncaptured_members(
+                        uncaptured_member_ids, silent_tracks
+                    )
 
                     async with db.begin_nested():
                         att_counts = await generate_attendance_proposals(
@@ -2630,6 +2826,7 @@ async def _enforce_retention_async() -> None:
     from app.models.campaign import Campaign
     from app.models.lore_extract_cache import LoreExtractCache
     from app.models.session import AudioProcessingStatus, Session
+    from app.models.transcript_segment import TranscriptSegment
     from app.services import audit_service
     from app.services.settings_service import (
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
@@ -2746,6 +2943,14 @@ async def _enforce_retention_async() -> None:
                 continue
             session.transcript = None
             transcripts_cleared += 1
+            # The structured rows hold the same words as the column (#335), so
+            # clearing only the column would leave the transcript intact in the
+            # place the pipeline actually reads from.
+            await db.execute(
+                delete(TranscriptSegment).where(
+                    TranscriptSegment.session_id == session.id
+                )
+            )
             result = await db.execute(
                 delete(LoreExtractCache).where(
                     LoreExtractCache.session_id == session.id
@@ -2788,11 +2993,132 @@ async def _enforce_retention_async() -> None:
 import re as _re  # noqa: E402
 
 # A merged-transcript line is "[HH:MM:SS] <speaker>: <text>" (see
-# audio_service.merge_attributed_transcript). We anchor the timestamp skeleton
-# and then require the remainder to start with "<label>: " so only whole
-# speaker labels match (never a substring of a longer name or of the text).
-_TRANSCRIPT_LINE_RE = _re.compile(r"^(\[\d{2}:\d{2}:\d{2}\]) (.*)$")
+# audio_service.render_transcript_line). We anchor the timestamp skeleton and
+# then require the remainder to start with "<label>: " so only whole speaker
+# labels match (never a substring of a longer name or of the text).
+#
+# Since #335 this is the *fallback*, not the primary mechanism: sessions with
+# transcript rows are scrubbed by track owner, which cannot miss a speaker
+# whose label has since changed. It still runs for sessions recorded before
+# rows existed, and for a transcript a GM has hand-edited away from its rows.
+#
+# The bracket also matches the ``[HH:MM:SS-HH:MM:SS]`` overlap range
+# audio_service renders for a line that overlapped a different track (#345) —
+# group 1 is kept and re-emitted verbatim either way, so an overlap range
+# survives a scrub unchanged.
+_TRANSCRIPT_LINE_RE = _re.compile(
+    r"^(\[\d{2}:\d{2}:\d{2}(?:-\d{2}:\d{2}:\d{2})?\]) (.*)$"
+)
 _ERASURE_MARKER = "[removed]"
+
+
+def _labels_for_owner(rows, discord_user_id: str | None) -> set[str]:
+    """Every label *discord_user_id* actually spoke under in this session.
+
+    A member's transcript label is resolved per session from their guild
+    nickname and disambiguated against collisions, so it is not necessarily
+    their current ``display_name`` or ``character_name`` — the two things an
+    erasure request can look up. Reading the labels back off the rows closes
+    that gap: whatever they were called at the time, we learn it here.
+    """
+    if not discord_user_id:
+        return set()
+    return {
+        row.speaker_label
+        for row in rows
+        if row.track_owner_id == discord_user_id and row.speaker_label
+    }
+
+
+async def _scrub_session_transcript(
+    db, session, labels: set[str], discord_user_id: str | None
+) -> tuple[bool, set[str]]:
+    """Redact one session's record of *discord_user_id* / *labels*.
+
+    Prefers the structured rows (#335), which are attributed by the track the
+    audio came from and so cannot miss a renamed speaker. Falls back to
+    matching rendered lines by label for sessions recorded before rows existed,
+    which are never backfilled.
+
+    Returns ``(changed, labels_this_owner_spoke_under)``.
+    """
+    from sqlalchemy import select as _select
+
+    from app.models.transcript_segment import TranscriptSegment
+    from app.services.audio_service import render_transcript_from_rows
+
+    rows = list(
+        (
+            await db.execute(
+                _select(TranscriptSegment)
+                .where(TranscriptSegment.session_id == session.id)
+                .order_by(TranscriptSegment.seq)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if not rows:
+        # Pre-#335 session: the structure was never captured, so the rendered
+        # text is all there is and label matching is the only tool available.
+        new_transcript, changed = _scrub_transcript_for_labels(
+            session.transcript, labels
+        )
+        if changed:
+            session.transcript = new_transcript
+        return changed, set()
+
+    owner_labels = _labels_for_owner(rows, discord_user_id)
+
+    # Whether the blob is still a faithful view of the rows, or the GM has
+    # edited it by hand since. Decided before anything is redacted.
+    row_derived = session.transcript == render_transcript_from_rows(rows)
+
+    def _is_members(row) -> bool:
+        if discord_user_id:
+            # The authoritative key (#342): precise, and immune to a speaker
+            # whose label has changed since the session was recorded.
+            return row.track_owner_id == discord_user_id
+        # No verified Discord link, so the authoritative key is unavailable and
+        # the rendered label is all we have to go on.
+        return row.speaker_label in labels
+
+    rows_changed = False
+    for row in rows:
+        if _is_members(row) and row.text != _ERASURE_MARKER:
+            row.text = _ERASURE_MARKER
+            rows_changed = True
+
+    if discord_user_id and not owner_labels:
+        # Nothing here came from their track. Usually they simply were not in
+        # this session — but a row carrying one of their names means the audio
+        # was captured under a different Discord account, and erasing by owner
+        # would silently miss it. Surface that instead of guessing: matching
+        # the label anyway could destroy a different member's lines.
+        collisions = {row.speaker_label for row in rows} & labels
+        if collisions:
+            logger.warning(
+                "erase_member_recordings: session %s has lines labelled for this "
+                "member but owned by a different track; not erased by owner. "
+                "Check whether their Discord account changed.",
+                session.id,
+            )
+
+    if row_derived:
+        if rows_changed:
+            session.transcript = render_transcript_from_rows(rows)
+        return rows_changed, owner_labels
+
+    # The GM has edited this transcript, so re-rendering from rows would throw
+    # their edits away. Scrub the text they have instead — but using the labels
+    # this speaker actually appeared under, which a name lookup alone misses.
+    new_transcript, text_changed = _scrub_transcript_for_labels(
+        session.transcript, labels | owner_labels
+    )
+    if text_changed:
+        session.transcript = new_transcript
+    return rows_changed or text_changed, owner_labels
 
 
 def _scrub_transcript_for_labels(
@@ -2905,8 +3231,13 @@ async def run_member_erasure(
     user = await db.get(User, member_user_id)
 
     labels: set[str] = set()
-    if member is not None and member.character_name:
-        labels.add(member.character_name)
+    if member is not None:
+        # Every character they ever ran, not just the active one (#330). A
+        # player who swapped characters mid-campaign appears in older
+        # transcripts under the old name, and erasing only the current one
+        # would leave those lines attributed to a person who asked to be
+        # removed — the precise failure this routine exists to prevent.
+        labels.update(member.character_names)
     if user is not None and user.display_name:
         labels.add(user.display_name)
 
@@ -2930,13 +3261,17 @@ async def run_member_erasure(
     affected_ids: set = set()
     wavs_deleted = 0
 
-    # ── 2. Transcript scrub (line by line) ────────────────────────────────────
+    # ── 2. Transcript scrub (by track owner, falling back to labels) ──────────
+    # Labels this member turns out to have spoken under, learned from the rows
+    # as we go. Their quote highlights are matched on the same set, so a
+    # nickname they used two sessions ago still gets erased.
+    seen_labels: set[str] = set(labels)
     for session in sessions:
-        new_transcript, changed = _scrub_transcript_for_labels(
-            session.transcript, labels
+        changed, session_labels = await _scrub_session_transcript(
+            db, session, labels, discord_user_id
         )
+        seen_labels |= session_labels
         if changed:
-            session.transcript = new_transcript
             session.transcript_updated_at = _dt.now(_tz.utc)
             scrubbed_ids.add(session.id)
             affected_ids.add(session.id)
@@ -2977,12 +3312,12 @@ async def run_member_erasure(
 
     # ── 5. Delete the member's attributed quote highlights ────────────────────
     quotes_deleted = 0
-    if labels:
+    if seen_labels:
         res = await db.execute(
             _delete(SessionHighlight).where(
                 SessionHighlight.campaign_id == campaign_id,
                 SessionHighlight.kind == HighlightKind.quote,
-                SessionHighlight.speaker.in_(list(labels)),
+                SessionHighlight.speaker.in_(list(seen_labels)),
             )
         )
         quotes_deleted = res.rowcount or 0
@@ -3336,82 +3671,60 @@ def generate_lore_entry_summary(self, entry_id: str) -> None:
     asyncio.run(_generate_lore_entry_summary_async(entry_id))
 
 
-async def _generate_lore_entry_summary_async(entry_id: str) -> None:
-    import logging
-    import uuid as _uuid
-
-    from app.database import task_session
-    from app.services import settings_service
-
-    logger = logging.getLogger(__name__)
-
-    try:
-        eid = _uuid.UUID(entry_id)
-    except ValueError:
-        logger.error("generate_lore_entry_summary: invalid entry_id %s", entry_id)
+@llm_task(
+    task_name="generate_lore_entry_summary",
+    subject="entry",
+    loads=LoreEntry,
+    llm=LlmPolicy.SKIP,
+)
+async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
+    if not entry.body or not entry.body.strip():
         return
 
-    async with task_session() as db:
-        from app.models.lore_entry import LoreEntry
-        from sqlalchemy import select
+    # Policy 3 (skip, with a warning) — optional enrichment nobody requested
+    # directly. The entry keeps a NULL summary and can be filled in later;
+    # failing the task would be noise. See settings_service's module docstring.
+    llm_cfg = await llm()
 
-        entry = await db.scalar(select(LoreEntry).where(LoreEntry.id == eid))
-        if entry is None:
-            logger.warning("generate_lore_entry_summary: entry %s not found", entry_id)
-            return
+    from app.services.audio_service import generate_structured_text
 
-        if not entry.body or not entry.body.strip():
-            return
+    entry_type_str = (
+        entry.entry_type.value
+        if hasattr(entry.entry_type, "value")
+        else str(entry.entry_type)
+    )
+    prompt = (
+        f"Write a 2-3 sentence summary of the following {entry_type_str} wiki entry "
+        f"for a tabletop RPG campaign. Be concise and factual. "
+        f"Do not include headings or bullet points — plain prose only.\n\n"
+        f"Title: {entry.title}\n\n"
+        f"{entry.body.strip()}"
+    )
 
-        # Policy 3 (skip, with a warning) — optional enrichment nobody requested
-        # directly. The entry keeps a NULL summary and can be filled in later;
-        # failing the task would be noise. See settings_service's module docstring.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.warning(
-                "generate_lore_entry_summary: LLM not configured, skipping entry %s",
-                entry_id,
-            )
-            return
-
-        from app.services.audio_service import generate_structured_text
-
-        entry_type_str = (
-            entry.entry_type.value
-            if hasattr(entry.entry_type, "value")
-            else str(entry.entry_type)
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+            system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
+            json_mode=False,
+            context_tokens=llm_cfg.context_tokens,
         )
-        prompt = (
-            f"Write a 2-3 sentence summary of the following {entry_type_str} wiki entry "
-            f"for a tabletop RPG campaign. Be concise and factual. "
-            f"Do not include headings or bullet points — plain prose only.\n\n"
-            f"Title: {entry.title}\n\n"
-            f"{entry.body.strip()}"
+        summary = raw.strip()
+        if summary:
+            entry.summary = summary
+            await db.commit()
+            logger.info(
+                "generate_lore_entry_summary: updated summary for entry %s",
+                entry.id,
+            )
+    except Exception as exc:
+        logger.error(
+            "generate_lore_entry_summary: LLM call failed for entry %s: %s",
+            entry.id,
+            exc,
         )
-
-        try:
-            raw = await generate_structured_text(
-                prompt,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-                system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
-                json_mode=False,
-            )
-            summary = raw.strip()
-            if summary:
-                entry.summary = summary
-                await db.commit()
-                logger.info(
-                    "generate_lore_entry_summary: updated summary for entry %s",
-                    entry_id,
-                )
-        except Exception as exc:
-            logger.error(
-                "generate_lore_entry_summary: LLM call failed for entry %s: %s",
-                entry_id,
-                exc,
-            )
 
 
 @celery_app.task(
@@ -3435,23 +3748,10 @@ def generate_lore_entry_draft(self, draft_id: str) -> None:
     asyncio.run(_generate_lore_entry_draft_async(draft_id))
 
 
-async def _generate_lore_entry_draft_async(draft_id: str) -> None:
+@task_body(task_name="generate_lore_entry_draft", subject="draft")
+async def _generate_lore_entry_draft_async(db, draft_id) -> None:
     """Celery task body — opens its own session and delegates to the testable core."""
-    import logging
-    import uuid as _uuid
-
-    from app.database import task_session
-
-    logger = logging.getLogger(__name__)
-
-    try:
-        did = _uuid.UUID(draft_id)
-    except ValueError:
-        logger.error("generate_lore_entry_draft: invalid draft_id %s", draft_id)
-        return
-
-    async with task_session() as db:
-        await run_lore_entry_draft_generation(db, did)
+    await run_lore_entry_draft_generation(db, draft_id)
 
 
 async def run_lore_entry_draft_generation(db, draft_id) -> None:
@@ -3532,6 +3832,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                     llm_cfg.endpoint_url,
                     llm_cfg.api_key or "",
                     llm_cfg.model or "",
+                    context_tokens=llm_cfg.context_tokens,
                 )
                 draft.current_body = new_body
             else:  # generate_statblock
@@ -3565,6 +3866,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         llm_cfg.endpoint_url,
                         llm_cfg.api_key or "",
                         llm_cfg.model or "",
+                        context_tokens=llm_cfg.context_tokens,
                     )
                 else:
                     from app.services.audio_service import (
@@ -3580,6 +3882,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         llm_cfg.endpoint_url,
                         llm_cfg.api_key or "",
                         llm_cfg.model or "",
+                        context_tokens=llm_cfg.context_tokens,
                     )
 
                 markdown = (result.get("markdown") or "").strip()
@@ -3681,6 +3984,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 llm_cfg.endpoint_url,
                 llm_cfg.api_key or "",
                 llm_cfg.model or "",
+                context_tokens=llm_cfg.context_tokens,
             )
             # Stage the server-stamped envelope (system/schema_version stamped by
             # validate_entry_stats; extra keys like the review notes never reach
@@ -3735,6 +4039,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 llm_cfg.endpoint_url,
                 llm_cfg.api_key or "",
                 llm_cfg.model or "",
+                context_tokens=llm_cfg.context_tokens,
             )
         elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
@@ -3754,6 +4059,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 llm_cfg.endpoint_url,
                 llm_cfg.api_key or "",
                 llm_cfg.model or "",
+                context_tokens=llm_cfg.context_tokens,
             )
             draft.current_body = merged
         else:
@@ -3771,6 +4077,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 llm_cfg.model or "",
                 directives=draft.last_directive if is_first_pass else None,
                 feedback=draft.last_directive if not is_first_pass else None,
+                context_tokens=llm_cfg.context_tokens,
             )
             draft.current_body = rewritten
 
@@ -3812,20 +4119,10 @@ def run_workbench_generation(self, result_id: str) -> None:
     asyncio.run(_run_workbench_generation_async(result_id))
 
 
-async def _run_workbench_generation_async(result_id: str) -> None:
+@task_body(task_name="run_workbench_generation", subject="result")
+async def _run_workbench_generation_async(db, result_id) -> None:
     """Celery task body — opens its own session and delegates to the testable core."""
-    import uuid as _uuid
-
-    from app.database import task_session
-
-    try:
-        rid = _uuid.UUID(result_id)
-    except ValueError:
-        logger.error("run_workbench_generation: invalid result_id %s", result_id)
-        return
-
-    async with task_session() as db:
-        await run_workbench_generation_core(db, rid)
+    await run_workbench_generation_core(db, result_id)
 
 
 async def run_workbench_generation_core(db, result_id) -> None:
@@ -3890,179 +4187,175 @@ async def run_workbench_generation_core(db, result_id) -> None:
     max_retries=2,
     default_retry_delay=60,
 )
-def propose_lore_relationships(self, session_id: str) -> None:
-    """Propose lore relationships between entries that co-appear in the same session.
+def propose_lore_relationships(self, campaign_id: str) -> None:
+    """Propose lore relationships among a campaign's approved lore entries.
 
-    Runs after generate_lore_proposals completes. Asks the LLM to identify
-    relationships between approved entries linked to the session, then stores
-    proposals for GM review.
+    Scheduled (debounced) by lore_service.schedule_relationship_proposals on
+    proposal approval, not by pipeline generation — the task only considers
+    entries with proposed_by_bot == False, and generation-time firing ran over
+    a set that structurally excluded everything just produced (#286).
+
+    The work is campaign-scoped: it reasons over every approved entry in the
+    campaign, not entries tied to one session (#289). A hand-written entry
+    with no linked_session_id is just as eligible as one that came out of a
+    transcript.
     """
     import asyncio
 
-    asyncio.run(_propose_lore_relationships_async(session_id))
+    asyncio.run(_propose_lore_relationships_async(campaign_id))
 
 
-async def _propose_lore_relationships_async(session_id: str) -> None:
-    import logging
+@llm_task(
+    task_name="propose_lore_relationships", subject="campaign", llm=LlmPolicy.SKIP
+)
+async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
     import uuid as _uuid
 
-    from app.database import task_session
-    from app.services import settings_service
+    from app.services import lore_service
     from app.services.relationship_service import create_bot_relationship_proposals
+    from app.models.lore_entry import LoreEntry
+    from sqlalchemy import select
 
-    logger = logging.getLogger(__name__)
+    # Policy 3 (skip, with a warning) — suggestions are enrichment on top of
+    # already-approved lore; absent an LLM the wiki is simply unlinked.
+    llm_cfg = await llm()
 
-    try:
-        sid = _uuid.UUID(session_id)
-    except ValueError:
-        logger.error("propose_lore_relationships: invalid session_id %s", session_id)
+    # Load all approved lore entries for the campaign.
+    entries = list(
+        (
+            await db.execute(
+                select(LoreEntry).where(
+                    LoreEntry.campaign_id == campaign_id,
+                    LoreEntry.proposed_by_bot == False,  # noqa: E712
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    if len(entries) < 2:
+        logger.info(
+            "propose_lore_relationships: campaign %s — fewer than 2 entries, skipping",
+            campaign_id,
+        )
         return
 
-    async with task_session() as db:
-        from app.models.session import Session
-        from app.models.lore_entry import LoreEntry
-        from sqlalchemy import select
-
-        session = await db.get(Session, sid)
-        if session is None:
-            logger.warning(
-                "propose_lore_relationships: session %s not found", session_id
-            )
-            return
-
-        # Policy 3 (skip, with a warning) — suggestions are enrichment on top of
-        # already-approved lore; absent an LLM the wiki is simply unlinked.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.warning(
-                "propose_lore_relationships: LLM not configured, skipping session %s",
-                session_id,
-            )
-            return
-
-        # Load all approved lore entries for the campaign, with their session appearances.
-        from sqlalchemy.orm import selectinload
-
-        entries = list(
-            (
-                await db.execute(
-                    select(LoreEntry)
-                    .options(selectinload(LoreEntry.session_appearances))
-                    .where(
-                        LoreEntry.campaign_id == session.campaign_id,
-                        LoreEntry.proposed_by_bot == False,  # noqa: E712
-                    )
-                )
-            )
-            .scalars()
-            .all()
-        )
-
-        if len(entries) < 2:
-            logger.info(
-                "propose_lore_relationships: session %s — fewer than 2 entries, skipping",
-                session_id,
-            )
-            return
-
-        # Build a concise entry list for the prompt, flagging which appeared in this session.
-        session_entry_ids = {
-            a.lore_entry_id
-            for e in entries
-            for a in e.session_appearances
-            if a.session_id == sid
-        }
-        entry_lines = []
-        for e in entries:
-            appeared = e.id in session_entry_ids
-            entry_lines.append(
-                f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
-                + (" [appeared this session]" if appeared else "")
-            )
-
-        prompt = (
-            f"Campaign: {session.campaign_id}\n"
-            f"Session title: {session.title or 'Untitled'}\n\n"
-            "The following are wiki entries for a tabletop RPG campaign. "
-            "Entries marked [appeared this session] are featured in this session.\n\n"
-            + "\n\n".join(entry_lines)
-            + "\n\nPropose directed relationships between these entries where a real narrative "
-            "connection exists (e.g. membership, location, ownership, alliance, opposition). "
-            "Prioritise pairs where at least one entry appeared this session. "
-            "Do not invent connections not implied by the entry types and titles.\n\n"
-            "Return at most 12 high-signal relationship proposals. "
-            "Return JSON only:\n"
-            '{"proposals": [{"from_entry_id": "<uuid>", "to_entry_id": "<uuid>", '
-            '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
-        )
-
-        from app.services.audio_service import (
-            generate_structured_text,
-            extract_json_object,
-        )
-
-        try:
-            raw = await generate_structured_text(
-                prompt,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-            )
-            payload = extract_json_object(raw)
-        except Exception as exc:
-            logger.error(
-                "propose_lore_relationships: LLM call failed for session %s: %s",
-                session_id,
-                exc,
-            )
-            return
-
-        raw_proposals = payload.get("proposals")
-        if not isinstance(raw_proposals, list):
-            logger.warning(
-                "propose_lore_relationships: session %s — no proposals array in response",
-                session_id,
-            )
-            return
-
-        entry_id_set = {str(e.id) for e in entries}
-        valid_proposals = []
-        for p in raw_proposals:
-            if not isinstance(p, dict):
-                continue
-            from_id = str(p.get("from_entry_id") or "")
-            to_id = str(p.get("to_entry_id") or "")
-            label = (p.get("relation_label") or "").strip()
-            inverse = (p.get("inverse_label") or "").strip() or None
-            if not from_id or not to_id or not label:
-                continue
-            if from_id not in entry_id_set or to_id not in entry_id_set:
-                continue
-            if from_id == to_id:
-                continue
-            try:
-                valid_proposals.append(
-                    {
-                        "from_entry_id": _uuid.UUID(from_id),
-                        "to_entry_id": _uuid.UUID(to_id),
-                        "relation_label": label,
-                        "inverse_label": inverse,
-                    }
-                )
-            except ValueError:
-                continue
-
-        created = await create_bot_relationship_proposals(
-            db,
-            campaign_id=session.campaign_id,
-            session_id=sid,
-            proposals=valid_proposals,
-        )
+    # Entries approved during the debounce window. Campaign scoping removed
+    # the single triggering session and with it the "[appeared this
+    # session]" steer, which mattered: without one, a mature wiki is a flat
+    # list with no reason to prefer any pair. Approval is the trigger, so
+    # what was just approved is a better focus than the session ever was —
+    # and it works for an NPC a GM typed in by hand, which the old flag
+    # could not serve at all (#289).
+    focus_ids = await lore_service.collect_relationship_focus(campaign_id)
+    focused = [e for e in entries if e.id in focus_ids]
+    if focused:
         logger.info(
-            "propose_lore_relationships: session %s — %d relationship proposals created",
-            session_id,
-            len(created),
+            "propose_lore_relationships: campaign %s — %d of %d entries "
+            "newly approved, prioritising pairs involving them",
+            campaign_id,
+            len(focused),
+            len(entries),
         )
+
+    entry_lines = [
+        f"ID: {e.id}\nType: {e.entry_type.value}\nTitle: {e.title}"
+        + (" [newly approved]" if e.id in focus_ids else "")
+        for e in entries
+    ]
+
+    prompt = (
+        f"Campaign: {campaign_id}\n\n"
+        "The following are wiki entries for a tabletop RPG campaign.\n\n"
+        + "\n\n".join(entry_lines)
+        + (
+            "\n\nEntries marked [newly approved] have just been added to the "
+            "wiki. Prioritise pairs where at least one entry is newly approved."
+            if focused
+            else ""
+        )
+        + "\n\nPropose directed relationships between these entries where a real narrative "
+        "connection exists (e.g. membership, location, ownership, alliance, opposition). "
+        "Do not invent connections not implied by the entry types and titles.\n\n"
+        "Return at most 12 high-signal relationship proposals. "
+        "Return JSON only:\n"
+        '{"proposals": [{"from_entry_id": "<uuid>", "to_entry_id": "<uuid>", '
+        '"relation_label": "short label", "inverse_label": "optional inverse label or null"}]}'
+    )
+
+    from app.services.audio_service import (
+        generate_structured_text,
+        extract_json_object,
+    )
+
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+            context_tokens=llm_cfg.context_tokens,
+        )
+        payload = extract_json_object(raw)
+    except Exception as exc:
+        logger.error(
+            "propose_lore_relationships: LLM call failed for campaign %s: %s",
+            campaign_id,
+            exc,
+        )
+        return
+
+    raw_proposals = payload.get("proposals")
+    if not isinstance(raw_proposals, list):
+        logger.warning(
+            "propose_lore_relationships: campaign %s — no proposals array in response",
+            campaign_id,
+        )
+        return
+
+    entry_id_set = {str(e.id) for e in entries}
+    valid_proposals = []
+    for p in raw_proposals:
+        if not isinstance(p, dict):
+            continue
+        from_id = str(p.get("from_entry_id") or "")
+        to_id = str(p.get("to_entry_id") or "")
+        label = (p.get("relation_label") or "").strip()
+        inverse = (p.get("inverse_label") or "").strip() or None
+        if not from_id or not to_id or not label:
+            continue
+        if from_id not in entry_id_set or to_id not in entry_id_set:
+            continue
+        if from_id == to_id:
+            continue
+        try:
+            valid_proposals.append(
+                {
+                    "from_entry_id": _uuid.UUID(from_id),
+                    "to_entry_id": _uuid.UUID(to_id),
+                    "relation_label": label,
+                    "inverse_label": inverse,
+                }
+            )
+        except ValueError:
+            continue
+
+    created = await create_bot_relationship_proposals(
+        db,
+        campaign_id=campaign_id,
+        # relationship_service never persists session_id (LoreRelationship
+        # has no such column, and the parameter is otherwise unused) — this
+        # pass is now campaign-scoped and does not have a single triggering
+        # session to attribute it to. See #289.
+        session_id=None,
+        proposals=valid_proposals,
+    )
+    logger.info(
+        "propose_lore_relationships: campaign %s — %d relationship proposals created",
+        campaign_id,
+        len(created),
+    )
 
 
 @celery_app.task(
@@ -4091,100 +4384,82 @@ def update_campaign_storyline(
     )
 
 
+@task_body(task_name="update_campaign_storyline", subject="session", loads=Session)
 async def _update_campaign_storyline_async(
-    session_id: str, *, full_regenerate: bool = False
+    db, session, *, full_regenerate: bool = False
 ) -> None:
-    import logging
-    import uuid as _uuid
     from datetime import datetime, timezone
 
-    from app.database import task_session
+    from sqlalchemy import select
+    from app.models.session import SessionStatus
+    from app.models.campaign_storyline import CampaignStoryline
 
-    logger = logging.getLogger(__name__)
+    campaign_id = session.campaign_id
 
-    try:
-        sid = _uuid.UUID(session_id)
-    except ValueError:
-        logger.error("update_campaign_storyline: invalid session_id %s", session_id)
-        return
-
-    async with task_session() as db:
-        from sqlalchemy import select
-        from app.models.session import Session, SessionStatus
-        from app.models.campaign_storyline import CampaignStoryline
-
-        session = await db.get(Session, sid)
-        if session is None:
-            logger.warning(
-                "update_campaign_storyline: session %s not found", session_id
-            )
-            return
-
-        campaign_id = session.campaign_id
-
-        # All summarised sessions for this campaign in chronological order.
-        # Include confirmed — process_audio fires before auto_complete_sessions.
-        completed_sessions = list(
-            (
-                await db.execute(
-                    select(Session)
-                    .where(
-                        Session.campaign_id == campaign_id,
-                        Session.status.in_(
-                            [SessionStatus.completed, SessionStatus.confirmed]
-                        ),
-                        Session.summary.isnot(None),
-                    )
-                    .order_by(Session.confirmed_time.nulls_last(), Session.created_at)
+    # All summarised sessions for this campaign in chronological order.
+    # Include confirmed — process_audio fires before auto_complete_sessions.
+    completed_sessions = list(
+        (
+            await db.execute(
+                select(Session)
+                .where(
+                    Session.campaign_id == campaign_id,
+                    Session.status.in_(
+                        [SessionStatus.completed, SessionStatus.confirmed]
+                    ),
+                    Session.summary.isnot(None),
+                )
+                .order_by(
+                    Session.confirmed_time.nulls_last(),
+                    Session.created_at,
                 )
             )
-            .scalars()
-            .all()
         )
+        .scalars()
+        .all()
+    )
 
-        if not completed_sessions:
-            logger.info(
-                "update_campaign_storyline: no summarised sessions for campaign %s",
-                campaign_id,
-            )
-            return
-
-        # Build body: one chapter per session, title + summary concatenated.
-        def _chapter(i: int, s: Session) -> str:
-            title = s.title or f"Session {i + 1}"
-            return f"Chapter {i + 1} — {title}\n\n{s.summary or ''}"
-
-        if full_regenerate:
-            new_body = "\n\n---\n\n".join(
-                _chapter(i, s) for i, s in enumerate(completed_sessions)
-            )
-        else:
-            # Append only the sessions not yet in the existing body by rebuilding
-            # from scratch — cheaper than diffing and guarantees correct numbering
-            # if any earlier summaries were edited.
-            new_body = "\n\n---\n\n".join(
-                _chapter(i, s) for i, s in enumerate(completed_sessions)
-            )
-
-        storyline = await db.scalar(
-            select(CampaignStoryline).where(
-                CampaignStoryline.campaign_id == campaign_id
-            )
-        )
-        if storyline is None:
-            storyline = CampaignStoryline(campaign_id=campaign_id)
-            db.add(storyline)
-            await db.flush()
-
-        storyline.body = new_body
-        storyline.last_updated_session_id = session.id
-        storyline.generated_at = datetime.now(timezone.utc)
-        await db.commit()
+    if not completed_sessions:
         logger.info(
-            "update_campaign_storyline: campaign %s updated (%d chapters)",
+            "update_campaign_storyline: no summarised sessions for campaign %s",
             campaign_id,
-            len(completed_sessions),
         )
+        return
+
+    # Build body: one chapter per session, title + summary concatenated.
+    def _chapter(i: int, s: Session) -> str:
+        title = s.title or f"Session {i + 1}"
+        return f"Chapter {i + 1} — {title}\n\n{s.summary or ''}"
+
+    if full_regenerate:
+        new_body = "\n\n---\n\n".join(
+            _chapter(i, s) for i, s in enumerate(completed_sessions)
+        )
+    else:
+        # Append only the sessions not yet in the existing body by rebuilding
+        # from scratch — cheaper than diffing and guarantees correct numbering
+        # if any earlier summaries were edited.
+        new_body = "\n\n---\n\n".join(
+            _chapter(i, s) for i, s in enumerate(completed_sessions)
+        )
+
+    storyline = await db.scalar(
+        select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign_id)
+    )
+    if storyline is None:
+        storyline = CampaignStoryline(campaign_id=campaign_id)
+        db.add(storyline)
+        await db.flush()
+
+    storyline.body = new_body
+    storyline.last_updated_session_id = session.id
+    storyline.generated_at = datetime.now(timezone.utc)
+    await db.commit()
+    logger.info(
+        "update_campaign_storyline: campaign %s updated (%d chapters)",
+        campaign_id,
+        len(completed_sessions),
+    )
 
 
 # ── Campaign journal auto-entry ───────────────────────────────────────────────
@@ -4213,141 +4488,125 @@ def generate_journal_entry(self, session_id: str) -> None:
     asyncio.run(_generate_journal_entry_async(session_id))
 
 
-async def _generate_journal_entry_async(session_id: str) -> None:
-    import uuid as _uuid
-
+@llm_task(
+    task_name="generate_journal_entry",
+    subject="session",
+    loads=Session,
+    llm=LlmPolicy.SKIP,
+)
+async def _generate_journal_entry_async(db, session, llm) -> None:
     from sqlalchemy import select
 
-    from app.database import task_session
-    from app.models.campaign import Campaign, CampaignMember
-    from app.models.session import Session
+    from app.models.campaign import CampaignMember
     from app.models.session_note import NoteVisibility, SessionNote
-    from app.services import settings_service
 
-    try:
-        sid = _uuid.UUID(session_id)
-    except ValueError:
-        logger.error("generate_journal_entry: invalid session_id %s", session_id)
+    if not session.summary:
+        logger.info(
+            "generate_journal_entry: session %s has no summary, skipping",
+            session.id,
+        )
         return
 
-    async with task_session() as db:
-        session = await db.get(Session, sid)
-        if session is None:
-            logger.warning("generate_journal_entry: session %s not found", session_id)
-            return
-
-        if not session.summary:
-            logger.info(
-                "generate_journal_entry: session %s has no summary, skipping",
-                session_id,
-            )
-            return
-
-        # Skip if a public note already exists for this session.
-        existing = await db.scalar(
-            select(SessionNote).where(
-                SessionNote.session_id == sid,
-                SessionNote.visibility == NoteVisibility.public,
-            )
+    # Skip if a public note already exists for this session.
+    existing = await db.scalar(
+        select(SessionNote).where(
+            SessionNote.session_id == session.id,
+            SessionNote.visibility == NoteVisibility.public,
         )
-        if existing is not None:
-            logger.info(
-                "generate_journal_entry: public note already exists for session %s, skipping",
-                session_id,
-            )
-            return
+    )
+    if existing is not None:
+        logger.info(
+            "generate_journal_entry: public note already exists for session %s, skipping",
+            session.id,
+        )
+        return
 
-        # Policy 3 (skip, with a warning) — the journal entry is an optional
-        # narrative extra, gated separately by campaign.journal_entry_enabled.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.warning(
-                "generate_journal_entry: LLM not configured, skipping session %s",
-                session_id,
-            )
-            return
+    # Policy 3 (skip, with a warning) — the journal entry is an optional
+    # narrative extra, gated separately by campaign.journal_entry_enabled.
+    llm_cfg = await llm()
 
-        campaign = await db.get(Campaign, session.campaign_id)
-        if campaign is None or not campaign.journal_entry_enabled:
-            logger.info(
-                "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
-                session.campaign_id,
-                session_id,
-            )
-            return
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign is None or not campaign.journal_entry_enabled:
+        logger.info(
+            "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
+            session.campaign_id,
+            session.id,
+        )
+        return
 
-        # Fetch member pronouns to guide the LLM.
-        members = list(
-            (
-                await db.execute(
-                    select(CampaignMember).where(
-                        CampaignMember.campaign_id == session.campaign_id
-                    )
+    # Fetch member pronouns to guide the LLM.
+    members = list(
+        (
+            await db.execute(
+                select(CampaignMember).where(
+                    CampaignMember.campaign_id == session.campaign_id
                 )
             )
-            .scalars()
-            .all()
         )
-        pc_pronouns = [
-            f"{m.character_name} ({m.character_pronouns})"
-            for m in members
-            if m.character_name and m.character_pronouns
-        ]
+        .scalars()
+        .all()
+    )
+    pc_pronouns = [
+        f"{m.character_name} ({m.character_pronouns})"
+        for m in members
+        if m.character_name and m.character_pronouns
+    ]
 
-        # Truncate long summaries so the prompt stays well within context limits.
-        summary_words = session.summary.split()
-        summary_excerpt = " ".join(summary_words[:800])
+    # Truncate long summaries so the prompt stays well within context limits.
+    summary_words = session.summary.split()
+    summary_excerpt = " ".join(summary_words[:800])
 
-        prompt_parts = [
-            f"Session title: {session.title or 'Untitled Session'}",
-        ]
-        if pc_pronouns:
-            prompt_parts.append("Character pronouns: " + "; ".join(pc_pronouns))
-        prompt_parts += [
-            summary_excerpt,
-            "Write one short paragraph summarising this session. Use the correct pronouns for each character.",
-        ]
-        prompt = "\n\n".join(prompt_parts)
+    prompt_parts = [
+        f"Session title: {session.title or 'Untitled Session'}",
+    ]
+    if pc_pronouns:
+        prompt_parts.append("Character pronouns: " + "; ".join(pc_pronouns))
+    prompt_parts += [
+        summary_excerpt,
+        "Write one short paragraph summarising this session. Use the correct pronouns for each character.",
+    ]
+    prompt = "\n\n".join(prompt_parts)
 
-        from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
+    from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
 
-        try:
-            raw = await generate_structured_text(
-                prompt,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-                system_prompt=_JOURNAL_SYSTEM_PROMPT,
-                max_tokens=4096,
-                json_mode=False,
-                timeout=_PROSE_TIMEOUT,
-            )
-            entry_text = raw.strip()
-        except Exception as exc:
-            logger.error(
-                "generate_journal_entry: LLM call failed for session %s: %s",
-                session_id,
-                exc,
-            )
-            return
-
-        if not entry_text:
-            logger.warning(
-                "generate_journal_entry: empty LLM response for session %s", session_id
-            )
-            return
-
-        note = SessionNote(
-            session_id=sid,
-            user_id=session.created_by,
-            content=entry_text,
-            visibility=NoteVisibility.public,
+    try:
+        raw = await generate_structured_text(
+            prompt,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+            system_prompt=_JOURNAL_SYSTEM_PROMPT,
+            max_tokens=4096,
+            json_mode=False,
+            timeout=_PROSE_TIMEOUT,
+            context_tokens=llm_cfg.context_tokens,
         )
-        db.add(note)
-        await db.commit()
-        logger.info(
-            "generate_journal_entry: journal entry created for session %s", session_id
+        entry_text = raw.strip()
+    except Exception as exc:
+        logger.error(
+            "generate_journal_entry: LLM call failed for session %s: %s",
+            session.id,
+            exc,
         )
+        return
+
+    if not entry_text:
+        logger.warning(
+            "generate_journal_entry: empty LLM response for session %s", session.id
+        )
+        return
+
+    note = SessionNote(
+        session_id=session.id,
+        user_id=session.created_by,
+        content=entry_text,
+        visibility=NoteVisibility.public,
+    )
+    db.add(note)
+    await db.commit()
+    logger.info(
+        "generate_journal_entry: journal entry created for session %s", session.id
+    )
 
 
 # ── Next-session title suggestions (#23) ──────────────────────────────────────
@@ -4357,6 +4616,10 @@ _SESSION_TITLE_SUGGESTION_COUNT = 3
 # context, and how much of each summary to keep — bounds prompt size.
 _SESSION_TITLE_RECENT_SESSIONS = 3
 _SESSION_TITLE_SUMMARY_WORD_CAP = 400
+# The storyline is every chapter concatenated, so it has no natural ceiling.
+# ~4000 chars is a generous slice of campaign arc for the purpose of naming one
+# session, and keeps this prompt roughly the size the rest of it assumes.
+_SESSION_TITLE_STORYLINE_CHARS = 4000
 
 
 @celery_app.task(
@@ -4383,128 +4646,117 @@ def generate_session_title_suggestions(self, campaign_id: str) -> None:
     asyncio.run(_generate_session_title_suggestions_async(campaign_id))
 
 
-async def _generate_session_title_suggestions_async(campaign_id: str) -> None:
-    import uuid as _uuid
+@llm_task(
+    task_name="generate_session_title_suggestions",
+    subject="campaign",
+    loads=Campaign,
+    llm=LlmPolicy.SKIP,
+    # Logged at INFO rather than the SKIP default of WARNING — this task
+    # fires on a schedule, not on user action, so an install with no LLM
+    # configured would otherwise warn forever instead of just once per run.
+    skip_level=logging.INFO,
+)
+async def _generate_session_title_suggestions_async(db, campaign, llm) -> None:
     from datetime import datetime, timezone
 
     from sqlalchemy import select
 
-    from app.database import task_session
-    from app.models.campaign import Campaign
     from app.models.campaign_storyline import CampaignStoryline
-    from app.models.session import Session, SessionStatus
-    from app.services import settings_service
+    from app.models.session import SessionStatus
+
+    # Policy 3 (skip, with a warning) — suggestions are a convenience; the
+    # GM can always title a session by hand. See settings_service's module
+    # docstring.
+    llm_cfg = await llm()
+
+    # Bounded "campaign so far" context: identity, the living storyline
+    # (if any), and the last few completed sessions' summaries — each
+    # truncated so the prompt stays well within context limits.
+    context_parts = [f"Campaign: {campaign.name}"]
+    if campaign.game_system:
+        context_parts.append(f"System: {campaign.game_system}")
+    if campaign.description:
+        context_parts.append(f"Description: {campaign.description}")
+
+    storyline = await db.scalar(
+        select(CampaignStoryline).where(CampaignStoryline.campaign_id == campaign.id)
+    )
+    if storyline is not None and storyline.body:
+        # The storyline is the concatenation of every session's chapter, so
+        # it grows without limit — roughly 35k tokens by session 50, in a
+        # prompt whose comment claimed everything here was truncated (#340).
+        # Middle-out, because for a *next session* title the most recent
+        # chapters matter most and the opening establishes the premise.
+        from app.services.llm_service import truncate_keeping_ends
+
+        context_parts.append(
+            "Campaign storyline so far:\n"
+            + truncate_keeping_ends(storyline.body, _SESSION_TITLE_STORYLINE_CHARS)
+        )
+
+    recent_sessions = list(
+        (
+            await db.execute(
+                select(Session)
+                .where(
+                    Session.campaign_id == campaign.id,
+                    # Include confirmed — process_audio fires before
+                    # auto_complete_sessions, so a just-summarised session
+                    # is often still 'confirmed' rather than 'completed'.
+                    Session.status.in_(
+                        [SessionStatus.completed, SessionStatus.confirmed]
+                    ),
+                    Session.summary.isnot(None),
+                )
+                .order_by(
+                    Session.confirmed_time.desc().nulls_last(),
+                    Session.created_at.desc(),
+                )
+                .limit(_SESSION_TITLE_RECENT_SESSIONS)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for s in recent_sessions:
+        words = (s.summary or "").split()
+        excerpt = " ".join(words[:_SESSION_TITLE_SUMMARY_WORD_CAP])
+        title = s.title or "Untitled Session"
+        context_parts.append(f"Recent session — {title}:\n{excerpt}")
+
+    context = "\n\n".join(context_parts)
 
     try:
-        cid = _uuid.UUID(campaign_id)
-    except ValueError:
+        from app.services.audio_service import generate_session_titles
+
+        suggestions = await generate_session_titles(
+            context,
+            llm_cfg.endpoint_url,
+            llm_cfg.api_key,
+            llm_cfg.model,
+            count=_SESSION_TITLE_SUGGESTION_COUNT,
+            context_tokens=llm_cfg.context_tokens,
+        )
+    except Exception as exc:
+        # Return early without writing anything on failure — a transient
+        # LLM timeout must not overwrite a previously-good suggestion set
+        # (or its generated_at) with an empty one.
         logger.error(
-            "generate_session_title_suggestions: invalid campaign_id %s", campaign_id
+            "generate_session_title_suggestions: generation failed for "
+            "campaign %s: %s",
+            campaign.id,
+            type(exc).__name__,
         )
         return
 
-    async with task_session() as db:
-        campaign = await db.get(Campaign, cid)
-        if campaign is None:
-            logger.warning(
-                "generate_session_title_suggestions: campaign %s not found",
-                campaign_id,
-            )
-            return
-
-        # Policy 3 (skip, with a warning) — suggestions are a convenience; the
-        # GM can always title a session by hand. Logged at INFO rather than
-        # WARNING because this fires on a schedule, not on user action, so on an
-        # install with no LLM it would otherwise warn forever.
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is None:
-            logger.info(
-                "generate_session_title_suggestions: LLM not configured, "
-                "skipping campaign %s",
-                campaign_id,
-            )
-            return
-
-        # Bounded "campaign so far" context: identity, the living storyline
-        # (if any), and the last few completed sessions' summaries — each
-        # truncated so the prompt stays well within context limits.
-        context_parts = [f"Campaign: {campaign.name}"]
-        if campaign.game_system:
-            context_parts.append(f"System: {campaign.game_system}")
-        if campaign.description:
-            context_parts.append(f"Description: {campaign.description}")
-
-        storyline = await db.scalar(
-            select(CampaignStoryline).where(CampaignStoryline.campaign_id == cid)
-        )
-        if storyline is not None and storyline.body:
-            context_parts.append(f"Campaign storyline so far:\n{storyline.body}")
-
-        recent_sessions = list(
-            (
-                await db.execute(
-                    select(Session)
-                    .where(
-                        Session.campaign_id == cid,
-                        # Include confirmed — process_audio fires before
-                        # auto_complete_sessions, so a just-summarised session
-                        # is often still 'confirmed' rather than 'completed'.
-                        Session.status.in_(
-                            [SessionStatus.completed, SessionStatus.confirmed]
-                        ),
-                        Session.summary.isnot(None),
-                    )
-                    .order_by(
-                        Session.confirmed_time.desc().nulls_last(),
-                        Session.created_at.desc(),
-                    )
-                    .limit(_SESSION_TITLE_RECENT_SESSIONS)
-                )
-            )
-            .scalars()
-            .all()
-        )
-        for s in recent_sessions:
-            words = (s.summary or "").split()
-            excerpt = " ".join(words[:_SESSION_TITLE_SUMMARY_WORD_CAP])
-            title = s.title or "Untitled Session"
-            context_parts.append(f"Recent session — {title}:\n{excerpt}")
-
-        context = "\n\n".join(context_parts)
-
-        try:
-            from app.services.audio_service import generate_session_titles
-
-            suggestions = await generate_session_titles(
-                context,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key,
-                llm_cfg.model,
-                count=_SESSION_TITLE_SUGGESTION_COUNT,
-            )
-        except Exception as exc:
-            # Return early without writing anything on failure — a transient
-            # LLM timeout must not overwrite a previously-good suggestion set
-            # (or its generated_at) with an empty one.
-            logger.error(
-                "generate_session_title_suggestions: generation failed for "
-                "campaign %s: %s",
-                campaign_id,
-                type(exc).__name__,
-            )
-            return
-
-        campaign.next_session_title_suggestions = suggestions
-        campaign.next_session_title_suggestions_generated_at = datetime.now(
-            timezone.utc
-        )
-        await db.commit()
-        logger.info(
-            "generate_session_title_suggestions: campaign %s — %d suggestions "
-            "generated",
-            campaign_id,
-            len(suggestions),
-        )
+    campaign.next_session_title_suggestions = suggestions
+    campaign.next_session_title_suggestions_generated_at = datetime.now(timezone.utc)
+    await db.commit()
+    logger.info(
+        "generate_session_title_suggestions: campaign %s — %d suggestions " "generated",
+        campaign.id,
+        len(suggestions),
+    )
 
 
 # ── Startup backfill ──────────────────────────────────────────────────────────
@@ -4682,3 +4934,125 @@ try:
         backfill_journal_entries.delay()
 except Exception:
     pass
+
+
+async def _persist_summarisation_run(
+    db,
+    session,
+    *,
+    record,
+    identities,
+    model: str,
+) -> None:
+    """Store the events a summary was built from, the verdict on each, and
+    whether the model ran out of budget before finishing the prose (#338).
+
+    Best-effort by design: a failure here must not fail audio processing. The
+    summary is the thing the GM asked for, and losing it because a provenance
+    write failed would trade a small gap for a large one. Logged loudly instead.
+
+    Runs are appended, never replaced. A session can be summarised more than
+    once — retry, admin reprocess, an erasure regenerate — and two runs over the
+    same audio genuinely differ (#423), so overwriting would destroy the record
+    of what an earlier summary was actually built from, at exactly the moment a
+    GM is trying to compare.
+    """
+    # Every run gets a row.
+    #
+    # This used to skip a run with no beats, reasoning that an empty row "later
+    # reads as a run that found no events". That was true when the only columns
+    # were counts — an empty row was genuinely ambiguous between "the prose
+    # fallback ran" and "beats were extracted and all of them failed".
+    #
+    # `used_beats` removes the ambiguity (#333), and once it does, skipping is
+    # strictly worse: the prose fallback is the case where chronology and
+    # attribution were *trusted rather than checked*, which is the exact thing
+    # this milestone exists to eliminate — and it was the one case that left no
+    # trace. "Validation results recorded per session so accuracy can be tracked
+    # over time" cannot mean anything if the sessions that skipped validation
+    # are invisible.
+    if record is None:
+        return
+
+    from app.models.session_beat import SessionBeat, SummarisationRun
+
+    try:
+        # A savepoint, not a bare try/except (#332). Catching the exception is
+        # not enough to keep the promise this function's docstring makes: a
+        # `flush()` that raises leaves the AsyncSession needing a rollback, and
+        # swallowing the error does not clear that. The next `commit()` — the one
+        # at the end of process_audio that writes the transcript and the summary
+        # — would then raise PendingRollbackError, so a failure to record
+        # *provenance* would destroy the artifact the GM actually asked for.
+        # Exactly backwards, and the attendance block a few hundred lines below
+        # already had this right.
+        async with db.begin_nested():
+            run = SummarisationRun(
+                session_id=session.id,
+                model=model or None,
+                # Stored as it was used, not as it would be recomputed. A member's
+                # active character can change (#330), so re-deriving this later
+                # would describe the session with names nobody used at the time.
+                speaker_legend=[
+                    {
+                        "owner_id": ident.owner_id,
+                        "label": ident.label,
+                        "role": ident.role,
+                        "display_name": ident.display_name,
+                        "characters": list(ident.characters),
+                    }
+                    for ident in (identities or [])
+                ],
+                beats_extracted=len(record.validations),
+                beats_valid=sum(1 for v in record.validations if v.ok),
+                extraction_passes=record.extraction_passes or 1,
+                # The prose stopped at the model's output cap somewhere in this run
+                # (#338). Orthogonal to the beat counts: the events can be complete
+                # and verified while the summary written from them is still cut off.
+                truncated=bool(record.truncated),
+                # All three were computed on every run and then discarded (#332,
+                # #333, #334). Without them a GM reading their summary cannot
+                # tell a verified run from a trusted one, and nobody can tell
+                # whether the milestone's checks are actually running.
+                used_beats=bool(record.used_beats),
+                unsupported_sentences=int(record.unsupported_sentences or 0),
+                schema_degraded=bool(record.schema_degraded),
+            )
+            db.add(run)
+            await db.flush()
+
+            for result in record.validations:
+                beat = result.beat
+                db.add(
+                    SessionBeat(
+                        run_id=run.id,
+                        t_start=float(beat.t_start),
+                        t_end=float(beat.t_end),
+                        actors=list(beat.actors),
+                        kind=beat.kind,
+                        summary=beat.summary,
+                        evidence_seconds=[int(e) for e in beat.evidence],
+                        narrated=bool(beat.narrated),
+                        # The validator's own words. Empty means it passed.
+                        problems=list(result.problems),
+                        # What it corrected so the beat *could* pass — a
+                        # re-anchored time range, mostly (#333).
+                        repairs=list(result.repairs),
+                    )
+                )
+            await db.flush()
+        logger.info(
+            "process_audio: recorded %d beat(s), %d verified, from %d pass(es)%s",
+            run.beats_extracted,
+            run.beats_valid,
+            run.extraction_passes,
+            " — the summary prose was truncated at the output cap"
+            if run.truncated
+            else "",
+        )
+    except Exception as exc:  # noqa: BLE001 — provenance must not cost a summary
+        logger.warning(
+            "process_audio: could not record the summarisation run for %s: %s",
+            session.id,
+            exc,
+        )

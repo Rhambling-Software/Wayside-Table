@@ -40,9 +40,11 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext import voice_recv
 
+from questboard_bot.api_client import AudioAlreadySubmittedError
 from questboard_bot.services.recording_status import (
     build_recording_status,
     inactive_recording_status,
+    unknown_speaker_label,
 )
 from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav
@@ -418,6 +420,14 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
 class RecordingCog(commands.Cog, name="Recording"):
     """Voice recording, transcription, and summarisation pipeline."""
+
+    # Decoded speech below this is treated as "never actually spoke" (#348).
+    # Half a second, so a cough or a stray comfort-noise burst does not qualify
+    # a track for transcription, while anyone who says even one short word
+    # comfortably clears it. Deliberately not zero: DTX clients emit a trickle
+    # of packets while their owner is silent, which would otherwise read as
+    # speech and put a full-length silent track in front of Whisper.
+    MIN_SPEECH_BYTES = PerUserPCMSink.BYTES_PER_SECOND // 2
 
     def __init__(self, bot: commands.Bot) -> None:
         self.bot = bot
@@ -846,19 +856,69 @@ class RecordingCog(commands.Cog, name="Recording"):
                 return
 
             # ── Create per-session directory ──────────────────────────────────
+            # Each take gets its own directory (#397). The path used to be
+            # {audio_temp}/{session_id}/ with per-user filenames inside it, so
+            # recording the same session twice — "part 2 after the break" is the
+            # obvious way to do that — overwrote the first take's WAVs on disk.
+            # That loss was unrecoverable: no reprocess could bring part 1 back,
+            # because the source audio was gone.
+            #
+            # The first take keeps the bare session id so nothing about the
+            # existing backend contract or the handoff sweep changes; only a
+            # second take needs a suffix.
             session_dir = rec.audio_dir / str(rec.session_id)
+            if session_dir.exists() and any(session_dir.glob("*.wav")):
+                take = 2
+                while (rec.audio_dir / f"{rec.session_id}-take{take}").exists():
+                    take += 1
+                session_dir = rec.audio_dir / f"{rec.session_id}-take{take}"
+                log.info(
+                    "Session %s already has captured audio on disk; writing this "
+                    "take to %s instead of overwriting it.",
+                    rec.session_id,
+                    session_dir.name,
+                )
             session_dir.mkdir(parents=True, exist_ok=True)
             session_dir.chmod(0o700)
 
             # ── Resample each user's streamed raw WAV to 16 kHz mono ──────────
             speakers: dict[str, str] = {}   # discord_user_id → display_name
             total_size = 0
+            speech_bytes = rec.sink.speech_bytes_written()
+            silent_user_ids: list[str] = []
 
             for user_id, raw_track in audio_files.items():
                 user_id_str = str(user_id)
                 if not raw_track.exists():
                     continue
                 raw_bytes = raw_track.stat().st_size
+
+                # A track with no real speech is worse than no track (#348).
+                # Capture fills gaps with silence, so someone who joins voice
+                # and never says a word now produces a full-length silent file
+                # — and Whisper is well documented to hallucinate repeated
+                # phantom text on silence. Attribution is per track, so those
+                # invented lines would be published under that person's name: a
+                # fresh misattribution vector, created by fixing the last one.
+                #
+                # _speech_bytes counts decoded voice packets only, never the
+                # silence written to hold the clock, so this measures whether
+                # anything was said without scanning any audio. DTX comfort
+                # noise decodes to a trickle, hence a floor rather than zero.
+                captured = speech_bytes.get(user_id, 0)
+                if captured < self.MIN_SPEECH_BYTES:
+                    log.info(
+                        "Dropping silent track for user %s: %.2fs of speech in a "
+                        "%ds recording — reporting them present but uncaptured",
+                        user_id_str,
+                        captured / PerUserPCMSink.BYTES_PER_SECOND,
+                        duration_s,
+                    )
+                    silent_user_ids.append(user_id_str)
+                    raw_track.unlink(missing_ok=True)
+                    if raw_track in raw_track_files:
+                        raw_track_files.remove(raw_track)
+                    continue
 
                 # Resample the already-on-disk headerless 48 kHz stereo s16le
                 # track to a Whisper-compatible 16 kHz mono WAV. The input has
@@ -873,24 +933,66 @@ class RecordingCog(commands.Cog, name="Recording"):
                     raw_track_files.remove(raw_track)
 
                 # Resolve display name from the Discord cache (best-effort).
+                # Prefer the guild member, whose display_name is the server
+                # nickname — that is what people are called at this table, and
+                # players who set their nickname to their character name lose
+                # that identity if we fall back to the global name. The live
+                # recording dashboard already resolves the member first, so
+                # taking the global name here made the name a GM saw during the
+                # session differ from the one in the transcript (#344).
+                #
+                # If both the guild-member and global-user caches miss, the raw
+                # Discord snowflake used to be written into speakers.json as if
+                # it were a name — unreadable, and it ended up as a transcript
+                # speaker label. unknown_speaker_label gives a readable
+                # placeholder instead, shaped like the backend's own fallback
+                # for a missing speakers.json entry, so the two agree (#344).
                 try:
-                    discord_user = self.bot.get_user(int(user_id_str))
-                    display_name = discord_user.display_name if discord_user else user_id_str
+                    uid = int(user_id_str)
+                    guild = self.bot.get_guild(int(rec.guild_id))
+                    member = guild.get_member(uid) if guild else None
+                    discord_user = member or self.bot.get_user(uid)
+                    display_name = (
+                        discord_user.display_name
+                        if discord_user is not None
+                        else unknown_speaker_label(user_id_str)
+                    )
                 except (ValueError, TypeError):
-                    display_name = user_id_str
+                    display_name = unknown_speaker_label(user_id_str)
                 speakers[user_id_str] = display_name
                 log.info(
                     "Converted audio: user=%s raw_bytes=%d wav_bytes=%d",
                     user_id_str, raw_bytes, out_wav.stat().st_size,
                 )
 
+            # Someone whose track was dropped for silence was present but never
+            # captured — exactly what uncaptured_member_ids means, and what the
+            # GM sees as attendance source `in_channel_silent`. Merged rather
+            # than assigned: the snapshot taken at stop already holds members
+            # who produced no packets at all, and these are a different route
+            # to the same state (#348).
+            if silent_user_ids:
+                uncaptured_member_ids = sorted(
+                    set(uncaptured_member_ids or []) | set(silent_user_ids)
+                )
+
+            if not speakers:
+                await channel.send(
+                    "⚠️ Nobody was recorded speaking in this session, so there is "
+                    "nothing to transcribe. If that is wrong, check that the bot "
+                    "could hear the channel."
+                )
+                return
+
             # ── Write speakers.json for backend attribution ───────────────────
             speakers_file = session_dir / "speakers.json"
             speakers_file.write_text(json.dumps(speakers, ensure_ascii=False))
 
             log.info(
-                "Audio prepared: session=%s speakers=%d duration=%ds total_bytes=%d",
-                rec.session_id, len(speakers), duration_s, total_size,
+                "Audio prepared: session=%s speakers=%d silent_dropped=%d "
+                "duration=%ds total_bytes=%d",
+                rec.session_id, len(speakers), len(silent_user_ids),
+                duration_s, total_size,
             )
 
             # ── Notify backend (session dir stays on volume) ──────────────────
@@ -909,6 +1011,24 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # GM review. Leading-dot name — ignored by process_audio's
                 # session_dir.glob("*.wav") and speakers.json reads.
                 (session_dir / HANDOFF_MARKER).write_text(str(rec.session_id))
+            except AudioAlreadySubmittedError:
+                # Not a failure: the backend refused rather than overwrite an
+                # existing transcript, and this take's audio is safe on disk in
+                # its own directory (#397).
+                log.info(
+                    "Session %s already has a transcript; this take was kept at %s "
+                    "and not submitted.",
+                    rec.session_id,
+                    session_dir.name,
+                )
+                await channel.send(
+                    "⚠️ This session already has a transcript, so Quest Board did "
+                    "not replace it. **Nothing was lost** — this recording is saved "
+                    f"separately as `{session_dir.name}`. A GM can review the "
+                    "existing transcript, and an admin can process this take "
+                    "instead if you meant to replace it."
+                )
+                return
             except Exception as exc:
                 log.error(
                     "Failed to notify backend for session %s: %s", rec.session_id, exc

@@ -7,6 +7,21 @@ from typing import Any
 _BYTES_PER_SECOND = 192_000  # 48 kHz stereo s16le
 
 
+def unknown_speaker_label(user_id: int | str) -> str:
+    """Placeholder display name for a speaker Discord's caches cannot resolve.
+
+    Both this module and ``cogs/recording.py`` hit the same cache-miss case —
+    a captured speaker whose guild-member and global-user lookups both come
+    back empty — and used to fall back to the bare Discord snowflake, which is
+    unreadable and, worse, made it into transcripts written under that "name"
+    (#344). Shaped to match the backend's own fallback for a *missing*
+    speakers.json entry (``f"Unknown speaker {stem[-4:]}"`` in
+    ``reminder_tasks.py``), so a present-but-unresolved name and an absent one
+    read identically to a GM instead of inventing a third form.
+    """
+    return f"Unknown speaker {str(user_id)[-4:]}"
+
+
 def build_recording_status(bot: Any, rec: Any) -> dict:
     """Return the dashboard-safe live recording payload for an active session."""
     elapsed = int(time.monotonic() - rec.started_at)
@@ -32,9 +47,11 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
         seconds_captured = written // _BYTES_PER_SECOND
         try:
             discord_user = members_by_id.get(int(user_id)) or bot.get_user(user_id)
-            display_name = discord_user.display_name if discord_user else str(user_id)
+            display_name = (
+                discord_user.display_name if discord_user else unknown_speaker_label(user_id)
+            )
         except Exception:
-            display_name = str(user_id)
+            display_name = unknown_speaker_label(user_id)
         speakers.append({
             "user_id": str(user_id),
             "display_name": display_name,
@@ -51,7 +68,12 @@ def build_recording_status(bot: Any, rec: Any) -> dict:
             continue
         uncaptured_members.append({
             "user_id": str(member_id),
-            "display_name": getattr(member, "display_name", str(member_id)),
+            # The one bare-snowflake fallback #344's sweep missed. Lower stakes
+            # than the transcript path — this is the live dashboard, not a name
+            # the LLM will read as a person — but it is the same unreadable
+            # string in front of the same GM, and there is a helper for it.
+            "display_name": getattr(member, "display_name", None)
+            or unknown_speaker_label(member_id),
         })
 
     return {

@@ -24,7 +24,14 @@ from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntr
 from app.models.user import User
 
 _FAKE_LLM_CFG = type(
-    "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+    "LLM",
+    (),
+    {
+        "endpoint_url": "http://fake",
+        "api_key": "",
+        "model": "",
+        "context_tokens": 128_000,
+    },
 )()
 
 # What the LLM "maps" out of the source material — a subset of the dnd5e npc

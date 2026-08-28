@@ -22,6 +22,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from app.services import audio_service
+from app.services.audio_service import Track
 
 
 def _spans(n):
@@ -62,15 +63,9 @@ def _fails_on(indices, text="words"):
     """
 
     async def fake(
-        segment_wav,
-        display_name,
-        endpoint_url,
-        api_key="",
-        *,
-        language=None,
-        return_language=False,
+        track, endpoint_url, api_key="", *, language=None, return_language=False
     ):
-        idx = _span_index(segment_wav)
+        idx = _span_index(track.path)
         if idx in indices:
             raise RuntimeError("Whisper service returned 500: Internal Server Error")
         segments = [{"start": 0.0, "end": 1.0, "text": f"{text}{idx}"}]
@@ -79,9 +74,10 @@ def _fails_on(indices, text="words"):
     return fake
 
 
-async def _run(track=Path("/tmp/x/111.wav"), name="Kira"):
+async def _run(path=Path("/tmp/x/111.wav"), name="Kira"):
+    track = Track(path=path, label=name, owner_id="111")
     return await audio_service.transcribe_track_vad(
-        track, name, "http://whisper:8091", min_silence_ms=2000, noise_floor_db=-45
+        track, "http://whisper:8091", min_silence_ms=2000, noise_floor_db=-45
     )
 
 

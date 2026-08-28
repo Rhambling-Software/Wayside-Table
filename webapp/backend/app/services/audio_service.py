@@ -25,23 +25,39 @@ Neither the transcript nor the summary is ever written to logs.
 Only metadata (char counts, word count, session_id) appears in log lines.
 """
 
+import array
 import asyncio
 import json
 import logging
+import os
 import re
 import subprocess
 import tempfile
 import wave
+from dataclasses import dataclass, field as dataclass_field
 from pathlib import Path
 
 import httpx
 
+from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
+    DEFAULT_CONTEXT_TOKENS,
     _is_ollama_url,
+    _reject_if_truncated,
+    _warn_if_prompt_truncated,
+    estimate_tokens,
     extract_json_object,
+    fits_in_context,
     generate_structured_text,
+    preflight_prompt,
+    prompt_budget_tokens,
+    rank_by_word_overlap,
     repair_json_object,
+    resolve_window,
+    sample_evenly,
+    truncate,
+    truncate_keeping_ends,
 )
 
 log = logging.getLogger(__name__)
@@ -52,11 +68,58 @@ _FFMPEG_TIMEOUT = 600.0  # 10 minutes — silencedetect scans the whole track
 # Padding kept on each side of a detected speech span so word onsets/offsets are
 # not clipped when the track is cut for transcription.
 _VAD_PADDING_MS = 300
+
+# Peak 16-bit sample below which a track is treated as containing no speech
+# (#348). Roughly -60 dBFS: comfortably under any real utterance, comfortably
+# over the dither and comfort noise a silent Discord client emits.
+_SILENT_TRACK_PEAK = 32
 _PROSE_TIMEOUT = 600.0  # 10 minutes — narrative prose can be much longer than JSON
+
+# Output cap for prose generations. Well above what a 3-6 paragraph summary
+# needs (400-900 tokens), but bounded — the previous 1024 clipped occasionally
+# and silently, and llama.cpp had no cap at all (#338).
+_PROSE_MAX_TOKENS = 4096
+
+# Lines of overlap between adjacent transcript windows, so an exchange split
+# across a boundary is visible from both sides (#331).
+#
+# Overridable, because #331 asks for "configurable overlap" and a module constant
+# is not that. Same shape as QB_EXTRACTION_CONTEXT_CAP below and for the same
+# reason: the useful value moves with the model and the transcript, and it should
+# be tunable with the #349 harness rather than by argument. Zero disables overlap.
+_WINDOW_OVERLAP_LINES = max(0, int(os.environ.get("QB_WINDOW_OVERLAP_LINES") or 2))
+
+# How many times _summarise_chunked may fold its own notes down before giving up
+# and sampling them to fit instead (#331). Folding only terminates if each pass
+# shrinks the text, and a model is under no obligation to shorten what it is
+# given — unbounded, that recursion climbs until the OOM killer takes the worker
+# and the session sits in "processing" forever with nothing logged.
+_MAX_FOLD_DEPTH = 3
+
+# Longest span a merged same-speaker run may cover (#341). The merged line keeps
+# the run's first timestamp, so this is the worst-case error between when a beat
+# says something happened and when it actually did.
+_COMPACT_MAX_RUN_SECONDS = 30
+
+# Used only when a caller reaches the beats path without a declared window.
+# Deliberately small: chunking more than necessary is cheap, and assuming a
+# large window is how prompts get silently truncated.
+#
+# An alias, not a second copy. This was one of three independent 32_768 literals
+# — here, settings_service.LLM_DEFAULT_CONTEXT_TOKENS, and the transport's own
+# fallback — that had to agree and had nothing making them (#337).
+_FALLBACK_CONTEXT_TOKENS = DEFAULT_CONTEXT_TOKENS
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
+    "The transcript is a list of lines in the exact format "
+    "'[HH:MM:SS] Speaker: text'. The leading timestamp is when the line was "
+    "spoken, and the name before the colon is who spoke it. "
+    "A line showing two timestamps spans that range and overlapped another "
+    "speaker — treat the two as simultaneous, not sequential. "
     "Write a concise session summary (3–6 paragraphs) from the transcript below. "
+    "Narrate events in the order they happened, following the timestamps — do "
+    "not reorganise the session by theme or importance. "
     "Cover: key events and encounters, important NPC introductions or revelations, "
     "significant player decisions, and end with a short 'What's next?' hook. "
     "Use plain prose — no bullet lists. Do not repeat filler or crosstalk."
@@ -416,9 +479,28 @@ async def transcribe(wav_path: Path, endpoint_url: str, api_key: str = "") -> st
     return text
 
 
+@dataclass(frozen=True)
+class Track:
+    """One speaker's audio file and the identity that owns it.
+
+    ``owner_id`` is the Discord user id the bot named the file after, and
+    ``label`` is what ``speaker_service`` resolved it to — already unique within
+    the session.
+
+    Ownership is authoritative. The transcription server's echoed speaker string
+    is advisory at most: it used to take *precedence* over the known owner, so a
+    server running diarization, or normalising to something like ``SPEAKER_00``,
+    could silently relabel an entire track and break character mapping with it
+    (#342).
+    """
+
+    path: Path
+    label: str
+    owner_id: str
+
+
 async def transcribe_track(
-    wav_path: Path,
-    display_name: str,
+    track: Track,
     endpoint_url: str,
     api_key: str = "",
     *,
@@ -427,10 +509,9 @@ async def transcribe_track(
 ) -> list[dict] | tuple[list[dict], str | None]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
 
-    POSTs to ``{endpoint_url}/transcribe`` with the speaker name so the server
-    labels each segment.  Each returned segment dict has ``"start"`` (float
-    seconds), ``"end"`` (float seconds), ``"text"`` (str), and ``"speaker"``
-    (display_name).
+    Each returned segment dict has ``"start"`` (float seconds), ``"end"`` (float
+    seconds), ``"text"`` (str), ``"speaker"`` (the track's resolved label), and
+    ``"track_owner_id"`` (the Discord user id that owns the file).
 
     *language* pins the transcription language instead of letting the server
     detect it. This matters far more than it looks: see
@@ -446,18 +527,18 @@ async def transcribe_track(
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
 
-    log.info("Transcribing track for %r via %s", display_name, endpoint_url)
+    log.info("Transcribing track for %r via %s", track.label, endpoint_url)
 
-    form = {"speaker": display_name}
+    form = {"speaker": track.label}
     if language:
         form["language"] = language
 
     async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
-        with wav_path.open("rb") as fh:
+        with track.path.open("rb") as fh:
             resp = await client.post(
                 url,
                 headers=headers,
-                files={"audio": (wav_path.name, fh, "audio/wav")},
+                files={"audio": (track.path.name, fh, "audio/wav")},
                 data=form,
             )
 
@@ -472,7 +553,10 @@ async def transcribe_track(
             "start": seg["start"],
             "end": seg["end"],
             "text": seg["text"].strip(),
-            "speaker": seg.get("speaker") or display_name,
+            # We sent this file; we know whose it is. The server's echo is
+            # deliberately ignored rather than preferred (#342).
+            "speaker": track.label,
+            "track_owner_id": track.owner_id,
         }
         for seg in data.get("segments", [])
         if seg.get("text", "").strip()
@@ -480,7 +564,7 @@ async def transcribe_track(
 
     log.info(
         "Track transcription complete: speaker=%r segments=%d",
-        display_name,
+        track.label,
         len(segments),
     )
     if return_language:
@@ -490,78 +574,76 @@ async def transcribe_track(
 
 
 async def transcribe_session(
-    tracks: list[tuple[Path, str]],
+    tracks: list[Track],
     endpoint_url: str,
     api_key: str = "",
+    *,
+    language: str | None = None,
 ) -> list[dict]:
-    """Transcribe all per-speaker tracks in one request via ``/transcribe/session``.
+    """Transcribe every per-speaker track and merge the results.
 
-    *tracks* is a list of ``(wav_path, display_name)`` pairs.  The server
-    receives all WAV files alongside a JSON speaker-names array and returns
-    segments already merged and sorted chronologically.
+    One request per track, through :func:`transcribe_track`, which stamps each
+    segment with the label of the file it sent. Attribution therefore never
+    depends on anything the server says.
 
-    Each returned segment dict has ``"start"``, ``"end"``, ``"text"``, and
-    ``"speaker"`` keys.
+    ## Why this is a loop and not one ``/transcribe/session`` request (#342)
 
-    Raises RuntimeError on Whisper errors.
+    It used to send every WAV in a single request with a JSON array of speaker
+    labels, and recover attribution by mapping each returned label back to the
+    track it was sent for. That join is the defect #342 was opened about, and it
+    cannot be repaired by joining on a better key.
+
+    A *one-directional* swap was caught: the victim track ends up with no
+    segments and trips ``check_every_speaker_was_transcribed``. A **symmetric**
+    swap was not. If a server keys results by upload position rather than by
+    source file, Kira's audio returns labelled "Bryn" and Bryn's labelled
+    "Kira" — every label that was sent comes back, so every segment resolves,
+    every track receives segments, the coverage check passes, and the entire
+    session is misattributed with nothing raised and nothing logged. That is
+    verbatim the scenario #342's body describes as the reason it exists.
+
+    #342's proposed fix — "zip results back to tracks by an explicit identifier
+    rather than by position" — would not have closed it. A permutation of ids
+    survives an id-join exactly as a permutation of names survives a name-join.
+    *Any* echo-based join is unverifiable in principle, because the only thing
+    that could confirm it is the very association being asserted.
+
+    One file per request removes the join entirely: the response can only be
+    about the file that was sent, so there is nothing to permute. This is what
+    the VAD path has always done — and VAD is on by default (#323), so the safe
+    shape was already the shipping one for most deployments, and this brings the
+    remaining path in line rather than inventing anything.
+
+    ## What it costs
+
+    N requests instead of 1. The same endpoint the VAD path already calls many
+    times per session, so it is a proven shape rather than a new load pattern;
+    per-file is also the ordinary Whisper contract, where ``/transcribe/session``
+    was a custom multi-file extension.
+
+    Sequential, matching ``transcribe_session_vad`` and for the same reason: a
+    local server has a small fixed slot count, so firing every track at once
+    queues behind it anyway or trips a hosted provider's rate limit.
+    Provider-aware concurrency belongs with the provider abstraction (#356).
+
+    Raises RuntimeError on Whisper errors, or if a track with real speech comes
+    back with nothing.
     """
-    import json as _json
-
-    url = f"{endpoint_url.rstrip('/')}/transcribe/session"
-    headers = {}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
-    speaker_names = [display_name for _, display_name in tracks]
-    log.info("Transcribing session via %s: %d speaker(s)", endpoint_url, len(tracks))
-
-    file_handles = []
-    try:
-        files = []
-        for wav_path, _ in tracks:
-            fh = wav_path.open("rb")
-            file_handles.append(fh)
-            files.append(("audio", (wav_path.name, fh, "audio/wav")))
-
-        async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
-            resp = await client.post(
-                url,
-                headers=headers,
-                files=files,
-                data={"speakers": _json.dumps(speaker_names)},
-            )
-    finally:
-        for fh in file_handles:
-            fh.close()
-
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
+    segments: list[dict] = []
+    for track in tracks:
+        segments.extend(
+            await transcribe_track(track, endpoint_url, api_key, language=language)
         )
 
-    data = resp.json()
-    # Metadata only. This line previously logged str(data)[:500], whose repr
-    # opens with the segments array — so it emitted several utterances of real
-    # dialogue together with the speakers' display names, in direct violation of
-    # this module's own invariant above. For a hosted product that is customer
-    # conversation content sitting in operator logs (#325).
-    _raw_segments = data.get("segments", []) if isinstance(data, dict) else []
-    log.info(
-        "Session transcription response: keys=%s segments=%d chars=%d",
-        sorted(data.keys()) if isinstance(data, dict) else type(data).__name__,
-        len(_raw_segments),
-        sum(len(s.get("text", "")) for s in _raw_segments if isinstance(s, dict)),
-    )
-    segments = [
-        {
-            "start": seg["start"],
-            "end": seg["end"],
-            "text": seg["text"].strip(),
-            "speaker": seg.get("speaker", "Unknown"),
-        }
-        for seg in data.get("segments", [])
-        if seg.get("text", "").strip()
-    ]
+    # A track with no segments used to be tolerated here, on the reasoning that
+    # somebody who joined voice and never spoke is normal. That is no longer the
+    # shape of what reaches this point: silent tracks are dropped before
+    # transcription now (#348), so everything sent had audible speech in it and
+    # a speaker who comes back with nothing was skipped, not quiet (#343).
+    #
+    # No per-track speech duration is available on this path — the whole track
+    # went to the server — so any absence is treated as the failure it now is.
+    check_every_speaker_was_transcribed(tracks, segments)
 
     log.info(
         "Session transcription complete: %d segments across %d speaker(s)",
@@ -743,8 +825,7 @@ _LANGUAGE_DETECT_ATTEMPTS = 3
 
 
 async def _detect_track_language(
-    wav_path: Path,
-    display_name: str,
+    track: Track,
     endpoint_url: str,
     api_key: str,
     spans: list[tuple[float, float]],
@@ -780,17 +861,18 @@ async def _detect_track_language(
     )
     for rank, idx in enumerate(order[:_LANGUAGE_DETECT_ATTEMPTS]):
         start, end = spans[idx]
-        probe = tmp / f"{wav_path.stem}_lang{idx}.wav"
+        probe = tmp / f"{track.path.stem}_lang{idx}.wav"
         try:
-            _cut_segment(wav_path, start, end, probe)
+            _cut_segment(track.path, start, end, probe)
+            probe_track = Track(path=probe, label=track.label, owner_id=track.owner_id)
             segments, language = await transcribe_track(
-                probe, display_name, endpoint_url, api_key, return_language=True
+                probe_track, endpoint_url, api_key, return_language=True
             )
         except Exception as exc:  # noqa: BLE001 — detection is best-effort
             log.warning(
                 "Language detection on span %d of %r (%.1fs) failed: %s",
                 idx,
-                display_name,
+                track.label,
                 end - start,
                 type(exc).__name__,
             )
@@ -801,7 +883,7 @@ async def _detect_track_language(
                 "Detected language %r for %r from its longest span (%.1fs, "
                 "attempt %d) — pinning it for all %d span(s)",
                 language,
-                display_name,
+                track.label,
                 end - start,
                 rank + 1,
                 len(spans),
@@ -812,14 +894,13 @@ async def _detect_track_language(
     log.warning(
         "Could not detect a language for %r — each span will be detected on its "
         "own, which is what makes short spans fail",
-        display_name,
+        track.label,
     )
     return None, {}
 
 
 async def _transcribe_span_resiliently(
-    segment_wav: Path,
-    display_name: str,
+    span_track: Track,
     endpoint_url: str,
     api_key: str,
     *,
@@ -852,7 +933,7 @@ async def _transcribe_span_resiliently(
     for attempt in range(1, _SPAN_ATTEMPTS + 1):
         try:
             return await transcribe_track(
-                segment_wav, display_name, endpoint_url, api_key, language=language
+                span_track, endpoint_url, api_key, language=language
             )
         except Exception as exc:  # noqa: BLE001 — any failure is retryable here
             last_error = exc
@@ -862,7 +943,7 @@ async def _transcribe_span_resiliently(
                     "%s — retrying",
                     index + 1,
                     total_spans,
-                    display_name,
+                    span_track.label,
                     start,
                     end,
                     attempt,
@@ -876,7 +957,7 @@ async def _transcribe_span_resiliently(
         "%d attempts: %s — skipping this span and continuing",
         index + 1,
         total_spans,
-        display_name,
+        span_track.label,
         start,
         end,
         end - start,
@@ -887,8 +968,7 @@ async def _transcribe_span_resiliently(
 
 
 async def transcribe_track_vad(
-    wav_path: Path,
-    display_name: str,
+    track: Track,
     endpoint_url: str,
     api_key: str = "",
     *,
@@ -910,8 +990,8 @@ async def transcribe_track_vad(
     by the span's start time so the merged result is indistinguishable from
     transcribing the untrimmed track.
     """
-    total = _wav_duration_seconds(wav_path)
-    stderr = _run_silencedetect(wav_path, noise_floor_db, min_silence_ms)
+    total = _wav_duration_seconds(track.path)
+    stderr = _run_silencedetect(track.path, noise_floor_db, min_silence_ms)
     silences = parse_silencedetect(stderr, total)
     spans = compute_speech_spans(silences, total, padding_ms)
 
@@ -919,7 +999,7 @@ async def transcribe_track_vad(
     ratio = (kept / total) if total else 0.0
     log.info(
         "VAD track %r: %.1fs -> %.1fs (%.1f%% kept) across %d span(s)",
-        display_name,
+        track.label,
         total,
         kept,
         ratio * 100,
@@ -934,7 +1014,7 @@ async def transcribe_track_vad(
         log.warning(
             "VAD track %r kept only %.2f%% of %.1fs — check the noise floor "
             "(noise_floor_db=%d); quiet speech may be being cut",
-            display_name,
+            track.label,
             ratio * 100,
             total,
             noise_floor_db,
@@ -961,7 +1041,7 @@ async def transcribe_track_vad(
         # the table is speaking the same language.
         if not (language and language_probe_seconds >= own_best):
             detected, already_done = await _detect_track_language(
-                wav_path, display_name, endpoint_url, api_key, spans, tmp
+                track, endpoint_url, api_key, spans, tmp
             )
             if detected:
                 language = detected
@@ -971,17 +1051,21 @@ async def transcribe_track_vad(
                 log.warning(
                     "No language established for %r; its spans will be detected "
                     "individually, which is what short spans get wrong",
-                    display_name,
+                    track.label,
                 )
         for idx, (start, end) in enumerate(spans):
             if idx in already_done:
                 all_segments.extend(_offset_segments(already_done[idx], start))
                 continue
-            segment_wav = tmp / f"{wav_path.stem}_{idx}.wav"
-            _cut_segment(wav_path, start, end, segment_wav)
+            segment_wav = tmp / f"{track.path.stem}_{idx}.wav"
+            _cut_segment(track.path, start, end, segment_wav)
+            # The span carries the owning track's identity, so a segment cut out
+            # of it is attributed to the same person as the whole (#342).
+            span_track = Track(
+                path=segment_wav, label=track.label, owner_id=track.owner_id
+            )
             raw_segments = await _transcribe_span_resiliently(
-                segment_wav,
-                display_name,
+                span_track,
                 endpoint_url,
                 api_key,
                 span=(start, end),
@@ -1004,7 +1088,7 @@ async def transcribe_track_vad(
         if share > _SPAN_MAX_FAILURE_SHARE:
             raise RuntimeError(
                 f"Transcription failed for {len(skipped)} of {len(spans)} speech "
-                f"spans on {display_name!r} ({share:.0%}) after {_SPAN_ATTEMPTS} "
+                f"spans on {track.label!r} ({share:.0%}) after {_SPAN_ATTEMPTS} "
                 f"attempts each. Refusing to build a transcript that is missing "
                 f"{lost:.0f}s of speech — check the Whisper service."
             )
@@ -1012,7 +1096,7 @@ async def transcribe_track_vad(
             "VAD track %r: %d of %d span(s) could not be transcribed after "
             "%d attempts — %.1fs of speech is missing from this track "
             "(%.1f%% of the %.1fs selected). Spans: %s",
-            display_name,
+            track.label,
             len(skipped),
             len(spans),
             _SPAN_ATTEMPTS,
@@ -1026,7 +1110,7 @@ async def transcribe_track_vad(
 
 
 async def transcribe_session_vad(
-    tracks: list[tuple[Path, str]],
+    tracks: list[Track],
     endpoint_url: str,
     api_key: str = "",
     *,
@@ -1050,22 +1134,22 @@ async def transcribe_session_vad(
     all_segments: list[dict] = []
     original_seconds = 0.0
     kept_seconds = 0.0
-    # Everyone at the table speaks the same language, so the first track to
-    # establish one settles it for the rest. This matters for the quiet player
-    # whose longest span is three seconds: on their own they would be guessed
-    # at, which is what produced "Icelandic" and a lost session (#347).
+    # Everyone at the table speaks the same language, so whichever track has the
+    # most speech to go on settles it for the rest. This matters for the quiet
+    # player whose longest span is three seconds: on their own they would be
+    # guessed at, which is what produced "Icelandic" and a lost session (#347).
     session_language: str | None = language
     session_probe_seconds = float("inf") if language else 0.0
+    speech_by_owner: dict[str, float] = {}
 
     def _remember(detected: str, probe_seconds: float) -> None:
         nonlocal session_language, session_probe_seconds
         if probe_seconds > session_probe_seconds:
             session_language, session_probe_seconds = detected, probe_seconds
 
-    for wav_path, display_name in tracks:
+    for track in tracks:
         segments, original, kept = await transcribe_track_vad(
-            wav_path,
-            display_name,
+            track,
             endpoint_url,
             api_key,
             min_silence_ms=min_silence_ms,
@@ -1078,6 +1162,7 @@ async def transcribe_session_vad(
         all_segments.extend(segments)
         original_seconds += original
         kept_seconds += kept
+        speech_by_owner[track.owner_id] = kept
 
     log.info(
         "Session VAD transcription complete: %d segments, %.1fs -> %.1fs kept",
@@ -1085,11 +1170,15 @@ async def transcribe_session_vad(
         original_seconds,
         kept_seconds,
     )
+    # Checked here rather than in the caller because this is where per-track
+    # speech duration is known, and that is what separates "the server dropped
+    # a track" from "this player barely spoke" (#343).
+    check_every_speaker_was_transcribed(tracks, all_segments, speech_by_owner)
     return all_segments, original_seconds, kept_seconds
 
 
 async def transcribe_with_optional_vad(
-    tracks: list[tuple[Path, str]],
+    tracks: list[Track],
     endpoint_url: str,
     api_key: str,
     vad_cfg,
@@ -1097,12 +1186,16 @@ async def transcribe_with_optional_vad(
 ) -> tuple[list[dict], float | None, float | None]:
     """Select the transcribe path based on the VAD config.
 
-    When *vad_cfg* is ``None`` or disabled this is byte-identical to the
-    untrimmed behaviour: it calls :func:`transcribe_session` and returns its
-    segments unchanged with ``(segments, None, None)`` — no ffmpeg, no cutting,
-    no reduction metrics.  When enabled it delegates to
+    When *vad_cfg* is ``None`` or disabled it calls :func:`transcribe_session`
+    and returns its segments with ``(segments, None, None)`` — no ffmpeg, no
+    cutting, no reduction metrics. When enabled it delegates to
     :func:`transcribe_session_vad` and returns
     ``(segments, original_seconds, kept_seconds)``.
+
+    Both branches now send one file per request. They used to differ: the
+    untrimmed branch sent every track in a single ``/transcribe/session`` call
+    and recovered attribution from the server's echoed labels, which is the
+    unverifiable join #342 is about. See :func:`transcribe_session`.
     """
     if vad_cfg is not None and getattr(vad_cfg, "enabled", False):
         return await transcribe_session_vad(
@@ -1113,7 +1206,13 @@ async def transcribe_with_optional_vad(
             noise_floor_db=vad_cfg.noise_floor_db,
             language=language,
         )
-    segments = await transcribe_session(tracks, endpoint_url, api_key)
+    # *language* now reaches this path too. It could not before: the single
+    # multi-file request took no language, so a campaign that had pinned one
+    # (#419) had it honoured on the VAD path and silently ignored here. One file
+    # per request makes it the same call the VAD path already makes.
+    segments = await transcribe_session(
+        tracks, endpoint_url, api_key, language=language
+    )
     return segments, None, None
 
 
@@ -1135,23 +1234,304 @@ TRACK_COVERAGE_MIN = 0.9  # a track shorter than this fraction is broken
 TRANSCRIPT_COVERAGE_MIN = 0.6  # merged timeline must span at least this much
 
 
-def check_tracks_cover_session(
-    tracks: list[tuple[Path, str]], duration_seconds: int
+# A track with at least this much detected speech that produced no segments at
+# all was not transcribed — it was skipped. Below it, a speaker who only ever
+# said "yeah" a few times can legitimately come back empty, and failing the
+# whole session over them would be the quiet-player mistake again (#343).
+SPEAKER_MISSING_MIN_SPEECH_SECONDS = 30.0
+
+
+def check_every_speaker_was_transcribed(
+    tracks: list[Track],
+    segments: list[dict],
+    speech_seconds: dict[str, float] | None = None,
 ) -> None:
+    """Raise if a track we sent came back with no segments at all.
+
+    The transcription server can skip a track it cannot read and still answer
+    200 with everyone else's speech. Nothing downstream would notice: empty
+    segments are filtered silently, and the merged transcript looks complete
+    because it is complete for everybody who *is* in it.
+
+    From the GM's side that reads as misattribution rather than absence. The
+    missing player's actions survive only in other people's reactions to them,
+    so the summary credits whoever reacted — which is exactly the complaint
+    that started this milestone.
+
+    *speech_seconds* maps a track owner to how much speech VAD actually found.
+    Where it is known, a speaker who produced nothing is only an error if they
+    had a substantial amount to transcribe; a player who said "yeah" twice can
+    legitimately come back empty, and failing a whole session over them is the
+    same quiet-player mistake #348 had to avoid. Without it, any absence is
+    treated as an error, because the whole track was sent and should have
+    yielded something.
+    """
+    produced = {str(s.get("track_owner_id") or "") for s in segments}
+    missing = [t for t in tracks if t.owner_id not in produced]
+    if not missing:
+        return
+
+    speech = speech_seconds or {}
+    dropped: list[Track] = []
+    for track in missing:
+        seconds = speech.get(track.owner_id)
+        if seconds is None or seconds >= SPEAKER_MISSING_MIN_SPEECH_SECONDS:
+            dropped.append(track)
+        else:
+            log.warning(
+                "Speaker %r produced no transcript from %.1fs of speech — too "
+                "little to call a failure, but their words are missing",
+                track.label,
+                seconds,
+            )
+
+    if dropped:
+        names = ", ".join(
+            f"{t.label!r} ({speech.get(t.owner_id, 0):.0f}s of speech)" for t in dropped
+        )
+        raise RuntimeError(
+            f"Transcription returned nothing for {len(dropped)} speaker(s) who "
+            f"were sent: {names}. Refusing to build a transcript that silently "
+            "omits a participant — their actions would be credited to whoever "
+            "reacted to them."
+        )
+
+
+def drop_silent_tracks(tracks: list[Track]) -> tuple[list[Track], list[Track]]:
+    """Split *tracks* into those worth transcribing and those that are silent.
+
+    The bot already declines to upload a track with no speech (#348), but it
+    cannot be the only line of defence: a track can also reach here from an
+    older recording, a hand-placed directory, or a bot running a version behind
+    the backend.
+
+    It matters because of what silence does downstream. Whisper hallucinates
+    repeated phantom text on silence — it is one of its best-documented failure
+    modes — and attribution here is per track, so those invented lines would be
+    published under the name of whoever owned the file. Someone who sat quietly
+    through a session would be credited with things they never said.
+
+    Detection scans for the first audible sample rather than decoding: a track
+    that never rises above the floor *anywhere* contains nothing a transcriber
+    could find, and finding that out is far cheaper than sending 77 minutes of
+    nothing to a GPU.
+
+    The scan is exhaustive, not sampled (#425). Sampling made the guard weaker
+    the longer the session ran, and a guard against losing a quiet player that
+    loses quiet players is worse than no guard at all.
+    """
+    speaking: list[Track] = []
+    silent: list[Track] = []
+    for track in tracks:
+        try:
+            audible = has_audible_speech(track.path, _SILENT_TRACK_PEAK)
+        except (OSError, wave.Error) as exc:
+            # Unreadable is not the same as silent — let transcription decide,
+            # rather than quietly dropping a speaker over a stat() failure.
+            log.warning(
+                "Could not measure %r for silence; keeping it: %s", track.label, exc
+            )
+            speaking.append(track)
+            continue
+        (speaking if audible else silent).append(track)
+    return speaking, silent
+
+
+def merge_uncaptured_members(
+    presence_ids: list[str] | None, silent_tracks: list[Track] | None
+) -> list[str]:
+    """Add the owners of backend-dropped tracks to the uncaptured list (#425).
+
+    Dropping a silent track and telling nobody is half a guard. The bot already
+    reports the people *it* declined to upload, and the GM sees them as attendance
+    source ``in_channel_silent`` — but a track dropped here reached the same state
+    by a different route and said nothing beyond a log line. The person vanished
+    from the transcript, the summary was written without them, and the pipeline
+    reported success.
+
+    That route is not hypothetical: :func:`drop_silent_tracks` exists precisely
+    for recordings the current bot did not produce — an older session, a
+    hand-placed directory, a bot one version behind — which are exactly the cases
+    where the bot's own report is absent.
+
+    Merged rather than assigned, mirroring the bot's own merge: the two paths can
+    each find someone the other did not, and the snapshot taken at stop already
+    holds members who produced no packets at all.
+
+    Returns a sorted list so the stored value does not depend on set ordering.
+    """
+    ids = set(presence_ids or [])
+    ids |= {track.owner_id for track in (silent_tracks or []) if track.owner_id}
+    return sorted(ids)
+
+
+# Frames read per iteration when scanning for speech. One second at 16 kHz —
+# large enough that the loop overhead is irrelevant, small enough that a track
+# whose speaker talks early stops almost immediately.
+_SCAN_CHUNK_FRAMES = 16_000
+
+
+def has_audible_speech(path: Path, threshold: int = 0) -> bool:
+    """Does *path* contain any sample at or above *threshold*?
+
+    Reads the file sequentially and **stops at the first sample loud enough**,
+    rather than probing a fixed number of positions (#425). Sampling was the
+    original approach and it silently degraded with file length: reads were
+    capped at one second while their spacing scaled with the file, so a
+    77-minute session got 32 seconds inspected out of 4,639 — 0.69% — with
+    145-second gaps. It could only guarantee finding a speaker whose audio
+    contained one contiguous block longer than that gap.
+
+    That is exactly the wrong guarantee. A quiet player does not speak in one
+    long block; they say a few words every several minutes, so their speech
+    fell between the probes and their whole track was dropped before
+    transcription, with the pipeline reporting success. Sol_Invictus spoke 163
+    seconds of a 4,639-second session.
+
+    Scanning is also *faster* in the case that matters. Anyone who speaks at
+    all ends the loop as soon as they do; only a genuinely silent track is read
+    to the end, and being certain about that one is the entire point.
+    """
+    with wave.open(str(path), "rb") as wf:
+        if not wf.getnframes() or wf.getsampwidth() != 2:
+            return False
+        channels = wf.getnchannels()
+        while True:
+            chunk = wf.readframes(_SCAN_CHUNK_FRAMES)
+            if not chunk:
+                return False
+            if audioop_max(chunk, 2 * channels) >= threshold:
+                return True
+
+
+def audioop_max(fragment: bytes, _width: int) -> int:
+    """Largest absolute 16-bit sample in *fragment*.
+
+    Hand-rolled because ``audioop`` was removed in Python 3.13 and this is the
+    only thing the codebase wanted from it.
+    """
+    peak = 0
+    for value in array.array("h", fragment[: len(fragment) - (len(fragment) % 2)]):
+        magnitude = -value if value < 0 else value
+        if magnitude > peak:
+            peak = magnitude
+    return peak
+
+
+def _last_loud_frame(fragment: bytes, channels: int, threshold: int) -> int | None:
+    """Index of the last frame in *fragment* at or above *threshold*, or None."""
+    samples = array.array("h", fragment[: len(fragment) - (len(fragment) % 2)])
+    for i in range(len(samples) - 1, -1, -1):
+        value = samples[i]
+        if (-value if value < 0 else value) >= threshold:
+            return i // max(1, channels)
+    return None
+
+
+def last_audible_second(path: Path, threshold: int = 0) -> float | None:
+    """When *path* last contains a sample at or above *threshold*.
+
+    The mirror image of :func:`has_audible_speech`, and scanned from the end for
+    the same reason that one scans from the start: the answer is usually found
+    immediately. A track whose speaker was still talking near the end resolves
+    on the first chunk read; only a track with a long silent tail is walked back
+    through, and walking back through silence is exactly the measurement being
+    asked for.
+
+    Returns ``None`` for a track that is audible nowhere, or one this cannot
+    read — callers must treat that as "unknown", never as zero.
+    """
+    with wave.open(str(path), "rb") as wf:
+        frames = wf.getnframes()
+        if not frames or wf.getsampwidth() != 2:
+            return None
+        rate = wf.getframerate() or 0
+        if rate <= 0:
+            return None
+        channels = wf.getnchannels() or 1
+
+        pos = frames
+        while pos > 0:
+            start = max(0, pos - _SCAN_CHUNK_FRAMES)
+            wf.setpos(start)
+            chunk = wf.readframes(pos - start)
+            if not chunk:
+                return None
+            offset = _last_loud_frame(chunk, channels, threshold)
+            if offset is not None:
+                return (start + offset + 1) / rate
+            pos = start
+    return None
+
+
+def audible_extent_seconds(tracks: list[Track], threshold: int = 0) -> float | None:
+    """How far into the session any track still had something to transcribe.
+
+    The latest audible moment across *tracks*. ``None`` when no track could be
+    measured, which callers must treat as unknown rather than assuming silence.
+    """
+    latest: float | None = None
+    for track in tracks:
+        try:
+            end = last_audible_second(track.path, threshold)
+        except (OSError, wave.Error) as exc:
+            log.warning(
+                "Could not measure the audible extent of %r: %s", track.label, exc
+            )
+            continue
+        if end is not None and (latest is None or end > latest):
+            latest = end
+    return latest
+
+
+def derive_session_duration(audio_dir: Path) -> int:
+    """Recover a session's length from the tracks on disk, or 0 if it cannot.
+
+    A reprocess used to pass ``0`` for the duration, on the reasoning that a
+    manual retry of an already-suspect recording should not be blocked by the
+    guards. But ``0`` does not mean "proceed anyway" — it means *both* guards
+    silently return, including the transcript-coverage one, which checks
+    something a retry has no reason to skip. And nothing told the GM that the
+    checks had been skipped at all (#421).
+
+    The duration was never actually unknown: every track spans the whole session
+    by construction since #320, so the longest one is the session. Deriving it
+    lets the invariants run on a retry the same as on a first pass — and when a
+    recording genuinely is mis-clocked, a retry that fails with "this track
+    covers 8% of the session" is a far better outcome than one that quietly
+    rebuilds the same scrambled transcript.
+
+    Returns 0 when there is nothing readable to measure, which restores the old
+    skip — the caller logs that rather than passing over it in silence.
+    """
+    longest = 0.0
+    for wav in sorted(audio_dir.glob("*.wav")):
+        try:
+            longest = max(longest, _wav_duration_seconds(wav))
+        except (OSError, wave.Error) as exc:
+            log.warning("Could not read %s while sizing the session: %s", wav.name, exc)
+    return int(longest)
+
+
+def check_tracks_cover_session(tracks: list[Track], duration_seconds: int) -> None:
     """Raise if any track is materially shorter than the recorded session.
 
     The cheapest available check, and it runs before a byte reaches the GPU.
-    Skipped when *duration_seconds* is unknown or trivially small: manual
-    reprocess endpoints pass 0, so re-running an already-suspect recording is
-    deliberately allowed as an explicit admin action.
+    Skipped when *duration_seconds* is trivially small, where timing noise
+    dominates. It used to be skipped on every reprocess too, because the retry
+    endpoints passed 0 — nominally so an admin could re-run a suspect recording
+    without being blocked. In practice that disabled the transcript-coverage
+    check as well, silently, and a retry that quietly rebuilds a scrambled
+    transcript is not a service to anyone. Reprocess now derives the real
+    duration (#421); see :func:`derive_session_duration`.
     """
     if duration_seconds <= DURATION_GUARD_MIN_SECONDS:
         return
-    for wav, name in tracks:
-        track_seconds = _wav_duration_seconds(wav)
+    for track in tracks:
+        track_seconds = _wav_duration_seconds(track.path)
         if track_seconds < TRACK_COVERAGE_MIN * duration_seconds:
             raise RuntimeError(
-                f"Track for {name!r} covers {track_seconds:.0f}s of a "
+                f"Track for {track.label!r} covers {track_seconds:.0f}s of a "
                 f"{duration_seconds}s recording "
                 f"({track_seconds / duration_seconds:.0%}). Per-speaker tracks "
                 "must span the whole session — this recording would produce a "
@@ -1161,48 +1541,344 @@ def check_tracks_cover_session(
 
 
 def check_transcript_covers_session(
-    all_segments: list[dict], duration_seconds: int
+    all_segments: list[dict], duration_seconds: int, tracks: list[Track]
 ) -> None:
-    """Raise if the merged timeline covers only a fraction of the session.
+    """Raise if the merged timeline covers only a fraction of the *audible* audio.
 
     Belt and braces behind :func:`check_tracks_cover_session`: catches the case
     where tracks are the right length but transcription came back covering only
     part of them.
+
+    ## Why the denominator is not the wall clock (#431)
+
+    It used to be, and that made the ratio *speech-end ÷ wall-clock*, which is
+    not a coverage measure of anything. Every track is tail-padded with silence
+    to the recording's full length, and nothing stops a recording when the
+    channel empties — there is no ``voice_state_update`` listener, only the
+    six-hour cap. So a table that played for two hours and forgot to stop for
+    another fifty minutes produced a complete, correctly attributed transcript
+    ending at 58% of the clock, and this guard destroyed it.
+
+    Destroyed, not merely rejected: the check runs after transcription and
+    before the merge, so the GPU work was already paid for and the segments
+    were already correct. The duration is re-derived from the same padded tracks
+    on every retry, so it failed identically each time, and the message blamed
+    the capture clock — sending whoever read it into code that was working.
+
+    The audible extent is the honest denominator. If the tracks fall silent
+    forty minutes before the recording stops, a transcript that also stops there
+    has covered everything there was to cover.
+
+    *tracks* is required rather than optional on purpose. Defaulting it would
+    leave a caller silently measuring against the wall clock again, which is the
+    bug this exists to remove.
     """
     if duration_seconds <= DURATION_GUARD_MIN_SECONDS or not all_segments:
         return
-    last_end = max(s["end"] for s in all_segments)
-    if last_end < TRANSCRIPT_COVERAGE_MIN * duration_seconds:
-        raise RuntimeError(
-            f"Transcript timeline ends at {last_end:.0f}s of a "
-            f"{duration_seconds}s recording "
-            f"({last_end / duration_seconds:.0%} covered). The per-speaker "
-            "tracks are likely not on a shared session clock; refusing to merge."
+
+    reference = audible_extent_seconds(tracks, _SILENT_TRACK_PEAK)
+    if reference is None:
+        # Unmeasurable is not zero. Falling back to the wall clock here would
+        # reintroduce #431 through the back door, and this guard is not worth a
+        # false positive: the shape it uniquely catches — full-length tracks on
+        # mutually incomparable clocks — cannot be produced by capture since
+        # #320 placed every track against a single t0.
+        log.warning(
+            "Could not measure the audible extent of any track; skipping the "
+            "transcript coverage check rather than guessing at it"
         )
+        return
+    if reference <= DURATION_GUARD_MIN_SECONDS:
+        return
+
+    last_end = max(s["end"] for s in all_segments)
+    if last_end < TRANSCRIPT_COVERAGE_MIN * reference:
+        raise RuntimeError(
+            f"Transcript timeline ends at {last_end:.0f}s, but the tracks carry "
+            f"audible speech up to {reference:.0f}s "
+            f"({last_end / reference:.0%} covered) of a {duration_seconds}s "
+            "recording. Transcription returned only part of what was sent; "
+            "refusing to merge."
+        )
+
+
+def order_segments(all_segments: list[dict]) -> list[dict]:
+    """Return *all_segments* in stable, deterministic transcript order.
+
+    Sorting by start time alone left the order of two segments sharing a start
+    dependent on which path produced them — the VAD path feeds them in filename
+    order, the session endpoint in whatever order the server returned. Adding
+    the track owner as a tie-break makes the rendered transcript reproducible
+    across runs, which matters now that beat evidence cites timestamps: the same
+    input must always render the same lines (part of #345).
+    """
+    return sorted(
+        all_segments,
+        key=lambda s: (
+            s["start"],
+            str(s.get("track_owner_id") or ""),
+            s.get("speaker") or "",
+        ),
+    )
+
+
+def _overlap_owner(segment: dict) -> str:
+    """The identity used to decide whether two segments are "the same track".
+
+    ``track_owner_id`` when present; otherwise the speaker label. Two segments
+    from the same track are the same person and never "overlap" in the sense
+    that matters here, even if their timings touch or nest.
+    """
+    owner = segment.get("track_owner_id")
+    return str(owner) if owner else str(segment.get("speaker") or "")
+
+
+def mark_overlapping(segments: list[dict]) -> set[int]:
+    """Index set of *segments* that intersect a segment from a different track (#345).
+
+    Each segment needs ``"start"``, ``"end"``, and either ``"track_owner_id"``
+    or ``"speaker"``. Returned indices refer to *segments* as given.
+
+    Order-independent on purpose. The sweep below needs start order to be able
+    to stop early, so it sorts internally rather than trusting the caller: a
+    caller that passed an unsorted list would otherwise get a confidently wrong
+    answer — some overlaps silently unmarked — rather than a slow one.
+    ``render_transcript_from_rows`` renders in stored ``seq`` order and
+    deliberately does not re-derive the sort, so that precondition is exactly
+    the kind that holds today and quietly stops holding later.
+
+    Two people talking over each other is invisible in a transcript rendered as
+    one line per utterance in start order: if A speaks for 25 seconds and B
+    interjects partway through, A's whole line prints before B's, so a reader
+    (human or model) sees B's interjection as following A's reaction to it
+    rather than causing it. Flagging the overlap lets the renderer show both
+    lines as a range instead of a single instant, without touching any line
+    that does not need it.
+
+    The inner loop breaks on the first segment that starts at or after the
+    outer segment's end, since nothing later in start-sorted order can
+    intersect it either — so this stays close to linear on real transcripts,
+    where overlapping speech is the exception rather than the rule.
+    """
+    order = sorted(range(len(segments)), key=lambda i: segments[i]["start"])
+    overlapping: set[int] = set()
+    for a, i in enumerate(order):
+        end_i = segments[i]["end"]
+        owner_i = _overlap_owner(segments[i])
+        for j in order[a + 1 :]:
+            if segments[j]["start"] >= end_i:
+                break
+            if _overlap_owner(segments[j]) != owner_i:
+                overlapping.add(i)
+                overlapping.add(j)
+    return overlapping
 
 
 def merge_attributed_transcript(all_segments: list[dict]) -> str:
     """Merge per-speaker segment lists into a single attributed transcript.
 
-    Segments are sorted by start time.  Output format::
+    Output format::
 
         [00:00:12] Alice: Hello everyone.
         [00:00:15] Bob: Good to see you all.
 
+    A line that overlapped a line from a *different* track renders a range
+    instead of a single stamp — ``[00:00:12-00:00:18] Alice: ...`` — so a reader
+    does not mistake simultaneous speech for sequential speech (#345). Every
+    other line is rendered exactly as before: a universal range on every line
+    was rejected because the second stamp costs more tokens than compaction
+    (#341) saves, so the cost is paid only where the information is.
+
     *all_segments* is a flat list of segment dicts, each with ``"start"``,
-    ``"end"``, ``"text"``, and ``"speaker"`` keys.
+    ``"end"``, ``"text"``, and ``"speaker"`` keys, optionally
+    ``"track_owner_id"``.
+
+    The single-timestamp form — and the leading *start* of a range form — is
+    load-bearing: beat evidence cites these stamps, and ``beat_service`` parses
+    lines back out of it to verify a claimed actor actually spoke a cited line.
+    Changing the format means changing that parser in lockstep.
 
     Returns an empty string if *all_segments* is empty.
     """
     if not all_segments:
         return ""
 
-    sorted_segments = sorted(all_segments, key=lambda s: s["start"])
+    ordered = order_segments(all_segments)
+    overlapping = mark_overlapping(ordered)
     lines = [
-        f"[{_format_timestamp(seg['start'])}] {seg['speaker']}: {seg['text']}"
-        for seg in sorted_segments
+        render_transcript_line(
+            seg["start"],
+            seg["speaker"],
+            seg["text"],
+            end=seg["end"] if i in overlapping else None,
+        )
+        for i, seg in enumerate(ordered)
     ]
     return "\n".join(lines)
+
+
+def render_transcript_line(
+    start: float, speaker: str, text: str, end: float | None = None
+) -> str:
+    """Render one transcript line.
+
+    The single definition of the load-bearing line format. Everything that
+    writes a transcript line goes through here, and everything that reads one
+    back — ``beat_service`` verifying cited evidence, member erasure scrubbing a
+    speaker — is matched against this shape, so the format lives in one place.
+
+    *end*, when given, renders ``[start-end]`` instead of ``[start]`` — used
+    only for a line that overlapped a line from a different track (#345). A
+    reader must accept both forms; where a reader needs a single timestamp
+    (an index key, a window label) it uses *start*.
+    """
+    stamp = _format_timestamp(start)
+    if end is not None:
+        stamp = f"{stamp}-{_format_timestamp(end)}"
+    return f"[{stamp}] {speaker}: {text}"
+
+
+def compact_transcript(transcript: str) -> str:
+    """Merge consecutive lines from the same speaker into one (#341).
+
+    ``[HH:MM:SS] Name: `` costs 10-14 tokens per line — about seven for the
+    bracketed stamp, a few for the name, one newline — and a transcript runs to
+    1,000-2,500 lines, in the place where prompt size decides whether a session
+    has to be chunked at all.
+
+    Speech clusters: a person says three or four things in a row far more often
+    than they alternate. Merging those runs removes both the repeated stamp and
+    the repeated name, and keeps the run's **first** timestamp — so every stamp
+    in the output is still a real line start that beat evidence can cite.
+
+    Measured across seven real production transcripts (672k chars): 24-30%
+    fewer lines and **10.9%** fewer characters, ~1,900-5,100 tokens per session.
+    Less than the ~35% the issue estimated — speech clusters, but not as heavily
+    as that assumed. The run cap below costs about one point of that and is
+    worth it.
+
+    Deliberately *not* coarsening timestamps into per-block headers, which the
+    issue also proposed. Under block stamps a citation can only say "somewhere
+    in this 30 seconds", and a block holds several speakers — so "this actor
+    spoke this line" degrades to "this actor spoke near this line", which is
+    the exact verification #332-#334 exist to provide. Tokens are worth less
+    than that.
+
+    A run is closed after ``_COMPACT_MAX_RUN_SECONDS`` regardless of who is
+    speaking. Without that, a GM monologue spanning five minutes collapses to a
+    single line at one timestamp — every beat drawn from it then shares a start
+    time, so ordering *within* the monologue is lost, and a beat's cited
+    evidence can be minutes away from the moment it describes. Capping the span
+    keeps the timestamp honest to within half a minute, which is finer than the
+    ranges beats work in, while still catching the common case of someone
+    saying three things a few seconds apart.
+
+    A line carrying a ``[start-end]`` range (#345) merges the same way, keyed
+    off its *start* for the run-window decision below. The merged line keeps a
+    range too if any line in the run had one — ``[first_start-last_end]``,
+    where ``last_end`` is the largest end seen among the run's ranged lines —
+    and otherwise emits the single first stamp, unchanged.
+
+    Lines that do not parse pass through untouched and break the run, so a
+    hand-edited transcript is never mangled.
+    """
+    if not transcript:
+        return ""
+
+    out: list[str] = []
+    run_speaker: str | None = None
+    run_start_stamp: str | None = None
+    run_start_seconds: int = 0
+    run_end_stamp: str | None = None
+    run_end_seconds: int | None = None
+    run_texts: list[str] = []
+
+    def _flush() -> None:
+        if run_speaker is None or run_start_stamp is None:
+            return
+        stamp = (
+            f"{run_start_stamp}-{run_end_stamp}"
+            if run_end_stamp is not None
+            else run_start_stamp
+        )
+        out.append(f"[{stamp}] {run_speaker}: {' '.join(run_texts)}".rstrip())
+
+    for line in transcript.split("\n"):
+        match = beat_service.LINE_RE.match(line.strip())
+        if not match:
+            _flush()
+            run_speaker = run_start_stamp = run_end_stamp = None
+            run_end_seconds = None
+            run_texts = []
+            out.append(line)
+            continue
+
+        stamp_field, speaker, text = (g.strip() for g in match.groups())
+        start_stamp, _, end_stamp = stamp_field.partition("-")
+        end_stamp = end_stamp or None
+        start_seconds = beat_service.parse_timestamp(start_stamp) or 0
+        end_seconds = beat_service.parse_timestamp(end_stamp) if end_stamp else None
+
+        if (
+            speaker == run_speaker
+            and start_seconds - run_start_seconds <= _COMPACT_MAX_RUN_SECONDS
+        ):
+            if text:
+                run_texts.append(text)
+            if end_seconds is not None and (
+                run_end_seconds is None or end_seconds > run_end_seconds
+            ):
+                run_end_seconds, run_end_stamp = end_seconds, end_stamp
+            continue
+
+        _flush()
+        run_speaker, run_start_stamp, run_start_seconds = (
+            speaker,
+            start_stamp,
+            start_seconds,
+        )
+        run_end_seconds, run_end_stamp = end_seconds, end_stamp
+        run_texts = [text] if text else []
+    _flush()
+
+    return "\n".join(out)
+
+
+def render_transcript_from_rows(rows) -> str:
+    """Render persisted ``TranscriptSegment`` rows as a transcript.
+
+    Rendered in stored ``seq`` order rather than re-deriving the sort, so the
+    text stays a faithful view of the rows: if the ordering key ever changes,
+    an existing session still renders the way it was written rather than
+    silently re-shuffling under citations that already point at it.
+
+    Overlap ranges are marked with the same rule :func:`merge_attributed_transcript`
+    uses (:func:`mark_overlapping`), so a re-render from rows is identical to
+    the original render — ``reminder_tasks`` compares the two byte-for-byte to
+    detect a hand-edited transcript, and that equality must hold for a freshly
+    processed session.
+    """
+    ordered = sorted(rows, key=lambda r: r.seq)
+    overlapping = mark_overlapping(
+        [
+            {
+                "start": row.start_seconds,
+                "end": row.end_seconds,
+                "track_owner_id": row.track_owner_id,
+                "speaker": row.speaker_label,
+            }
+            for row in ordered
+        ]
+    )
+    return "\n".join(
+        render_transcript_line(
+            row.start_seconds,
+            row.speaker_label,
+            row.text,
+            end=row.end_seconds if i in overlapping else None,
+        )
+        for i, row in enumerate(ordered)
+    )
 
 
 def _format_timestamp(seconds: float) -> str:
@@ -1216,6 +1892,814 @@ def _format_timestamp(seconds: float) -> str:
 # ── Summarisation ─────────────────────────────────────────────────────────────
 
 
+_WINDOW_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given ONE CONSECUTIVE EXCERPT from a longer session transcript, in "
+    "the format '[HH:MM:SS] Speaker: text'. The leading timestamp is when the "
+    "line was spoken and the name before the colon is who spoke it. "
+    "A line showing two timestamps spans that range and overlapped another "
+    "speaker — treat the two as simultaneous, not sequential. "
+    "List what happens in this excerpt, in the order it happens, as 4-8 short "
+    "bullet points. Name who does what. Note any NPC introduced, location "
+    "reached, item found, or decision made. "
+    "Do not speculate about what happened before or after the excerpt, and do "
+    "not write an introduction or a conclusion — these notes will be combined "
+    "with others."
+)
+
+_REDUCE_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given notes from consecutive excerpts of ONE session, each labelled "
+    "with the time range it covers. They are already in chronological order. "
+    "Write the session summary (3-6 paragraphs) from them, following that order "
+    "— do not reorganise the session by theme or importance. "
+    "Cover: key events and encounters, important NPC introductions or "
+    "revelations, significant player decisions, and end with a short "
+    "'What's next?' hook. "
+    "Use plain prose — no bullet lists, and do not mention the excerpts, the "
+    "notes, or the time ranges. "
+    "Do not introduce events, people or places that do not appear in the notes."
+)
+
+
+@dataclass(frozen=True)
+class TranscriptWindow:
+    """One consecutive slice of a transcript, small enough to summarise alone."""
+
+    index: int
+    total: int
+    text: str
+    start_label: str | None = None
+    end_label: str | None = None
+
+    @property
+    def range_label(self) -> str:
+        if self.start_label and self.end_label:
+            return f"{self.start_label}-{self.end_label}"
+        return f"part {self.index + 1} of {self.total}"
+
+
+# Matches both the plain ``[HH:MM:SS]`` stamp and the ``[HH:MM:SS-HH:MM:SS]``
+# overlap range (#345); group 1 is always the leading *start* stamp, which is
+# all a window label needs.
+_TIMESTAMP_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})(?:-\d{2}:\d{2}:\d{2})?\]")
+
+
+def split_transcript_windows(
+    transcript: str, max_prompt_tokens: int, overlap_lines: int | None = None
+) -> list[TranscriptWindow]:
+    """Split *transcript* into consecutive windows that each fit the budget.
+
+    Splits on line boundaries only — never mid-line, which would hand a model an
+    unattributed fragment. Timestamps are read from the line prefix purely to
+    label each window's range; a transcript a GM has hand-edited into a different
+    shape still chunks correctly, just without range labels.
+
+    *overlap_lines* is how many trailing lines repeat at the head of the next
+    window, so an exchange split across a boundary is visible from both sides.
+    Defaults to ``_WINDOW_OVERLAP_LINES``; 0 disables it.
+
+    Chunking here is a **context-management device, not an ordering device**.
+    Windows are consecutive and are recombined in order, so nothing about the
+    session's chronology depends on the model. That distinction matters: naive
+    chunking — summarise pieces to prose, then ask a model to stitch them — genuinely
+    does scramble a timeline, which is the objection this design has to answer.
+    """
+    overlap = _WINDOW_OVERLAP_LINES if overlap_lines is None else max(0, overlap_lines)
+    lines = [line for line in transcript.splitlines() if line.strip()]
+    if not lines:
+        return []
+
+    budget = max(1, max_prompt_tokens)
+    chunks: list[list[str]] = []
+    current: list[str] = []
+    current_tokens = 0
+
+    for line in lines:
+        line_tokens = estimate_tokens(line) + 1
+        if current and current_tokens + line_tokens > budget:
+            chunks.append(current)
+            # Carry a couple of lines forward so an exchange spanning the
+            # boundary is visible from both sides.
+            current = current[-overlap:] if overlap else []
+            current_tokens = sum(estimate_tokens(x) + 1 for x in current)
+        current.append(line)
+        current_tokens += line_tokens
+
+    if current:
+        chunks.append(current)
+
+    def _stamp(line: str) -> str | None:
+        match = _TIMESTAMP_RE.match(line)
+        return match.group(1) if match else None
+
+    total = len(chunks)
+    return [
+        TranscriptWindow(
+            index=idx,
+            total=total,
+            text="\n".join(chunk),
+            start_label=_stamp(chunk[0]),
+            end_label=_stamp(chunk[-1]),
+        )
+        for idx, chunk in enumerate(chunks)
+    ]
+
+
+async def _dispatch_prose(
+    prompt: str,
+    *,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    system_prompt: str,
+    context_tokens: int | None = None,
+    record: "SummarisationRecord | None" = None,
+) -> str:
+    """Send one prose generation to whichever provider *endpoint_url* names.
+
+    *record*, when given, is marked if the provider cut the response off at its
+    output cap (#338). Every prose call in a run shares one record: a summary is
+    truncated if *any* of its parts was, and a GM asking "is what I am reading
+    cut short" does not care which call it happened in.
+    """
+    # Same resolve-then-preflight as generate_structured_text (#336, #337). The
+    # prose paths carry the largest prompts in the product, so an undeclared
+    # window mattered most here.
+    window = resolve_window(context_tokens)
+
+    if "anthropic.com" in endpoint_url:
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="Anthropic",
+            system_prompt=system_prompt,
+        )
+        return await _summarise_anthropic(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=system_prompt,
+            record=record,
+        )
+    if "openai.com" in endpoint_url:
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="OpenAI",
+            system_prompt=system_prompt,
+        )
+        return await _summarise_openai(
+            prompt,
+            endpoint_url,
+            api_key,
+            model,
+            system_prompt=system_prompt,
+            record=record,
+        )
+    if _is_ollama_url(endpoint_url):
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="Ollama",
+            system_prompt=system_prompt,
+        )
+        return await _summarise_ollama(
+            prompt,
+            endpoint_url,
+            model,
+            window,
+            system_prompt=system_prompt,
+            record=record,
+        )
+    preflight_prompt(
+        prompt=prompt,
+        context_tokens=window,
+        provider="llama.cpp",
+        system_prompt=system_prompt,
+    )
+    return await _summarise_llamacpp(
+        prompt,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt=system_prompt,
+        record=record,
+    )
+
+
+# Extraction windows are capped here rather than sized by the provider's whole
+# context (#423).
+#
+# Window size used to follow the declared context, so a 131k model was handed an
+# entire 77-minute session — 21,346 tokens of transcript — and asked to find
+# every event in it. Nothing else tried in #423 moved the floor; this did.
+#
+# Swept on a real session, four runs per point, qwen3.5-9B:
+#
+#   windows  coverage floor  coverage mean  attribution  beat validation
+#      1          0.455          0.568         0.533          0.747
+#      2          0.545          0.614         0.810          0.729
+#      3          0.455          0.523         0.425          0.736
+#      4          0.727          0.818         0.804          0.795
+#      7          0.727          0.773         0.615          0.723
+#
+# Four windows — a ~7,000-token budget — is best or tied-best on everything. The
+# floor goes from 5 of 11 events to 8 of 11 worst-case.
+#
+# The tail is the interesting part. Going finer than four does *not* cost
+# coverage: seven windows holds the same floor. What it costs is **attribution**
+# (0.804 to 0.615) and validation rate (0.795 to 0.723). Each window carries less
+# surrounding dialogue, so the model has less to ground "who did this" in and
+# cites less reliably. Window size trades finding events against attributing
+# them, which is not the boundary-loss effect predicted here before the sweep.
+#
+# The dip at three is unexplained and is probably where the boundaries happen to
+# fall in this one transcript; four runs cannot separate that from noise. It does
+# not change where the optimum is, and it is recorded rather than smoothed over.
+#
+# It costs no extra tokens — the same transcript is read either way, in more and
+# smaller pieces. #340 and #341 were right to fit more into a window for *cost*;
+# the opposite holds for extraction *quality*, and they do not conflict because
+# they concern different calls.
+#
+# Only extraction is capped. Compose is handed a beat list, not a transcript,
+# and wants all the context it can get to write across the whole session.
+#
+# A token budget rather than a window count, so a three-hour session gets more
+# windows of the same size rather than four huge ones. Overridable because this
+# is one model on one session, and the useful size will move with the model —
+# tune it with the #349 harness rather than by argument.
+_EXTRACTION_CONTEXT_CAP = int(os.environ.get("QB_EXTRACTION_CONTEXT_CAP") or 11264)
+
+
+def extraction_windows(transcript: str, header: str, context_tokens: int) -> list:
+    """Split *transcript* into windows small enough to be read attentively.
+
+    Shared with the #349 eval harness so both size windows identically — the
+    harness having its own copy of this arithmetic is how an earlier fix
+    measured as doing nothing.
+    """
+    effective = min(context_tokens, _EXTRACTION_CONTEXT_CAP)
+    budget = max(1, prompt_budget_tokens(effective) - estimate_tokens(header) - 512)
+    return split_transcript_windows(transcript, budget)
+
+
+async def _extract_one_pass(windows, header: str, *, extract, attempt: int) -> list:
+    """One extraction pass over every window.
+
+    A failed window is logged and skipped rather than fatal: one bad window must
+    not lose a session, and the caller decides whether enough survived.
+    """
+    raw_beats: list = []
+    for window in windows:
+        prompt = (
+            f"{header}"
+            f"Transcript excerpt {window.index + 1} of {window.total} "
+            f"({window.range_label}):\n{window.text}\n\n"
+            f"Extract the beats from this excerpt now."
+        )
+        try:
+            raw_beats.extend(
+                await extract(
+                    prompt,
+                    window_index=window.index,
+                    total_windows=window.total,
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 — one window is not a session
+            log.warning(
+                "Beat extraction failed for window %d/%d (pass %d): %s",
+                window.index + 1,
+                window.total,
+                attempt + 1,
+                exc,
+            )
+    return raw_beats
+
+
+async def gather_validated_beats(
+    windows,
+    header: str,
+    *,
+    extract,
+    transcript: str,
+    identities: list,
+    record: "SummarisationRecord | None" = None,
+) -> list:
+    """Extract, validate and merge beats, taking more passes while they pay off.
+
+    *extract* is injected so this one implementation serves both the pipeline
+    and the #349 eval harness. The harness previously kept its own copy of this
+    loop, which is how a compose fix once measured as changing nothing — it was
+    never running the code under test. Anything the pipeline does to gather
+    beats belongs here, not in two places free to drift apart.
+
+    Passes continue until one adds no new validated beat, bounded by
+    ``MIN_``/``MAX_BEAT_EXTRACTION_PASSES``. A fixed two passes raised the mean
+    and left the floor untouched, because the worst run is the one where both
+    draws were poor and no fixed count rescues it. Stopping on the first dry
+    pass instead spends the extra calls only on the sessions going badly, which
+    are exactly the sessions setting the floor.
+
+    Validation happens per pass, before merging, on purpose: "did this pass find
+    anything new" has to mean anything new *that survives checking*, or a pass
+    returning fresh hallucinations would look like progress and keep the loop
+    running.
+    """
+    validations: list = []
+    for attempt in range(max(1, beat_service.MAX_BEAT_EXTRACTION_PASSES)):
+        raw = await _extract_one_pass(windows, header, extract=extract, attempt=attempt)
+        merged = beat_service.dedupe_beats(
+            validations + beat_service.validate_beats(raw, transcript, identities)
+        )
+        # Only beats that *survived checking* count as progress — which is what
+        # the docstring above has always claimed and what the code did not do
+        # (#333). `len(merged) - len(validations)` counted flagged beats too, so
+        # a pass returning fresh, distinct hallucinations looked exactly like a
+        # pass finding real events and kept the loop running to the cap. Each
+        # extra pass is a full re-extraction over every window, so that is real
+        # money spent on being told nothing.
+        gained = sum(1 for r in merged if r.ok) - sum(1 for r in validations if r.ok)
+        validations = merged
+        log.info(
+            "Beat extraction pass %d: %d new beat(s), %d total",
+            attempt + 1,
+            gained,
+            len(validations),
+        )
+        if record is not None:
+            record.extraction_passes = attempt + 1
+        # `<= 0`, not `== 0`: dedupe now prefers a verified beat over an
+        # unverified duplicate, so a pass can legitimately leave the verified
+        # count unchanged or lower it while improving the set.
+        if attempt + 1 >= beat_service.MIN_BEAT_EXTRACTION_PASSES and gained <= 0:
+            break
+    return validations
+
+
+async def _summarise_from_beats(
+    transcript: str,
+    *,
+    header: str,
+    identities: list,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    context_tokens: int,
+    record: "SummarisationRecord | None" = None,
+) -> str | None:
+    """Extract structured beats, validate them in code, then compose prose.
+
+    Returns None when nothing usable survives, so the caller can fall back to
+    prose summarisation rather than failing the session. A provider that cannot
+    hold a JSON shape, or a model that cites nothing, should degrade to a worse
+    summary — not to no summary.
+
+    What this buys over prose chunking is that both reported failure modes stop
+    being matters of trust. Chronology is a ``sorted()`` over beat start times,
+    and every claimed actor is checked against the lines the model cited.
+    """
+    windows = extraction_windows(transcript, header, context_tokens)
+    if not windows:
+        return None
+    log.info(
+        "Extracting beats from %d window(s) of a %d-token context",
+        len(windows),
+        context_tokens,
+    )
+
+    def _note_schema_not_enforced() -> None:
+        if record is not None:
+            record.schema_degraded = True
+
+    async def _extract(prompt: str, *, window_index: int, total_windows: int) -> list:
+        return await beat_service.extract_beats(
+            prompt,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            context_tokens=context_tokens,
+            on_repair=_note_schema_not_enforced,
+        )
+
+    validations = await gather_validated_beats(
+        windows,
+        header,
+        extract=_extract,
+        transcript=transcript,
+        identities=identities,
+        record=record,
+    )
+
+    if record is not None:
+        # Recorded before the survival check below, so a run where nothing
+        # validated still leaves evidence of what was extracted and why every
+        # beat was rejected — that is the run a GM most needs to see, and the
+        # one that used to leave nothing behind but a fallback summary.
+        record.validations = list(validations)
+
+    if not validations:
+        log.warning(
+            "Beat extraction produced nothing across %d window(s)", len(windows)
+        )
+        return None
+
+    valid = [result for result in validations if result.ok]
+    log.info(
+        "Beat validation: %s across %d window(s)",
+        beat_service.summarise_validation(validations),
+        len(windows),
+    )
+    for result in validations:
+        if not result.ok:
+            # Flagged, not silently dropped — a real event with a bad citation
+            # would otherwise vanish with nothing to show for it.
+            log.info(
+                "Unverified beat [%s]: %s (%s)",
+                result.beat.range_label,
+                result.beat.summary,
+                "; ".join(result.problems),
+            )
+
+    if not valid:
+        log.warning("No beat survived validation — falling back to prose summarisation")
+        return None
+
+    rendered = beat_service.render_beats_for_compose(validations)
+    compose_prompt = (
+        f"{header}Verified events, in order:\n{rendered}\n\n"
+        f"Write the session summary now."
+    )
+    if not fits_in_context(compose_prompt, context_tokens):
+        log.info("Beat list exceeds the compose budget — condensing it first")
+        rendered = await _summarise_chunked(
+            rendered,
+            header=header,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            context_tokens=context_tokens,
+            record=record,
+            # This is a beat list, not a transcript, and saying so matters:
+            # the default prompts describe '[HH:MM:SS] Speaker: text' excerpts
+            # and would have the model read a rendered beat list as dialogue
+            # (#334). Both passes get prompts that name what they are actually
+            # holding, and both are told nothing may be dropped — the list has
+            # already been filtered twice.
+            window_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
+            reduce_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
+        )
+        compose_prompt = (
+            f"{header}Verified events, in order:\n{rendered}\n\n"
+            f"Write the session summary now."
+        )
+
+    summary = await _dispatch_prose(
+        compose_prompt,
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
+        context_tokens=context_tokens,
+        record=record,
+    )
+
+    async def _compose(prompt: str) -> str:
+        return await _dispatch_prose(
+            prompt,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
+            context_tokens=context_tokens,
+            record=record,
+        )
+
+    composed = await recover_dropped_events(
+        summary,
+        validations=validations,
+        compose_prompt=compose_prompt,
+        compose=_compose,
+    )
+    _log_unsupported_sentences(
+        composed, validations=validations, identities=identities, record=record
+    )
+    return composed
+
+
+def _log_unsupported_sentences(
+    summary: str,
+    *,
+    validations: list,
+    identities: list,
+    record: "SummarisationRecord | None",
+) -> None:
+    """Log any composed sentence the critic pass (#334) cannot ground.
+
+    ``recover_dropped_events`` checks the opposite failure — a verified event
+    missing from the prose. This is its complement: a name in the prose that
+    no verified beat or speaker accounts for, which is the hallucination
+    direction the prompt alone used to be trusted to prevent. See
+    ``beat_service.unsupported_sentences`` for what "unsupported" means and
+    why it is deliberately conservative.
+
+    Log only, on purpose. Never raises, never rewrites *summary*, and the
+    caller's return value is untouched either way — a summary the GM can read
+    beats one withheld because a heuristic was unsure.
+    """
+    findings = beat_service.unsupported_sentences(validations, identities, summary)
+    if record is not None:
+        record.unsupported_sentences = len(findings)
+    if not findings:
+        return
+    # The reason, never the sentence. This module's own invariant is that
+    # neither the transcript nor the summary is ever written to logs (see the
+    # module docstring), and a flagged sentence is a fragment of the summary —
+    # which for a session of real people talking is exactly the content that
+    # invariant exists to keep out of log aggregators and support tickets.
+    #
+    # Nothing is lost by it: the reason already names the ungrounded name, which
+    # is the actionable half. Anyone who needs the sentence has the summary.
+    log.warning(
+        "Composed summary has %d sentence(s) naming someone no verified beat "
+        "accounts for: %s",
+        len(findings),
+        "; ".join(sorted({reason for _, reason in findings})),
+    )
+
+
+async def recover_dropped_events(
+    summary: str,
+    *,
+    validations: list,
+    compose_prompt: str,
+    compose,
+) -> str:
+    """Ask once more for any verified event the first draft left out (#423).
+
+    Everything else in this pipeline checks the model's work in code rather than
+    trusting it, and compose was the last step that did not. Measured on a real
+    session, it discarded roughly a quarter of the events extraction had found
+    and the validator had confirmed — one of them in three runs out of three,
+    so a stricter prompt alone is a hope, not a guarantee.
+
+    Deliberately bounded and non-fatal. One retry, and the result is kept only
+    if it actually covers more; a worse second draft is discarded. The check is
+    a heuristic (see ``unrepresented_beats``) so it will sometimes re-request an
+    event that was already there — which costs one extra call, against the
+    alternative of a GM silently never learning their session had more in it.
+
+    *compose* is injected rather than called directly so the #349 eval harness
+    runs this exact code instead of its own copy of it. It had a copy, which is
+    how the first version of this fix measured as doing nothing at all: the
+    harness mirrored the compose sequence, so a change to the real one was
+    invisible to the thing built to measure changes to it.
+    """
+    if not summary:
+        return summary
+
+    missing = beat_service.unrepresented_beats(validations, summary)
+    if not missing:
+        return summary
+
+    log.info(
+        "Compose left out %d of %d verified event(s); asking again",
+        len(missing),
+        sum(1 for v in validations if v.ok),
+    )
+    try:
+        retry = await compose(
+            f"{compose_prompt}\n\n"
+            f"{beat_service.render_missing_beats_reminder(missing)}"
+        )
+    except Exception as exc:  # noqa: BLE001 — the first draft is still good
+        log.warning("Retry for dropped events failed, keeping first draft: %s", exc)
+        return summary
+
+    if not retry:
+        return summary
+
+    still_missing = beat_service.unrepresented_beats(validations, retry)
+    if len(still_missing) >= len(missing):
+        # No better. Keeping the first draft rather than a second one that
+        # covers no more but may have drifted in other ways.
+        log.info(
+            "Retry recovered nothing (%d still missing) — keeping the first draft",
+            len(still_missing),
+        )
+        return summary
+
+    log.info(
+        "Retry recovered %d event(s); %d still unrepresented",
+        len(missing) - len(still_missing),
+        len(still_missing),
+    )
+    if still_missing:
+        # Surfaced rather than swallowed: these are events the transcript
+        # supports that the summary does not mention, which is exactly the kind
+        # of quiet loss this milestone exists to make visible.
+        log.warning(
+            "Summary does not represent %d verified event(s): %s",
+            len(still_missing),
+            "; ".join(f"[{b.range_label}] {b.summary[:60]}" for b in still_missing),
+        )
+    return retry
+
+
+async def _summarise_chunked(
+    transcript: str,
+    *,
+    header: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    context_tokens: int,
+    record: "SummarisationRecord | None" = None,
+    window_system_prompt: str | None = None,
+    reduce_system_prompt: str | None = None,
+    depth: int = 0,
+) -> str:
+    """Summarise a transcript too large for one prompt, in order.
+
+    The two system prompts are overridable because this function is also used to
+    condense an over-long *beat list* (#334), which is not a transcript and must
+    not be described to the model as one — the default prompts tell it it is
+    reading ``'[HH:MM:SS] Speaker: text'`` excerpts, and a rendered beat list is
+    ``[hh:mm:ss-hh:mm:ss] (kind) actors: summary``.
+
+    Map each consecutive window to short notes, then reduce the ordered notes
+    into prose. Chronology is carried by the *ordering of the windows*, which is
+    fixed in code — the model never sees the whole session at once and so is
+    never in a position to reorder it.
+
+    Windows are summarised sequentially rather than concurrently. A local
+    llama.cpp server has a small fixed slot count, and firing every window at
+    once would queue behind it anyway or trip a hosted provider's rate limit;
+    provider-aware concurrency belongs with the provider abstraction (#356).
+    """
+    budget = prompt_budget_tokens(context_tokens)
+    # Leave room for the header, which is repeated on every window.
+    window_budget = max(1, budget - estimate_tokens(header) - 256)
+    windows = split_transcript_windows(transcript, window_budget)
+    if not windows:
+        return ""
+
+    log.info(
+        "Transcript exceeds the prompt budget — summarising in %d window(s) of "
+        "~%d tokens against a %d-token window",
+        len(windows),
+        window_budget,
+        context_tokens,
+    )
+
+    notes: list[str] = []
+    for window in windows:
+        prompt = (
+            f"{header}"
+            f"Excerpt {window.index + 1} of {window.total} "
+            f"({window.range_label}):\n{window.text}\n\n"
+            f"List what happens in this excerpt now."
+        )
+        note = await _dispatch_prose(
+            prompt,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            system_prompt=window_system_prompt or _WINDOW_SYSTEM_PROMPT,
+            context_tokens=context_tokens,
+            record=record,
+        )
+        if note.strip():
+            notes.append(f"--- {window.range_label} ---\n{note.strip()}")
+
+    if not notes:
+        raise RuntimeError(
+            "No excerpt produced any notes — the transcript may be empty or the "
+            "model returned nothing for every window."
+        )
+
+    joined = "\n\n".join(notes)
+    reduce_prompt = (
+        f"{header}Session notes, in order:\n{joined}\n\nWrite the session summary now."
+    )
+
+    # The reduce input is normally far smaller than one window, but a very long
+    # session with many windows can grow it. Fold the notes down a level rather
+    # than sending an over-long prompt — the same failure this exists to avoid.
+    #
+    # Bounded, because folding only terminates if each pass actually shrinks the
+    # text, and nothing guarantees a model does that. A model that answers a
+    # condense request with something the same length — or longer — recursed
+    # here forever: the process climbs until the OOM killer takes the worker,
+    # and a GM sees a session stuck processing with no error anywhere. Found by
+    # writing the first test for this branch, which killed the runner.
+    if not fits_in_context(reduce_prompt, context_tokens) and depth >= _MAX_FOLD_DEPTH:
+        log.warning(
+            "Notes still exceed the budget after %d condensing pass(es) — sampling "
+            "them to fit rather than folding again. The model is not shortening "
+            "what it is given.",
+            depth,
+        )
+        # sample_evenly rather than truncate: no contiguous slice of a session's
+        # notes is the right answer, and the end of the session is exactly what
+        # head-truncation would drop (#340).
+        joined = sample_evenly(joined, int(prompt_budget_tokens(context_tokens) * 3))
+        reduce_prompt = (
+            f"{header}Session notes, in order:\n{joined}\n\n"
+            f"Write the session summary now."
+        )
+    elif not fits_in_context(reduce_prompt, context_tokens):
+        log.info(
+            "Reduce prompt still exceeds the budget across %d windows — "
+            "condensing the notes once more",
+            len(notes),
+        )
+        return await _summarise_chunked(
+            joined,
+            header=header,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            context_tokens=context_tokens,
+            record=record,
+            # The recursion is over *notes* now, not the original input, so the
+            # caller's override no longer describes what the model is reading —
+            # but neither does the transcript-shaped default. Notes are what the
+            # window prompt produces, so the defaults are right from here down.
+            window_system_prompt=None,
+            reduce_system_prompt=None,
+            depth=depth + 1,
+        )
+
+    return await _dispatch_prose(
+        reduce_prompt,
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        system_prompt=reduce_system_prompt or _REDUCE_SYSTEM_PROMPT,
+        context_tokens=context_tokens,
+        record=record,
+    )
+
+
+@dataclass
+class SummarisationRecord:
+    """What a summarisation run did, for the caller to persist (#332, #333).
+
+    Filled in as the run proceeds and left alone on the prose fallback, where
+    there are no beats to record. Passing a mutable record rather than changing
+    ``summarise``'s return type keeps its two dozen call sites untouched — and
+    a caller that does not care about the detail simply does not pass one.
+
+    The beats used to exist only inside this module for the length of one task.
+    Everything that wanted them — showing a GM the events behind their summary,
+    tracking validation rate over time, anything built on the structure — needed
+    them to outlive it.
+    """
+
+    validations: list = dataclass_field(default_factory=list)
+    extraction_passes: int = 0
+    used_beats: bool = False
+    """False when the run fell back to prose, which is itself worth recording:
+    it means chronology and attribution were trusted rather than checked."""
+
+    unsupported_sentences: int = 0
+    """How many composed sentences the critic pass could not ground in a
+    verified beat or speaker identity (#334) — a count, not the sentences
+    themselves, so this record does not become a second place the prose
+    summary gets stored. The critic is log-only: this is provenance, not a
+    gate, and a nonzero count here never means the summary was changed or
+    withheld."""
+
+    schema_degraded: bool = False
+    """The extractor's response needed repair, so the schema was not enforced.
+
+    On llama.cpp and Ollama the beat schema compiles to a decoding grammar: a
+    conforming server *cannot* emit malformed JSON. Repair being necessary means
+    the grammar was not applied, and every beat in this run came from the
+    tolerant parser instead — which #332 asks be recorded, because #281 showed a
+    documented request shape being silently ignored while unit tests stayed green
+    the whole time.
+    """
+
+    truncated: bool = False
+    """The model ran out of output budget somewhere in this run (#338).
+
+    Prose cut off at ``max_tokens`` is returned rather than raised — half a
+    summary a GM can read and correct beats no summary at all — and that stays
+    defensible only while the GM can *tell*. Until this, the sole trace was a
+    worker log line, so a summary that stopped mid-sentence was indistinguishable
+    from one that ended there.
+
+    Set by any prose call in the run: the single-shot summary, a window note, the
+    reduce step, or the compose step. It is deliberately not per-call, because
+    what a GM needs to know is "is what I am reading cut short", and any one of
+    those being clipped makes the answer yes.
+    """
+
+
 async def summarise(
     transcript: str,
     campaign_name: str,
@@ -1224,36 +2708,127 @@ async def summarise(
     api_key: str = "",
     model: str = "",
     canonical_names: list[dict] | None = None,
-    character_map: dict[str, str] | None = None,
-    gm_names: list[str] | None = None,
+    speaker_legend: str = "",
+    context_tokens: int | None = None,
+    identities: list | None = None,
+    record: "SummarisationRecord | None" = None,
+    use_beats: bool = True,
 ) -> str:
     """Return a summary string for *transcript*.
 
     Provider is inferred from endpoint_url.
-    *character_map* maps player display name → character name.
-    *gm_names* is a list of display names belonging to the GM.
+
+    *speaker_legend* comes from ``speaker_service.format_legend`` and describes
+    who each transcript label is. It replaces the old ``character_map`` /
+    ``gm_names`` pair, which asked the model to rename players to characters
+    itself and to guess which GM lines were NPCs speaking (#329). Labels in the
+    transcript are now already correct, so the legend is descriptive rather than
+    instructive.
+
     Raises RuntimeError on failure.
     """
-    context = campaign_name + (f" ({game_system})" if game_system else "")
-    log.info("Summarising %d chars for %r", len(transcript), context)
+    if not transcript.strip():
+        # The pipeline guards this upstream, but reaching a provider with an
+        # empty transcript would spend a call to be told nothing came back.
+        raise RuntimeError("Cannot summarise an empty transcript.")
 
-    prompt = (
+    # Everything downstream of here — window splitting, beat extraction, beat
+    # validation, prose chunking — works from the compacted form (#341). It must
+    # be the *same* text throughout: the validator resolves cited timestamps
+    # against this transcript, so indexing a different rendering than the model
+    # was shown would fail every citation. The stored transcript is untouched;
+    # this is a view built for the prompt.
+    original_chars = len(transcript)
+    transcript = compact_transcript(transcript)
+    if original_chars:
+        log.info(
+            "Transcript compacted for prompting: %d → %d chars (%.0f%% smaller)",
+            original_chars,
+            len(transcript),
+            100 * (1 - len(transcript) / original_chars),
+        )
+
+    context = campaign_name + (f" ({game_system})" if game_system else "")
+
+    # Everything that precedes the transcript. Repeated on every window in the
+    # chunked path, so each excerpt is read with the same campaign context and
+    # the same speaker legend as the whole.
+    header = (
         f"Campaign: {context}\n\n"
         f"{_format_canonical_names_context(canonical_names)}"
-        f"{_format_character_map_context(character_map)}"
-        f"{_format_gm_context(gm_names)}"
-        f"Transcript:\n{transcript}\n\n"
-        f"Write the session summary now."
+        f"{speaker_legend}"
     )
 
-    if "anthropic.com" in endpoint_url:
-        summary = await _summarise_anthropic(prompt, endpoint_url, api_key, model)
-    elif "openai.com" in endpoint_url:
-        summary = await _summarise_openai(prompt, endpoint_url, api_key, model)
-    elif _is_ollama_url(endpoint_url):
-        summary = await _summarise_ollama(prompt, endpoint_url, model)
-    else:
-        summary = await _summarise_llamacpp(prompt, endpoint_url, api_key, model)
+    prompt = (
+        f"{header}" f"Transcript:\n{transcript}\n\n" f"Write the session summary now."
+    )
+
+    estimated = estimate_tokens(prompt)
+    log.info(
+        "Summarising %d chars (~%d tokens) for %r against a %s-token window",
+        len(transcript),
+        estimated,
+        context,
+        context_tokens or "unknown",
+    )
+
+    summary = None
+    window = context_tokens or 0
+
+    if not use_beats:
+        # The pre-v4.0.0 path, kept behind an admin setting for one release
+        # (#334). Distinct from the automatic fallback below, which handles a
+        # provider that cannot hold a JSON shape: this is an operator choosing
+        # last release's behaviour deliberately. Logged every time, because a
+        # session summarised this way has no verified beats behind it and the
+        # reason should not have to be guessed at later.
+        log.warning(
+            "Summarisation mode is 'prose' — chronology and attribution are not "
+            "being checked against the transcript for this session (#334)."
+        )
+
+    if identities and use_beats:
+        # Preferred path: structured beats, validated in code, then composed
+        # (#332, #333, #334). Requires resolved speaker identities, because the
+        # validator checks a claimed actor against the speakers of the lines the
+        # model cited — without them there is nothing to check against.
+        summary = await _summarise_from_beats(
+            transcript,
+            header=header,
+            identities=identities,
+            endpoint_url=endpoint_url,
+            api_key=api_key,
+            model=model,
+            context_tokens=window or _FALLBACK_CONTEXT_TOKENS,
+            record=record,
+        )
+        if summary is not None and record is not None:
+            record.used_beats = True
+
+    if summary is None:
+        # Fallback: prose. Worse — chronology and attribution go back to being
+        # trusted rather than checked — but a provider that cannot hold a JSON
+        # shape should still get a summary. The beats path logs why it declined.
+        if window and not fits_in_context(prompt, window):
+            summary = await _summarise_chunked(
+                transcript,
+                header=header,
+                endpoint_url=endpoint_url,
+                api_key=api_key,
+                model=model,
+                context_tokens=window,
+                record=record,
+            )
+        else:
+            summary = await _dispatch_prose(
+                prompt,
+                endpoint_url=endpoint_url,
+                api_key=api_key,
+                model=model,
+                system_prompt=_SUMMARISE_SYSTEM_PROMPT,
+                context_tokens=context_tokens,
+                record=record,
+            )
 
     if not summary:
         raise RuntimeError(
@@ -1263,31 +2838,14 @@ async def summarise(
     return summary
 
 
-def _format_character_map_context(character_map: dict[str, str] | None) -> str:
-    """Return player→character name guidance for the summary prompt."""
-    if not character_map:
-        return ""
-    lines = [
-        f"- {player} is playing {character}"
-        for player, character in character_map.items()
-        if player and character
-    ]
-    if not lines:
-        return ""
-    return (
-        "Player characters in this session:\n"
-        + "\n".join(lines)
-        + "\n\n"
-        + "Use character names (not player names) when referring to player actions in the summary.\n\n"
-    )
-
-
 # ── Highlights / quote board extraction (#116) ────────────────────────────────
 
 _HIGHLIGHTS_SYSTEM_PROMPT = (
     "You extract memorable quotes and key moments from a tabletop RPG session "
     "transcript. The transcript is a list of lines in the exact format "
-    "'[HH:MM:SS] Speaker: text'. Respond with JSON ONLY (no prose, no markdown "
+    "'[HH:MM:SS] Speaker: text'. A line showing two timestamps spans that range "
+    "and overlapped another speaker — treat the two as simultaneous, not "
+    "sequential. Respond with JSON ONLY (no prose, no markdown "
     "fences), matching this schema:\n"
     '{"quotes": [{"speaker": "<name>", "quote": "<verbatim line text>", '
     '"timestamp_ref": "[HH:MM:SS]"}], "moments": ["<one-line description>"]}\n'
@@ -1296,13 +2854,40 @@ _HIGHLIGHTS_SYSTEM_PROMPT = (
     "spoken text exactly, character for character, with no paraphrasing, "
     "rewording, or added punctuation. If you cannot copy it exactly, omit it.\n"
     "- 'speaker' is the attributed name shown before the colon on that line.\n"
-    "- 'timestamp_ref' is that line's leading [HH:MM:SS] marker.\n"
+    "- 'timestamp_ref' is that line's leading [HH:MM:SS] stamp — for a line "
+    "showing a range, use only the first (start) stamp.\n"
     "- Pick the funniest, most dramatic, or most memorable lines.\n"
     "- Return at most the requested number of quotes and 2-3 short 'moments'.\n"
     "- 'moments' are your own brief descriptions of key events (these need not be "
     "verbatim).\n"
     "- If nothing is memorable, return empty lists."
 )
+
+
+# The shape _HIGHLIGHTS_SYSTEM_PROMPT describes, in the form providers enforce.
+# Every property required and additionalProperties false throughout: Anthropic
+# mandates the latter, OpenAI's strict mode mandates both.
+_HIGHLIGHTS_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["quotes", "moments"],
+    "properties": {
+        "quotes": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["speaker", "quote", "timestamp_ref"],
+                "properties": {
+                    "speaker": {"type": "string"},
+                    "quote": {"type": "string"},
+                    "timestamp_ref": {"type": "string"},
+                },
+            },
+        },
+        "moments": {"type": "array", "items": {"type": "string"}},
+    },
+}
 
 
 def _normalize_for_match(s: str) -> str:
@@ -1361,6 +2946,7 @@ async def extract_highlights(
     model: str = "",
     *,
     max_quotes: int = 5,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Extract validated quotes + key moments from a diarized *transcript*.
 
@@ -1395,6 +2981,8 @@ async def extract_highlights(
             model,
             system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
             json_mode=True,
+            json_schema=_HIGHLIGHTS_SCHEMA,
+            context_tokens=context_tokens,
         )
     except Exception as exc:
         log.warning("extract_highlights: LLM call failed: %s", type(exc).__name__)
@@ -1454,17 +3042,110 @@ async def extract_highlights(
     return results
 
 
-def _format_gm_context(gm_names: list[str] | None) -> str:
-    """Return GM speaker guidance for the summary prompt."""
-    if not gm_names:
-        return ""
-    names = ", ".join(gm_names)
-    return (
-        f"Game Master: {names}\n"
-        "When the GM speaks at length (multiple consecutive lines), they are likely describing "
-        "the world, an NPC, a location, or revealing lore — treat this as important worldbuilding "
-        "and give it prominent coverage in the summary. "
-        "The GM may also voice NPCs, so use context to distinguish narration from roleplay.\n\n"
+# ── Anchoring highlights to real utterances (#346) ────────────────────────────
+
+
+@dataclass(frozen=True)
+class HighlightAnchoring:
+    """What anchoring had to change, as a model-quality signal."""
+
+    total: int = 0
+    """Quotes considered."""
+    speaker_corrected: int = 0
+    """Quotes the model attributed to the wrong person."""
+    timestamp_corrected: int = 0
+    """Quotes whose cited timestamp was not where the words actually are."""
+    ambiguous: int = 0
+    """Quotes matching more than one utterance; resolved, but worth knowing."""
+    dropped: int = 0
+    """Quotes not found in any single utterance — usually stitched from two."""
+
+    @property
+    def summary(self) -> str:
+        return (
+            f"{self.total} quote(s): {self.speaker_corrected} speaker "
+            f"correction(s), {self.timestamp_corrected} timestamp correction(s), "
+            f"{self.ambiguous} ambiguous, {self.dropped} dropped"
+        )
+
+
+def anchor_highlights(
+    highlights: list[dict], segments: list[dict]
+) -> tuple[list[dict], HighlightAnchoring]:
+    """Re-attribute each quote to the utterance it was actually lifted from.
+
+    ``extract_highlights`` proves a quote is *real* — its text appears verbatim
+    in the transcript — but the ``speaker`` and ``timestamp_ref`` beside it stay
+    LLM-asserted. So a quote could be genuine, verbatim, and captioned with the
+    wrong player's name, then published to the whole group on the quote board.
+
+    The quote text is the part already verified, so it is used as the key: find
+    the segment whose text contains it and take the speaker and timestamp from
+    *that*, discarding what the model claimed. Attribution comes from the track
+    the audio came from, the same rule the rest of the pipeline follows (#342).
+
+    A quote matching no single segment is dropped: it spans a line break, which
+    means it was stitched together from two people talking and cannot be
+    honestly captioned with either name.
+
+    *segments* is the merged segment list. When it is empty — a session recorded
+    before rows existed, or any caller without them — the highlights are
+    returned untouched rather than being dropped wholesale.
+
+    Moments carry no attribution and pass through unchanged.
+    """
+    if not segments:
+        return highlights, HighlightAnchoring()
+
+    indexed = [
+        (_normalize_for_match(str(seg.get("text") or "")), seg)
+        for seg in order_segments(segments)
+    ]
+
+    anchored: list[dict] = []
+    total = speaker_fixed = stamp_fixed = ambiguous = dropped = 0
+
+    for item in highlights:
+        if item.get("kind") != "quote":
+            anchored.append(item)
+            continue
+
+        total += 1
+        needle = _normalize_for_match(str(item.get("text") or ""))
+        matches = [seg for text, seg in indexed if needle and needle in text]
+
+        if not matches:
+            dropped += 1
+            continue
+
+        chosen = matches[0]
+        if len(matches) > 1:
+            ambiguous += 1
+            # Several people said the same words. Nothing here is authoritative,
+            # so prefer the one the model pointed at — it is at least evidence —
+            # and fall back to the earliest, which `order_segments` makes stable.
+            claimed = str(item.get("timestamp_ref") or "").strip().strip("[]")
+            preferred = [
+                seg for seg in matches if _format_timestamp(seg["start"]) == claimed
+            ] or [seg for seg in matches if seg.get("speaker") == item.get("speaker")]
+            if preferred:
+                chosen = preferred[0]
+
+        true_speaker = chosen.get("speaker") or None
+        true_stamp = f"[{_format_timestamp(chosen['start'])}]"
+        if item.get("speaker") != true_speaker:
+            speaker_fixed += 1
+        if item.get("timestamp_ref") != true_stamp:
+            stamp_fixed += 1
+
+        anchored.append({**item, "speaker": true_speaker, "timestamp_ref": true_stamp})
+
+    return anchored, HighlightAnchoring(
+        total=total,
+        speaker_corrected=speaker_fixed,
+        timestamp_corrected=stamp_fixed,
+        ambiguous=ambiguous,
+        dropped=dropped,
     )
 
 
@@ -1503,6 +3184,8 @@ async def extract_lore_from_chunk(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Phase 1 — extract candidate lore entities from one transcript chunk.
 
@@ -1515,6 +3198,7 @@ async def extract_lore_from_chunk(
         model,
         system_prompt=_LORE_EXTRACT_SYSTEM_PROMPT,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     payload = extract_json_object(raw)
     items = payload.get("extracts")
@@ -1539,6 +3223,8 @@ async def deduplicate_extracts(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Phase 3 — merge duplicate extracts across chunks.
 
@@ -1557,6 +3243,7 @@ async def deduplicate_extracts(
             model,
             system_prompt=_LORE_DEDUP_SYSTEM_PROMPT,
             max_tokens=None,
+            context_tokens=context_tokens,
         )
         payload = extract_json_object(raw)
         items = payload.get("extracts")
@@ -1596,6 +3283,8 @@ async def match_extracts_to_lore(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Phase 4 — match candidates for one category against existing lore.
 
@@ -1621,6 +3310,7 @@ async def match_extracts_to_lore(
         model,
         system_prompt=_LORE_MATCH_SYSTEM_PROMPT,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     payload = extract_json_object(raw)
     items = payload.get("proposals")
@@ -1652,6 +3342,8 @@ async def merge_lore_entry_body(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> str:
     """Merge new session-extracted content into an existing wiki entry body.
 
@@ -1673,6 +3365,7 @@ async def merge_lore_entry_body(
             system_prompt=_LORE_MERGE_SYSTEM_PROMPT,
             json_mode=False,
             max_tokens=2048,
+            context_tokens=context_tokens,
         )
         merged = merged.strip()
         if merged:
@@ -1695,6 +3388,7 @@ async def rephrase_lore_entry_body(
     *,
     directives: str | None = None,
     feedback: str | None = None,
+    context_tokens: int | None = None,
 ) -> str:
     """Rephrase / clean up a wiki entry body without changing its meaning.
 
@@ -1721,6 +3415,7 @@ async def rephrase_lore_entry_body(
         # chain-of-thought before producing visible output, which surfaces as
         # finish_reason='length' with empty content.
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     rewritten = rewritten.strip()
     if not rewritten:
@@ -1737,6 +3432,8 @@ async def expand_lore_entry_backstory(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> str:
     """Return a fuller backstory for an NPC/creature entry (append-only prose).
 
@@ -1765,6 +3462,7 @@ async def expand_lore_entry_backstory(
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     expanded = expanded.strip()
     if not expanded:
@@ -1781,6 +3479,8 @@ async def promote_lore_entry_body(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> str:
     """Turn a shelf card's scratch content into a clean wiki entry body (#247).
 
@@ -1815,6 +3515,7 @@ async def promote_lore_entry_body(
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     promoted = promoted.strip()
     if not promoted:
@@ -1831,6 +3532,8 @@ async def generate_lore_entry_statblock(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> dict:
     """Return a stat block for an NPC/creature as markdown + structured rows.
 
@@ -1859,6 +3562,7 @@ async def generate_lore_entry_statblock(
         system_prompt=_STATBLOCK_SYSTEM_PROMPT,
         json_mode=True,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
 
     # Defensive parse — extract_json_object raises ValueError on unparseable
@@ -1987,6 +3691,8 @@ async def generate_lore_entry_statblock_targeted(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> dict:
     """Schema-targeted stat-block generation (#142).
 
@@ -2026,6 +3732,7 @@ async def generate_lore_entry_statblock_targeted(
             endpoint_url,
             api_key,
             model,
+            context_tokens=context_tokens,
         )
 
     base_lines = [
@@ -2064,6 +3771,7 @@ async def generate_lore_entry_statblock_targeted(
                 system_prompt=_STATBLOCK_SCHEMA_SYSTEM_PROMPT,
                 json_mode=True,
                 max_tokens=None,
+                context_tokens=context_tokens,
             )
             data = extract_json_object(raw)
             candidate = data.get("values")
@@ -2100,6 +3808,7 @@ async def generate_lore_entry_statblock_targeted(
             endpoint_url,
             api_key,
             model,
+            context_tokens=context_tokens,
         )
 
     return {
@@ -2160,6 +3869,8 @@ async def convert_lore_entry_stats(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> dict:
     """MAP an entry's existing free-form data into schema-valid stat ``values`` (#145).
 
@@ -2225,6 +3936,7 @@ async def convert_lore_entry_stats(
             system_prompt=_CONVERT_STATS_SYSTEM_PROMPT,
             json_mode=True,
             max_tokens=None,
+            context_tokens=context_tokens,
         )
         try:
             data = extract_json_object(raw)
@@ -2267,6 +3979,7 @@ async def generate_name_options(
     model: str = "",
     count: int = 6,
     system_key: str | None = None,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Generate candidate names with descriptions for a session-scoped concept.
 
@@ -2307,6 +4020,7 @@ async def generate_name_options(
         model,
         system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     payload = extract_json_object(raw)
     raw_options = payload.get("options")
@@ -2369,6 +4083,7 @@ async def generate_session_titles(
     model: str = "",
     *,
     count: int = 3,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Generate candidate next-session titles with descriptions from *context*.
 
@@ -2404,6 +4119,7 @@ async def generate_session_titles(
             model,
             system_prompt=_SESSION_TITLE_SYSTEM_PROMPT,
             json_mode=True,
+            context_tokens=context_tokens,
         )
     except Exception as exc:
         log.warning("generate_session_titles: LLM call failed: %s", type(exc).__name__)
@@ -2440,23 +4156,85 @@ async def generate_session_titles(
     return unique
 
 
-async def _summarise_ollama(prompt: str, base_url: str, model: str) -> str:
+def _mark_truncated(record: "SummarisationRecord | None") -> None:
+    """Record that a prose call in this run was cut off at the output cap.
+
+    A tiny helper rather than four copies of the same ``if record is not None``,
+    because the flag is only worth having if *every* prose path sets it — a
+    provider that quietly forgets to is indistinguishable from a run that was
+    never truncated, which is the state #338 exists to end.
+    """
+    if record is not None:
+        record.truncated = True
+
+
+async def _summarise_ollama(
+    prompt: str,
+    base_url: str,
+    model: str,
+    context_tokens: int | None = None,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
+) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
         "model": model or "llama3",
-        "system": _SUMMARISE_SYSTEM_PROMPT,
+        "system": system_prompt,
         "prompt": prompt,
         "stream": False,
+        # Previously absent, so this path took whatever Ollama's default
+        # num_predict happens to be on the operator's version — and, with no
+        # truncation check below either, a clipped summary was returned with
+        # nothing recording it anywhere (#338). The same bound the other three
+        # prose paths use; a 3-6 paragraph summary needs 400-900 tokens.
+        "options": {"num_predict": int(max_tokens)},
     }
+    # See _structured_ollama: unset, Ollama silently truncates to a 2-4k
+    # default, which on this path means summarising a fraction of a session and
+    # presenting it as the whole (#337). Unconditional for the reason given
+    # there — an undeclared window resolves to the conservative default rather
+    # than switching the protection off.
+    #
+    # Merged, not assigned: `options` already carries num_predict above, and a
+    # plain assignment would drop it. That is the same mistake
+    # test_ollama_greedy_decoding_does_not_clobber_num_ctx pins down on the
+    # structured path.
+    body["options"] = {**body["options"], "num_ctx": resolve_window(context_tokens)}
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    return resp.json().get("response", "").strip()
+    data = resp.json()
+    # This path checked nothing at all before #338 — the other three prose
+    # providers rejected/flagged a response cut off at the output cap and Ollama
+    # simply returned it. On a self-hosted-first product that was the provider
+    # most likely to be doing it.
+    if _reject_if_truncated(
+        truncated=data.get("done_reason") == "length",
+        json_mode=False,
+        provider="Ollama",
+        completion_tokens=data.get("eval_count"),
+    ):
+        _mark_truncated(record)
+    _warn_if_prompt_truncated(
+        prompt=prompt,
+        consumed_tokens=data.get("prompt_eval_count"),
+        provider="Ollama",
+    )
+    return data.get("response", "").strip()
 
 
 async def _summarise_llamacpp(
-    prompt: str, base_url: str, api_key: str, model: str
+    prompt: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     if not model:
         raise RuntimeError(
@@ -2467,9 +4245,17 @@ async def _summarise_llamacpp(
     body = {
         "model": model,
         "messages": [
-            {"role": "system", "content": _SUMMARISE_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
+        # Previously unset, so generation was unbounded within the slot — and on
+        # this deployment the slot is shared with the prompt (#338).
+        "max_tokens": max_tokens,
+        # A reasoning model spends thinking tokens out of that same slot. The
+        # v3.10 fix set this only for json_mode calls, so the prose paths — the
+        # ones with the largest prompts — still let the model think until the
+        # ceiling and then return clipped prose as the session summary.
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
@@ -2486,11 +4272,30 @@ async def _summarise_llamacpp(
         finish_reason,
         len(content),
     )
+    if _reject_if_truncated(
+        truncated=finish_reason == "length",
+        json_mode=False,
+        provider="llama.cpp",
+        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
+    ):
+        _mark_truncated(record)
+    _warn_if_prompt_truncated(
+        prompt=prompt,
+        consumed_tokens=(data.get("usage") or {}).get("prompt_tokens"),
+        provider="llama.cpp",
+    )
     return content.strip()
 
 
 async def _summarise_anthropic(
-    prompt: str, endpoint_url: str, api_key: str, model: str
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     headers = {
         "x-api-key": api_key,
@@ -2499,8 +4304,10 @@ async def _summarise_anthropic(
     }
     body = {
         "model": model or "claude-haiku-4-5-20251001",
-        "max_tokens": 1024,
-        "system": _SUMMARISE_SYSTEM_PROMPT,
+        # Was a flat 1024 with no check on stop_reason. A 3-6 paragraph summary
+        # is 400-900 tokens, so this clipped occasionally and silently (#338).
+        "max_tokens": max_tokens,
+        "system": system_prompt,
         "messages": [{"role": "user", "content": prompt}],
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
@@ -2509,35 +4316,73 @@ async def _summarise_anthropic(
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
         )
-    content = resp.json().get("content", [])
+    data = resp.json()
+    if _reject_if_truncated(
+        truncated=data.get("stop_reason") == "max_tokens",
+        json_mode=False,
+        provider="Anthropic",
+        completion_tokens=(data.get("usage") or {}).get("output_tokens"),
+    ):
+        _mark_truncated(record)
+    content = data.get("content", [])
     return "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
 
 
 async def _summarise_openai(
-    prompt: str, endpoint_url: str, api_key: str, model: str
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     headers = {"Authorization": f"Bearer {api_key}"}
     body = {
         "model": model or "gpt-4o-mini",
         "messages": [
-            {"role": "system", "content": _SUMMARISE_SYSTEM_PROMPT},
+            {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": 1024,
+        # Was a flat 1024 with no finish_reason check (#338).
+        "max_tokens": max_tokens,
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
+    if _reject_if_truncated(
+        truncated=choices[0].get("finish_reason") == "length",
+        json_mode=False,
+        provider="OpenAI",
+        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
+    ):
+        _mark_truncated(record)
     return choices[0]["message"]["content"].strip()
 
 
 # ── Campaign Q&A ──────────────────────────────────────────────────────────────
+
+
+# ── /ask context budget (#340) ────────────────────────────────────────────────
+#
+# This prompt used to be built from ten complete session summaries plus *every*
+# approved lore entry at full body length — a context that grew with the wiki,
+# forever, until it silently overflowed whatever window the endpoint had. On a
+# campaign a year in that is tens of thousands of tokens for a one-line question.
+#
+# Budgets follow the #271 pattern: bounded per item and in count, summaries
+# truncated from the middle so the end of the session survives.
+_ASK_SUMMARY_CHARS = 1200
+_ASK_MAX_LORE_ENTRIES = 40
+_ASK_LORE_BODY_CHARS = 400
 
 
 async def answer_question(
@@ -2553,30 +4398,42 @@ async def answer_question(
 
     Each item in session_summaries must have "title" and "summary" keys.
     Each item in lore_entries must have "type", "title", and "body" keys.
+
+    The context is bounded (#340) — see the budget constants above. Callers may
+    pass everything they have; what does not fit is dropped here, and the count
+    of what was dropped is logged.
+
     Raises RuntimeError on LLM failure.
     """
     context_lines = []
     for i, s in enumerate(session_summaries, 1):
         title = s.get("title") or f"Session {i}"
-        context_lines.append(f"--- {title} ---\n{s['summary']}")
+        summary = truncate_keeping_ends(s.get("summary"), _ASK_SUMMARY_CHARS)
+        context_lines.append(f"--- {title} ---\n{summary}")
     context = "\n\n".join(context_lines)
 
     prompt_parts = [f"Campaign: {campaign_name}\n\nSession summaries:\n{context}"]
 
-    if lore_entries:
+    all_lore = lore_entries or []
+    used_lore = rank_by_word_overlap(question, all_lore, _ASK_MAX_LORE_ENTRIES)
+    if used_lore:
         lore_lines = []
-        for e in lore_entries:
-            lore_lines.append(f"[{e['type'].upper()}] {e['title']}\n{e['body']}")
+        for e in used_lore:
+            body = truncate(e.get("body"), _ASK_LORE_BODY_CHARS)
+            lore_lines.append(f"[{e['type'].upper()}] {e['title']}\n{body}")
         prompt_parts.append("Campaign wiki:\n" + "\n\n".join(lore_lines))
 
     prompt_parts.append(f"Question: {question}\n\nAnswer:")
     prompt = "\n\n".join(prompt_parts)
 
     log.info(
-        "Answering question for %r using %d sessions and %d lore entries",
+        "Answering question for %r using %d sessions and %d of %d lore entries "
+        "(%d chars of prompt)",
         campaign_name,
         len(session_summaries),
-        len(lore_entries) if lore_entries else 0,
+        len(used_lore),
+        len(all_lore),
+        len(prompt),
     )
 
     if "anthropic.com" in endpoint_url:
@@ -2677,6 +4534,23 @@ async def _qa_openai(prompt: str, endpoint_url: str, api_key: str, model: str) -
 
 
 # ── Connection tests ───────────────────────────────────────────────────────────
+#
+# A probe, not a generation call — it exists only to tell an admin "this
+# endpoint is reachable and configured correctly". 16 tokens was plenty for a
+# non-reasoning model's "OK", but a reasoning model spends that whole budget
+# on hidden thinking and comes back with nothing visible, which reads as a
+# dead endpoint on a perfectly healthy one (#232). Raised for headroom and
+# paired with the same thinking-disable each provider's structured call uses,
+# where that provider actually exposes a toggle for it.
+
+_TEST_LLM_MAX_TOKENS = 64
+
+# Shown instead of an empty string when the probe can tell reasoning consumed
+# the budget rather than the endpoint being broken — still confirms the round
+# trip worked, which is the only thing this call promises.
+_TEST_LLM_REASONING_ONLY_REPLY = (
+    "(model responded with reasoning only — connection OK, no visible text)"
+)
 
 
 async def test_llm(endpoint_url: str, api_key: str = "", model: str = "") -> str:
@@ -2698,12 +4572,26 @@ async def test_llm(endpoint_url: str, api_key: str = "", model: str = "") -> str
 
 async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
     url = f"{base_url.rstrip('/')}/api/generate"
-    body = {"model": model or "llama3", "prompt": prompt, "stream": False}
+    body = {
+        "model": model or "llama3",
+        "prompt": prompt,
+        "stream": False,
+        # Mirrors the json_mode guard in _structured_ollama: without this a
+        # reasoning model spends the probe's whole budget in the separate
+        # "thinking" field and "response" comes back empty. Ignored by models
+        # that don't support it.
+        "think": False,
+        "options": {"num_predict": _TEST_LLM_MAX_TOKENS},
+    }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    return resp.json().get("response", "").strip()
+    data = resp.json()
+    text = data.get("response", "").strip()
+    if not text and data.get("thinking"):
+        return _TEST_LLM_REASONING_ONLY_REPLY
+    return text
 
 
 async def _test_llm_llamacpp(
@@ -2718,7 +4606,11 @@ async def _test_llm_llamacpp(
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 16,
+        "max_tokens": _TEST_LLM_MAX_TOKENS,
+        # Same fix as _structured_llamacpp's json_mode path (v3.10, #232):
+        # without it a reasoning model burns the whole probe budget on hidden
+        # reasoning_content before emitting a visible character.
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(url, headers=headers, json=body)
@@ -2727,7 +4619,14 @@ async def _test_llm_llamacpp(
     choices = resp.json().get("choices", [])
     if not choices:
         raise RuntimeError("llama.cpp returned no choices")
-    return choices[0]["message"]["content"].strip()
+    message = choices[0].get("message", {})
+    content = (message.get("content") or "").strip()
+    if not content and message.get("reasoning_content"):
+        # Backends that don't honour enable_thinking still burn the budget on
+        # hidden reasoning — the endpoint answered, it just has nothing
+        # visible to show for this probe.
+        return _TEST_LLM_REASONING_ONLY_REPLY
+    return content
 
 
 async def _test_llm_anthropic(
@@ -2740,7 +4639,11 @@ async def _test_llm_anthropic(
     }
     body = {
         "model": model or "claude-haiku-4-5-20251001",
-        "max_tokens": 16,
+        # Same budget as the other three probes for consistency (#232). No
+        # thinking toggle to send here: extended thinking on the Messages API
+        # is opt-in via a "thinking" block this call never sends, so there is
+        # no hidden reasoning to starve the reply.
+        "max_tokens": _TEST_LLM_MAX_TOKENS,
         "messages": [{"role": "user", "content": prompt}],
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
@@ -2762,13 +4665,24 @@ async def _test_llm_openai(
     body = {
         "model": model or "gpt-4o-mini",
         "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": 16,
+        "max_tokens": _TEST_LLM_MAX_TOKENS,
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
-    return choices[0]["message"]["content"].strip()
+    content = (choices[0]["message"].get("content") or "").strip()
+    if not content:
+        # o-series reasoning models bill hidden reasoning tokens but never
+        # return the text itself — usage is the only signal that the probe
+        # reached a live model rather than an empty endpoint.
+        reasoning_tokens = (
+            (data.get("usage") or {}).get("completion_tokens_details") or {}
+        ).get("reasoning_tokens")
+        if reasoning_tokens:
+            return _TEST_LLM_REASONING_ONLY_REPLY
+    return content

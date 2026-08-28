@@ -26,6 +26,25 @@ from pathlib import Path
 from unittest.mock import AsyncMock, patch
 
 from app.services import audio_service
+from app.services.audio_service import Track
+
+
+def _speaking(track):
+    """One segment attributed to *track*.
+
+    Not an empty list: a fake that returns nothing for forty seconds of speech
+    is modelling a dropped track, which #343 now correctly refuses. These tests
+    are about language plumbing, so they need a track that behaves normally.
+    """
+    return [
+        {
+            "start": 1.0,
+            "end": 2.0,
+            "text": "hi",
+            "speaker": track.label,
+            "track_owner_id": track.owner_id,
+        }
+    ]
 
 
 def _patch_vad(monkeypatch, spans, total=4639.0):
@@ -41,16 +60,10 @@ def _recorder(detected="en"):
     seen: list[str | None] = []
 
     async def fake(
-        wav_path,
-        display_name,
-        endpoint_url,
-        api_key="",
-        *,
-        language=None,
-        return_language=False,
+        track, endpoint_url, api_key="", *, language=None, return_language=False
     ):
         seen.append(language)
-        segments = [{"start": 0.0, "end": 1.0, "text": "hi", "speaker": display_name}]
+        segments = [{"start": 0.0, "end": 1.0, "text": "hi", "speaker": track.label}]
         if return_language:
             return segments, detected
         return segments
@@ -68,8 +81,7 @@ async def test_the_language_is_detected_once_and_pinned_for_every_span(monkeypat
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_track_vad(
-            Path("/tmp/x/1.wav"),
-            "Kira",
+            Track(path=Path("/tmp/x/1.wav"), label="Kira", owner_id="111"),
             "http://w",
             min_silence_ms=2000,
             noise_floor_db=-45,
@@ -91,17 +103,16 @@ async def test_detection_uses_the_longest_span_not_the_first(monkeypatch):
     _patch_vad(monkeypatch, spans)
     probed: list[float] = []
 
-    async def fake(wav_path, display_name, endpoint_url, api_key="", **kw):
+    async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
             # The probe file is named after the span index it was cut from.
-            probed.append(int(Path(wav_path).stem.rsplit("lang", 1)[1]))
-            return [], "en"
-        return []
+            probed.append(int(track.path.stem.rsplit("lang", 1)[1]))
+            return _speaking(track), "en"
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_track_vad(
-            Path("/tmp/x/1.wav"),
-            "Kira",
+            Track(path=Path("/tmp/x/1.wav"), label="Kira", owner_id="111"),
             "http://w",
             min_silence_ms=2000,
             noise_floor_db=-45,
@@ -119,8 +130,7 @@ async def test_the_probe_result_is_not_transcribed_a_second_time(monkeypatch):
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         segments, _, _ = await audio_service.transcribe_track_vad(
-            Path("/tmp/x/1.wav"),
-            "Kira",
+            Track(path=Path("/tmp/x/1.wav"), label="Kira", owner_id="111"),
             "http://w",
             min_silence_ms=2000,
             noise_floor_db=-45,
@@ -157,16 +167,19 @@ async def test_a_quiet_player_inherits_the_language_rather_than_guessing(monkeyp
     probes: list[str] = []
     pinned: list[str | None] = []
 
-    async def fake(wav_path, display_name, endpoint_url, api_key="", **kw):
+    async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
-            probes.append(display_name)
-            return [], "en"
+            probes.append(track.label)
+            return _speaking(track), "en"
         pinned.append(kw.get("language"))
-        return []
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_session_vad(
-            [(Path("/tmp/x/1.wav"), "Talkative"), (Path("/tmp/x/2.wav"), "Quiet")],
+            [
+                Track(path=Path("/tmp/x/1.wav"), label="Talkative", owner_id="111"),
+                Track(path=Path("/tmp/x/2.wav"), label="Quiet", owner_id="222"),
+            ],
             "http://w",
             min_silence_ms=2000,
             noise_floor_db=-45,
@@ -183,16 +196,16 @@ async def test_an_operator_supplied_language_wins_over_any_detection(monkeypatch
     _patch_vad(monkeypatch, [(0.0, 40.0), (60.0, 61.0)])
     probes: list[str] = []
 
-    async def fake(wav_path, display_name, endpoint_url, api_key="", **kw):
+    async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
-            probes.append(display_name)
-            return [], "en"
+            probes.append(track.label)
+            return _speaking(track), "en"
         assert kw.get("language") == "pt"
-        return []
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         await audio_service.transcribe_session_vad(
-            [(Path("/tmp/x/1.wav"), "Kira")],
+            [Track(path=Path("/tmp/x/1.wav"), label="Kira", owner_id="111")],
             "http://w",
             min_silence_ms=2000,
             noise_floor_db=-45,
@@ -207,20 +220,19 @@ async def test_detection_falls_through_to_the_next_longest_span(monkeypatch):
     _patch_vad(monkeypatch, [(0.0, 5.0), (10.0, 30.0), (40.0, 60.0)])
     attempts: list[int] = []
 
-    async def fake(wav_path, display_name, endpoint_url, api_key="", **kw):
+    async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
-            idx = int(Path(wav_path).stem.rsplit("lang", 1)[1])
+            idx = int(track.path.stem.rsplit("lang", 1)[1])
             attempts.append(idx)
             if len(attempts) == 1:
                 raise RuntimeError("Whisper service returned 500")
-            return [], "en"
-        return []
+            return _speaking(track), "en"
+        return _speaking(track)
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         with patch.object(audio_service.asyncio, "sleep", new=AsyncMock()):
             await audio_service.transcribe_track_vad(
-                Path("/tmp/x/1.wav"),
-                "Kira",
+                Track(path=Path("/tmp/x/1.wav"), label="Kira", owner_id="111"),
                 "http://w",
                 min_silence_ms=2000,
                 noise_floor_db=-45,
@@ -238,15 +250,14 @@ async def test_undetectable_language_still_transcribes_rather_than_failing(
     # server decide per span) rather than refusing to transcribe at all.
     _patch_vad(monkeypatch, [(0.0, 2.0), (10.0, 12.0)])
 
-    async def fake(wav_path, display_name, endpoint_url, api_key="", **kw):
+    async def fake(track, endpoint_url, api_key="", **kw):
         if kw.get("return_language"):
-            return [], None
-        return [{"start": 0.0, "end": 1.0, "text": "hi", "speaker": display_name}]
+            return _speaking(track), None
+        return [{"start": 0.0, "end": 1.0, "text": "hi", "speaker": track.label}]
 
     with patch.object(audio_service, "transcribe_track", side_effect=fake):
         segments, _, _ = await audio_service.transcribe_track_vad(
-            Path("/tmp/x/1.wav"),
-            "Kira",
+            Track(path=Path("/tmp/x/1.wav"), label="Kira", owner_id="111"),
             "http://w",
             min_silence_ms=2000,
             noise_floor_db=-45,

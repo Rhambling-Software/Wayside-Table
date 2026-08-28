@@ -33,6 +33,7 @@ from app.models.session import (
     Session,
     SessionStatus,
 )
+from app.models.transcript_segment import TranscriptSegment
 from app.models.user import User
 from app.schemas.campaign import CampaignResponse, CampaignUpdate
 from app.services import settings_service
@@ -272,6 +273,63 @@ async def test_retain_months_clears_transcript_fts_and_cache_keeps_summary(engin
                 .where(LoreExtractCache.session_id == session_id)
             )
             assert cache.scalar_one() == 0
+    finally:
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+async def test_retain_months_also_deletes_the_transcript_rows(engine):
+    """Expiring a transcript must expire the rows that hold the same words.
+
+    #335 moved the transcript's structure into ``transcript_segments``. Clearing
+    only ``sessions.transcript`` would have left the full text sitting in the
+    place the pipeline reads from — a retention policy that quietly retained
+    everything.
+    """
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(
+                db,
+                transcript_retention_mode=TRANSCRIPT_RETENTION_RETAIN_MONTHS,
+                transcript_retention_months=6,
+            )
+            session = Session(
+                campaign_id=campaign.id,
+                title="Old Transcript With Rows",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                transcript="[00:00:01] Alice: the bard sang at length.",
+                transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=400),
+            )
+            db.add(session)
+            await db.flush()
+            db.add(
+                TranscriptSegment(
+                    session_id=session.id,
+                    seq=0,
+                    track_owner_id="retention-track-1",
+                    speaker_label="Alice",
+                    start_seconds=1.0,
+                    end_seconds=2.0,
+                    text="the bard sang at length.",
+                )
+            )
+            await db.commit()
+            session_id = session.id
+
+        await _enforce_retention_async()
+
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript is None
+            rows = await db.execute(
+                select(func.count())
+                .select_from(TranscriptSegment)
+                .where(TranscriptSegment.session_id == session_id)
+            )
+            assert rows.scalar_one() == 0
     finally:
         if campaign is not None:
             await _cleanup(campaign.id, user.id)

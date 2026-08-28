@@ -1,0 +1,245 @@
+"""Tests for the golden-transcript accuracy eval harness's scorers (#349).
+
+These test the scorers themselves, not just that the harness runs — a
+silently wrong scorer would be worse than no harness at all, since it would
+report a false "it got better" or "it got worse" with nobody the wiser.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import math
+from pathlib import Path
+
+import pytest
+
+from app.services.beat_service import Beat, BeatValidation
+from evals import runner, scoring
+from evals.fixtures import FixtureEvent, load_fixtures
+from evals.providers import StubProvider
+
+SYNTHETIC_DIR = Path(__file__).parent.parent / "evals" / "fixtures" / "synthetic"
+
+
+def _event(
+    id: str,
+    *,
+    actors: tuple[str, ...] = (),
+    window: tuple[str, str] = ("00:00:00", "00:00:10"),
+    mentions: tuple[tuple[str, ...], ...] = (),
+) -> FixtureEvent:
+    return FixtureEvent(
+        id=id,
+        description="",
+        actors=actors,
+        window=window,
+        evidence=(),
+        mentions=mentions,
+    )
+
+
+def _beat_validation(**overrides) -> BeatValidation:
+    base = dict(
+        t_start=0,
+        t_end=10,
+        actors=("Astrid",),
+        kind="combat",
+        summary="Astrid did something.",
+        evidence=(0,),
+        narrated=False,
+    )
+    base.update(overrides)
+    problems = base.pop("problems", ())
+    return BeatValidation(beat=Beat(**base), problems=problems)
+
+
+# ── Coverage ───────────────────────────────────────────────────────────────
+
+
+def test_coverage_requires_every_group_and_any_alternative_within_it():
+    # Two groups; each has two alternatives. The summary satisfies the first
+    # group via its second alternative and the second group via its first —
+    # coverage must accept that combination, not require a specific one.
+    event = _event("e1", mentions=(("critical", "crit"), ("ooze", "slime monster")))
+    summary = "The party fought a crit against the ooze."
+    result = scoring.score_coverage([event], summary)
+    assert result.score == 1.0
+    assert result.matched_event_ids == ("e1",)
+    assert result.missed_event_ids == ()
+
+
+def test_coverage_misses_when_one_group_has_no_alternative_present():
+    event = _event("e1", mentions=(("critical", "crit"), ("ooze",)))
+    summary = "The party fought bravely and won."  # neither group present
+    result = scoring.score_coverage([event], summary)
+    assert result.score == 0.0
+    assert result.missed_event_ids == ("e1",)
+
+
+def test_coverage_is_none_for_zero_events():
+    result = scoring.score_coverage([], "anything")
+    assert result.score is None
+    assert result.total_events == 0
+
+
+# ── Attribution ────────────────────────────────────────────────────────────
+
+
+def test_attribution_passes_when_actor_shares_the_mention_sentence():
+    event = _event("e1", actors=("Astrid",), mentions=(("critical", "crit"), ("ooze",)))
+    summary = "Astrid landed a critical hit on the ooze. Fenwick cheered."
+    result = scoring.score_attribution([event], summary)
+    assert result.score == 1.0
+    assert result.checks[0].ok is True
+    assert result.checks[0].actor_found == "Astrid"
+
+
+def test_attribution_fails_when_actor_is_in_a_different_sentence():
+    event = _event("e1", actors=("Astrid",), mentions=(("critical", "crit"), ("ooze",)))
+    # The mention (critical hit on the ooze) is in the first sentence; Astrid's
+    # name only appears in the second, unrelated sentence.
+    summary = "Someone landed a critical hit on the ooze. Astrid cheered from the back."
+    result = scoring.score_attribution([event], summary)
+    assert result.score == 0.0
+    assert result.checks[0].ok is False
+    assert result.checks[0].actor_found is None
+
+
+def test_attribution_is_none_when_nothing_is_covered():
+    event = _event("e1", actors=("Astrid",), mentions=(("critical",),))
+    result = scoring.score_attribution([event], "Nothing relevant happened.")
+    assert result.score is None
+    assert result.checks == ()
+    assert result.note is not None
+
+
+# ── Chronology ─────────────────────────────────────────────────────────────
+
+
+def test_chronology_perfect_order_is_tau_one():
+    e1 = _event("e1", window=("00:00:10", "00:00:20"), mentions=(("first",),))
+    e2 = _event("e2", window=("00:01:00", "00:01:10"), mentions=(("second",),))
+    e3 = _event("e3", window=("00:02:00", "00:02:10"), mentions=(("third",),))
+    summary = "first happened. then second happened. then third happened."
+    result = scoring.score_chronology([e1, e2, e3], summary)
+    assert result.tau == pytest.approx(1.0)
+    assert result.normalised == pytest.approx(1.0)
+
+
+def test_chronology_exact_reversal_is_tau_negative_one():
+    e1 = _event("e1", window=("00:00:10", "00:00:20"), mentions=(("first",),))
+    e2 = _event("e2", window=("00:01:00", "00:01:10"), mentions=(("second",),))
+    e3 = _event("e3", window=("00:02:00", "00:02:10"), mentions=(("third",),))
+    summary = "third happened. then second happened. then first happened."
+    result = scoring.score_chronology([e1, e2, e3], summary)
+    assert result.tau == pytest.approx(-1.0)
+    assert result.normalised == pytest.approx(0.0)
+
+
+def test_chronology_is_none_below_two_covered_events():
+    e1 = _event("e1", window=("00:00:10", "00:00:20"), mentions=(("first",),))
+    e2 = _event("e2", window=("00:01:00", "00:01:10"), mentions=(("never present",),))
+    result = scoring.score_chronology([e1, e2], "first happened, nothing else.")
+    assert result.tau is None
+    assert result.normalised is None
+    assert result.note is not None
+
+
+def test_chronology_zero_covered_events_is_also_none():
+    e1 = _event("e1", window=("00:00:10", "00:00:20"), mentions=(("absent",),))
+    result = scoring.score_chronology([e1], "nothing matches at all.")
+    assert result.tau is None
+    assert result.normalised is None
+
+
+def test_kendall_tau_b_handles_ties_without_dividing_by_zero():
+    # x has a tie (two events share a window start second); this must not
+    # raise ZeroDivisionError and must return a value in [-1, 1].
+    tau = scoring._kendall_tau_b([0, 0, 10, 20], [0, 5, 10, 20])
+    assert -1.0 <= tau <= 1.0
+    assert math.isfinite(tau)
+
+
+def test_kendall_tau_b_all_tied_on_one_side_returns_zero_not_crash():
+    # Every x is identical -> denominator would be zero under the raw formula.
+    tau = scoring._kendall_tau_b([5, 5, 5], [1, 2, 3])
+    assert tau == 0.0
+
+
+# ── Beat validation rate ───────────────────────────────────────────────────
+
+
+def test_beat_validation_rate_is_none_not_zero_when_nothing_was_emitted():
+    result = scoring.score_beat_validation([])
+    assert result.rate is None
+    assert result.valid_count == 0
+    assert result.total_count == 0
+
+
+def test_beat_validation_rate_counts_valid_over_total():
+    validations = [
+        _beat_validation(),
+        _beat_validation(problems=("cites nothing",)),
+    ]
+    result = scoring.score_beat_validation(validations)
+    assert result.rate == 0.5
+    assert result.valid_count == 1
+    assert result.total_count == 2
+    assert len(result.problems) == 1
+
+
+# ── Runner determinism ─────────────────────────────────────────────────────
+
+
+def test_runner_stub_output_is_deterministic_across_two_runs():
+    fixtures = load_fixtures(SYNTHETIC_DIR)
+    assert fixtures, "expected at least one synthetic fixture to exist"
+
+    async def _run_once() -> str:
+        results = await runner.run_all(
+            fixtures, provider_kind="stub", context_tokens=runner.DEFAULT_CONTEXT_TOKENS
+        )
+        return runner.render_report(results)
+
+    report_a = asyncio.run(_run_once())
+    report_b = asyncio.run(_run_once())
+    assert report_a == report_b
+
+
+def test_stub_provider_raises_clean_error_when_fixture_has_no_stub_beats():
+    provider = StubProvider(stub_beats=None)
+    with pytest.raises(Exception):
+        asyncio.run(provider.get_beats("prompt", window_index=0, total_windows=1))
+
+
+# ── Synthetic fixtures match their own pinned expectations ──────────────────
+
+
+@pytest.mark.parametrize(
+    "fixture_path", sorted(SYNTHETIC_DIR.glob("*.json")), ids=lambda p: p.stem
+)
+def test_synthetic_fixture_matches_its_expected_scores(fixture_path):
+    from evals.fixtures import load_fixture
+
+    fixture = load_fixture(fixture_path)
+    assert fixture.expected, f"{fixture.id} is missing an 'expected' block"
+
+    result = asyncio.run(
+        runner.run_fixture(
+            fixture,
+            StubProvider(fixture.stub_beats),
+            context_tokens=runner.DEFAULT_CONTEXT_TOKENS,
+        )
+    )
+    assert result.skipped_reason is None
+
+    expected = fixture.expected
+    assert result.coverage.score == pytest.approx(expected["coverage"])
+    assert result.attribution.score == pytest.approx(expected["attribution"])
+    assert result.chronology.tau == pytest.approx(expected["chronology_tau"])
+    assert result.chronology.normalised == pytest.approx(
+        expected["chronology_normalised"]
+    )
+    assert result.beat_validation.rate == pytest.approx(
+        expected["beat_validation_rate"]
+    )

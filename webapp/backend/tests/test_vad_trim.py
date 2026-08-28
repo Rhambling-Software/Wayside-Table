@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.services import audio_service, settings_service
 from app.services.audio_service import (
+    Track,
     compute_speech_spans,
     merge_attributed_transcript,
     parse_silencedetect,
@@ -133,17 +134,11 @@ async def test_transcribe_session_vad_matches_untrimmed_timeline(monkeypatch):
         return None
 
     async def fake_transcribe_track(
-        wav_path,
-        display_name,
-        endpoint_url,
-        api_key="",
-        *,
-        language=None,
-        return_language=False,
+        track, endpoint_url, api_key="", *, language=None, return_language=False
     ):
         # Language detection cuts its probe as "{track_stem}_lang{index}" (#347);
         # it is the same span, so it resolves to the same canned output.
-        stem = wav_path.stem.replace("_lang", "_")
+        stem = track.path.stem.replace("_lang", "_")
         # Return a *copy* so offsetting can't leak across calls.
         segments = [dict(s) for s in _SEGMENTS_BY_STEM[stem]]
         return (segments, "en") if return_language else segments
@@ -153,7 +148,10 @@ async def test_transcribe_session_vad_matches_untrimmed_timeline(monkeypatch):
     monkeypatch.setattr(audio_service, "_cut_segment", fake_cut)
     monkeypatch.setattr(audio_service, "transcribe_track", fake_transcribe_track)
 
-    tracks = [(Path("alice.wav"), "Alice"), (Path("bob.wav"), "Bob")]
+    tracks = [
+        Track(path=Path("alice.wav"), label="Alice", owner_id="111"),
+        Track(path=Path("bob.wav"), label="Bob", owner_id="222"),
+    ]
     segments, original_s, kept_s = await transcribe_session_vad(
         tracks,
         "http://whisper.example",
@@ -196,7 +194,7 @@ async def test_transcribe_session_vad_skips_fully_silent_track(monkeypatch):
     monkeypatch.setattr(audio_service, "_cut_segment", lambda *a: None)
 
     segments, original_s, kept_s = await transcribe_session_vad(
-        [(Path("quiet.wav"), "Quiet")],
+        [Track(path=Path("quiet.wav"), label="Quiet", owner_id="333")],
         "http://whisper.example",
         "",
         min_silence_ms=2000,
@@ -214,8 +212,8 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     calls: dict = {}
     sentinel = [{"start": 1.0, "end": 2.0, "text": "x", "speaker": "A"}]
 
-    async def fake_session(tracks, endpoint_url, api_key):
-        calls["session"] = (tracks, endpoint_url, api_key)
+    async def fake_session(tracks, endpoint_url, api_key, *, language=None):
+        calls["session"] = (tracks, endpoint_url, api_key, language)
         return sentinel
 
     async def fake_vad(*a, **k):  # pragma: no cover - must never be called
@@ -224,7 +222,7 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     monkeypatch.setattr(audio_service, "transcribe_session", fake_session)
     monkeypatch.setattr(audio_service, "transcribe_session_vad", fake_vad)
 
-    tracks = [(Path("a.wav"), "A")]
+    tracks = [Track(path=Path("a.wav"), label="A", owner_id="111")]
     disabled = VADConfig(enabled=False, min_silence_ms=2000, noise_floor_db=-30)
 
     segments, original_s, kept_s = await transcribe_with_optional_vad(
@@ -233,7 +231,9 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     # Segments pass through unchanged; no reduction metrics; VAD never called.
     assert segments is sentinel
     assert original_s is None and kept_s is None
-    assert calls["session"] == (tracks, "http://w", "k")
+    # The language now travels on this branch too — it could not before, because
+    # the single multi-file request took no language parameter (#419/#342).
+    assert calls["session"] == (tracks, "http://w", "k", None)
 
     # A missing config (None) behaves identically to disabled.
     segments2, o2, k2 = await transcribe_with_optional_vad(
@@ -259,7 +259,10 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
 
     enabled = VADConfig(enabled=True, min_silence_ms=1500, noise_floor_db=-25)
     segments, original_s, kept_s = await transcribe_with_optional_vad(
-        [(Path("a.wav"), "B")], "http://w", "k", enabled
+        [Track(path=Path("a.wav"), label="B", owner_id="222")],
+        "http://w",
+        "k",
+        enabled,
     )
     assert original_s == 100.0 and kept_s == 10.0
     assert captured == {"min_silence_ms": 1500, "noise_floor_db": -25}

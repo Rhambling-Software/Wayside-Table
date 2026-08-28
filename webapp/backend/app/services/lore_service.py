@@ -4,6 +4,7 @@ import logging
 import re
 import uuid
 from collections import defaultdict
+from collections.abc import Sequence
 from datetime import datetime, timezone
 
 from sqlalchemy import delete, select
@@ -20,6 +21,8 @@ from app.models.lore_entry import (
     LoreType,
 )
 from app.models.session import Session
+from app.models.transcript_segment import TranscriptSegment
+from app.services import audio_service
 
 _MAX_CONTEXT_LORE_ENTRIES = 40
 _MAX_CONTEXT_BODY_CHARS = 1200
@@ -285,6 +288,302 @@ def chunk_text(
     return [c for c in chunks if c]
 
 
+# ── Segment-aware chunking (#335) ─────────────────────────────────────────
+# chunk_text above hard-cuts by character count with a boundary preference —
+# it has no idea where one person's utterance ends and another's begins, so a
+# cut can open a chunk on half a sentence with no speaker attached, or close
+# one mid-statement so the extractor sees a claim nobody actually made.
+# TranscriptSegment rows (#335) carry that boundary; chunk_segments and
+# sample_evenly_over_segments pack whole rows instead of characters, so a
+# chunk or sample edge only ever falls between two utterances, never inside
+# one.
+#
+# Rows are deliberately not backfilled for sessions recorded before #335 —
+# the migration left history untouched rather than fabricate structure a
+# regex re-parse could not reliably assert. chunk_transcript_for_extraction
+# and generate_session_lore_proposals's own single-pass sampling are the
+# entry points a caller should use: both pack rows when they exist and fall
+# back to a character-based equivalent for sessions that will never have any.
+
+# A chunk built from overlapping segments repeats this many whole segments
+# from the tail of the previous chunk at the head of the next one. chunk_text
+# does the equivalent with `overlap_chars` (a couple hundred characters) so an
+# entity named right at a chunk edge is not stranded with no context on
+# either side; chunk_segments lost that property outright when it replaced
+# chunk_text for sessions with rows, since it had no character offset to
+# repeat a slice of. 2 whole segments is usually enough to carry one short
+# exchange (a question and its answer) across the join intact, without
+# doubling the chunk count the way repeating whole *chunks* worth of segments
+# would.
+_CHUNK_OVERLAP_SEGMENTS = 2
+
+
+def _format_segment_timestamp(seconds: float) -> str:
+    total = int(seconds or 0)
+    h, remainder = divmod(total, 3600)
+    m, s = divmod(remainder, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def _render_segment_line(
+    segment: TranscriptSegment, end_seconds: float | None = None
+) -> str:
+    """Render one segment as a transcript line, in the stored transcript's own format.
+
+    Delegates to ``audio_service.render_transcript_line`` instead of keeping a
+    second definition of the ``[HH:MM:SS] speaker: text`` shape here: the two
+    used to disagree on the one case that matters, a line that overlapped a
+    different track's speech. The stored transcript renders that as
+    ``[start-end]`` rather than ``[start]`` (#345); this function used to
+    always emit a single stamp, so a chunk's text differed from the
+    transcript a GM was actually looking at for exactly the lines most likely
+    to matter (simultaneous speech). *end_seconds*, when given, is that
+    range's close — callers pass it only for a segment
+    :func:`render_segment_lines` has determined overlaps a different track.
+    """
+    return audio_service.render_transcript_line(
+        segment.start_seconds, segment.speaker_label, segment.text, end=end_seconds
+    )
+
+
+def render_segment_lines(segments: Sequence[TranscriptSegment]) -> list[str]:
+    """Render *segments*, in ``seq`` order, exactly as the stored transcript would.
+
+    Shared by every segment-aware sampler/chunker below so their output always
+    matches ``audio_service.render_transcript_from_rows`` byte-for-byte for the
+    same rows — including the ``[start-end]`` form on a line that overlapped a
+    different track's speech (#345), decided by the same
+    ``audio_service.mark_overlapping`` rule that decides it for the persisted
+    transcript.
+    """
+    ordered = sorted(segments, key=lambda s: s.seq)
+    overlapping = audio_service.mark_overlapping(
+        [
+            {
+                "start": s.start_seconds,
+                "end": s.end_seconds,
+                "track_owner_id": s.track_owner_id,
+                "speaker": s.speaker_label,
+            }
+            for s in ordered
+        ]
+    )
+    return [
+        _render_segment_line(
+            segment, end_seconds=segment.end_seconds if i in overlapping else None
+        )
+        for i, segment in enumerate(ordered)
+    ]
+
+
+def chunk_segments(
+    segments: Sequence[TranscriptSegment],
+    target_chars: int = _CHUNK_TARGET_CHARS,
+    overlap_segments: int = _CHUNK_OVERLAP_SEGMENTS,
+) -> list[str]:
+    """Pack whole ``TranscriptSegment`` rows into chunks of about *target_chars*.
+
+    Rows are rendered one per line (see :func:`render_segment_lines`) in
+    ``seq`` order and packed greedily: a chunk is closed and a new one
+    started the moment adding the next line would push it over *target_chars*.
+    A chunk's text is therefore always a run of *whole* lines — a segment is
+    either entirely in a chunk or entirely in the next one, never split
+    across the join.
+
+    Every chunk after the first opens with the last *overlap_segments* whole
+    lines of the chunk before it, repeated verbatim (see the module comment
+    above ``_CHUNK_OVERLAP_SEGMENTS``) — so a segment can legitimately appear
+    at the tail of one chunk and again at the head of the next. Pass
+    ``overlap_segments=0`` to get the plain, non-overlapping packing. The
+    overlap is dropped (not padded, not partially included) whenever
+    including it would push a chunk past *target_chars* — carrying it forward
+    is a nice-to-have; staying within budget is not negotiable, and an
+    already oversized chunk (see below) gains nothing from repeating any of
+    itself.
+
+    A segment longer than *target_chars* on its own is still emitted as a
+    (oversized) chunk by itself, unconditionally, rather than being dropped
+    or endlessly retried — hard-cutting it would put us right back to the
+    mid-utterance splits this function exists to avoid.
+
+    Returns an empty list for an empty *segments*.
+    """
+    ordered = sorted(segments, key=lambda s: s.seq)
+    if not ordered:
+        return []
+    lines = render_segment_lines(ordered)
+
+    chunks: list[list[str]] = []
+    prev_tail: list[str] = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        current = list(prev_tail)
+        current_len = sum(len(s) for s in current) + max(len(current) - 1, 0)
+        added_new = False
+        while i < n:
+            line = lines[i]
+            added_len = len(line) if not current else len(line) + 1
+            if current and current_len + added_len > target_chars:
+                break
+            current.append(line)
+            current_len += added_len
+            i += 1
+            added_new = True
+        if not added_new:
+            # Either the carried-over overlap alone already fills the budget,
+            # or this is a single line at the very start of the transcript
+            # that is, on its own, oversized. Force it in unconditionally so
+            # a line is never silently dropped and the loop always makes
+            # forward progress.
+            line = lines[i]
+            current.append(line)
+            current_len += len(line) if len(current) == 1 else len(line) + 1
+            i += 1
+        chunks.append(current)
+        prev_tail = (
+            current[-overlap_segments:]
+            if overlap_segments > 0 and current_len <= target_chars
+            else []
+        )
+    return ["\n".join(c) for c in chunks]
+
+
+def _take_whole_lines_by_budget(lines: Sequence[str], budget: int) -> list[str]:
+    """Whole lines from the front of *lines* that fit within *budget* chars.
+
+    Always keeps at least the first line, even when it alone exceeds
+    *budget* — the same "never cut, never drop" rule :func:`chunk_segments`
+    applies to an oversized segment.
+    """
+    if not lines:
+        return []
+    kept: list[str] = [lines[0]]
+    total = len(lines[0])
+    for line in lines[1:]:
+        added = len(line) + 1
+        if total + added > budget:
+            break
+        kept.append(line)
+        total += added
+    return kept
+
+
+def sample_evenly_over_segments(
+    segments: Sequence[TranscriptSegment],
+    limit: int,
+    blocks: int = 8,
+) -> str:
+    """Line-granular analogue of ``llm_service.sample_evenly`` for segment rows.
+
+    The single-pass lore pipeline used to run ``sample_evenly`` directly on
+    the raw transcript *characters* — the right shape (spread across the
+    whole session, not just its first N minutes, per #340) applied to the
+    wrong unit, so a sample boundary could open or close mid-utterance
+    exactly like the character-based ``chunk_text`` did before #335 gave
+    chunking a segment-aware alternative. This is the same idea, over whole
+    rendered segment lines (see :func:`render_segment_lines`) instead of
+    characters, so a sample boundary only ever falls between two utterances.
+
+    Splits the segments into *blocks* equal spans (by position, mirroring
+    ``sample_evenly``) and keeps as many whole lines from each span as fit in
+    its share of *limit* — from the span's start, except the last span, which
+    is kept from its end, so the very end of the session is not the part
+    silently dropped. A single line that alone exceeds a span's whole share
+    is still kept in full rather than cut or dropped, same as
+    :func:`chunk_segments`'s handling of an oversized segment.
+
+    Falls back to keeping whole lines from both ends of the session — a
+    line-granular analogue of ``llm_service.truncate_keeping_ends`` — when
+    there are too few segments to divide into *blocks* meaningfully.
+
+    Returns the whole rendered transcript, unsampled, when it already fits
+    within *limit*. Returns ``""`` for empty *segments*.
+    """
+    ordered = sorted(segments, key=lambda s: s.seq)
+    if not ordered:
+        return ""
+    lines = render_segment_lines(ordered)
+    full_text = "\n".join(lines)
+    if len(full_text) <= limit:
+        return full_text
+
+    marker = "\n  […]\n"
+    gaps = len(marker) * (blocks - 1)
+    per_block = (limit - gaps) // blocks
+
+    if len(lines) <= blocks or per_block < 1:
+        budget = max(limit - len(marker), 1)
+        head_budget = max(budget // 3, 1)
+        tail_budget = max(budget - head_budget, 1)
+        head_lines = _take_whole_lines_by_budget(lines, head_budget)
+        tail_source = list(reversed(lines[len(head_lines) :]))
+        tail_lines = list(
+            reversed(_take_whole_lines_by_budget(tail_source, tail_budget))
+        )
+        if not tail_lines:
+            return "\n".join(head_lines)
+        return "\n".join(head_lines) + marker + "\n".join(tail_lines)
+
+    step = len(lines) / blocks
+    kept_blocks: list[str] = []
+    for i in range(blocks):
+        block_lines = lines[int(i * step) : int((i + 1) * step)]
+        if not block_lines:
+            continue
+        if i == blocks - 1:
+            # The last span contributes its close instead of its opening, so
+            # the very end of the session is not what silently falls off —
+            # same reasoning as sample_evenly's own last block.
+            kept = list(
+                reversed(
+                    _take_whole_lines_by_budget(list(reversed(block_lines)), per_block)
+                )
+            )
+        else:
+            kept = _take_whole_lines_by_budget(block_lines, per_block)
+        if kept:
+            kept_blocks.append("\n".join(kept))
+    return marker.join(kept_blocks)
+
+
+def chunk_transcript_for_extraction(
+    summary: str | None,
+    transcript: str | None,
+    segments: Sequence[TranscriptSegment] | None,
+    target_chars: int = _CHUNK_TARGET_CHARS,
+    overlap_chars: int = _CHUNK_OVERLAP_CHARS,
+    overlap_segments: int = _CHUNK_OVERLAP_SEGMENTS,
+) -> list[str]:
+    """Chunk a session's material for the multi-pass lore extractor.
+
+    Prefers packing whole *segments* (see :func:`chunk_segments`) so no chunk
+    opens or closes mid-utterance. *summary*, when present, becomes its own
+    leading chunk rather than being merged into a segment-packed chunk — it
+    has no segment boundaries of its own, so it is kept out of the packing
+    logic that exists to respect them.
+
+    Falls back to the character-based :func:`chunk_text` over
+    ``summary + transcript`` when *segments* is empty or ``None`` — the case
+    for every session recorded before #335, whose rows were deliberately not
+    backfilled. Without this fallback, switching a caller over to this
+    function would silently stop producing lore for every session that
+    predates it.
+    """
+    prefix = (summary or "").strip()
+    if segments:
+        segment_chunks = chunk_segments(
+            segments, target_chars=target_chars, overlap_segments=overlap_segments
+        )
+        if prefix:
+            return [prefix, *segment_chunks]
+        return segment_chunks
+
+    source = f"{prefix}\n\n" if prefix else ""
+    source += (transcript or "").strip()
+    return chunk_text(source, target_chars, overlap_chars)
+
+
 def _validate_lore_type(value: str) -> LoreType:
     try:
         return LoreType(value)
@@ -412,8 +711,49 @@ async def count_bot_proposals(db: AsyncSession, campaign_id: uuid.UUID) -> int:
 _RELATIONSHIP_DEBOUNCE_SECONDS = 120
 
 
-async def schedule_relationship_proposals(session_id) -> None:
-    """Schedule a debounced relationship-proposal pass for a session.
+async def collect_relationship_focus(campaign_id: uuid.UUID) -> set[uuid.UUID]:
+    """Take the entries approved during the current debounce window (#289).
+
+    The pass reasons over every approved entry in the campaign, which on a
+    mature wiki is a lot of entries and no reason to prefer any pair over
+    another. It used to get that steer from the triggering session — entries
+    were flagged ``[appeared this session]`` and the prompt said to prioritise
+    pairs involving them.
+
+    Campaign scoping removed the single triggering session, and with it that
+    steer. But approval is the trigger, so the entries approved during the
+    window are a better focus than the old one ever was: they are precisely the
+    material that is new, whether it came from a session or a GM typing an NPC
+    in by hand — which was the case the old flag could not serve at all.
+
+    Read-and-clear, so a later window starts empty. Returns an empty set when
+    Redis is unavailable; the caller then runs unfocused rather than not at all.
+    """
+    import logging
+
+    try:
+        import redis.asyncio as aioredis
+
+        from app.config import settings
+
+        key = f"lore_rel_focus:{campaign_id}"
+        async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+            members = await r.smembers(key)
+            await r.delete(key)
+        return {uuid.UUID(m) for m in members}
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "could not read the relationship focus set for campaign %s: %s",
+            campaign_id,
+            exc,
+        )
+        return set()
+
+
+async def schedule_relationship_proposals(
+    campaign_id: uuid.UUID, entry_id: uuid.UUID | None = None
+) -> None:
+    """Schedule a debounced relationship-proposal pass for a campaign.
 
     Relationship proposals used to fire when the lore *pipeline* finished — but
     the task only considers entries with ``proposed_by_bot == False``, and
@@ -427,31 +767,43 @@ async def schedule_relationship_proposals(session_id) -> None:
     first approval schedules the run; later ones inside the window are no-ops
     and are picked up by the already-scheduled pass.
 
+    Keyed on campaign, not session (#289) — the work itself is campaign-scoped
+    (every approved entry in the campaign, not just ones tied to one session),
+    and a plain entry an admin writes by hand has no session at all. Keying on
+    session also meant two sessions in the same campaign approving concurrently
+    scheduled two passes over the same, largely overlapping entry set instead
+    of coalescing into one.
+
     Never raises — a relationship suggestion is a nice-to-have and must not fail
     the approval that triggered it.
     """
     import logging
 
-    if session_id is None:
-        return
     try:
         import redis.asyncio as aioredis
 
         from app.config import settings
         from app.tasks.reminder_tasks import propose_lore_relationships
 
-        key = f"lore_rel_pending:{session_id}"
+        key = f"lore_rel_pending:{campaign_id}"
+        focus_key = f"lore_rel_focus:{campaign_id}"
         async with aioredis.from_url(settings.redis_url, decode_responses=True) as r:
+            # Record what was approved before deciding whether to schedule, so
+            # the approvals that arrive *inside* an open window still steer the
+            # pass they are folded into rather than being invisible to it.
+            if entry_id is not None:
+                await r.sadd(focus_key, str(entry_id))
+                await r.expire(focus_key, _RELATIONSHIP_DEBOUNCE_SECONDS * 4)
             first = await r.set(key, "1", nx=True, ex=_RELATIONSHIP_DEBOUNCE_SECONDS)
         if not first:
             return  # a pass is already scheduled and will see this approval too
         propose_lore_relationships.apply_async(
-            args=[str(session_id)], countdown=_RELATIONSHIP_DEBOUNCE_SECONDS
+            args=[str(campaign_id)], countdown=_RELATIONSHIP_DEBOUNCE_SECONDS
         )
     except Exception as exc:
         logging.getLogger(__name__).warning(
-            "could not schedule relationship proposals for session %s: %s",
-            session_id,
+            "could not schedule relationship proposals for campaign %s: %s",
+            campaign_id,
             exc,
         )
 
@@ -675,6 +1027,7 @@ async def approve_lore_proposal(
                     llm_cfg.endpoint_url,
                     llm_cfg.api_key or "",
                     llm_cfg.model or "",
+                    context_tokens=llm_cfg.context_tokens,
                 )
             elif existing_body and new_body:
                 # Degraded merge: a blind append instead of an LLM merge. Better
@@ -706,7 +1059,7 @@ async def approve_lore_proposal(
             )
             await db.delete(entry)
             await db.commit()
-            await schedule_relationship_proposals(updated.linked_session_id)
+            await schedule_relationship_proposals(updated.campaign_id, updated.id)
             return await get_lore_entry(db, updated.id, updated.campaign_id) or updated
     entry.proposed_by_bot = False
     entry.bot_proposed_at = None
@@ -716,7 +1069,7 @@ async def approve_lore_proposal(
     # now become canon, so this is its first eligible moment for a summary
     # (#285). The merge branch above goes through update_lore_entry instead.
     enqueue_lore_entry_summary(entry)
-    await schedule_relationship_proposals(entry.linked_session_id)
+    await schedule_relationship_proposals(entry.campaign_id, entry.id)
     return await get_lore_entry(db, entry.id, entry.campaign_id) or entry
 
 
@@ -888,7 +1241,7 @@ async def generate_session_lore_proposals(
     session: Session,
 ) -> dict:
     """Generate reviewable lore proposals from a session transcript and/or summary."""
-    from app.services import audio_service, game_system_service, settings_service
+    from app.services import game_system_service, settings_service
 
     if not (session.summary or session.transcript):
         raise ValueError(
@@ -932,9 +1285,44 @@ async def generate_session_lore_proposals(
     if session.summary:
         prompt_parts.append(f"Session summary:\n{session.summary.strip()}")
     if session.transcript:
+        # Sampled across the whole session rather than head-truncated (#340).
+        # This mode used to keep the first 16,000 characters — roughly the first
+        # twenty minutes of a three-hour session — so every NPC, place and
+        # faction introduced after that was invisible to lore extraction, with
+        # nothing to indicate anything had been dropped.
+        #
+        # Sampled over whole TranscriptSegment rows (#335) when they exist, so
+        # a sample boundary lands between two utterances rather than inside
+        # one — this single-pass path used to sample the raw transcript
+        # characters directly, exactly the mid-utterance-cut defect #335
+        # otherwise closed everywhere else. Rows are not backfilled for
+        # sessions recorded before #335, so this falls back to the original
+        # character-based sample_evenly for them.
+        segment_rows = list(
+            (
+                await db.execute(
+                    select(TranscriptSegment).where(
+                        TranscriptSegment.session_id == session.id
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if segment_rows:
+            sampled_transcript = sample_evenly_over_segments(
+                segment_rows, _MAX_TRANSCRIPT_CHARS
+            )
+        else:
+            from app.services.llm_service import sample_evenly
+
+            sampled_transcript = sample_evenly(
+                session.transcript, _MAX_TRANSCRIPT_CHARS
+            )
+
         prompt_parts.append(
-            "Session transcript:\n"
-            + _truncate(session.transcript, _MAX_TRANSCRIPT_CHARS)
+            "Session transcript (sampled evenly across the session):\n"
+            + sampled_transcript
         )
     prompt_parts.append(
         "Approved lore entries:\n"
@@ -953,6 +1341,7 @@ async def generate_session_lore_proposals(
         llm_cfg.endpoint_url,
         llm_cfg.api_key,
         llm_cfg.model,
+        context_tokens=llm_cfg.context_tokens,
     )
     payload = audio_service.extract_json_object(raw)
     items = payload.get("proposals")

@@ -178,6 +178,222 @@ async def test_ollama_rejects_truncated_json():
             )
 
 
+# --- Structured outputs, four spellings (#339) -------------------------------
+#
+# JSON output on Anthropic used to be steered by prefilling the assistant turn
+# with "{". That was removed on Claude 4.6 and the 5-family and now returns a
+# 400, so an operator configuring any current model broke every structured
+# feature at once. The replacement is a real schema — which every provider here
+# supports, each spelling it differently, and two of them (llama.cpp, Ollama)
+# compiling it into a decoding grammar so a small local model *cannot* emit
+# malformed JSON.
+
+_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["ok"],
+    "properties": {"ok": {"type": "boolean"}},
+}
+
+
+async def test_anthropic_no_longer_prefills_the_assistant_turn():
+    """The 400 this exists to prevent: no assistant message may be sent."""
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": '{"ok": true}'}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "make some json", _ANTHROPIC_URL, model="claude-opus-5", json_mode=True
+        )
+
+    roles = [m["role"] for m in captured["json"]["messages"]]
+    assert roles == ["user"]
+    # And the response is returned whole rather than having a "{" glued back on
+    # to compensate for the prefill that is no longer sent.
+    assert out == '{"ok": true}'
+
+
+async def test_anthropic_sends_the_schema_as_output_config_format():
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": '{"ok": true}'}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _ANTHROPIC_URL,
+            model="claude-opus-5",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    assert captured["json"]["output_config"] == {
+        "format": {"type": "json_schema", "schema": _SCHEMA}
+    }
+
+
+async def test_llamacpp_sends_the_schema_under_both_spellings():
+    """Both, because "llama.cpp" in the wild is not one thing (#281).
+
+    This test previously asserted the flat form alone — the schema directly
+    under response_format — on the strength of llama.cpp's own README, and it
+    passed, because it pinned what the code did rather than what any server
+    does. Probed against a real endpoint, the flat form turned out to be
+    silently ignored: an impossible schema returned 200 instead of erroring,
+    and an adversarial prompt walked straight through and returned prose. Every
+    json_schema call in production was buying nothing.
+
+    A unit test on a wire format can only ever confirm the belief that produced
+    it. That is why this one names the endpoint the shape was verified against
+    instead of citing documentation.
+    """
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    response_format = captured["json"]["response_format"]
+    assert response_format["type"] == "json_schema"
+    # Native llama.cpp reads this one.
+    assert response_format["schema"] == _SCHEMA
+    # A router or proxy implementing the OpenAI contract reads this one, and is
+    # what actually enforced the grammar when tested.
+    assert response_format["json_schema"]["schema"] == _SCHEMA
+    assert response_format["json_schema"]["strict"] is True
+
+
+async def test_the_two_llamacpp_spellings_carry_the_same_schema():
+    """They must never drift: whichever the server reads has to be the right one."""
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "{}"}, "finish_reason": "stop"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    rf = captured["json"]["response_format"]
+    assert rf["schema"] == rf["json_schema"]["schema"]
+
+
+async def test_openai_nests_the_schema_under_a_named_json_schema():
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _OPENAI_URL,
+            model="gpt-4o-mini",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    assert captured["json"]["response_format"]["type"] == "json_schema"
+    assert captured["json"]["response_format"]["json_schema"]["schema"] == _SCHEMA
+    assert captured["json"]["response_format"]["json_schema"]["strict"] is True
+
+
+async def test_ollama_replaces_the_json_string_with_the_schema():
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            json_schema=_SCHEMA,
+        )
+
+    assert captured["json"]["format"] == _SCHEMA
+
+
+async def test_no_schema_leaves_each_provider_in_plain_json_mode():
+    """Most callers have no fixed shape and must keep working unchanged."""
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+        )
+    assert captured["json"]["response_format"] == {"type": "json_object"}
+
+    ollama: dict = {}
+    with patch.object(
+        httpx.AsyncClient,
+        "post",
+        _capturing_post(ollama, {"response": '{"ok": true}', "done_reason": "stop"}),
+    ):
+        await llm_service.generate_structured_text(
+            "make some json", _OLLAMA_URL, model="llama3", json_mode=True
+        )
+    assert ollama["json"]["format"] == "json"
+
+    anthropic: dict = {}
+    with patch.object(
+        httpx.AsyncClient,
+        "post",
+        _capturing_post(anthropic, {"content": [{"type": "text", "text": "{}"}]}),
+    ):
+        await llm_service.generate_structured_text(
+            "make some json", _ANTHROPIC_URL, model="claude-opus-5", json_mode=True
+        )
+    assert "output_config" not in anthropic["json"]
+
+
+async def test_prose_mode_never_carries_a_schema():
+    # json_mode=False is prose; a schema would turn a storyline into JSON.
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": "a short tale"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "tell me a tale",
+            _ANTHROPIC_URL,
+            model="claude-opus-5",
+            json_mode=False,
+            json_schema=_SCHEMA,
+        )
+
+    assert out == "a short tale"
+    assert "output_config" not in captured["json"]
+
+
+async def test_the_shipped_schemas_satisfy_the_strictest_provider():
+    """Anthropic requires additionalProperties: false on every object, and
+    OpenAI's strict mode additionally requires every property in `required`.
+    A schema that misses either is rejected at request time, on a provider the
+    developer may not be testing against."""
+    from app.services.audio_service import _HIGHLIGHTS_SCHEMA
+    from app.services.beat_service import EXTRACT_SCHEMA
+
+    def _check(node):
+        if not isinstance(node, dict):
+            return
+        if node.get("type") == "object":
+            assert node.get("additionalProperties") is False, node
+            assert set(node.get("required", [])) == set(
+                node.get("properties", {})
+            ), node
+        for child in (node.get("properties") or {}).values():
+            _check(child)
+        _check(node.get("items"))
+
+    _check(EXTRACT_SCHEMA)
+    _check(_HIGHLIGHTS_SCHEMA)
+
+
 async def test_truncated_json_would_otherwise_repair_into_a_partial_result():
     """Pins the reason the guard exists.
 
@@ -189,3 +405,463 @@ async def test_truncated_json_would_otherwise_repair_into_a_partial_result():
 
     assert was_repaired is True
     assert len(recovered["proposals"]) == 1
+
+
+# --- Ollama's own thinking toggle (#232) --------------------------------------
+#
+# _structured_llamacpp's chat_template_kwargs fix (v3.10) only covered the
+# OpenAI-compatible path. Ollama's /api/generate has its own boolean for the
+# same concept, and json_mode calls never set it — so an Ollama-served
+# reasoning model asked for JSON burns its whole budget in the separate
+# "thinking" field and "response" comes back empty.
+
+
+async def test_ollama_json_mode_disables_thinking():
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "make some json", _OLLAMA_URL, model="llama3", json_mode=True
+        )
+
+    assert out == '{"ok": true}'
+    assert captured["json"]["think"] is False
+
+
+async def test_ollama_prose_mode_omits_thinking_kwarg():
+    """Prose deliberately keeps reasoning on — see _structured_llamacpp for why."""
+    captured: dict = {}
+    payload = {"response": "a short tale", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await llm_service.generate_structured_text(
+            "tell me a tale",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=False,
+            max_tokens=None,
+        )
+
+    assert out == "a short tale"
+    assert "think" not in captured["json"]
+
+
+# --- Empty content on finish_reason='length' (#232) ---------------------------
+#
+# _reject_if_truncated only fires once content exists — a response that never
+# produced any visible text at all (the whole budget went to hidden
+# reasoning_content) takes a different path in _structured_llamacpp entirely,
+# and used to land on a generic "may not support json_object mode" message
+# that pointed an operator with a reasoning model at the wrong fix.
+
+
+async def test_llamacpp_empty_content_at_length_names_the_output_cap():
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+        "usage": {"completion_tokens": 2048},
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with pytest.raises(RuntimeError, match="output token limit"):
+            await llm_service.generate_structured_text(
+                "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+            )
+
+
+async def test_llamacpp_empty_content_at_stop_keeps_the_generic_message():
+    """A model that legitimately returns nothing (finish_reason='stop') is a
+    different failure — most likely a json_object-mode-incompatible backend —
+    and must not be told to raise max_tokens, which would not fix it."""
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "stop"}],
+        "usage": {"completion_tokens": 3},
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with pytest.raises(RuntimeError, match="may not support json_object mode"):
+            await llm_service.generate_structured_text(
+                "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+            )
+
+
+# --- "Test LLM" connection probes (#232) --------------------------------------
+#
+# Admin -> Bot Settings' Test LLM button used a flat max_tokens=16 with no
+# thinking-disable at all, on all four providers. A reasoning model spends
+# that entire budget on hidden reasoning and the probe comes back with an
+# empty reply, which reads as a dead endpoint on a perfectly healthy one.
+
+
+async def test_llamacpp_probe_disables_thinking_and_raises_the_budget():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(_LLAMACPP_URL, model="qwen3.5")
+
+    assert out == "OK"
+    assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
+    assert _TEST_LLM_MAX_TOKENS > 16
+    assert captured["json"]["chat_template_kwargs"] == {"enable_thinking": False}
+
+
+async def test_llamacpp_probe_reports_reasoning_only_when_content_is_empty():
+    """A backend that ignores enable_thinking still burns the probe budget on
+    hidden reasoning — the endpoint answered, so this must not look like a
+    failed connection test."""
+    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+
+    payload = {
+        "choices": [
+            {
+                "message": {"content": "", "reasoning_content": "thinking hard..."},
+                "finish_reason": "length",
+            }
+        ]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        out = await test_llm(_LLAMACPP_URL, model="qwen3.5")
+
+    assert out == _TEST_LLM_REASONING_ONLY_REPLY
+
+
+async def test_ollama_probe_disables_thinking():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"response": "OK", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(_OLLAMA_URL, model="llama3")
+
+    assert out == "OK"
+    assert captured["json"]["think"] is False
+    assert captured["json"]["options"]["num_predict"] == _TEST_LLM_MAX_TOKENS
+
+
+async def test_ollama_probe_reports_reasoning_only_when_response_is_empty():
+    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+
+    payload = {"response": "", "thinking": "thinking hard...", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        out = await test_llm(_OLLAMA_URL, model="llama3")
+
+    assert out == _TEST_LLM_REASONING_ONLY_REPLY
+
+
+async def test_anthropic_probe_raises_the_budget():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"content": [{"type": "text", "text": "OK"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(
+            _ANTHROPIC_URL, api_key="sk-test", model="claude-haiku-4-5"
+        )
+
+    assert out == "OK"
+    assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
+
+
+async def test_openai_probe_raises_the_budget():
+    from app.services.audio_service import _TEST_LLM_MAX_TOKENS, test_llm
+
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        out = await test_llm(_OPENAI_URL, api_key="sk-test", model="gpt-4o-mini")
+
+    assert out == "OK"
+    assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
+
+
+async def test_openai_probe_reports_reasoning_only_when_billed_but_no_text():
+    """o-series reasoning models never return the hidden reasoning text, but
+    usage.completion_tokens_details.reasoning_tokens proves the round trip
+    reached a live model rather than a broken one."""
+    from app.services.audio_service import _TEST_LLM_REASONING_ONLY_REPLY, test_llm
+
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+        "usage": {"completion_tokens_details": {"reasoning_tokens": 64}},
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        out = await test_llm(_OPENAI_URL, api_key="sk-test", model="o1-mini")
+
+    assert out == _TEST_LLM_REASONING_ONLY_REPLY
+
+
+# ── Deterministic sampling for structured extraction (#423) ───────────────────
+
+
+async def test_llamacpp_json_mode_requests_greedy_decoding():
+    """Structured extraction is sent at temperature 0.
+
+    We previously sent no sampling parameters at all, so every extraction ran at
+    llama.cpp's creative-writing default. Measured end to end that made summary
+    coverage vary 8x run to run on one real session — a GM could get 1 of 11
+    events or 8 of 11 from the same recording, with nothing reporting a problem.
+    Extraction against a fixed schema has one right answer in the transcript;
+    variety can only move away from it.
+    """
+    captured: dict = {}
+    payload = {
+        "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}]
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=True,
+        )
+
+    assert captured["json"]["temperature"] == 0
+
+
+async def test_llamacpp_prose_mode_leaves_sampling_alone():
+    """Prose keeps the operator's sampling, exactly as it keeps their thinking.
+
+    The same boundary #232 drew: for narrative the variety may be wanted, and
+    that is not a call this module gets to make on the operator's behalf.
+    """
+    captured: dict = {}
+    payload = {"choices": [{"message": {"content": "a short tale"}}]}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "tell me a tale",
+            _LLAMACPP_URL,
+            model="qwen3.5",
+            json_mode=False,
+        )
+
+    assert "temperature" not in captured["json"]
+
+
+async def test_ollama_json_mode_requests_greedy_decoding():
+    """Same rule on the other self-hosted path, carried in Ollama's `options`."""
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+        )
+
+    assert captured["json"]["options"]["temperature"] == 0
+
+
+async def test_ollama_greedy_decoding_does_not_clobber_num_ctx():
+    """`options` carries the context window too — setting one must not drop the
+    other, which a plain assignment rather than a merge would do."""
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            context_tokens=32768,
+        )
+
+    assert captured["json"]["options"]["temperature"] == 0
+    assert captured["json"]["options"]["num_ctx"] == 32768
+
+
+async def test_hosted_providers_are_left_at_their_default_temperature():
+    """OpenAI and Anthropic deliberately get no temperature (#423).
+
+    Both reject a non-default temperature on their reasoning models, so sending
+    0 would turn an intermittent quality problem into a hard 400 for exactly the
+    models a GM is most likely to choose. #339 was that mistake already — a
+    documented request field that was never put against the real endpoint.
+    """
+    for url, model, payload in (
+        (
+            _OPENAI_URL,
+            "gpt-4o",
+            {
+                "choices": [
+                    {"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}
+                ]
+            },
+        ),
+        (
+            _ANTHROPIC_URL,
+            "claude-sonnet-4-5",
+            {"content": [{"type": "text", "text": '{"ok": true}'}]},
+        ),
+    ):
+        captured: dict = {}
+        with patch.object(
+            httpx.AsyncClient, "post", _capturing_post(captured, payload)
+        ):
+            await llm_service.generate_structured_text(
+                "extract some json", url, model=model, json_mode=True
+            )
+        assert "temperature" not in captured["json"], url
+
+
+# ── num_ctx is unconditional (#337) ───────────────────────────────────────────
+#
+# The defect these cover is not "num_ctx was never implemented" — it was, and
+# the test above proves it works when a caller passes context_tokens. It is that
+# the whole protection sat behind `if context_tokens:` while seventeen of
+# eighteen generate_structured_text call sites passed nothing, so in practice
+# almost every Ollama request in the product fell back to Ollama's 2-4k default
+# and was silently truncated.
+#
+# Each of these fails against the old code with a KeyError: `options` was simply
+# absent from the body.
+
+
+async def test_ollama_sets_num_ctx_without_a_declared_window():
+    """The default is a real window, not an absence.
+
+    A caller that declares nothing is the *common* case, not the exotic one, so
+    it is the one that has to be safe.
+    """
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+    # Well clear of the 2048-4096 Ollama would have applied on its own — the
+    # gap between those two numbers is the whole bug.
+    assert captured["json"]["options"]["num_ctx"] > 4096
+
+
+async def test_ollama_prose_sets_num_ctx_without_a_declared_window():
+    """Prose carries the largest prompts in the product, so it mattered most."""
+    captured: dict = {}
+    payload = {"response": "a summary", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "summarise this session",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=False,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+
+
+async def test_a_declared_window_still_wins_over_the_default():
+    """The default is a floor, not a ceiling — #336's plumbing must still land."""
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            context_tokens=131072,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == 131072
+
+
+@pytest.mark.parametrize("bad", [0, -1, None, "", "not-a-number"])
+async def test_an_unusable_window_falls_back_rather_than_disabling_num_ctx(bad):
+    """A junk value must not reopen the hole it used to open.
+
+    `if context_tokens:` treated 0, None and "" alike as "send no num_ctx at
+    all", which is the worst available reading of a bad setting: it silently
+    restores Ollama's 2k default.
+    """
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            context_tokens=bad,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+
+
+# ── Preflight (#336) ──────────────────────────────────────────────────────────
+
+
+def test_preflight_passes_a_prompt_that_fits():
+    assert llm_service.preflight_prompt(
+        prompt="short", context_tokens=32768, provider="llama.cpp"
+    )
+
+
+def test_preflight_flags_a_prompt_that_does_not_fit(caplog):
+    """Over-budget warns and returns False — it does not raise (see #336)."""
+    # 0.7 * 4096 = 2867 tokens of budget; ~3.4 chars/token.
+    oversized = "x" * (4096 * 4)
+    with caplog.at_level("WARNING"):
+        fits = llm_service.preflight_prompt(
+            prompt=oversized, context_tokens=4096, provider="llama.cpp"
+        )
+
+    assert fits is False
+    assert "front-truncates" in caplog.text
+    # The prompt itself is never logged.
+    assert oversized not in caplog.text
+
+
+def test_preflight_counts_the_system_prompt_too():
+    """The system prompt shares the window — a preflight that ignores it is
+    exactly the accounting error that loses the speaker legend."""
+    # 0.7 * 8192 = 5734 tokens of budget. The body is ~589 of them on its own;
+    # the system prompt adds ~7059, which is what takes the pair over.
+    body = "x" * 2000
+    system = "y" * 24000
+    assert llm_service.preflight_prompt(
+        prompt=body, context_tokens=8192, provider="llama.cpp"
+    )
+    assert not llm_service.preflight_prompt(
+        prompt=body, context_tokens=8192, provider="llama.cpp", system_prompt=system
+    )
+
+
+# ── Prose flags, structured raises (#338) ─────────────────────────────────────
+#
+# The asymmetry is deliberate and these pin it down in both directions, because
+# it is the kind of inconsistency a later reader "tidies up" — making prose raise
+# would lose GMs half-summaries they could have used; making JSON return would
+# hand `repair_json_object` a partial object to salvage, which is #293.
+
+
+def test_truncated_prose_reports_the_truncation_rather_than_raising():
+    """Returning is only defensible if the caller is *told* — the return value
+    is what carries the flag up to SummarisationRun.truncated."""
+    assert (
+        llm_service._reject_if_truncated(
+            truncated=True, json_mode=False, provider="llama.cpp"
+        )
+        is True
+    )
+
+
+def test_truncated_structured_output_still_raises():
+    with pytest.raises(RuntimeError, match="partial JSON object cannot be trusted"):
+        llm_service._reject_if_truncated(
+            truncated=True, json_mode=True, provider="llama.cpp"
+        )
+
+
+@pytest.mark.parametrize("json_mode", [True, False])
+def test_an_untruncated_response_reports_nothing(json_mode):
+    """The flag must mean "cut off", not "we checked" — a run marked truncated
+    on every summary tells a GM nothing."""
+    assert (
+        llm_service._reject_if_truncated(
+            truncated=False, json_mode=json_mode, provider="llama.cpp"
+        )
+        is False
+    )

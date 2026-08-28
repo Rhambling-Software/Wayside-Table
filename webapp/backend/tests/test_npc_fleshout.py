@@ -17,7 +17,14 @@ from app.models.lore_entry_version import LoreEntryVersion
 from app.models.user import User
 
 _FAKE_LLM_CFG = type(
-    "LLM", (), {"endpoint_url": "http://fake", "api_key": "", "model": ""}
+    "LLM",
+    (),
+    {
+        "endpoint_url": "http://fake",
+        "api_key": "",
+        "model": "",
+        "context_tokens": 128_000,
+    },
 )()
 
 
