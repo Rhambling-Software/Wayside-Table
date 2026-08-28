@@ -131,3 +131,133 @@ def test_an_unreadable_track_is_kept_rather_than_dropped(tmp_path):
 
 def test_no_tracks_is_not_an_error(tmp_path):
     assert drop_silent_tracks([]) == ([], [])
+
+
+# ── Detection must not weaken as the session gets longer (#425) ──────────────
+
+
+def _scattered_speech_wav(path, *, seconds, utterances, utterance_seconds, peak=9000):
+    """A full-length track whose speech is spread thinly across the session.
+
+    The realistic shape of a quiet player: a few words every several minutes,
+    never one long block. Written frame-by-frame in chunks so a 77-minute file
+    does not need 148 MB of Python objects to build.
+    """
+    rate = 16000
+    total = int(seconds * rate)
+    run = int(utterance_seconds * rate)
+    # Evenly spaced, starting part-way in so the file opens on silence.
+    starts = [int((i + 1) * total / (utterances + 1)) for i in range(utterances)]
+    speech = set()
+    for start in starts:
+        speech.update(range(start, min(total, start + run)))
+
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        chunk = 16000
+        for base in range(0, total, chunk):
+            block = bytearray()
+            for i in range(base, min(base + chunk, total)):
+                block += struct.pack("<h", peak if i in speech else 0)
+            w.writeframes(bytes(block))
+    return path
+
+
+def test_a_quiet_player_survives_a_full_length_session(tmp_path):
+    """The #425 regression, at the length where the old guard broke.
+
+    The previous implementation probed 32 fixed positions for one second each,
+    145 seconds apart on a 77-minute file — 0.69% of it. Whether a player
+    survived depended on whether their speech happened to line up with those
+    positions, which is arithmetic coincidence rather than anything about them.
+    Measured against the old code, this shape (80 seconds of speech) was
+    **dropped**, while 6 seconds arranged differently was kept.
+
+    This fixture is chosen because it fails against the old implementation. The
+    obvious one does not: 40 utterances of 4 seconds resonates with the probe
+    spacing and gets kept, so a test built from it would have passed before and
+    after the fix and proved nothing — which is exactly what the *previous*
+    regression test did, citing this incident and then using a 60-second file
+    where the probes overlap and the assertion cannot fail.
+    """
+    path = _scattered_speech_wav(
+        tmp_path / "sol_invictus.wav",
+        seconds=4639,
+        utterances=20,
+        utterance_seconds=4,
+    )
+
+    speaking, dropped = drop_silent_tracks([_track(path, "Sol_Invictus")])
+
+    assert [t.label for t in speaking] == ["Sol_Invictus"]
+    assert dropped == []
+
+
+def test_speech_scattered_as_single_seconds_survives(tmp_path):
+    """Eight one-second remarks across 77 minutes — also dropped by the old
+    guard, and about as quiet as a present player gets."""
+    path = _scattered_speech_wav(
+        tmp_path / "occasional.wav",
+        seconds=4639,
+        utterances=8,
+        utterance_seconds=1,
+    )
+
+    speaking, dropped = drop_silent_tracks([_track(path, "Occasional")])
+
+    assert [t.label for t in speaking] == ["Occasional"]
+    assert dropped == []
+
+
+def test_a_single_word_late_in_a_long_session_is_still_found(tmp_path):
+    """The hardest case: one short utterance, once, near the end.
+
+    Nothing about where a person speaks should decide whether they are kept.
+    """
+    rate = 16000
+    total = 3600 * rate
+    with wave.open(str(tmp_path / "one_word.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        chunk = 16000
+        spoke_at = total - (90 * rate)  # 90 seconds from the end
+        for base in range(0, total, chunk):
+            block = bytearray()
+            for i in range(base, min(base + chunk, total)):
+                loud = spoke_at <= i < spoke_at + (rate // 2)  # half a second
+                block += struct.pack("<h", 9000 if loud else 0)
+            w.writeframes(bytes(block))
+
+    speaking, dropped = drop_silent_tracks(
+        [_track(tmp_path / "one_word.wav", "Barely Spoke")]
+    )
+
+    assert [t.label for t in speaking] == ["Barely Spoke"]
+    assert dropped == []
+
+
+def test_a_genuinely_silent_full_length_track_is_still_dropped(tmp_path):
+    """The other half: exhaustive scanning must not make the guard useless.
+
+    A full-length silent track is the case the guard exists for, and it is the
+    one file that gets read all the way to the end.
+    """
+    rate = 16000
+    total = 4639 * rate
+    with wave.open(str(tmp_path / "silent.wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        block = bytes(2 * 16000)
+        for _ in range(total // 16000):
+            w.writeframes(block)
+
+    speaking, dropped = drop_silent_tracks(
+        [_track(tmp_path / "silent.wav", "Sat Quietly")]
+    )
+
+    assert speaking == []
+    assert [t.label for t in dropped] == ["Sat Quietly"]

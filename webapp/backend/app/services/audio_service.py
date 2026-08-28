@@ -1316,16 +1316,20 @@ def drop_silent_tracks(tracks: list[Track]) -> tuple[list[Track], list[Track]]:
     published under the name of whoever owned the file. Someone who sat quietly
     through a session would be credited with things they never said.
 
-    Detection is by peak amplitude across the whole file rather than a decode:
-    a track that never rises above the floor anywhere contains nothing a
-    transcriber could find, and reading a few windows is far cheaper than
-    sending 77 minutes of nothing to a GPU.
+    Detection scans for the first audible sample rather than decoding: a track
+    that never rises above the floor *anywhere* contains nothing a transcriber
+    could find, and finding that out is far cheaper than sending 77 minutes of
+    nothing to a GPU.
+
+    The scan is exhaustive, not sampled (#425). Sampling made the guard weaker
+    the longer the session ran, and a guard against losing a quiet player that
+    loses quiet players is worse than no guard at all.
     """
     speaking: list[Track] = []
     silent: list[Track] = []
     for track in tracks:
         try:
-            peak = _peak_amplitude(track.path)
+            audible = has_audible_speech(track.path, _SILENT_TRACK_PEAK)
         except (OSError, wave.Error) as exc:
             # Unreadable is not the same as silent — let transcription decide,
             # rather than quietly dropping a speaker over a stat() failure.
@@ -1334,31 +1338,47 @@ def drop_silent_tracks(tracks: list[Track]) -> tuple[list[Track], list[Track]]:
             )
             speaking.append(track)
             continue
-        (silent if peak < _SILENT_TRACK_PEAK else speaking).append(track)
+        (speaking if audible else silent).append(track)
     return speaking, silent
 
 
-def _peak_amplitude(path: Path, windows: int = 32) -> int:
-    """Largest absolute sample seen across *path*, sampled in windows.
+# Frames read per iteration when scanning for speech. One second at 16 kHz —
+# large enough that the loop overhead is irrelevant, small enough that a track
+# whose speaker talks early stops almost immediately.
+_SCAN_CHUNK_FRAMES = 16_000
 
-    Deliberately spread through the file rather than read from the head: every
-    track begins with silence whenever its owner was not the first to speak, so
-    a head-only read reports zero for nearly everyone (#348).
+
+def has_audible_speech(path: Path, threshold: int = 0) -> bool:
+    """Does *path* contain any sample at or above *threshold*?
+
+    Reads the file sequentially and **stops at the first sample loud enough**,
+    rather than probing a fixed number of positions (#425). Sampling was the
+    original approach and it silently degraded with file length: reads were
+    capped at one second while their spacing scaled with the file, so a
+    77-minute session got 32 seconds inspected out of 4,639 — 0.69% — with
+    145-second gaps. It could only guarantee finding a speaker whose audio
+    contained one contiguous block longer than that gap.
+
+    That is exactly the wrong guarantee. A quiet player does not speak in one
+    long block; they say a few words every several minutes, so their speech
+    fell between the probes and their whole track was dropped before
+    transcription, with the pipeline reporting success. Sol_Invictus spoke 163
+    seconds of a 4,639-second session.
+
+    Scanning is also *faster* in the case that matters. Anyone who speaks at
+    all ends the loop as soon as they do; only a genuinely silent track is read
+    to the end, and being certain about that one is the entire point.
     """
     with wave.open(str(path), "rb") as wf:
-        frames = wf.getnframes()
-        width = wf.getsampwidth()
+        if not wf.getnframes() or wf.getsampwidth() != 2:
+            return False
         channels = wf.getnchannels()
-        if not frames or width != 2:
-            return 0
-        per_window = max(1, min(frames // max(1, windows), 16_000))
-        peak = 0
-        for i in range(windows):
-            wf.setpos(min(frames - 1, (frames // windows) * i))
-            chunk = wf.readframes(per_window)
-            if chunk:
-                peak = max(peak, audioop_max(chunk, width * channels))
-    return peak
+        while True:
+            chunk = wf.readframes(_SCAN_CHUNK_FRAMES)
+            if not chunk:
+                return False
+            if audioop_max(chunk, 2 * channels) >= threshold:
+                return True
 
 
 def audioop_max(fragment: bytes, _width: int) -> int:
