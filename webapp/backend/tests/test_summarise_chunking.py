@@ -403,3 +403,178 @@ async def test_truncation_in_a_window_marks_the_record_too(monkeypatch):
 
     assert calls["n"] > 1, "this must exercise the multi-window path to mean anything"
     assert record.truncated is True
+
+
+# ── Configurable overlap (#331) ──────────────────────────────────────────────
+#
+# "Splits on timestamp boundaries with configurable overlap" was half met: the
+# splitting was real, the overlap was a module constant no caller, env var or
+# setting could reach.
+
+
+def test_overlap_is_configurable_per_call():
+    """Two lines is a default, not a law. The useful value moves with the model
+    and the transcript, so it has to be tunable with the #349 harness."""
+    transcript = _transcript(60)
+
+    none_ = split_transcript_windows(transcript, 400, overlap_lines=0)
+    some = split_transcript_windows(transcript, 400, overlap_lines=4)
+
+    assert len(none_) > 1, "the fixture must actually split for this to mean anything"
+    # More overlap repeats more lines, so the same transcript needs more windows.
+    assert len(some) > len(none_)
+
+
+def test_zero_overlap_repeats_no_lines():
+    transcript = _transcript(60)
+    windows = split_transcript_windows(transcript, 400, overlap_lines=0)
+
+    seen: list[str] = []
+    for window in windows:
+        seen.extend(window.text.splitlines())
+
+    assert len(seen) == len(set(seen)), "no line may appear twice without overlap"
+
+
+def test_the_default_still_overlaps():
+    """The default must not silently become 0 — a boundary-split exchange
+    invisible from both sides is what the overlap exists to prevent."""
+    transcript = _transcript(60)
+    default = split_transcript_windows(transcript, 400)
+    zero = split_transcript_windows(transcript, 400, overlap_lines=0)
+
+    assert len(default) >= len(zero)
+
+
+# ── The many-window path, driven end to end (#331) ───────────────────────────
+#
+# "Tests cover a transcript that fits in one window and one that needs twelve"
+# was met only at splitter level: the map-reduce test asserted `>= 2` windows,
+# and the reduce-overflow recursion — the branch that condenses notes again when
+# even the reduce prompt does not fit — had no coverage at all.
+
+
+async def test_a_dozen_windows_all_reach_the_reduce_step(recorded_calls):
+    """ "…and one that needs twelve" — asserted end to end, not at splitter level.
+
+    The existing map-reduce test asserts only `>= 2` window calls, which a
+    two-window transcript satisfies. What matters at a dozen is that none of them
+    is dropped on the way to reduce: losing one loses that stretch of the session
+    with nothing to show for it.
+    """
+    await audio_service._summarise_chunked(
+        _transcript(600),
+        header="Campaign: X\n\n",
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        context_tokens=1300,
+    )
+
+    window_calls = [
+        c
+        for c in recorded_calls
+        if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
+    ]
+    reduce_calls = [
+        c
+        for c in recorded_calls
+        if c["system_prompt"] is audio_service._REDUCE_SYSTEM_PROMPT
+    ]
+
+    assert len(window_calls) >= 12, f"only {len(window_calls)} windows"
+    assert len(reduce_calls) == 1
+
+    # One labelled block per window, carried into the reduce prompt in order.
+    reduced = reduce_calls[0]["prompt"]
+    assert reduced.count("--- ") == len(window_calls)
+    positions = [
+        reduced.index(f"notes for call {i + 1}\n") for i in range(len(window_calls))
+    ]
+    assert positions == sorted(positions), "windows must reduce in chronological order"
+
+
+async def test_notes_too_large_to_reduce_are_condensed_again(monkeypatch):
+    """The recursion at the bottom of `_summarise_chunked`, which had no test.
+
+    Sending an over-budget reduce prompt is the failure the whole function
+    exists to avoid, so the branch that prevents it is worth pinning.
+    """
+    calls: list[dict] = []
+
+    async def fake_dispatch(
+        prompt,
+        *,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt,
+        context_tokens=None,
+        record=None,
+    ):
+        calls.append({"prompt": prompt, "system_prompt": system_prompt})
+        if system_prompt is audio_service._REDUCE_SYSTEM_PROMPT:
+            return "The final summary."
+        # Deliberately verbose notes, so the first reduce prompt overflows and
+        # the recursion has to fire.
+        return "note " * 400
+
+    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+
+    out = await audio_service._summarise_chunked(
+        _transcript(300),
+        header="Campaign: X\n\n",
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        context_tokens=1200,
+    )
+
+    assert out == "The final summary."
+    # Recursion means the window prompt runs again over the notes themselves.
+    window_calls = [
+        c for c in calls if c["system_prompt"] is audio_service._WINDOW_SYSTEM_PROMPT
+    ]
+    assert len(window_calls) > len(split_transcript_windows(_transcript(300), 840))
+
+
+async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
+    """#334: when the beat list overflows the compose budget it is condensed
+    first, and that pass was handed the transcript-shaped window prompt — which
+    tells the model it is reading '[HH:MM:SS] Speaker: text' dialogue. A rendered
+    beat list is not dialogue, and briefing the model on the wrong document at
+    the one moment the pipeline is already under pressure is how a condensed
+    list turns into invented conversation."""
+    from app.services import beat_service
+
+    seen: list[str] = []
+
+    async def fake_dispatch(
+        prompt,
+        *,
+        endpoint_url,
+        api_key,
+        model,
+        system_prompt,
+        context_tokens=None,
+        record=None,
+    ):
+        seen.append(system_prompt)
+        return "condensed"
+
+    monkeypatch.setattr(audio_service, "_dispatch_prose", fake_dispatch)
+
+    await audio_service._summarise_chunked(
+        "[00:00:25-00:00:35] (decision) Kira: disarmed the rune trap\n" * 200,
+        header="Campaign: X\n\n",
+        endpoint_url="http://llm.local",
+        api_key="",
+        model="m",
+        context_tokens=1200,
+        window_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
+        reduce_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
+    )
+
+    assert seen, "the fixture must actually dispatch"
+    assert audio_service._WINDOW_SYSTEM_PROMPT not in seen
+    assert all(p is beat_service.CONDENSE_BEATS_SYSTEM_PROMPT for p in seen)

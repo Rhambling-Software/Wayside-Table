@@ -514,6 +514,27 @@ EXTRACT_SCHEMA = {
     },
 }
 
+# Used only when a session produces more verified beats than the compose step
+# can hold (#334). The beat list is condensed first, and the condensing pass was
+# being handed `_WINDOW_SYSTEM_PROMPT` — which tells the model it is reading
+# `'[HH:MM:SS] Speaker: text'` transcript excerpts and asks it not to speculate
+# about what came before. A rendered beat list is neither of those things, so the
+# model was being briefed on the wrong document at the one moment the pipeline is
+# already under pressure.
+CONDENSE_BEATS_SYSTEM_PROMPT = (
+    "You are a campaign scribe for a tabletop RPG group. "
+    "You are given part of a chronological list of VERIFIED EVENTS from one "
+    "session, in the format '[hh:mm:ss-hh:mm:ss] (kind) actors: what happened'. "
+    "Every entry has already been checked against the transcript — none is a "
+    "guess, and none may be dropped. "
+    "Compress them into fewer, denser lines, preserving the order, the actors "
+    "and the time ranges. Merge only entries describing the same moment. "
+    "Do not add events, people or places that are not listed, do not speculate "
+    "about what happened before or after, and do not write an introduction or a "
+    "conclusion — these lines will be combined with others."
+)
+
+
 COMPOSE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
     "You are given a list of verified events from ONE session, already in "

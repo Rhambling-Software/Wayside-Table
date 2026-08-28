@@ -55,6 +55,7 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
     rank_by_word_overlap,
     repair_json_object,
     resolve_window,
+    sample_evenly,
     truncate,
     truncate_keeping_ends,
 )
@@ -81,7 +82,19 @@ _PROSE_MAX_TOKENS = 4096
 
 # Lines of overlap between adjacent transcript windows, so an exchange split
 # across a boundary is visible from both sides (#331).
-_WINDOW_OVERLAP_LINES = 2
+#
+# Overridable, because #331 asks for "configurable overlap" and a module constant
+# is not that. Same shape as QB_EXTRACTION_CONTEXT_CAP below and for the same
+# reason: the useful value moves with the model and the transcript, and it should
+# be tunable with the #349 harness rather than by argument. Zero disables overlap.
+_WINDOW_OVERLAP_LINES = max(0, int(os.environ.get("QB_WINDOW_OVERLAP_LINES") or 2))
+
+# How many times _summarise_chunked may fold its own notes down before giving up
+# and sampling them to fit instead (#331). Folding only terminates if each pass
+# shrinks the text, and a model is under no obligation to shorten what it is
+# given — unbounded, that recursion climbs until the OOM killer takes the worker
+# and the session sits in "processing" forever with nothing logged.
+_MAX_FOLD_DEPTH = 3
 
 # Longest span a merged same-speaker run may cover (#341). The merged line keeps
 # the run's first timestamp, so this is the worst-case error between when a beat
@@ -1851,7 +1864,7 @@ _TIMESTAMP_RE = re.compile(r"^\[(\d{2}:\d{2}:\d{2})(?:-\d{2}:\d{2}:\d{2})?\]")
 
 
 def split_transcript_windows(
-    transcript: str, max_prompt_tokens: int
+    transcript: str, max_prompt_tokens: int, overlap_lines: int | None = None
 ) -> list[TranscriptWindow]:
     """Split *transcript* into consecutive windows that each fit the budget.
 
@@ -1860,12 +1873,17 @@ def split_transcript_windows(
     label each window's range; a transcript a GM has hand-edited into a different
     shape still chunks correctly, just without range labels.
 
+    *overlap_lines* is how many trailing lines repeat at the head of the next
+    window, so an exchange split across a boundary is visible from both sides.
+    Defaults to ``_WINDOW_OVERLAP_LINES``; 0 disables it.
+
     Chunking here is a **context-management device, not an ordering device**.
     Windows are consecutive and are recombined in order, so nothing about the
     session's chronology depends on the model. That distinction matters: naive
     chunking — summarise pieces to prose, then ask a model to stitch them — genuinely
     does scramble a timeline, which is the objection this design has to answer.
     """
+    overlap = _WINDOW_OVERLAP_LINES if overlap_lines is None else max(0, overlap_lines)
     lines = [line for line in transcript.splitlines() if line.strip()]
     if not lines:
         return []
@@ -1881,7 +1899,7 @@ def split_transcript_windows(
             chunks.append(current)
             # Carry a couple of lines forward so an exchange spanning the
             # boundary is visible from both sides.
-            current = current[-_WINDOW_OVERLAP_LINES:] if _WINDOW_OVERLAP_LINES else []
+            current = current[-overlap:] if overlap else []
             current_tokens = sum(estimate_tokens(x) + 1 for x in current)
         current.append(line)
         current_tokens += line_tokens
@@ -2242,6 +2260,14 @@ async def _summarise_from_beats(
             model=model,
             context_tokens=context_tokens,
             record=record,
+            # This is a beat list, not a transcript, and saying so matters:
+            # the default prompts describe '[HH:MM:SS] Speaker: text' excerpts
+            # and would have the model read a rendered beat list as dialogue
+            # (#334). Both passes get prompts that name what they are actually
+            # holding, and both are told nothing may be dropped — the list has
+            # already been filtered twice.
+            window_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
+            reduce_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
         )
         compose_prompt = (
             f"{header}Verified events, in order:\n{rendered}\n\n"
@@ -2409,8 +2435,17 @@ async def _summarise_chunked(
     model: str,
     context_tokens: int,
     record: "SummarisationRecord | None" = None,
+    window_system_prompt: str | None = None,
+    reduce_system_prompt: str | None = None,
+    depth: int = 0,
 ) -> str:
     """Summarise a transcript too large for one prompt, in order.
+
+    The two system prompts are overridable because this function is also used to
+    condense an over-long *beat list* (#334), which is not a transcript and must
+    not be described to the model as one — the default prompts tell it it is
+    reading ``'[HH:MM:SS] Speaker: text'`` excerpts, and a rendered beat list is
+    ``[hh:mm:ss-hh:mm:ss] (kind) actors: summary``.
 
     Map each consecutive window to short notes, then reduce the ordered notes
     into prose. Chronology is carried by the *ordering of the windows*, which is
@@ -2450,7 +2485,7 @@ async def _summarise_chunked(
             endpoint_url=endpoint_url,
             api_key=api_key,
             model=model,
-            system_prompt=_WINDOW_SYSTEM_PROMPT,
+            system_prompt=window_system_prompt or _WINDOW_SYSTEM_PROMPT,
             context_tokens=context_tokens,
             record=record,
         )
@@ -2471,7 +2506,29 @@ async def _summarise_chunked(
     # The reduce input is normally far smaller than one window, but a very long
     # session with many windows can grow it. Fold the notes down a level rather
     # than sending an over-long prompt — the same failure this exists to avoid.
-    if not fits_in_context(reduce_prompt, context_tokens):
+    #
+    # Bounded, because folding only terminates if each pass actually shrinks the
+    # text, and nothing guarantees a model does that. A model that answers a
+    # condense request with something the same length — or longer — recursed
+    # here forever: the process climbs until the OOM killer takes the worker,
+    # and a GM sees a session stuck processing with no error anywhere. Found by
+    # writing the first test for this branch, which killed the runner.
+    if not fits_in_context(reduce_prompt, context_tokens) and depth >= _MAX_FOLD_DEPTH:
+        log.warning(
+            "Notes still exceed the budget after %d condensing pass(es) — sampling "
+            "them to fit rather than folding again. The model is not shortening "
+            "what it is given.",
+            depth,
+        )
+        # sample_evenly rather than truncate: no contiguous slice of a session's
+        # notes is the right answer, and the end of the session is exactly what
+        # head-truncation would drop (#340).
+        joined = sample_evenly(joined, int(prompt_budget_tokens(context_tokens) * 3))
+        reduce_prompt = (
+            f"{header}Session notes, in order:\n{joined}\n\n"
+            f"Write the session summary now."
+        )
+    elif not fits_in_context(reduce_prompt, context_tokens):
         log.info(
             "Reduce prompt still exceeds the budget across %d windows — "
             "condensing the notes once more",
@@ -2485,6 +2542,13 @@ async def _summarise_chunked(
             model=model,
             context_tokens=context_tokens,
             record=record,
+            # The recursion is over *notes* now, not the original input, so the
+            # caller's override no longer describes what the model is reading —
+            # but neither does the transcript-shaped default. Notes are what the
+            # window prompt produces, so the defaults are right from here down.
+            window_system_prompt=None,
+            reduce_system_prompt=None,
+            depth=depth + 1,
         )
 
     return await _dispatch_prose(
@@ -2492,7 +2556,7 @@ async def _summarise_chunked(
         endpoint_url=endpoint_url,
         api_key=api_key,
         model=model,
-        system_prompt=_REDUCE_SYSTEM_PROMPT,
+        system_prompt=reduce_system_prompt or _REDUCE_SYSTEM_PROMPT,
         context_tokens=context_tokens,
         record=record,
     )
