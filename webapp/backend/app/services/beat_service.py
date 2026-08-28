@@ -646,3 +646,154 @@ def dedupe_beats(validations: list[BeatValidation]) -> list[BeatValidation]:
         else:
             kept.append(candidate)
     return kept
+
+
+# ── Did compose introduce anyone unverified? (#334) ───────────────────────────
+#
+# ``unrepresented_beats`` (#423) checks the omission direction: a verified
+# event with no trace in the prose. This is the complement — a *sentence* in
+# the prose naming someone no verified beat, speaker or character accounts
+# for. Together they cover both ways compose can disagree with what it was
+# given; neither substitutes for the other.
+#
+# Today the only defence against invention is a prompt instruction ("You MUST
+# NOT introduce any event, person or place that does not appear in the
+# list."). That is trust, and this is what replaces it with a check — for the
+# actor half of that sentence, not the event half, which #423 already covers.
+#
+# Content overlap was tried for the omission direction and failed twice
+# (#423): a session's beats share heavily specific vocabulary, so token
+# overlap cannot separate "covered" from "adjacent". Named actors avoid that
+# failure because the set is *closed* — every speaker, every character they
+# run, and every actor a verified beat named is known in advance, so a
+# capitalised name outside that set is either an invented person or a
+# GM-narrated NPC the validator already accepted without ever putting them in
+# `actors` (see `test_an_npc_named_by_the_gm_is_accepted`). The second check —
+# does the name appear anywhere in a verified beat's own summary text — is
+# what tells those two apart.
+
+# Sentence splitting deliberately simple: a run of whitespace following
+# sentence-ending punctuation. This only ever reads prose this pipeline itself
+# composed, so it does not need to survive abbreviations or nested quotation
+# the way a general-purpose sentence splitter would.
+_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
+
+# A capitalised word, or a run of them — the shape a person or place name
+# takes in English prose ("Kira", "Baron Thaddeus"). A lowercase word (an
+# article, a preposition) breaks the run, so "the Sunken Keep" reads as one
+# candidate ("Sunken Keep") rather than swallowing "the".
+_NAME_RUN_RE = re.compile(r"[A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*)*")
+
+# Words that legitimately open a sentence in composed prose without being a
+# name. Beyond `_COMMON_WORDS` (which is about content-word rarity, not
+# capitalisation), these are the transition adverbs a scribe reaches for
+# between beats — "Meanwhile", "Afterward" — which read exactly like a name to
+# a check that only looks at capitalisation.
+_SENTENCE_OPENERS = frozenset(
+    """
+    meanwhile afterward afterwards eventually elsewhere suddenly finally
+    later next once following instead nevertheless nonetheless however
+    therefore thus moreover furthermore consequently regardless meantime
+    """.split()
+)
+
+_NOT_A_NAME = _COMMON_WORDS | _SENTENCE_OPENERS
+
+# A trailing possessive must not turn "Kira's" into a name the allowed set
+# does not recognise just because it does not literally say "Kira".
+_POSSESSIVE_RE = re.compile(r"['’]s$")
+
+
+def _capitalised_names(sentence: str) -> list[str]:
+    """Capitalised word runs in *sentence*, minus a sentence-initial common word.
+
+    Only the first run found is ever excluded for being a common word — a name
+    never legitimately opens a sentence with "The" or "Meanwhile", but a real
+    name is free to follow one ("Meanwhile, Baron Thaddeus arrived" must still
+    surface "Baron Thaddeus"). Single-letter runs are dropped outright: they
+    are "I" far more often than an initial, and matching them turns any
+    quoted first-person line into a false positive.
+    """
+    names: list[str] = []
+    for index, match in enumerate(_NAME_RUN_RE.finditer(sentence)):
+        text = match.group(0)
+        if len(text) < 2:
+            continue
+        if index == 0 and text.split()[0].casefold() in _NOT_A_NAME:
+            continue
+        names.append(text)
+    return names
+
+
+def unsupported_sentences(
+    validations: list[BeatValidation],
+    identities: list[SpeakerIdentity],
+    summary: str,
+) -> list[tuple[str, str]]:
+    """Prose sentences naming someone no verified beat or speaker accounts for.
+
+    Returns ``(sentence, reason)`` pairs. Never used to alter or reject
+    *summary* — a summary the GM can read beats one withheld because a
+    heuristic was unsure, which is why the caller only ever logs this.
+
+    The allowed set is closed by construction: every identity's label,
+    display name and characters, plus every actor named in any *verified*
+    beat. A capitalised name outside that set is checked once more before
+    being called unsupported — against the verified beats' own summary text —
+    because an NPC the GM narrates legitimately appears there without ever
+    being listed as an `actor` (the beat validator accepts exactly that
+    shape). Only a name that clears neither check is reported.
+
+    Deliberately conservative in both directions, and asymmetrically so: a
+    false positive here is a line in a log; a false negative is the status quo
+    this milestone is improving on, so ties are broken towards silence.
+    Known ways it still gets this wrong:
+
+    * **False positives** — a place or NPC name the GM narrated in a way no
+      verified beat's summary text happens to repeat verbatim (a paraphrase,
+      a nickname); a legitimate name that collides with an excluded
+      sentence-opener when it is the only word before punctuation.
+    * **False negatives** — an invented name that happens to match an
+      existing identity or character name; one folded into a verified beat's
+      own summary text by coincidence; anything not shaped like a capitalised
+      word run (lowercased, or referred to only by pronoun).
+    """
+    if not summary or not summary.strip():
+        return []
+
+    verified = [result.beat for result in validations if result.ok]
+
+    allowed: set[str] = set()
+    for ident in identities or ():
+        allowed.add(ident.label.casefold())
+        if ident.display_name:
+            allowed.add(ident.display_name.casefold())
+        for character in ident.characters:
+            allowed.add(character.casefold())
+
+    beat_text_parts: list[str] = []
+    for beat in verified:
+        for actor in beat.actors:
+            allowed.add(actor.casefold())
+        beat_text_parts.append(beat.summary.casefold())
+    beat_text = " ".join(beat_text_parts)
+
+    findings: list[tuple[str, str]] = []
+    for raw_sentence in _SENTENCE_SPLIT_RE.split(summary.strip()):
+        sentence = raw_sentence.strip()
+        if not sentence:
+            continue
+        for name in _capitalised_names(sentence):
+            key = _POSSESSIVE_RE.sub("", name).casefold()
+            if key in allowed or key in beat_text:
+                # Either a known speaker/character/actor, or present in a
+                # verified beat's own text — most likely a GM-narrated NPC.
+                continue
+            findings.append(
+                (
+                    sentence,
+                    f"{name!r} is not a known speaker, character or "
+                    "verified-beat actor",
+                )
+            )
+    return findings

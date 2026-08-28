@@ -2160,11 +2160,56 @@ async def _summarise_from_beats(
             context_tokens=context_tokens,
         )
 
-    return await recover_dropped_events(
+    composed = await recover_dropped_events(
         summary,
         validations=validations,
         compose_prompt=compose_prompt,
         compose=_compose,
+    )
+    _log_unsupported_sentences(
+        composed, validations=validations, identities=identities, record=record
+    )
+    return composed
+
+
+def _log_unsupported_sentences(
+    summary: str,
+    *,
+    validations: list,
+    identities: list,
+    record: "SummarisationRecord | None",
+) -> None:
+    """Log any composed sentence the critic pass (#334) cannot ground.
+
+    ``recover_dropped_events`` checks the opposite failure — a verified event
+    missing from the prose. This is its complement: a name in the prose that
+    no verified beat or speaker accounts for, which is the hallucination
+    direction the prompt alone used to be trusted to prevent. See
+    ``beat_service.unsupported_sentences`` for what "unsupported" means and
+    why it is deliberately conservative.
+
+    Log only, on purpose. Never raises, never rewrites *summary*, and the
+    caller's return value is untouched either way — a summary the GM can read
+    beats one withheld because a heuristic was unsure.
+    """
+    findings = beat_service.unsupported_sentences(validations, identities, summary)
+    if record is not None:
+        record.unsupported_sentences = len(findings)
+    if not findings:
+        return
+    # The reason, never the sentence. This module's own invariant is that
+    # neither the transcript nor the summary is ever written to logs (see the
+    # module docstring), and a flagged sentence is a fragment of the summary —
+    # which for a session of real people talking is exactly the content that
+    # invariant exists to keep out of log aggregators and support tickets.
+    #
+    # Nothing is lost by it: the reason already names the ungrounded name, which
+    # is the actionable half. Anyone who needs the sentence has the summary.
+    log.warning(
+        "Composed summary has %d sentence(s) naming someone no verified beat "
+        "accounts for: %s",
+        len(findings),
+        "; ".join(sorted({reason for _, reason in findings})),
     )
 
 
@@ -2360,6 +2405,14 @@ class SummarisationRecord:
     used_beats: bool = False
     """False when the run fell back to prose, which is itself worth recording:
     it means chronology and attribution were trusted rather than checked."""
+
+    unsupported_sentences: int = 0
+    """How many composed sentences the critic pass could not ground in a
+    verified beat or speaker identity (#334) — a count, not the sentences
+    themselves, so this record does not become a second place the prose
+    summary gets stored. The critic is log-only: this is provenance, not a
+    gate, and a nonzero count here never means the summary was changed or
+    withheld."""
 
 
 async def summarise(

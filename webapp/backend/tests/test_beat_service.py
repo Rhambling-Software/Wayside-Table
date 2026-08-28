@@ -616,3 +616,138 @@ def test_dedupe_is_a_no_op_on_a_single_pass():
     ]
 
     assert dedupe_beats(beats) == beats
+
+
+# ── Did compose introduce anyone unverified? (#334) ──────────────────────────
+
+
+def _ok(summary, actors=("Kira",), t=25):
+    from app.services.beat_service import Beat, BeatValidation
+
+    return BeatValidation(
+        beat=Beat(
+            t_start=t,
+            t_end=t + 10,
+            actors=tuple(actors),
+            kind="other",
+            summary=summary,
+            evidence=(t,),
+        )
+    )
+
+
+def test_an_invented_person_is_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = (
+        "Afterward, the party met Elyndra, a hooded stranger with a hidden agenda."
+    )
+
+    findings = unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert len(findings) == 1
+    sentence, reason = findings[0]
+    assert "Elyndra" in sentence
+    assert "Elyndra" in reason
+
+
+def test_a_multi_word_invented_name_is_flagged_as_one_candidate():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Baron Thaddeus offered the party a reward for their discretion."
+
+    findings = unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert len(findings) == 1
+    assert findings[0][0].startswith("Baron Thaddeus")
+
+
+def test_a_gm_narrated_npc_named_in_a_beat_summary_is_not_flagged():
+    """The important false-positive guard: the beat validator accepts an NPC
+    the GM names in a cited line without ever adding them to `actors` (see
+    test_an_npc_named_by_the_gm_is_accepted above) — the critic must not then
+    call that same name invented just because it is not a listed actor."""
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Vex the archivist emerged from the vault", actors=())]
+    summary = "Vex the archivist stepped forward and greeted the party."
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_a_player_character_from_the_identity_set_is_not_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Kira carefully disarmed the trap guarding the shrine door."
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_a_possessive_form_of_a_known_name_is_not_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Kira's caution kept the party alive."
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        "The party pressed on toward the shrine.",
+        "Meanwhile, the group regrouped outside the vault.",
+    ],
+)
+def test_a_sentence_initial_common_word_is_not_flagged(summary):
+    from app.services.beat_service import unsupported_sentences
+
+    assert unsupported_sentences([], IDENTITIES, summary) == []
+
+
+def test_a_bare_single_letter_capital_is_not_treated_as_a_name():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = 'Kira said, "I will handle this myself."'
+
+    assert unsupported_sentences(validations, IDENTITIES, summary) == []
+
+
+def test_empty_summary_is_never_flagged():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+
+    assert unsupported_sentences(validations, IDENTITIES, "") == []
+    assert unsupported_sentences(validations, IDENTITIES, "   ") == []
+
+
+def test_no_verified_beats_does_not_crash_or_flag_ordinary_prose():
+    """A beat that failed validation contributes nothing to the allowed set —
+    this must not crash, and ordinary prose naming nobody new must not be
+    flagged just because there was nothing verified to check it against."""
+    from app.services.beat_service import BeatValidation, unsupported_sentences
+
+    bad = BeatValidation(
+        beat=_ok("Bryn wrestles the kraken", actors=("Bryn",), t=90).beat,
+        problems=("'Bryn' did not speak any cited line",),
+    )
+    summary = "The party regrouped and pressed on toward the shrine."
+
+    assert unsupported_sentences([bad], IDENTITIES, summary) == []
+    assert unsupported_sentences([], IDENTITIES, summary) == []
+
+
+def test_the_critic_never_alters_the_summary():
+    from app.services.beat_service import unsupported_sentences
+
+    validations = [_ok("Kira disarmed the rune trap")]
+    summary = "Afterward, the party met Elyndra, a hooded stranger."
+
+    unsupported_sentences(validations, IDENTITIES, summary)
+
+    assert summary == "Afterward, the party met Elyndra, a hooded stranger."

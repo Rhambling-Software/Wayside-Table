@@ -368,3 +368,71 @@ async def test_a_pass_of_pure_hallucination_does_not_keep_the_loop_running(
     await _run()
 
     assert wired["extract_calls"] == beat_service.MIN_BEAT_EXTRACTION_PASSES
+
+
+# ── Critic pass: did compose introduce anyone unverified? (#334) ─────────────
+
+
+async def test_critic_logs_but_never_alters_a_summary_naming_an_unverified_person(
+    wired, caplog
+):
+    """The critic is log-only. A summary the GM can read must never be
+    withheld or rewritten because this heuristic was unsure."""
+    wired["summary"] = (
+        "Kira disarmed the rune trap while Elyndra watched from the shadows."
+    )
+
+    with caplog.at_level("WARNING"):
+        result = await _run()
+
+    assert result == wired["summary"], "the critic must never alter the summary"
+    assert any("Elyndra" in message for message in caplog.messages)
+    # Exactly one prose call: the beat's own distinctive words ("rune trap")
+    # are present, so recover_dropped_events has no reason to ask again — this
+    # failure mode is unrelated to the critic and must not trigger a retry.
+    assert len(wired["prose"]) == 1
+
+
+async def test_critic_logs_nothing_when_every_name_is_grounded(wired, caplog):
+    with caplog.at_level("WARNING"):
+        await _run()
+
+    assert not any("no verified beat accounts for" in m for m in caplog.messages)
+
+
+async def test_the_critic_never_logs_the_summary_text_itself(wired, caplog):
+    """This module's invariant is that neither the transcript nor the summary is
+    ever written to logs, and a flagged sentence is a fragment of the summary.
+
+    For a session of real people talking, that is exactly the content the
+    invariant exists to keep out of log aggregators and support tickets. The
+    reason already names the ungrounded name, which is the actionable half.
+    """
+    wired["summary"] = "Elyndra the Pale offered the party a bargain they refused."
+    with caplog.at_level("WARNING"):
+        await _run()
+
+    # The name is reported; the sentence it came from is not.
+    assert any("Elyndra" in message for message in caplog.messages)
+    assert not any(
+        "offered the party a bargain" in message for message in caplog.messages
+    )
+
+
+async def test_the_record_carries_the_unsupported_sentence_count(wired):
+    wired["summary"] = (
+        "Kira disarmed the rune trap while Elyndra watched from the shadows."
+    )
+    record = audio_service.SummarisationRecord()
+
+    await _run(record=record)
+
+    assert record.unsupported_sentences == 1
+
+
+async def test_the_record_stays_zero_when_nothing_is_unsupported(wired):
+    record = audio_service.SummarisationRecord()
+
+    await _run(record=record)
+
+    assert record.unsupported_sentences == 0
