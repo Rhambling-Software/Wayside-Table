@@ -958,6 +958,11 @@ async def bot_upload_audio(
         data.guild_id,
         data.channel_id,
         data.duration_seconds,
+        # This endpoint already refused above unless the caller passed force,
+        # so reaching here with force set is an explicit decision to replace
+        # (#397). The task re-checks rather than trusting that, since it is
+        # reachable from three other places.
+        data.force,
     )
 
     return {"detail": "processing queued"}

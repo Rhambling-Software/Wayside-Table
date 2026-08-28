@@ -2027,6 +2027,7 @@ def process_audio(
     guild_id: str,
     channel_id: str,
     duration_seconds: int,
+    replace_existing: bool = False,
 ) -> None:
     """Transcribe and summarise per-speaker WAVs uploaded by the Discord bot.
 
@@ -2114,6 +2115,29 @@ def process_audio(
             session = await db.get(Session, _uuid.UUID(session_id_str))
             if session is None:
                 logger.warning("process_audio: session %s not found", session_id_str)
+                return
+
+            # The GM's work is not ours to overwrite (#397, #425 sweep).
+            #
+            # This check used to live only in the bot-upload router, but there
+            # are four ways into this task and the router guarded one of them.
+            # Erasing one member's recordings with regenerate_summaries=True
+            # reached here directly and silently replaced a *different* GM's
+            # edited summary — the same loss the router was added to prevent,
+            # through a door it did not cover.
+            #
+            # So the rule lives with the write it protects. A caller that
+            # genuinely means to replace existing content says so; retry and
+            # admin reprocess do, and erasure does not, which makes the
+            # dangerous case the one that has to be spelled out.
+            if session.transcript_updated_at is not None and not replace_existing:
+                logger.warning(
+                    "process_audio: session %s already has a transcript "
+                    "(updated %s) and replace_existing was not set — refusing to "
+                    "overwrite it",
+                    session_id_str,
+                    session.transcript_updated_at.isoformat(),
+                )
                 return
 
             campaign = await db.get(Campaign, session.campaign_id)

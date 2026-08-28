@@ -227,6 +227,9 @@ async def admin_retry_audio(
         guild_id,
         channel_id,
         duration_seconds,
+        # Reprocessing is the whole point of this endpoint, so replacing
+        # existing content is deliberate here (#397).
+        True,
     )
     return {"detail": "Audio processing re-queued."}
 
