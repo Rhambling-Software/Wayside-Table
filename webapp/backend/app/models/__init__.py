@@ -81,3 +81,7 @@ from app.models.campaign_character import (
     CampaignCharacter as CampaignCharacter,
     SessionCharacterOverride as SessionCharacterOverride,
 )  # noqa: F401
+from app.models.session_beat import (
+    SessionBeat as SessionBeat,
+    SummarisationRun as SummarisationRun,
+)  # noqa: F401

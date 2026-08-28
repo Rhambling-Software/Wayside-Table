@@ -2279,6 +2279,9 @@ def process_audio(
                     session_id_str,
                 )
 
+                from app.services.audio_service import SummarisationRecord
+
+                summarisation_record = SummarisationRecord()
                 summary = await summarise(
                     transcript,
                     campaign_name,
@@ -2290,6 +2293,19 @@ def process_audio(
                     speaker_legend=speaker_legend,
                     context_tokens=llm_cfg.context_tokens,
                     identities=identities,
+                    record=summarisation_record,
+                )
+
+                # The events the summary was built from, kept (#332, #333).
+                # They used to live for the length of this task and then not
+                # exist, which meant a beat "flagged rather than dropped" was
+                # flagged only into a log nobody reads.
+                await _persist_summarisation_run(
+                    db,
+                    session,
+                    record=summarisation_record,
+                    identities=identities,
+                    model=llm_cfg.model,
                 )
 
                 from datetime import datetime, timezone
@@ -4852,3 +4868,83 @@ try:
         backfill_journal_entries.delay()
 except Exception:
     pass
+
+
+async def _persist_summarisation_run(
+    db,
+    session,
+    *,
+    record,
+    identities,
+    model: str,
+) -> None:
+    """Store the events a summary was built from, and the verdict on each.
+
+    Best-effort by design: a failure here must not fail audio processing. The
+    summary is the thing the GM asked for, and losing it because a provenance
+    write failed would trade a small gap for a large one. Logged loudly instead.
+
+    Runs are appended, never replaced. A session can be summarised more than
+    once — retry, admin reprocess, an erasure regenerate — and two runs over the
+    same audio genuinely differ (#423), so overwriting would destroy the record
+    of what an earlier summary was actually built from, at exactly the moment a
+    GM is trying to compare.
+    """
+    if record is None or not record.validations:
+        return
+
+    from app.models.session_beat import SessionBeat, SummarisationRun
+
+    try:
+        run = SummarisationRun(
+            session_id=session.id,
+            model=model or None,
+            # Stored as it was used, not as it would be recomputed. A member's
+            # active character can change (#330), so re-deriving this later
+            # would describe the session with names nobody used at the time.
+            speaker_legend=[
+                {
+                    "owner_id": ident.owner_id,
+                    "label": ident.label,
+                    "role": ident.role,
+                    "display_name": ident.display_name,
+                    "characters": list(ident.characters),
+                }
+                for ident in (identities or [])
+            ],
+            beats_extracted=len(record.validations),
+            beats_valid=sum(1 for v in record.validations if v.ok),
+            extraction_passes=record.extraction_passes or 1,
+        )
+        db.add(run)
+        await db.flush()
+
+        for result in record.validations:
+            beat = result.beat
+            db.add(
+                SessionBeat(
+                    run_id=run.id,
+                    t_start=float(beat.t_start),
+                    t_end=float(beat.t_end),
+                    actors=list(beat.actors),
+                    kind=beat.kind,
+                    summary=beat.summary,
+                    evidence_seconds=[int(e) for e in beat.evidence],
+                    narrated=bool(beat.narrated),
+                    # The validator's own words. Empty means it passed.
+                    problems=list(result.problems),
+                )
+            )
+        await db.flush()
+        logger.info(
+            "process_audio: recorded %d beat(s), %d verified, from %d pass(es)",
+            run.beats_extracted,
+            run.beats_valid,
+            run.extraction_passes,
+        )
+    except Exception as exc:  # noqa: BLE001 — provenance must not cost a summary
+        logger.warning(
+            "process_audio: could not record the summarisation run for %s: %s",
+            session.id,
+            exc,
+        )

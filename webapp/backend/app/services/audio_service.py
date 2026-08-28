@@ -34,7 +34,7 @@ import re
 import subprocess
 import tempfile
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 from pathlib import Path
 
 import httpx
@@ -1989,7 +1989,13 @@ async def _extract_one_pass(windows, header: str, *, extract, attempt: int) -> l
 
 
 async def gather_validated_beats(
-    windows, header: str, *, extract, transcript: str, identities: list
+    windows,
+    header: str,
+    *,
+    extract,
+    transcript: str,
+    identities: list,
+    record: "SummarisationRecord | None" = None,
 ) -> list:
     """Extract, validate and merge beats, taking more passes while they pay off.
 
@@ -2025,6 +2031,8 @@ async def gather_validated_beats(
             gained,
             len(validations),
         )
+        if record is not None:
+            record.extraction_passes = attempt + 1
         if attempt + 1 >= beat_service.MIN_BEAT_EXTRACTION_PASSES and gained == 0:
             break
     return validations
@@ -2039,6 +2047,7 @@ async def _summarise_from_beats(
     api_key: str,
     model: str,
     context_tokens: int,
+    record: "SummarisationRecord | None" = None,
 ) -> str | None:
     """Extract structured beats, validate them in code, then compose prose.
 
@@ -2075,7 +2084,15 @@ async def _summarise_from_beats(
         extract=_extract,
         transcript=transcript,
         identities=identities,
+        record=record,
     )
+
+    if record is not None:
+        # Recorded before the survival check below, so a run where nothing
+        # validated still leaves evidence of what was extracted and why every
+        # beat was rejected — that is the run a GM most needs to see, and the
+        # one that used to leave nothing behind but a fallback summary.
+        record.validations = list(validations)
 
     if not validations:
         log.warning(
@@ -2323,6 +2340,28 @@ async def _summarise_chunked(
     )
 
 
+@dataclass
+class SummarisationRecord:
+    """What a summarisation run did, for the caller to persist (#332, #333).
+
+    Filled in as the run proceeds and left alone on the prose fallback, where
+    there are no beats to record. Passing a mutable record rather than changing
+    ``summarise``'s return type keeps its two dozen call sites untouched — and
+    a caller that does not care about the detail simply does not pass one.
+
+    The beats used to exist only inside this module for the length of one task.
+    Everything that wanted them — showing a GM the events behind their summary,
+    tracking validation rate over time, anything built on the structure — needed
+    them to outlive it.
+    """
+
+    validations: list = dataclass_field(default_factory=list)
+    extraction_passes: int = 0
+    used_beats: bool = False
+    """False when the run fell back to prose, which is itself worth recording:
+    it means chronology and attribution were trusted rather than checked."""
+
+
 async def summarise(
     transcript: str,
     campaign_name: str,
@@ -2334,6 +2373,7 @@ async def summarise(
     speaker_legend: str = "",
     context_tokens: int | None = None,
     identities: list | None = None,
+    record: "SummarisationRecord | None" = None,
 ) -> str:
     """Return a summary string for *transcript*.
 
@@ -2409,7 +2449,10 @@ async def summarise(
             api_key=api_key,
             model=model,
             context_tokens=window or _FALLBACK_CONTEXT_TOKENS,
+            record=record,
         )
+        if summary is not None and record is not None:
+            record.used_beats = True
 
     if summary is None:
         # Fallback: prose. Worse — chronology and attribution go back to being
