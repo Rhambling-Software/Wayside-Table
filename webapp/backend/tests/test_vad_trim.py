@@ -212,8 +212,8 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     calls: dict = {}
     sentinel = [{"start": 1.0, "end": 2.0, "text": "x", "speaker": "A"}]
 
-    async def fake_session(tracks, endpoint_url, api_key):
-        calls["session"] = (tracks, endpoint_url, api_key)
+    async def fake_session(tracks, endpoint_url, api_key, *, language=None):
+        calls["session"] = (tracks, endpoint_url, api_key, language)
         return sentinel
 
     async def fake_vad(*a, **k):  # pragma: no cover - must never be called
@@ -231,7 +231,9 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
     # Segments pass through unchanged; no reduction metrics; VAD never called.
     assert segments is sentinel
     assert original_s is None and kept_s is None
-    assert calls["session"] == (tracks, "http://w", "k")
+    # The language now travels on this branch too — it could not before, because
+    # the single multi-file request took no language parameter (#419/#342).
+    assert calls["session"] == (tracks, "http://w", "k", None)
 
     # A missing config (None) behaves identically to disabled.
     segments2, o2, k2 = await transcribe_with_optional_vad(

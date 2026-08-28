@@ -577,97 +577,62 @@ async def transcribe_session(
     tracks: list[Track],
     endpoint_url: str,
     api_key: str = "",
+    *,
+    language: str | None = None,
 ) -> list[dict]:
-    """Transcribe all per-speaker tracks in one request via ``/transcribe/session``.
+    """Transcribe every per-speaker track and merge the results.
 
-    The server receives all WAV files alongside a JSON speaker-label array and
-    returns segments already merged across speakers, so — unlike the per-track
-    path — there is no file to attribute a segment to directly. Attribution is
-    recovered by mapping each returned label back to the track it was sent for,
-    which is only unambiguous because ``speaker_service`` guarantees labels are
-    unique within a session (#329, #342).
+    One request per track, through :func:`transcribe_track`, which stamps each
+    segment with the label of the file it sent. Attribution therefore never
+    depends on anything the server says.
 
-    Each returned segment dict has ``"start"``, ``"end"``, ``"text"``,
-    ``"speaker"`` and ``"track_owner_id"``.
+    ## Why this is a loop and not one ``/transcribe/session`` request (#342)
 
-    Raises RuntimeError on Whisper errors, or if the server returns a speaker
-    label that was never sent.
+    It used to send every WAV in a single request with a JSON array of speaker
+    labels, and recover attribution by mapping each returned label back to the
+    track it was sent for. That join is the defect #342 was opened about, and it
+    cannot be repaired by joining on a better key.
+
+    A *one-directional* swap was caught: the victim track ends up with no
+    segments and trips ``check_every_speaker_was_transcribed``. A **symmetric**
+    swap was not. If a server keys results by upload position rather than by
+    source file, Kira's audio returns labelled "Bryn" and Bryn's labelled
+    "Kira" — every label that was sent comes back, so every segment resolves,
+    every track receives segments, the coverage check passes, and the entire
+    session is misattributed with nothing raised and nothing logged. That is
+    verbatim the scenario #342's body describes as the reason it exists.
+
+    #342's proposed fix — "zip results back to tracks by an explicit identifier
+    rather than by position" — would not have closed it. A permutation of ids
+    survives an id-join exactly as a permutation of names survives a name-join.
+    *Any* echo-based join is unverifiable in principle, because the only thing
+    that could confirm it is the very association being asserted.
+
+    One file per request removes the join entirely: the response can only be
+    about the file that was sent, so there is nothing to permute. This is what
+    the VAD path has always done — and VAD is on by default (#323), so the safe
+    shape was already the shipping one for most deployments, and this brings the
+    remaining path in line rather than inventing anything.
+
+    ## What it costs
+
+    N requests instead of 1. The same endpoint the VAD path already calls many
+    times per session, so it is a proven shape rather than a new load pattern;
+    per-file is also the ordinary Whisper contract, where ``/transcribe/session``
+    was a custom multi-file extension.
+
+    Sequential, matching ``transcribe_session_vad`` and for the same reason: a
+    local server has a small fixed slot count, so firing every track at once
+    queues behind it anyway or trips a hosted provider's rate limit.
+    Provider-aware concurrency belongs with the provider abstraction (#356).
+
+    Raises RuntimeError on Whisper errors, or if a track with real speech comes
+    back with nothing.
     """
-    import json as _json
-
-    url = f"{endpoint_url.rstrip('/')}/transcribe/session"
-    headers = {}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
-    by_label = {track.label: track for track in tracks}
-    speaker_names = [track.label for track in tracks]
-    log.info("Transcribing session via %s: %d speaker(s)", endpoint_url, len(tracks))
-
-    file_handles = []
-    try:
-        files = []
-        for track in tracks:
-            fh = track.path.open("rb")
-            file_handles.append(fh)
-            files.append(("audio", (track.path.name, fh, "audio/wav")))
-
-        async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
-            resp = await client.post(
-                url,
-                headers=headers,
-                files=files,
-                data={"speakers": _json.dumps(speaker_names)},
-            )
-    finally:
-        for fh in file_handles:
-            fh.close()
-
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
-        )
-
-    data = resp.json()
-    # Metadata only. This line previously logged str(data)[:500], whose repr
-    # opens with the segments array — so it emitted several utterances of real
-    # dialogue together with the speakers' display names, in direct violation of
-    # this module's own invariant above. For a hosted product that is customer
-    # conversation content sitting in operator logs (#325).
-    _raw_segments = data.get("segments", []) if isinstance(data, dict) else []
-    log.info(
-        "Session transcription response: keys=%s segments=%d chars=%d",
-        sorted(data.keys()) if isinstance(data, dict) else type(data).__name__,
-        len(_raw_segments),
-        sum(len(s.get("text", "")) for s in _raw_segments if isinstance(s, dict)),
-    )
     segments: list[dict] = []
-    unknown_labels: set[str] = set()
-    for seg in data.get("segments", []):
-        if not seg.get("text", "").strip():
-            continue
-        track = by_label.get(seg.get("speaker"))
-        if track is None:
-            # The server invented, dropped or renamed a speaker. Previously this
-            # fell back to the literal string "Unknown", which then flowed into
-            # the transcript as if it were a person.
-            unknown_labels.add(str(seg.get("speaker")))
-            continue
-        segments.append(
-            {
-                "start": seg["start"],
-                "end": seg["end"],
-                "text": seg["text"].strip(),
-                "speaker": track.label,
-                "track_owner_id": track.owner_id,
-            }
-        )
-
-    if unknown_labels:
-        raise RuntimeError(
-            "Transcription server returned speaker label(s) that were never "
-            f"sent: {sorted(unknown_labels)}. Attribution cannot be trusted; "
-            "refusing to build a transcript from it."
+    for track in tracks:
+        segments.extend(
+            await transcribe_track(track, endpoint_url, api_key, language=language)
         )
 
     # A track with no segments used to be tolerated here, on the reasoning that
@@ -1221,12 +1186,16 @@ async def transcribe_with_optional_vad(
 ) -> tuple[list[dict], float | None, float | None]:
     """Select the transcribe path based on the VAD config.
 
-    When *vad_cfg* is ``None`` or disabled this is byte-identical to the
-    untrimmed behaviour: it calls :func:`transcribe_session` and returns its
-    segments unchanged with ``(segments, None, None)`` — no ffmpeg, no cutting,
-    no reduction metrics.  When enabled it delegates to
+    When *vad_cfg* is ``None`` or disabled it calls :func:`transcribe_session`
+    and returns its segments with ``(segments, None, None)`` — no ffmpeg, no
+    cutting, no reduction metrics. When enabled it delegates to
     :func:`transcribe_session_vad` and returns
     ``(segments, original_seconds, kept_seconds)``.
+
+    Both branches now send one file per request. They used to differ: the
+    untrimmed branch sent every track in a single ``/transcribe/session`` call
+    and recovered attribution from the server's echoed labels, which is the
+    unverifiable join #342 is about. See :func:`transcribe_session`.
     """
     if vad_cfg is not None and getattr(vad_cfg, "enabled", False):
         return await transcribe_session_vad(
@@ -1237,7 +1206,13 @@ async def transcribe_with_optional_vad(
             noise_floor_db=vad_cfg.noise_floor_db,
             language=language,
         )
-    segments = await transcribe_session(tracks, endpoint_url, api_key)
+    # *language* now reaches this path too. It could not before: the single
+    # multi-file request took no language, so a campaign that had pinned one
+    # (#419) had it honoured on the VAD path and silently ignored here. One file
+    # per request makes it the same call the VAD path already makes.
+    segments = await transcribe_session(
+        tracks, endpoint_url, api_key, language=language
+    )
     return segments, None, None
 
 
