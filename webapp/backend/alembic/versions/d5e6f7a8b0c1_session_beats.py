@@ -48,9 +48,7 @@ def upgrade() -> None:
         sa.Column("session_id", postgresql.UUID(as_uuid=True), nullable=False),
         sa.Column("model", sa.Text(), nullable=True),
         sa.Column("speaker_legend", postgresql.JSONB(), nullable=True),
-        sa.Column(
-            "beats_extracted", sa.Integer(), nullable=False, server_default="0"
-        ),
+        sa.Column("beats_extracted", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("beats_valid", sa.Integer(), nullable=False, server_default="0"),
         sa.Column(
             "extraction_passes", sa.Integer(), nullable=False, server_default="1"
