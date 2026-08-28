@@ -238,7 +238,10 @@ async def test_summary_generation_requests_prose_not_json(
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(
                 return_value=SimpleNamespace(
-                    endpoint_url="http://llm.local", api_key="", model="m"
+                    endpoint_url="http://llm.local",
+                    api_key="",
+                    model="m",
+                    context_tokens=128_000,
                 )
             ),
         ),

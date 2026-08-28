@@ -31,7 +31,7 @@ from app.models.user import User
 from app.services import audio_service, game_system_service, lore_service
 
 _FAKE_LLM_CFG = SimpleNamespace(
-    endpoint_url="http://llm.local", api_key="", model="model"
+    endpoint_url="http://llm.local", api_key="", model="model", context_tokens=128_000
 )
 
 
@@ -197,6 +197,7 @@ async def test_generate_name_options_gets_hint_and_system_key_for_linked_campaig
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
+        context_tokens=128_000,
     )
     mock_generate.return_value = [
         {"name": "A", "description": ""},
@@ -238,6 +239,7 @@ async def test_generate_name_options_unchanged_for_free_form_campaign(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
+        context_tokens=128_000,
     )
     mock_generate.return_value = [
         {"name": "A", "description": ""},

@@ -363,6 +363,7 @@ async def test_generate_name_options_for_session(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
+        context_tokens=128_000,
     )
     mock_generate.return_value = [
         {"name": "Blackwake", "description": ""},

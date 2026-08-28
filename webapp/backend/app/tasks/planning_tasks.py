@@ -106,6 +106,7 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                             api_key=llm_cfg.api_key,
                             model=llm_cfg.model,
                             system_key=system_key,
+                            context_tokens=llm_cfg.context_tokens,
                         )
                         key = _cache_key(campaign_id, category)
                         await r.set(

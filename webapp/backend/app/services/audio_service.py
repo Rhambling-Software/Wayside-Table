@@ -2682,6 +2682,7 @@ async def extract_highlights(
     model: str = "",
     *,
     max_quotes: int = 5,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Extract validated quotes + key moments from a diarized *transcript*.
 
@@ -2717,6 +2718,7 @@ async def extract_highlights(
             system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
             json_mode=True,
             json_schema=_HIGHLIGHTS_SCHEMA,
+            context_tokens=context_tokens,
         )
     except Exception as exc:
         log.warning("extract_highlights: LLM call failed: %s", type(exc).__name__)
@@ -2918,6 +2920,8 @@ async def extract_lore_from_chunk(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Phase 1 — extract candidate lore entities from one transcript chunk.
 
@@ -2930,6 +2934,7 @@ async def extract_lore_from_chunk(
         model,
         system_prompt=_LORE_EXTRACT_SYSTEM_PROMPT,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     payload = extract_json_object(raw)
     items = payload.get("extracts")
@@ -2954,6 +2959,8 @@ async def deduplicate_extracts(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Phase 3 — merge duplicate extracts across chunks.
 
@@ -2972,6 +2979,7 @@ async def deduplicate_extracts(
             model,
             system_prompt=_LORE_DEDUP_SYSTEM_PROMPT,
             max_tokens=None,
+            context_tokens=context_tokens,
         )
         payload = extract_json_object(raw)
         items = payload.get("extracts")
@@ -3011,6 +3019,8 @@ async def match_extracts_to_lore(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Phase 4 — match candidates for one category against existing lore.
 
@@ -3036,6 +3046,7 @@ async def match_extracts_to_lore(
         model,
         system_prompt=_LORE_MATCH_SYSTEM_PROMPT,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     payload = extract_json_object(raw)
     items = payload.get("proposals")
@@ -3067,6 +3078,8 @@ async def merge_lore_entry_body(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> str:
     """Merge new session-extracted content into an existing wiki entry body.
 
@@ -3088,6 +3101,7 @@ async def merge_lore_entry_body(
             system_prompt=_LORE_MERGE_SYSTEM_PROMPT,
             json_mode=False,
             max_tokens=2048,
+            context_tokens=context_tokens,
         )
         merged = merged.strip()
         if merged:
@@ -3110,6 +3124,7 @@ async def rephrase_lore_entry_body(
     *,
     directives: str | None = None,
     feedback: str | None = None,
+    context_tokens: int | None = None,
 ) -> str:
     """Rephrase / clean up a wiki entry body without changing its meaning.
 
@@ -3136,6 +3151,7 @@ async def rephrase_lore_entry_body(
         # chain-of-thought before producing visible output, which surfaces as
         # finish_reason='length' with empty content.
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     rewritten = rewritten.strip()
     if not rewritten:
@@ -3152,6 +3168,8 @@ async def expand_lore_entry_backstory(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> str:
     """Return a fuller backstory for an NPC/creature entry (append-only prose).
 
@@ -3180,6 +3198,7 @@ async def expand_lore_entry_backstory(
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     expanded = expanded.strip()
     if not expanded:
@@ -3196,6 +3215,8 @@ async def promote_lore_entry_body(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> str:
     """Turn a shelf card's scratch content into a clean wiki entry body (#247).
 
@@ -3230,6 +3251,7 @@ async def promote_lore_entry_body(
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     promoted = promoted.strip()
     if not promoted:
@@ -3246,6 +3268,8 @@ async def generate_lore_entry_statblock(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> dict:
     """Return a stat block for an NPC/creature as markdown + structured rows.
 
@@ -3274,6 +3298,7 @@ async def generate_lore_entry_statblock(
         system_prompt=_STATBLOCK_SYSTEM_PROMPT,
         json_mode=True,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
 
     # Defensive parse — extract_json_object raises ValueError on unparseable
@@ -3402,6 +3427,8 @@ async def generate_lore_entry_statblock_targeted(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> dict:
     """Schema-targeted stat-block generation (#142).
 
@@ -3441,6 +3468,7 @@ async def generate_lore_entry_statblock_targeted(
             endpoint_url,
             api_key,
             model,
+            context_tokens=context_tokens,
         )
 
     base_lines = [
@@ -3479,6 +3507,7 @@ async def generate_lore_entry_statblock_targeted(
                 system_prompt=_STATBLOCK_SCHEMA_SYSTEM_PROMPT,
                 json_mode=True,
                 max_tokens=None,
+                context_tokens=context_tokens,
             )
             data = extract_json_object(raw)
             candidate = data.get("values")
@@ -3515,6 +3544,7 @@ async def generate_lore_entry_statblock_targeted(
             endpoint_url,
             api_key,
             model,
+            context_tokens=context_tokens,
         )
 
     return {
@@ -3575,6 +3605,8 @@ async def convert_lore_entry_stats(
     endpoint_url: str,
     api_key: str = "",
     model: str = "",
+    *,
+    context_tokens: int | None = None,
 ) -> dict:
     """MAP an entry's existing free-form data into schema-valid stat ``values`` (#145).
 
@@ -3640,6 +3672,7 @@ async def convert_lore_entry_stats(
             system_prompt=_CONVERT_STATS_SYSTEM_PROMPT,
             json_mode=True,
             max_tokens=None,
+            context_tokens=context_tokens,
         )
         try:
             data = extract_json_object(raw)
@@ -3682,6 +3715,7 @@ async def generate_name_options(
     model: str = "",
     count: int = 6,
     system_key: str | None = None,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Generate candidate names with descriptions for a session-scoped concept.
 
@@ -3722,6 +3756,7 @@ async def generate_name_options(
         model,
         system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
         max_tokens=None,
+        context_tokens=context_tokens,
     )
     payload = extract_json_object(raw)
     raw_options = payload.get("options")
@@ -3784,6 +3819,7 @@ async def generate_session_titles(
     model: str = "",
     *,
     count: int = 3,
+    context_tokens: int | None = None,
 ) -> list[dict]:
     """Generate candidate next-session titles with descriptions from *context*.
 
@@ -3819,6 +3855,7 @@ async def generate_session_titles(
             model,
             system_prompt=_SESSION_TITLE_SYSTEM_PROMPT,
             json_mode=True,
+            context_tokens=context_tokens,
         )
     except Exception as exc:
         log.warning("generate_session_titles: LLM call failed: %s", type(exc).__name__)
