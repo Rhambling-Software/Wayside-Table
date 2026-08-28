@@ -2094,6 +2094,7 @@ def process_audio(
             check_transcript_covers_session,
             extract_highlights,
             merge_attributed_transcript,
+            merge_uncaptured_members,
             order_segments,
             summarise,
             transcribe_with_optional_vad,
@@ -2461,6 +2462,14 @@ def process_audio(
                         )
                     else:
                         uncaptured_member_ids = []
+
+                    # A track the backend dropped for silence puts its owner in
+                    # the same state as one the bot declined to upload: present,
+                    # never captured. Only the bot's own drops reached this list
+                    # (#425).
+                    uncaptured_member_ids = merge_uncaptured_members(
+                        uncaptured_member_ids, silent_tracks
+                    )
 
                     async with db.begin_nested():
                         att_counts = await generate_attendance_proposals(

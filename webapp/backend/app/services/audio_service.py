@@ -1349,6 +1349,34 @@ def drop_silent_tracks(tracks: list[Track]) -> tuple[list[Track], list[Track]]:
     return speaking, silent
 
 
+def merge_uncaptured_members(
+    presence_ids: list[str] | None, silent_tracks: list[Track] | None
+) -> list[str]:
+    """Add the owners of backend-dropped tracks to the uncaptured list (#425).
+
+    Dropping a silent track and telling nobody is half a guard. The bot already
+    reports the people *it* declined to upload, and the GM sees them as attendance
+    source ``in_channel_silent`` — but a track dropped here reached the same state
+    by a different route and said nothing beyond a log line. The person vanished
+    from the transcript, the summary was written without them, and the pipeline
+    reported success.
+
+    That route is not hypothetical: :func:`drop_silent_tracks` exists precisely
+    for recordings the current bot did not produce — an older session, a
+    hand-placed directory, a bot one version behind — which are exactly the cases
+    where the bot's own report is absent.
+
+    Merged rather than assigned, mirroring the bot's own merge: the two paths can
+    each find someone the other did not, and the snapshot taken at stop already
+    holds members who produced no packets at all.
+
+    Returns a sorted list so the stored value does not depend on set ordering.
+    """
+    ids = set(presence_ids or [])
+    ids |= {track.owner_id for track in (silent_tracks or []) if track.owner_id}
+    return sorted(ids)
+
+
 # Frames read per iteration when scanning for speech. One second at 16 kHz —
 # large enough that the loop overhead is irrelevant, small enough that a track
 # whose speaker talks early stops almost immediately.

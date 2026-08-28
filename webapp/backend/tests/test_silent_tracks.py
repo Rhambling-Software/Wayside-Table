@@ -261,3 +261,58 @@ def test_a_genuinely_silent_full_length_track_is_still_dropped(tmp_path):
 
     assert speaking == []
     assert [t.label for t in dropped] == ["Sat Quietly"]
+
+
+# ── Dropping is only half the guard (#425) ───────────────────────────────────
+#
+# The scan above is exhaustive now, so a quiet player is no longer dropped by
+# accident. But a track that *is* genuinely silent still gets dropped, and until
+# #425 that was recorded nowhere a GM could see it — the bot reported the people
+# it declined to upload, and the backend reported its own drops to a log.
+#
+# The gap is not hypothetical. `drop_silent_tracks` exists specifically for
+# recordings the current bot did not produce (an older session, a hand-placed
+# directory, a bot a version behind), which are exactly the cases where the
+# bot's own report is missing.
+
+
+def test_a_backend_dropped_speaker_is_reported_as_uncaptured(tmp_path):
+    """Present but never captured — the same state the bot reports, reached by
+    the other route."""
+    from app.services.audio_service import merge_uncaptured_members
+
+    silent = _track(_wav(tmp_path / "quiet.wav", peak=0), "111")
+
+    assert merge_uncaptured_members([], [silent]) == ["111"]
+
+
+def test_the_bot_and_backend_reports_are_merged_not_replaced(tmp_path):
+    """Either path can find someone the other did not.
+
+    The bot's snapshot holds members who produced no packets at all; the backend
+    catches full-length silent files. Assigning rather than merging would drop
+    whichever list was written second — silently, and only for sessions where
+    both happened.
+    """
+    from app.services.audio_service import merge_uncaptured_members
+
+    silent = _track(_wav(tmp_path / "quiet.wav", peak=0), "222")
+
+    assert merge_uncaptured_members(["111"], [silent]) == ["111", "222"]
+
+
+def test_a_speaker_reported_by_both_appears_once(tmp_path):
+    from app.services.audio_service import merge_uncaptured_members
+
+    silent = _track(_wav(tmp_path / "quiet.wav", peak=0), "111")
+
+    assert merge_uncaptured_members(["111"], [silent]) == ["111"]
+
+
+def test_nothing_dropped_leaves_the_bot_report_untouched():
+    """The common case: the guard found nothing and must not invent anyone."""
+    from app.services.audio_service import merge_uncaptured_members
+
+    assert merge_uncaptured_members(["111"], []) == ["111"]
+    assert merge_uncaptured_members([], []) == []
+    assert merge_uncaptured_members(None, None) == []
