@@ -16,6 +16,10 @@ from questboard_bot.cogs.recording import (
     RecordingCog,
     _RecordingSession,
 )
+from questboard_bot.services.recording_status import (
+    build_recording_status,
+    unknown_speaker_label,
+)
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -541,6 +545,74 @@ async def test_process_falls_back_to_the_global_name_outside_a_guild(
 
     speakers = json.loads((tmp_path / str(SESSION_UUID) / "speakers.json").read_text())
     assert speakers == {"123456": "ash_2001"}
+
+
+async def test_process_uses_a_readable_placeholder_when_both_caches_miss(
+    cog, bot, channel, tmp_path
+):
+    """A cache miss must never write a bare snowflake into speakers.json (#344).
+
+    The `bot` fixture already defaults get_guild/get_user to None, but this
+    test sets them explicitly so the intent survives if that default changes.
+    """
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+
+    bot.get_guild = MagicMock(return_value=None)
+    bot.get_user = MagicMock(return_value=None)
+
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        return_value={uid: 1_920_000 for uid in sink.audio_files}
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch("questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
+
+    speakers = json.loads((tmp_path / str(SESSION_UUID) / "speakers.json").read_text())
+    assert speakers == {"123456": "Unknown speaker 3456"}
+    assert "123456" not in speakers.values()
+
+
+def test_unknown_speaker_label_matches_the_backends_missing_key_shape():
+    """Shape must agree with reminder_tasks.py's fallback for an absent
+    speakers.json key (``f"Unknown speaker {stem[-4:]}"``) so a present-but-
+    unresolved name and an absent one read the same way to a GM (#344).
+    """
+    assert unknown_speaker_label(123456) == "Unknown speaker 3456"
+    assert unknown_speaker_label("99") == "Unknown speaker 99"
+
+
+async def test_live_dashboard_also_uses_the_placeholder_on_a_cache_miss(bot):
+    """The live status feed must not show a bare snowflake either (#344).
+
+    recording_status.py had the identical bare `str(user_id)` fallback as
+    recording.py — whatever the transcript side shows, the dashboard the GM
+    watches during the session must agree.
+    """
+    bot.get_user = MagicMock(return_value=None)
+    sink = MagicMock()
+    sink.bytes_written = MagicMock(return_value={123456: 1_920_000})
+    sink.speech_bytes_written = MagicMock(return_value={123456: 1_920_000})
+
+    voice_client = MagicMock()
+    voice_client.channel.members = []  # no guild-member cache hit either
+
+    rec = SimpleNamespace(
+        started_at=0.0,
+        session_id=SESSION_UUID,
+        session_title="Test",
+        sink=sink,
+        voice_client=voice_client,
+    )
+
+    status = build_recording_status(bot, rec)
+    assert status["speakers"][0]["display_name"] == "Unknown speaker 3456"
 
 
 async def test_process_api_error_sends_warning(cog, bot, channel, tmp_path):

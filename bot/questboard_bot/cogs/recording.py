@@ -44,6 +44,7 @@ from questboard_bot.api_client import AudioAlreadySubmittedError
 from questboard_bot.services.recording_status import (
     build_recording_status,
     inactive_recording_status,
+    unknown_speaker_label,
 )
 from questboard_bot.services.redis_bus import publish_recording_status
 from questboard_bot.utils.audio import convert_to_whisper_wav
@@ -939,16 +940,25 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # recording dashboard already resolves the member first, so
                 # taking the global name here made the name a GM saw during the
                 # session differ from the one in the transcript (#344).
-                display_name = user_id_str
+                #
+                # If both the guild-member and global-user caches miss, the raw
+                # Discord snowflake used to be written into speakers.json as if
+                # it were a name — unreadable, and it ended up as a transcript
+                # speaker label. unknown_speaker_label gives a readable
+                # placeholder instead, shaped like the backend's own fallback
+                # for a missing speakers.json entry, so the two agree (#344).
                 try:
                     uid = int(user_id_str)
                     guild = self.bot.get_guild(int(rec.guild_id))
                     member = guild.get_member(uid) if guild else None
                     discord_user = member or self.bot.get_user(uid)
-                    if discord_user is not None:
-                        display_name = discord_user.display_name
+                    display_name = (
+                        discord_user.display_name
+                        if discord_user is not None
+                        else unknown_speaker_label(user_id_str)
+                    )
                 except (ValueError, TypeError):
-                    pass
+                    display_name = unknown_speaker_label(user_id_str)
                 speakers[user_id_str] = display_name
                 log.info(
                     "Converted audio: user=%s raw_bytes=%d wav_bytes=%d",
