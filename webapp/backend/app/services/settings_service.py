@@ -48,6 +48,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.services.backup_path_service import normalize_backup_destination
+from app.services.llm_service import DEFAULT_CONTEXT_TOKENS
 from app.services.url_policy_service import normalize_service_url
 from app.crypto import decrypt_setting, encrypt_setting
 from app.models.app_setting import AppSetting
@@ -161,7 +162,11 @@ VAD_DEFAULT_NOISE_FLOOR_DB = -45
 # started with `--ctx-size 131072 --parallel 2` gives 65,536 per slot — and
 # generation shares that same slot with the prompt. Nothing outside the server
 # can infer that.
-LLM_DEFAULT_CONTEXT_TOKENS = 32_768
+#
+# Defined in the transport layer and aliased here, so the value this resolves to
+# and the value the transport falls back to when nobody declares one cannot
+# drift apart (#337).
+LLM_DEFAULT_CONTEXT_TOKENS = DEFAULT_CONTEXT_TOKENS
 
 # Known windows by model-id prefix. Deliberately short and explicit.
 _KNOWN_CONTEXT_TOKENS: tuple[tuple[str, int], ...] = (

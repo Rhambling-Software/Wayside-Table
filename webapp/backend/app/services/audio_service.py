@@ -42,6 +42,7 @@ import httpx
 from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
+    DEFAULT_CONTEXT_TOKENS,
     _is_ollama_url,
     _reject_if_truncated,
     _warn_if_prompt_truncated,
@@ -49,9 +50,11 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
     extract_json_object,
     fits_in_context,
     generate_structured_text,
+    preflight_prompt,
     prompt_budget_tokens,
     rank_by_word_overlap,
     repair_json_object,
+    resolve_window,
     truncate,
     truncate_keeping_ends,
 )
@@ -88,7 +91,11 @@ _COMPACT_MAX_RUN_SECONDS = 30
 # Used only when a caller reaches the beats path without a declared window.
 # Deliberately small: chunking more than necessary is cheap, and assuming a
 # large window is how prompts get silently truncated.
-_FALLBACK_CONTEXT_TOKENS = 32_768
+#
+# An alias, not a second copy. This was one of three independent 32_768 literals
+# — here, settings_service.LLM_DEFAULT_CONTEXT_TOKENS, and the transport's own
+# fallback — that had to agree and had nothing making them (#337).
+_FALLBACK_CONTEXT_TOKENS = DEFAULT_CONTEXT_TOKENS
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
@@ -1881,18 +1888,47 @@ async def _dispatch_prose(
     context_tokens: int | None = None,
 ) -> str:
     """Send one prose generation to whichever provider *endpoint_url* names."""
+    # Same resolve-then-preflight as generate_structured_text (#336, #337). The
+    # prose paths carry the largest prompts in the product, so an undeclared
+    # window mattered most here.
+    window = resolve_window(context_tokens)
+
     if "anthropic.com" in endpoint_url:
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="Anthropic",
+            system_prompt=system_prompt,
+        )
         return await _summarise_anthropic(
             prompt, endpoint_url, api_key, model, system_prompt=system_prompt
         )
     if "openai.com" in endpoint_url:
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="OpenAI",
+            system_prompt=system_prompt,
+        )
         return await _summarise_openai(
             prompt, endpoint_url, api_key, model, system_prompt=system_prompt
         )
     if _is_ollama_url(endpoint_url):
-        return await _summarise_ollama(
-            prompt, endpoint_url, model, context_tokens, system_prompt=system_prompt
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="Ollama",
+            system_prompt=system_prompt,
         )
+        return await _summarise_ollama(
+            prompt, endpoint_url, model, window, system_prompt=system_prompt
+        )
+    preflight_prompt(
+        prompt=prompt,
+        context_tokens=window,
+        provider="llama.cpp",
+        system_prompt=system_prompt,
+    )
     return await _summarise_llamacpp(
         prompt, endpoint_url, api_key, model, system_prompt=system_prompt
     )
@@ -3834,11 +3870,12 @@ async def _summarise_ollama(
         "prompt": prompt,
         "stream": False,
     }
-    if context_tokens:
-        # See _structured_ollama: unset, Ollama silently truncates to a 2-4k
-        # default, which on this path means summarising a fraction of a session
-        # and presenting it as the whole (#337).
-        body["options"] = {"num_ctx": int(context_tokens)}
+    # See _structured_ollama: unset, Ollama silently truncates to a 2-4k
+    # default, which on this path means summarising a fraction of a session and
+    # presenting it as the whole (#337). Unconditional for the reason given
+    # there — an undeclared window resolves to the conservative default rather
+    # than switching the protection off.
+    body["options"] = {"num_ctx": resolve_window(context_tokens)}
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:

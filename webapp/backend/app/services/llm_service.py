@@ -58,6 +58,35 @@ _CHARS_PER_TOKEN = 3.4
 # and for a reasoning model, thinking tokens come out of it too.
 PROMPT_BUDGET_FRACTION = 0.7
 
+# The window assumed when a caller does not declare one.
+#
+# This is the lowest layer, so it is the one place that constant can live —
+# ``settings_service.LLM_DEFAULT_CONTEXT_TOKENS`` and
+# ``audio_service._FALLBACK_CONTEXT_TOKENS`` are aliases of it.
+#
+# Its value is less important than the fact that there *is* one. ``None`` used
+# to mean "no budgeting at all": no preflight, and — the expensive half — no
+# ``num_ctx`` on Ollama, so the request fell back to Ollama's 2-4k default and
+# was silently truncated (#337). Of the eighteen generate_structured_text call
+# sites, one passed a window. Threading it through the other seventeen fixes
+# those seventeen and leaves the eighteenth, written next month, unprotected
+# again, with no test able to notice.
+#
+# So the default is a real window rather than an absence. Under-declaring costs
+# extra chunking; over-declaring costs silent truncation, which is the failure
+# this pipeline has a history of — hence a conservative number and not an
+# optimistic one. A caller that knows the true window still passes it (#336).
+DEFAULT_CONTEXT_TOKENS = 32_768
+
+
+def resolve_window(context_tokens: int | None) -> int:
+    """Return the window to budget against, falling back to the safe default."""
+    try:
+        window = int(context_tokens or 0)
+    except (TypeError, ValueError):
+        window = 0
+    return window if window > 0 else DEFAULT_CONTEXT_TOKENS
+
 
 def estimate_tokens(text: str) -> int:
     """Approximate the token count of *text*.
@@ -248,6 +277,58 @@ def _reject_if_truncated(
         )
 
 
+def preflight_prompt(
+    *,
+    prompt: str,
+    context_tokens: int,
+    provider: str,
+    system_prompt: str = "",
+) -> bool:
+    """Warn when *prompt* is too large for *context_tokens*. Returns "it fits".
+
+    The input-side counterpart to :func:`_warn_if_prompt_truncated`, and the
+    earlier of the two: this runs before the request, so the log line exists
+    even when the provider reports nothing back (llama.cpp with context shift
+    enabled returns a perfectly ordinary 200 for a prompt whose front it just
+    discarded).
+
+    Deliberately a warning and not a raise, which is a **departure from #336**,
+    whose acceptance criteria ask for over-budget prompts to "route to the
+    chunked path". Two reasons. Routing is not available from here: this layer
+    cannot know how to split a lore-merge or statblock prompt, and only the
+    callers that own a chunked path — :func:`audio_service.summarise`,
+    ``extraction_windows`` — can do it. And the number being compared is an
+    estimate: ``estimate_tokens`` is characters over a constant and deliberately
+    runs pessimistic, so a raise here would refuse prompts that would have
+    worked. Refusing to summarise a session beats summarising a tenth of one,
+    but it does not beat summarising all of it.
+
+    ``_warn_if_prompt_truncated`` made the same call for the same kind of
+    reason (its count is ambiguous under prefix caching). Both become hard
+    checks once the provider abstraction can declare a real tokenizer and
+    whether the backend front-truncates (#351, v4.2.0).
+
+    Neither prompt nor system prompt is logged — only sizes.
+    """
+    estimated = estimate_tokens(prompt) + estimate_tokens(system_prompt)
+    budget = prompt_budget_tokens(context_tokens)
+    if estimated <= budget:
+        return True
+    log.warning(
+        "%s prompt is ~%d tokens against a %d-token budget (%d-token window at "
+        "%.0f%%) — it will be sent anyway, but a backend that front-truncates "
+        "will drop the system prompt and the speaker legend and answer from "
+        "what is left. Raise the context window in Admin → Bot Settings if the "
+        "endpoint really is larger.",
+        provider,
+        estimated,
+        budget,
+        context_tokens,
+        PROMPT_BUDGET_FRACTION * 100,
+    )
+    return False
+
+
 # Below this fraction of the estimated prompt size, the server almost certainly
 # did not see the whole prompt. Generous, because the estimate is approximate.
 _PROMPT_CONSUMED_MIN_RATIO = 0.5
@@ -339,7 +420,18 @@ async def generate_structured_text(
     difference between a 3B model being usable for this and not. Callers
     without a fixed shape omit it and rely on the tolerant parser as before.
     """
+    # Resolved once, here, rather than in each provider function: every path
+    # below budgets against the same number, and a caller that declared nothing
+    # gets the conservative window instead of no budgeting at all (#336, #337).
+    window = resolve_window(context_tokens)
+
     if "anthropic.com" in endpoint_url:
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="Anthropic",
+            system_prompt=system_prompt,
+        )
         return await _structured_anthropic(
             prompt,
             endpoint_url,
@@ -352,6 +444,12 @@ async def generate_structured_text(
             json_schema=json_schema,
         )
     if "openai.com" in endpoint_url:
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="OpenAI",
+            system_prompt=system_prompt,
+        )
         return await _structured_openai(
             prompt,
             endpoint_url,
@@ -364,6 +462,12 @@ async def generate_structured_text(
             json_schema=json_schema,
         )
     if _is_ollama_url(endpoint_url):
+        preflight_prompt(
+            prompt=prompt,
+            context_tokens=window,
+            provider="Ollama",
+            system_prompt=system_prompt,
+        )
         return await _structured_ollama(
             prompt,
             endpoint_url,
@@ -371,9 +475,15 @@ async def generate_structured_text(
             system_prompt=system_prompt,
             json_mode=json_mode,
             timeout=timeout,
-            context_tokens=context_tokens,
+            context_tokens=window,
             json_schema=json_schema,
         )
+    preflight_prompt(
+        prompt=prompt,
+        context_tokens=window,
+        provider="llama.cpp",
+        system_prompt=system_prompt,
+    )
     return await _structured_llamacpp(
         prompt,
         endpoint_url,
@@ -468,15 +578,24 @@ async def _structured_ollama(
         "prompt": prompt,
         "stream": False,
     }
-    if context_tokens:
-        # Ollama's default context is 2048-4096 tokens and it **silently
-        # truncates** anything longer — no error, no warning, a plausible-looking
-        # answer built from a fraction of the input. `num_ctx` was never set
-        # anywhere in this repository, so every Ollama deployment had been
-        # summarising roughly 2-3% of a session while presenting it as the whole
-        # thing (#337). Ollama is the most likely local backend a self-hoster
-        # reaches for, which makes this the quietest failure in the product.
-        body["options"] = {**body.get("options", {}), "num_ctx": int(context_tokens)}
+    # Ollama's default context is 2048-4096 tokens and it **silently truncates**
+    # anything longer — no error, no warning, a plausible-looking answer built
+    # from a fraction of the input. `num_ctx` was never set anywhere in this
+    # repository, so every Ollama deployment had been summarising roughly 2-3%
+    # of a session while presenting it as the whole thing (#337). Ollama is the
+    # most likely local backend a self-hoster reaches for, which makes this the
+    # quietest failure in the product.
+    #
+    # Unconditional, not `if context_tokens:`. That guard was the bug's second
+    # half: it made the protection opt-in, and seventeen of eighteen call sites
+    # did not opt in. An undeclared window now resolves to the conservative
+    # default (see DEFAULT_CONTEXT_TOKENS) — which is still eight times what
+    # Ollama would have applied on its own, and the same value the summarise
+    # path, the largest prompt in the product, has been sending all along.
+    body["options"] = {
+        **body.get("options", {}),
+        "num_ctx": resolve_window(context_tokens),
+    }
     if json_mode:
         body["format"] = "json"
         # Ollama's analogue of the llama.cpp chat_template_kwargs switch below

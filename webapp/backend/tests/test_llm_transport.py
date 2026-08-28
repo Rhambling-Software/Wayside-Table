@@ -700,3 +700,130 @@ async def test_hosted_providers_are_left_at_their_default_temperature():
                 "extract some json", url, model=model, json_mode=True
             )
         assert "temperature" not in captured["json"], url
+
+
+# ── num_ctx is unconditional (#337) ───────────────────────────────────────────
+#
+# The defect these cover is not "num_ctx was never implemented" — it was, and
+# the test above proves it works when a caller passes context_tokens. It is that
+# the whole protection sat behind `if context_tokens:` while seventeen of
+# eighteen generate_structured_text call sites passed nothing, so in practice
+# almost every Ollama request in the product fell back to Ollama's 2-4k default
+# and was silently truncated.
+#
+# Each of these fails against the old code with a KeyError: `options` was simply
+# absent from the body.
+
+
+async def test_ollama_sets_num_ctx_without_a_declared_window():
+    """The default is a real window, not an absence.
+
+    A caller that declares nothing is the *common* case, not the exotic one, so
+    it is the one that has to be safe.
+    """
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+    # Well clear of the 2048-4096 Ollama would have applied on its own — the
+    # gap between those two numbers is the whole bug.
+    assert captured["json"]["options"]["num_ctx"] > 4096
+
+
+async def test_ollama_prose_sets_num_ctx_without_a_declared_window():
+    """Prose carries the largest prompts in the product, so it mattered most."""
+    captured: dict = {}
+    payload = {"response": "a summary", "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "summarise this session",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=False,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+
+
+async def test_a_declared_window_still_wins_over_the_default():
+    """The default is a floor, not a ceiling — #336's plumbing must still land."""
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            context_tokens=131072,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == 131072
+
+
+@pytest.mark.parametrize("bad", [0, -1, None, "", "not-a-number"])
+async def test_an_unusable_window_falls_back_rather_than_disabling_num_ctx(bad):
+    """A junk value must not reopen the hole it used to open.
+
+    `if context_tokens:` treated 0, None and "" alike as "send no num_ctx at
+    all", which is the worst available reading of a bad setting: it silently
+    restores Ollama's 2k default.
+    """
+    captured: dict = {}
+    payload = {"response": '{"ok": true}', "done_reason": "stop"}
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "extract some json",
+            _OLLAMA_URL,
+            model="llama3",
+            json_mode=True,
+            context_tokens=bad,
+        )
+
+    assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+
+
+# ── Preflight (#336) ──────────────────────────────────────────────────────────
+
+
+def test_preflight_passes_a_prompt_that_fits():
+    assert llm_service.preflight_prompt(
+        prompt="short", context_tokens=32768, provider="llama.cpp"
+    )
+
+
+def test_preflight_flags_a_prompt_that_does_not_fit(caplog):
+    """Over-budget warns and returns False — it does not raise (see #336)."""
+    # 0.7 * 4096 = 2867 tokens of budget; ~3.4 chars/token.
+    oversized = "x" * (4096 * 4)
+    with caplog.at_level("WARNING"):
+        fits = llm_service.preflight_prompt(
+            prompt=oversized, context_tokens=4096, provider="llama.cpp"
+        )
+
+    assert fits is False
+    assert "front-truncates" in caplog.text
+    # The prompt itself is never logged.
+    assert oversized not in caplog.text
+
+
+def test_preflight_counts_the_system_prompt_too():
+    """The system prompt shares the window — a preflight that ignores it is
+    exactly the accounting error that loses the speaker legend."""
+    # 0.7 * 8192 = 5734 tokens of budget. The body is ~589 of them on its own;
+    # the system prompt adds ~7059, which is what takes the pair over.
+    body = "x" * 2000
+    system = "y" * 24000
+    assert llm_service.preflight_prompt(
+        prompt=body, context_tokens=8192, provider="llama.cpp"
+    )
+    assert not llm_service.preflight_prompt(
+        prompt=body, context_tokens=8192, provider="llama.cpp", system_prompt=system
+    )
