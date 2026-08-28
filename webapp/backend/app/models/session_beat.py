@@ -46,7 +46,6 @@ from sqlalchemy import (
     Index,
     Integer,
     Text,
-    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
@@ -103,7 +102,14 @@ class SummarisationRun(Base):
     a run where the model was struggling, which is worth being able to see."""
 
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+        DateTime(timezone=True),
+        # clock_timestamp(), not now(): now() is transaction-start time, so two
+        # runs written in one transaction tie and "newest first" stops meaning
+        # anything. In production each run is its own task and the distinction
+        # never shows, which is exactly how a sort key like this stays wrong
+        # until something depends on it.
+        server_default=text("clock_timestamp()"),
+        nullable=False,
     )
 
     beats: Mapped[list["SessionBeat"]] = relationship(

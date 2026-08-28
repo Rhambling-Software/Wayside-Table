@@ -58,7 +58,10 @@ def upgrade() -> None:
         sa.Column(
             "created_at",
             sa.DateTime(timezone=True),
-            server_default=sa.text("now()"),
+            # clock_timestamp(), not now(): now() is transaction-start time, so
+            # two runs written in one transaction would tie and "newest first"
+            # would stop meaning anything.
+            server_default=sa.text("clock_timestamp()"),
             nullable=False,
         ),
         sa.PrimaryKeyConstraint("id"),

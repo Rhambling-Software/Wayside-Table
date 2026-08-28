@@ -231,3 +231,106 @@ async def test_a_failure_to_record_never_costs_the_summary(db, caplog):
     )
 
     assert await _run_rows(db, session.id) == []
+
+
+# ── Reading them back (#424's API surface) ───────────────────────────────────
+
+
+async def test_a_run_reads_back_with_its_citations_resolved(db):
+    """A beat's evidence is stored as seconds; a GM needs the line.
+
+    Resolution happens against the session's current transcript, so what a
+    reader sees is what the transcript says now, not a stale copy.
+    """
+    from app.services import session_beat_service
+
+    session = await _session(db)
+    session.transcript = "\n".join(
+        [
+            "[00:00:25] Kira: I check the rune for a disarm sequence.",
+            "[00:01:05] Kira: Got it. The rune goes dark.",
+        ]
+    )
+    await db.flush()
+
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(
+            validations=[_validation("Kira disarmed the rune trap", evidence=(25, 65))]
+        ),
+        identities=IDENTITIES,
+        model="qwen3.5",
+    )
+
+    run = await session_beat_service.latest_run(db, session.id)
+    body = session_beat_service.to_response(run, session.transcript)
+
+    assert len(body.beats) == 1
+    beat = body.beats[0]
+    assert beat.verified is True
+    assert beat.range_label == "00:00:25-00:00:35"
+    assert [line.timestamp for line in beat.evidence] == ["00:00:25", "00:01:05"]
+    assert "disarm sequence" in beat.evidence[0].text
+
+
+async def test_a_citation_whose_line_is_gone_still_appears(db):
+    """A GM edit can remove a cited line, and erasure redacts spoken text.
+
+    Dropping the entry would quietly shorten the evidence list and make a beat
+    look less supported than it was when the validator confirmed it. "This beat
+    cited here, and here is now empty" is the honest rendering.
+    """
+    from app.services import session_beat_service
+
+    session = await _session(db)
+    session.transcript = "[00:00:25] Kira: still here.\n"
+    await db.flush()
+
+    await _persist_summarisation_run(
+        db,
+        session,
+        record=SummarisationRecord(
+            validations=[_validation("cited a line since removed", evidence=(25, 900))]
+        ),
+        identities=IDENTITIES,
+        model="",
+    )
+
+    run = await session_beat_service.latest_run(db, session.id)
+    body = session_beat_service.to_response(run, session.transcript)
+
+    evidence = body.beats[0].evidence
+    assert [line.timestamp for line in evidence] == ["00:00:25", "00:15:00"]
+    assert evidence[0].text is not None
+    assert evidence[1].text is None
+
+
+async def test_a_session_with_no_recorded_run_reads_as_empty_not_an_error(db):
+    """Sessions summarised before beats were persisted have no rows, and none
+    can be reconstructed. Empty must mean "no record", never "no events"."""
+    from app.services import session_beat_service
+
+    session = await _session(db)
+
+    assert await session_beat_service.list_runs(db, session.id) == []
+    assert await session_beat_service.latest_run(db, session.id) is None
+
+
+async def test_runs_come_back_newest_first(db):
+    """Comparing a reprocess against what it replaced is the reason runs are
+    kept rather than overwritten (#423)."""
+    from app.services import session_beat_service
+
+    session = await _session(db)
+    for name in ("first", "second"):
+        await _persist_summarisation_run(
+            db,
+            session,
+            record=SummarisationRecord(validations=[_validation(name)]),
+            identities=IDENTITIES,
+            model=name,
+        )
+
+    runs = await session_beat_service.list_runs(db, session.id)
+    assert [r.model for r in runs] == ["second", "first"]

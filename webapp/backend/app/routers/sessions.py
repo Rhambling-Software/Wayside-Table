@@ -27,6 +27,7 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
+from app.schemas.session_beat import SummarisationRunResponse
 from app.schemas.session import (
     ApplyAttendanceProposalsResponse,
     AttendanceEntry,
@@ -54,6 +55,7 @@ from app.services import (
     game_system_service,
     lore_service,
     loot_service,
+    session_beat_service,
     session_note_service,
     session_service,
     settings_service,
@@ -1257,3 +1259,56 @@ async def set_session_character_override(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     await db.commit()
+
+
+# ── The events behind a summary (#332, #333, #424) ───────────────────────────
+
+
+@router.get(
+    "/sessions/{session_id}/summarisation-runs",
+    response_model=list[SummarisationRunResponse],
+)
+async def list_summarisation_runs(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[SummarisationRunResponse]:
+    """Every summarisation of this session, newest first, with its beats.
+
+    GM-only. A beat that failed validation carries the reason it failed, and
+    that reason can quote transcript content — including a line another member
+    has since had erased — so this is not player-visible.
+
+    Sessions summarised before beats were persisted return an empty list rather
+    than an error: nothing was recorded for them and nothing can be, since a
+    plausible re-derivation would produce rows that look authoritative and are
+    not. A client should read empty as "no record", not as "no events".
+    """
+    runs = await session_beat_service.list_runs(db, session.id)
+    return [session_beat_service.to_response(run, session.transcript) for run in runs]
+
+
+@router.get(
+    "/sessions/{session_id}/summarisation-runs/latest",
+    response_model=SummarisationRunResponse,
+)
+async def get_latest_summarisation_run(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    db: AsyncSession = Depends(get_db),
+) -> SummarisationRunResponse:
+    """The run behind the summary currently on the session.
+
+    The common case — "what is this summary made of" — without a client having
+    to fetch every historical run to answer it.
+    """
+    run = await session_beat_service.latest_run(db, session.id)
+    if run is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=(
+                "No summarisation run has been recorded for this session. "
+                "Sessions summarised before this was tracked have none."
+            ),
+        )
+    return session_beat_service.to_response(run, session.transcript)
