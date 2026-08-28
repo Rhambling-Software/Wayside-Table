@@ -1418,6 +1418,72 @@ def audioop_max(fragment: bytes, _width: int) -> int:
     return peak
 
 
+def _last_loud_frame(fragment: bytes, channels: int, threshold: int) -> int | None:
+    """Index of the last frame in *fragment* at or above *threshold*, or None."""
+    samples = array.array("h", fragment[: len(fragment) - (len(fragment) % 2)])
+    for i in range(len(samples) - 1, -1, -1):
+        value = samples[i]
+        if (-value if value < 0 else value) >= threshold:
+            return i // max(1, channels)
+    return None
+
+
+def last_audible_second(path: Path, threshold: int = 0) -> float | None:
+    """When *path* last contains a sample at or above *threshold*.
+
+    The mirror image of :func:`has_audible_speech`, and scanned from the end for
+    the same reason that one scans from the start: the answer is usually found
+    immediately. A track whose speaker was still talking near the end resolves
+    on the first chunk read; only a track with a long silent tail is walked back
+    through, and walking back through silence is exactly the measurement being
+    asked for.
+
+    Returns ``None`` for a track that is audible nowhere, or one this cannot
+    read — callers must treat that as "unknown", never as zero.
+    """
+    with wave.open(str(path), "rb") as wf:
+        frames = wf.getnframes()
+        if not frames or wf.getsampwidth() != 2:
+            return None
+        rate = wf.getframerate() or 0
+        if rate <= 0:
+            return None
+        channels = wf.getnchannels() or 1
+
+        pos = frames
+        while pos > 0:
+            start = max(0, pos - _SCAN_CHUNK_FRAMES)
+            wf.setpos(start)
+            chunk = wf.readframes(pos - start)
+            if not chunk:
+                return None
+            offset = _last_loud_frame(chunk, channels, threshold)
+            if offset is not None:
+                return (start + offset + 1) / rate
+            pos = start
+    return None
+
+
+def audible_extent_seconds(tracks: list[Track], threshold: int = 0) -> float | None:
+    """How far into the session any track still had something to transcribe.
+
+    The latest audible moment across *tracks*. ``None`` when no track could be
+    measured, which callers must treat as unknown rather than assuming silence.
+    """
+    latest: float | None = None
+    for track in tracks:
+        try:
+            end = last_audible_second(track.path, threshold)
+        except (OSError, wave.Error) as exc:
+            log.warning(
+                "Could not measure the audible extent of %r: %s", track.label, exc
+            )
+            continue
+        if end is not None and (latest is None or end > latest):
+            latest = end
+    return latest
+
+
 def derive_session_duration(audio_dir: Path) -> int:
     """Recover a session's length from the tracks on disk, or 0 if it cannot.
 
@@ -1475,23 +1541,64 @@ def check_tracks_cover_session(tracks: list[Track], duration_seconds: int) -> No
 
 
 def check_transcript_covers_session(
-    all_segments: list[dict], duration_seconds: int
+    all_segments: list[dict], duration_seconds: int, tracks: list[Track]
 ) -> None:
-    """Raise if the merged timeline covers only a fraction of the session.
+    """Raise if the merged timeline covers only a fraction of the *audible* audio.
 
     Belt and braces behind :func:`check_tracks_cover_session`: catches the case
     where tracks are the right length but transcription came back covering only
     part of them.
+
+    ## Why the denominator is not the wall clock (#431)
+
+    It used to be, and that made the ratio *speech-end ÷ wall-clock*, which is
+    not a coverage measure of anything. Every track is tail-padded with silence
+    to the recording's full length, and nothing stops a recording when the
+    channel empties — there is no ``voice_state_update`` listener, only the
+    six-hour cap. So a table that played for two hours and forgot to stop for
+    another fifty minutes produced a complete, correctly attributed transcript
+    ending at 58% of the clock, and this guard destroyed it.
+
+    Destroyed, not merely rejected: the check runs after transcription and
+    before the merge, so the GPU work was already paid for and the segments
+    were already correct. The duration is re-derived from the same padded tracks
+    on every retry, so it failed identically each time, and the message blamed
+    the capture clock — sending whoever read it into code that was working.
+
+    The audible extent is the honest denominator. If the tracks fall silent
+    forty minutes before the recording stops, a transcript that also stops there
+    has covered everything there was to cover.
+
+    *tracks* is required rather than optional on purpose. Defaulting it would
+    leave a caller silently measuring against the wall clock again, which is the
+    bug this exists to remove.
     """
     if duration_seconds <= DURATION_GUARD_MIN_SECONDS or not all_segments:
         return
+
+    reference = audible_extent_seconds(tracks, _SILENT_TRACK_PEAK)
+    if reference is None:
+        # Unmeasurable is not zero. Falling back to the wall clock here would
+        # reintroduce #431 through the back door, and this guard is not worth a
+        # false positive: the shape it uniquely catches — full-length tracks on
+        # mutually incomparable clocks — cannot be produced by capture since
+        # #320 placed every track against a single t0.
+        log.warning(
+            "Could not measure the audible extent of any track; skipping the "
+            "transcript coverage check rather than guessing at it"
+        )
+        return
+    if reference <= DURATION_GUARD_MIN_SECONDS:
+        return
+
     last_end = max(s["end"] for s in all_segments)
-    if last_end < TRANSCRIPT_COVERAGE_MIN * duration_seconds:
+    if last_end < TRANSCRIPT_COVERAGE_MIN * reference:
         raise RuntimeError(
-            f"Transcript timeline ends at {last_end:.0f}s of a "
-            f"{duration_seconds}s recording "
-            f"({last_end / duration_seconds:.0%} covered). The per-speaker "
-            "tracks are likely not on a shared session clock; refusing to merge."
+            f"Transcript timeline ends at {last_end:.0f}s, but the tracks carry "
+            f"audible speech up to {reference:.0f}s "
+            f"({last_end / reference:.0%} covered) of a {duration_seconds}s "
+            "recording. Transcription returned only part of what was sent; "
+            "refusing to merge."
         )
 
 

@@ -2281,7 +2281,7 @@ def process_audio(
                 # No relabelling step here any more: segments already carry the
                 # resolved label and the owning Discord id, set from the track
                 # rather than from the transcription server's echo (#342).
-                check_transcript_covers_session(all_segments, duration_seconds)
+                check_transcript_covers_session(all_segments, duration_seconds, tracks)
 
                 transcript = merge_attributed_transcript(all_segments)
                 if not transcript.strip():

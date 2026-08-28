@@ -81,6 +81,16 @@ plausible reconstruction would look authoritative without being so.
 
 **Fixed**
 
+- **A session that ran long on the clock but short on talking was thrown away.**
+  Every track is padded with silence to the full length of the recording, and
+  nothing stops a recording when the voice channel empties — so a table that
+  played for two hours and forgot to stop for another fifty produced a complete,
+  correctly attributed transcript that the coverage check then rejected for
+  covering "only" 58% of the recording. It was measuring speech against wall
+  clock, which is not a coverage measure of anything. Worse, it ran after
+  transcription, so the work was already done, and it failed identically on
+  every retry while blaming the capture clock. Coverage is now measured against
+  how far into the session the tracks actually carry audible speech.
 - **A second recording destroyed the first one's work.** A GM who stopped at the
   break and started again overwrote the transcript, any edits made to it, every
   curated highlight, and the source audio — so no reprocess could recover it.
