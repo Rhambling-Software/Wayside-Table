@@ -1365,6 +1365,33 @@ def merge_uncaptured_members(
     return sorted(ids)
 
 
+def narrow_speakers_to_captured(
+    speakers: dict[str, str], silent_tracks: list[Track] | None
+) -> dict[str, str]:
+    """Drop the owners of silent tracks from *speakers* (#432).
+
+    The necessary other half of :func:`merge_uncaptured_members`, and the reason
+    that function did nothing for a release. ``speakers`` is built from every
+    discovered WAV, before the silent ones are dropped, and it describes
+    *captured speakers* — which a dropped owner is no longer.
+
+    Both values are handed to ``generate_attendance_proposals``, which assigns
+    ``spoke`` to every id in ``speakers`` first and then assigns
+    ``in_channel_silent`` only to uncaptured ids **not already proposed**. So
+    leaving a dropped owner in ``speakers`` meant ``spoke`` always won, and the
+    person who never made a sound was reported to the GM as having spoken — the
+    precise opposite of what #425 set out to fix.
+
+    #425 tested ``merge_uncaptured_members`` on its own, where it is correct.
+    The defect lived only in the pairing, so nothing saw it. Keep these two
+    functions adjacent, and change them together.
+    """
+    dropped = {track.owner_id for track in (silent_tracks or []) if track.owner_id}
+    if not dropped:
+        return speakers
+    return {owner: name for owner, name in speakers.items() if owner not in dropped}
+
+
 # Frames read per iteration when scanning for speech. One second at 16 kHz —
 # large enough that the loop overhead is irrelevant, small enough that a track
 # whose speaker talks early stops almost immediately.

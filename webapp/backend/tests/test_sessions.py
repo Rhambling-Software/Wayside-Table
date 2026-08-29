@@ -844,7 +844,7 @@ async def test_approve_content_works_when_audio_already_deleted(
     approved_audio_session: Session,
     db: AsyncSession,
 ):
-    """Regression: approval must be reachable even under delete_after_processing,
+    """Regression: approval must be reachable even when the audio is already gone,
     where audio_processing_status jumps straight to 'approved' (deleted) and
     never passes through 'ready'."""
     resp = await gm_client.post(f"/api/sessions/{approved_audio_session.id}/approve")

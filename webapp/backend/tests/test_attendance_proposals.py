@@ -317,3 +317,74 @@ async def test_non_gm_member_forbidden(
     assert get_resp.status_code == 403
     assert apply_resp.status_code == 403
     assert del_resp.status_code == 403
+
+
+# ── #432: a backend-dropped silent track must not be proposed as "spoke" ───────
+
+
+async def test_backend_dropped_silent_speaker_is_not_proposed_as_spoke(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """The composition #425 never exercised.
+
+    ``merge_uncaptured_members`` adds a backend-dropped track's owner to the
+    uncaptured list correctly — and it made no difference, because the owner was
+    also still in ``speakers``. This function assigns ``spoke`` to every id in
+    that dict first, and the ``in_channel_silent`` loop skips anyone already
+    proposed, so the person who never made a sound was reported as having
+    spoken.
+
+    #425 tested ``merge_uncaptured_members`` in isolation, where it behaves. The
+    defect only exists in the pairing, which is why nothing caught it. This test
+    asserts on the pairing: the caller must narrow ``speakers`` before handing
+    both to this function.
+    """
+    campaign.attendance_autofill = AttendanceAutofillMode.propose
+    alice = await _add_member(db, campaign, "Alice", "d-alice")
+    mute = await _add_member(db, campaign, "Mute", "d-mute")
+    session = await _make_session(db, campaign, gm_user)
+
+    # What process_audio passes AFTER narrowing: the dropped owner is gone from
+    # `speakers` and present in `uncaptured`. Pre-#432 it was in both, and
+    # `spoke` won.
+    speakers = {"d-alice": "Alice"}
+    uncaptured = ["d-mute"]
+
+    counts = await attendance_service.generate_attendance_proposals(
+        db, session, campaign, speakers, uncaptured
+    )
+
+    assert counts["spoke"] == 1
+    assert counts["in_channel_silent"] == 1
+
+    props = {p.user_id: p.source for p in await _proposals(db, session.id)}
+    assert props[mute.id] == AttendanceProposalSource.in_channel_silent
+    assert props[alice.id] == AttendanceProposalSource.spoke
+    # And they must not also appear as an unmatched display name.
+    assert session.attendance_unmatched_speakers in (None, [])
+
+
+async def test_an_unnarrowed_speakers_dict_still_loses_the_silent_member(
+    db: AsyncSession, campaign: Campaign, gm_user: User
+):
+    """Pins WHY the narrowing lives in the caller.
+
+    Passing the dropped owner in both arguments — the pre-#432 shape — still
+    resolves to ``spoke``, because ``uncaptured`` cannot override an id already
+    proposed. This is deliberately asserting the *unfixed* behaviour of this
+    function, so that if someone later makes ``uncaptured`` win here instead,
+    this test fails and they are pointed at the caller-side narrowing rather
+    than silently ending up with two competing fixes.
+    """
+    campaign.attendance_autofill = AttendanceAutofillMode.propose
+    mute = await _add_member(db, campaign, "Mute", "d-mute")
+    session = await _make_session(db, campaign, gm_user)
+
+    counts = await attendance_service.generate_attendance_proposals(
+        db, session, campaign, {"d-mute": "Mute"}, ["d-mute"]
+    )
+
+    assert counts["spoke"] == 1
+    assert counts["in_channel_silent"] == 0
+    props = {p.user_id: p.source for p in await _proposals(db, session.id)}
+    assert props[mute.id] == AttendanceProposalSource.spoke

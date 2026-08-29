@@ -802,7 +802,7 @@ function BotSettings() {
 // ── Data retention section (#119) ──────────────────────────────────────────────
 
 const AUDIO_RETENTION_MODES = [
-  { value: "delete_after_processing", label: "Delete after processing (recommended)" },
+  { value: "trash_after_processing", label: "Move to trash after processing (recommended)" },
   { value: "retain_days", label: "Keep for N days" },
   { value: "retain_indefinitely", label: "Keep indefinitely" },
 ];
@@ -818,7 +818,7 @@ function RetentionSection() {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
   const [form, setForm] = useState({
-    audio_mode: "delete_after_processing",
+    audio_mode: "trash_after_processing",
     audio_days: 30,
     transcript_mode: "retain_indefinitely",
     transcript_months: 6,
@@ -915,11 +915,11 @@ function RetentionSection() {
             />
           </div>
         )}
-        {form.audio_mode === "delete_after_processing" && (
-          <p className="rounded-lg bg-yellow-900/30 border border-yellow-700 px-3 py-2 text-xs text-yellow-300">
-            Raw audio is deleted right after transcription — you won't be able to re-process the recording.
-            Review and correct the transcript before approving, since there's no audio left to re-transcribe from
-            once it's gone.
+        {form.audio_mode === "trash_after_processing" && (
+          <p className="rounded-lg bg-gray-100 dark:bg-gray-800 border border-gray-300 dark:border-gray-700 px-3 py-2 text-xs text-gray-600 dark:text-gray-400">
+            Raw audio moves to the trash once a transcript exists, and stays recoverable there for at least
+            7 days before it's deleted. You can restore a recording from Admin during that window if you need
+            to re-process it.
           </p>
         )}
       </div>

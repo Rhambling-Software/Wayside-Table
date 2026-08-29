@@ -101,6 +101,32 @@ async def _backup_now(destination_subpath: str = "") -> None:
         )
         sys.exit(1)
 
+    # Refuse to write a dump this server could not restore (#429). This path
+    # matters most: it is the one docs/OPERATIONS.md tells an operator to run
+    # before a risky upgrade, so a silently-unrestorable file here is produced
+    # at the exact moment someone is relying on it.
+    from app.services.backup_client_service import (
+        BackupClientMismatchError,
+        check_dump_client_compatibility,
+        local_pg_dump_major,
+        server_major_from_version_num,
+    )
+
+    try:
+        from sqlalchemy import text as _text
+
+        from app.database import AsyncSessionLocal
+
+        async with AsyncSessionLocal() as _db:
+            server_num = await _db.scalar(_text("SHOW server_version_num"))
+        check_dump_client_compatibility(
+            local_pg_dump_major(),
+            server_major_from_version_num(int(server_num) if server_num else None),
+        )
+    except BackupClientMismatchError as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        sys.exit(1)
+
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     dest_path = dest_dir / f"questboard_manual_{timestamp}.dump"
     env = {

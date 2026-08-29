@@ -35,7 +35,7 @@ Important values:
 | `APP_URL` | Public frontend URL |
 | `QUESTBOARD_PUBLIC_URL` | Public URL used in Discord account-linking flows |
 | `OIDC_REDIRECT_URI` | Must match `{APP_URL}/auth/callback` |
-| `SECRET_KEY` | App/session secret |
+| `SECRET_KEY` | App/session secret **and** the key that encrypts sensitive settings at rest. Back it up with the database — a dump without it cannot recover those settings. See "Restoring from a backup". |
 | `POSTGRES_PASSWORD` | Application DB password |
 | `POSTGRES_MIGRATE_PASSWORD` | Migration DB password |
 | `BOT_API_KEY` | Shared secret between webapp and bot |
@@ -238,6 +238,49 @@ docker compose exec backend alembic upgrade head
 > or the compose stack.
 
 ### Restoring from a backup (disaster recovery)
+
+> **`SECRET_KEY` is part of the backup set. A database dump alone is not a
+> recoverable system.**
+>
+> Sensitive settings — the Whisper and LLM endpoints and keys, the Discord bot
+> token, the SMTP password, the bot API key — are encrypted at rest with a key
+> derived from `SECRET_KEY`. That value lives in `.env`, which is **not** in the
+> database and therefore **not** in any database dump.
+>
+> Restore onto a host whose `SECRET_KEY` differs and every one of those settings
+> becomes permanently unreadable. Since #430 the application degrades gracefully
+> rather than crashing — the rows are reported at startup and behave as "not
+> configured" — but the values are **gone**, and only re-entering them fixes it.
+>
+> So: **back up `.env` alongside the database, and store it somewhere the
+> database dump is not.** If you have lost the key, expect to re-enter every
+> setting in Admin → Bot Settings and to rotate the bot API key on both sides.
+>
+> After any restore, check the startup log for:
+>
+> ```
+> Encrypted settings audit: N ok, N re-encrypted, N undecryptable
+> ```
+>
+> A non-zero `undecryptable` count means exactly this situation. `GET
+> /api/admin/settings/secrets-health` reports the same thing on demand.
+
+> **Client and server versions must match.** `pg_dump` writes an archive format
+> that only an equal-or-newer `pg_restore` can read, and the dump is written
+> from the **backend** image while the restore runs against the **db** image.
+> The backend image therefore pins `postgresql-client-16` (`ARG PG_MAJOR` in the
+> `Dockerfile`) to match `postgres:16-alpine` in `docker-compose.yml`. **Move
+> those two together** — a test asserts they agree.
+>
+> This was not always so: the image previously took Debian's default client,
+> which is 17, so every dump it wrote was rejected by the server's own
+> `pg_restore` with `unsupported version (1.16) in file header` — while the job
+> reported success (#429). Since that fix the backup **refuses to run** rather
+> than writing a dump it knows cannot be restored, so a failing backup with a
+> version-mismatch message means the two have drifted apart again.
+>
+> To check what a dump was written by: `pg_restore --list <file> | head`, or
+> `docker compose exec backend pg_dump --version` for the current client.
 
 The dumps are PostgreSQL **custom-format** (`pg_dump --format=custom`), so they
 are restored with `pg_restore`. They are created connecting as

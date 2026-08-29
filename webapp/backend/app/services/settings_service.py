@@ -50,7 +50,12 @@ from app.config import settings
 from app.services.backup_path_service import normalize_backup_destination
 from app.services.llm_service import DEFAULT_CONTEXT_TOKENS
 from app.services.url_policy_service import normalize_service_url
-from app.crypto import decrypt_setting, encrypt_setting
+from app.crypto import (
+    UndecryptableSettingError,
+    decrypt_setting,
+    encrypt_setting,
+    is_encrypted,
+)
 from app.models.app_setting import AppSetting
 
 log = logging.getLogger(__name__)
@@ -88,16 +93,43 @@ KEY_TRANSCRIPT_RETENTION_POLICY = "transcript_retention_policy"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
-AUDIO_RETENTION_DELETE_AFTER_PROCESSING = "delete_after_processing"
+#
+# ``trash_after_processing`` was called ``delete_after_processing`` until #427,
+# when it stopped deleting anything. The old name is still accepted on read —
+# it is written into app_settings rows and campaigns.audio_retention_mode on
+# every install that predates the rename — and is normalised through
+# :func:`normalise_audio_retention_mode`. A mode literally named "delete" that
+# does not delete is the kind of drift that costs a session, so the stored
+# value is migrated on read rather than left to mean two things at once.
+AUDIO_RETENTION_TRASH_AFTER_PROCESSING = "trash_after_processing"
 AUDIO_RETENTION_RETAIN_DAYS = "retain_days"
 AUDIO_RETENTION_RETAIN_INDEFINITELY = "retain_indefinitely"
+
+# Legacy value → canonical value. Read-side only; nothing writes the old name.
+_LEGACY_AUDIO_RETENTION_MODES = {
+    "delete_after_processing": AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+}
+
 AUDIO_RETENTION_MODES = frozenset(
     {
-        AUDIO_RETENTION_DELETE_AFTER_PROCESSING,
+        AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
         AUDIO_RETENTION_RETAIN_DAYS,
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
     }
 )
+
+
+def normalise_audio_retention_mode(mode):
+    """Map a stored audio-retention mode to its canonical name, or ``None``.
+
+    Accepts the legacy ``delete_after_processing`` spelling so an install that
+    predates #427 keeps working without a data migration. Returns ``None`` for
+    anything unrecognised, which callers treat as "fall back to the default".
+    """
+    if mode in AUDIO_RETENTION_MODES:
+        return mode
+    return _LEGACY_AUDIO_RETENTION_MODES.get(mode)
+
 
 # Transcript (Session.transcript text) retention modes.
 TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY = "retain_indefinitely"
@@ -140,12 +172,18 @@ _ENCRYPTED_KEYS = {
 }
 
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
+
+# Hard floor on the trash grace, enforced rather than defaulted (#427). See
+# get_audio_trash_retention_days.
+_MIN_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 _DEFAULT_AUDIT_LOG_RETENTION_YEARS = 2
 
-# Recommended posture: keep transcripts, delete raw audio after processing.
-_DEFAULT_AUDIO_RETENTION_MODE = AUDIO_RETENTION_DELETE_AFTER_PROCESSING
+# Recommended posture: keep transcripts, and move raw audio to the trash once
+# it has been processed — where it stays recoverable for the grace period
+# rather than being destroyed the instant a transcript exists (#427).
+_DEFAULT_AUDIO_RETENTION_MODE = AUDIO_RETENTION_TRASH_AFTER_PROCESSING
 _DEFAULT_AUDIO_RETENTION_DAYS = 7
 _DEFAULT_TRANSCRIPT_RETENTION_MODE = TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY
 _DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
@@ -249,6 +287,20 @@ async def get_setting(db: AsyncSession, key: str) -> dict | None:
 
     Sensitive keys (in _ENCRYPTED_KEYS) are decrypted transparently.
     Plaintext rows written before encryption was introduced are returned as-is.
+
+    A row that exists but **cannot be decrypted** returns ``None`` (#430), so it
+    takes the well-defined "not configured" path that every caller already
+    handles — the four policies at the top of this module. It used to raise
+    ``InvalidTag`` straight out of here, which bypassed all of them: a database
+    restored onto a host with a different ``SECRET_KEY`` left every LLM-touching
+    endpoint and task failing with an opaque cryptography error rather than the
+    graceful degradation those policies exist to provide.
+
+    Worth being explicit that this is a *demotion*, not a repair. An
+    undecryptable row is worse than an absent one, because the operator believes
+    the setting is configured. That is what the one-time log line and the
+    startup audit are for; returning ``None`` only stops it taking the process
+    down somewhere unrelated to the restore.
     """
     result = await db.execute(select(AppSetting).where(AppSetting.key == key))
     row = result.scalar_one_or_none()
@@ -256,8 +308,32 @@ async def get_setting(db: AsyncSession, key: str) -> dict | None:
         return None
     value = row.value
     if key in _ENCRYPTED_KEYS:
-        value = decrypt_setting(value)
+        try:
+            value = decrypt_setting(value)
+        except UndecryptableSettingError:
+            _warn_undecryptable_once(key)
+            return None
     return value
+
+
+# Keys already reported as undecryptable. Settings are read on nearly every
+# request, so without this the log fills with the same line and the startup
+# report is impossible to find.
+_undecryptable_warned: set[str] = set()
+
+
+def _warn_undecryptable_once(key: str) -> None:
+    if key in _undecryptable_warned:
+        return
+    _undecryptable_warned.add(key)
+    log.error(
+        "Setting %r could not be decrypted — it was encrypted with a different "
+        "SECRET_KEY, so it is being treated as not configured. Re-enter it in "
+        "Admin. This usually means the database was restored onto a host whose "
+        "SECRET_KEY differs from the one that wrote the row; SECRET_KEY lives "
+        "in .env and is not part of a database backup.",
+        key,
+    )
 
 
 async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSetting:
@@ -281,6 +357,107 @@ async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSett
     await db.commit()
     await db.refresh(setting)
     return setting
+
+
+# ── Secrets-at-rest audit (#428, #430) ────────────────────────────────────────
+
+
+@dataclass
+class EncryptedSettingsAudit:
+    """What one pass over the encrypted settings rows found."""
+
+    encrypted: list[str]
+    """Rows already stored correctly."""
+
+    reencrypted: list[str]
+    """Plaintext rows that were rewritten through encrypt_setting (#428)."""
+
+    undecryptable: list[str]
+    """Rows that exist but cannot be read with this SECRET_KEY (#430)."""
+
+    @property
+    def needs_attention(self) -> bool:
+        return bool(self.undecryptable)
+
+
+async def audit_encrypted_settings(
+    db: AsyncSession, *, reencrypt: bool = True
+) -> EncryptedSettingsAudit:
+    """Check every _ENCRYPTED_KEYS row, and upgrade the plaintext ones.
+
+    Two defects share this one pass, because they are two halves of the same
+    question — *is what we stored actually protected, and can we still read it?*
+
+    **#428, plaintext at rest.** Encryption happens on write, and
+    ``decrypt_setting`` deliberately passes legacy plaintext rows through
+    unchanged. That backwards compatibility is correct as a *migration path* and
+    wrong as a permanent resting state: the bot API key had never been rotated
+    since encryption was introduced, so it was still sitting in clear text in
+    the database, in every ``pg_dump``, and in every off-host archive — and
+    nothing ever said so. Rows found in plaintext are rewritten through
+    ``encrypt_setting`` here, which is the same path a rotation would take.
+
+    **#430, undecryptable at rest.** A row encrypted under a different
+    ``SECRET_KEY`` is reported, loudly, at startup — so an operator learns during
+    the restore that produced it rather than when a session fails to summarise
+    days later.
+
+    Re-encrypting is deliberately *not* silent: it is logged per key, because a
+    credential that was readable in every backup taken until now should be
+    rotated, and the operator needs to know which ones to rotate.
+
+    *reencrypt=False* makes this a pure read, for callers that only want to
+    report (a health endpoint, a test).
+    """
+    result = await db.execute(
+        select(AppSetting).where(AppSetting.key.in_(sorted(_ENCRYPTED_KEYS)))
+    )
+    rows = list(result.scalars().all())
+
+    audit = EncryptedSettingsAudit(encrypted=[], reencrypted=[], undecryptable=[])
+    changed = False
+
+    for row in rows:
+        if row.value is None:
+            continue
+
+        if not is_encrypted(row.value):
+            # Plaintext. The value is readable as-is, so it can be re-encrypted
+            # without needing the old key.
+            if reencrypt:
+                row.value = encrypt_setting(row.value)
+                changed = True
+                audit.reencrypted.append(row.key)
+                log.warning(
+                    "Setting %r was stored in PLAINTEXT and has been re-encrypted. "
+                    "It was readable in the database and in every backup taken "
+                    "until now — rotate this credential.",
+                    row.key,
+                )
+            else:
+                audit.reencrypted.append(row.key)
+            continue
+
+        try:
+            decrypt_setting(row.value)
+        except UndecryptableSettingError:
+            audit.undecryptable.append(row.key)
+            continue
+        audit.encrypted.append(row.key)
+
+    if changed:
+        await db.commit()
+
+    if audit.undecryptable:
+        log.error(
+            "%d encrypted setting(s) cannot be decrypted with this SECRET_KEY "
+            "and will behave as NOT CONFIGURED: %s. This host's SECRET_KEY "
+            "differs from the one that wrote them — most likely a database "
+            "restored without its .env. Re-enter these in Admin.",
+            len(audit.undecryptable),
+            ", ".join(audit.undecryptable),
+        )
+    return audit
 
 
 # ── Typed helpers ──────────────────────────────────────────────────────────────
@@ -470,12 +647,19 @@ async def get_bot_url(db: AsyncSession) -> str:
 async def get_audio_trash_retention_days(db: AsyncSession) -> int:
     """Return the grace period (days) before trashed audio is permanently deleted.
 
+    Floored at _MIN_AUDIO_TRASH_RETENTION_DAYS (7) rather than merely defaulted
+    to it (#427). Raw audio is the one artefact in this system that cannot be
+    regenerated — a transcript can be rebuilt from audio, and audio can be
+    rebuilt from nothing — so the grace is a floor in code, not a preference. A
+    stored value below it is clamped up, which means a misconfiguration (or a
+    row written by an older version) cannot reintroduce same-day loss.
+
     Falls back to _DEFAULT_AUDIO_TRASH_RETENTION_DAYS (7) if not configured.
     """
     value = await get_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS)
     if value and isinstance(value.get("days"), int):
-        return max(1, value["days"])
-    return _DEFAULT_AUDIO_TRASH_RETENTION_DAYS
+        return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, value["days"])
+    return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, _DEFAULT_AUDIO_TRASH_RETENTION_DAYS)
 
 
 async def get_audit_log_retention_years(db: AsyncSession) -> int:
@@ -515,8 +699,8 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
     audio = await get_setting(db, KEY_AUDIO_RETENTION_POLICY) or {}
     transcript = await get_setting(db, KEY_TRANSCRIPT_RETENTION_POLICY) or {}
 
-    audio_mode = audio.get("mode")
-    if audio_mode not in AUDIO_RETENTION_MODES:
+    audio_mode = normalise_audio_retention_mode(audio.get("mode"))
+    if audio_mode is None:
         audio_mode = _DEFAULT_AUDIO_RETENTION_MODE
     raw_days = audio.get("days")
     audio_days = (
@@ -542,11 +726,17 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
 
 
 async def set_audio_retention_policy(db: AsyncSession, mode: str, days: int) -> None:
-    """Persist the instance-default audio retention policy."""
-    if mode not in AUDIO_RETENTION_MODES:
+    """Persist the instance-default audio retention policy.
+
+    The legacy ``delete_after_processing`` spelling is accepted and stored under
+    its canonical name, so an older client (or a saved Admin form) cannot write
+    the old value back after #427 renamed it.
+    """
+    canonical = normalise_audio_retention_mode(mode)
+    if canonical is None:
         raise ValueError(f"Invalid audio_retention_mode: {mode!r}")
     await set_setting(
-        db, KEY_AUDIO_RETENTION_POLICY, {"mode": mode, "days": max(1, int(days))}
+        db, KEY_AUDIO_RETENTION_POLICY, {"mode": canonical, "days": max(1, int(days))}
     )
 
 
@@ -582,8 +772,8 @@ async def get_effective_retention(db: AsyncSession, campaign) -> dict:
             "transcript_months": defaults.transcript_months,
         }
 
-    audio_mode = campaign.audio_retention_mode
-    if audio_mode not in AUDIO_RETENTION_MODES:
+    audio_mode = normalise_audio_retention_mode(campaign.audio_retention_mode)
+    if audio_mode is None:
         audio_mode = defaults.audio_mode
     audio_days_override = campaign.audio_retention_days
     audio_days = (

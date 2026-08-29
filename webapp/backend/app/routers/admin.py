@@ -241,6 +241,32 @@ class RetentionDaysRequest(BaseModel):
     days: int
 
 
+@router.get("/admin/settings/secrets-health", status_code=status.HTTP_200_OK)
+async def get_secrets_health(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Report which encrypted settings are readable at rest (#428, #430).
+
+    Lets Admin distinguish "never configured" from "configured but
+    undecryptable". Those look identical in every settings form — both render an
+    empty field — which is how a restore onto a host with a different
+    SECRET_KEY produced a system that looked restored and was not.
+
+    Read-only: this never re-encrypts. The startup audit owns that, so hitting
+    this endpoint cannot change data.
+    """
+    from app.services.settings_service import audit_encrypted_settings
+
+    audit = await audit_encrypted_settings(db, reencrypt=False)
+    return {
+        "encrypted": audit.encrypted,
+        "plaintext": audit.reencrypted,
+        "undecryptable": audit.undecryptable,
+        "needs_attention": audit.needs_attention,
+    }
+
+
 @router.get("/admin/settings/audio-retention", status_code=status.HTTP_200_OK)
 async def get_audio_retention(
     _: User = Depends(require_admin),

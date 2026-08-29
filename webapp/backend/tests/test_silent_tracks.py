@@ -316,3 +316,59 @@ def test_nothing_dropped_leaves_the_bot_report_untouched():
     assert merge_uncaptured_members(["111"], []) == ["111"]
     assert merge_uncaptured_members([], []) == []
     assert merge_uncaptured_members(None, None) == []
+
+
+# ── #432: the dropped owner must leave `speakers` too ──────────────────────────
+
+
+def test_narrow_speakers_removes_dropped_owners(tmp_path):
+    """merge_uncaptured_members and narrow_speakers_to_captured are a pair.
+
+    One adds the dropped owner to the uncaptured list; the other removes them
+    from the captured-speaker dict. #425 shipped only the first, so attendance
+    still resolved them as `spoke` and the fix did nothing for a release.
+    """
+    from app.services.audio_service import (
+        merge_uncaptured_members,
+        narrow_speakers_to_captured,
+    )
+
+    loud = _wav(tmp_path / "111.wav", peak=9000)
+    quiet = _wav(tmp_path / "222.wav", peak=0)
+    tracks = [
+        Track(path=loud, label="Alice", owner_id="111"),
+        Track(path=quiet, label="Mute", owner_id="222"),
+    ]
+    speaking, silent = drop_silent_tracks(tracks)
+    assert [t.owner_id for t in speaking] == ["111"]
+    assert [t.owner_id for t in silent] == ["222"]
+
+    speakers = {"111": "Alice", "222": "Mute"}
+    narrowed = narrow_speakers_to_captured(speakers, silent)
+    uncaptured = merge_uncaptured_members([], silent)
+
+    # The two halves must agree: dropped owners leave one and enter the other,
+    # and must never appear in both — that overlap is the whole defect.
+    assert narrowed == {"111": "Alice"}
+    assert uncaptured == ["222"]
+    assert not set(narrowed) & set(uncaptured)
+
+
+def test_narrow_speakers_is_a_no_op_without_drops():
+    from app.services.audio_service import narrow_speakers_to_captured
+
+    speakers = {"111": "Alice", "222": "Bryn"}
+    assert narrow_speakers_to_captured(speakers, []) == speakers
+    assert narrow_speakers_to_captured(speakers, None) == speakers
+
+
+def test_narrow_speakers_keeps_an_owner_the_bot_reported_but_did_not_drop():
+    """Only backend-dropped tracks are removed here.
+
+    A member the *bot* reported as uncaptured never had a WAV, so they are not
+    in `speakers` to begin with; nothing about that path changes.
+    """
+    from app.services.audio_service import narrow_speakers_to_captured
+
+    speakers = {"111": "Alice"}
+    assert narrow_speakers_to_captured(speakers, []) == {"111": "Alice"}

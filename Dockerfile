@@ -21,12 +21,37 @@
 FROM python:3.12-slim AS backend-base
 
 RUN groupadd -r appuser && useradd -r -g appuser appuser
+
+# The pg_dump major version MUST match the `db` service's PostgreSQL major
+# version in docker-compose.yml (#429).
+#
+# pg_dump writes an archive format that only an equal-or-newer pg_restore can
+# read. Debian's `postgresql-client` metapackage tracks the distro (trixie ships
+# 17), while the db service is pinned to postgres:16-alpine — so the default
+# produced dumps that the server's own pg_restore refused outright with
+# "unsupported version (1.16) in file header". The backup job exited zero,
+# backup_logs recorded success, and the files were unrestorable by anything on
+# the host that made them.
+#
+# Hence the explicit major and the PGDG repo, which is the only source carrying
+# 16 for this base image. Move this and the compose `db` image together.
+ARG PG_MAJOR=16
+
 # ffmpeg is used by the audio worker for VAD silence trimming (silencedetect +
-# per-span cutting) before transcription. libmagic1/postgresql-client are for
-# upload sniffing and pg_dump backups.
+# per-span cutting) before transcription. libmagic1 is for upload sniffing.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libmagic1 postgresql-client ffmpeg \
-    && rm -rf /var/lib/apt/lists/*
+    && apt-get install -y --no-install-recommends \
+        libmagic1 ffmpeg curl ca-certificates gnupg \
+    && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
+        | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
+    && . /etc/os-release \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+        > /etc/apt/sources.list.d/pgdg.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends "postgresql-client-${PG_MAJOR}" \
+    && apt-get purge -y gnupg && apt-get autoremove -y \
+    && rm -rf /var/lib/apt/lists/* \
+    && pg_dump --version
 
 WORKDIR /app
 

@@ -138,7 +138,7 @@ class Campaign(Base):
     # ── Data retention overrides (#119) ────────────────────────────────────────
     # Per-campaign retention policy overrides. Null on any field inherits the
     # instance-level default (see settings_service.get_effective_retention).
-    #   audio_retention_mode: delete_after_processing | retain_days |
+    #   audio_retention_mode: trash_after_processing | retain_days |
     #                         retain_indefinitely
     #   transcript_retention_mode: retain_indefinitely | retain_months
     audio_retention_mode: Mapped[str | None] = mapped_column(Text, nullable=True)
