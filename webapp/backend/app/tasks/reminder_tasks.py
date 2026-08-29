@@ -5,6 +5,8 @@ import hashlib
 import html
 import logging
 
+import httpx  # noqa: F401 — used by process_audio's autoretry_for (#398)
+
 from app.metrics import backup_failed_total, bot_event_delivery_failed_total
 from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry
@@ -2042,7 +2044,24 @@ def send_vote_nonresponders_reminder(self, session_id: str) -> None:
 
 @celery_app.task(
     bind=True,
-    max_retries=0,  # failures are surfaced to the admin panel; no automatic retry
+    # Retry the transient ones only (#398).
+    #
+    # This was 0, on the reasoning that failures are surfaced to the admin panel
+    # — true, and it still left a GM re-running a three-hour transcription by
+    # hand because Whisper's connection dropped once. A network blip and a
+    # malformed input are not the same event and should not have the same
+    # outcome.
+    #
+    # So: retries are available, but `autoretry_for` is deliberately narrow.
+    # Only transport-level errors qualify. Anything else — a bad path, an
+    # unreadable WAV, a guard refusing to build a scrambled transcript — is
+    # permanent, and retrying it three times just delays the honest failure the
+    # admin panel is waiting to show.
+    autoretry_for=(httpx.TransportError, TimeoutError, ConnectionError),
+    retry_backoff=60,
+    retry_backoff_max=600,
+    retry_jitter=True,
+    max_retries=2,
     name="app.tasks.reminder_tasks.process_audio",
 )
 def process_audio(
@@ -5141,3 +5160,181 @@ async def _persist_summarisation_run(
             session.id,
             exc,
         )
+
+
+# ── Stuck-task watchdog (#398) ────────────────────────────────────────────────
+#
+# Four independent pipelines share one failure shape: a row is flipped to an
+# in-progress state, the worker dies, and nothing ever flips it back. Every
+# retry path in the product — the GM's button, the admin console's — requires a
+# terminal `failed` state and 409s on an in-progress one, so the only exit was
+# a support engineer running UPDATE by hand.
+#
+# `task_acks_late` (celery_app.py) makes the broker redeliver what a dying
+# worker was holding, which fixes the common case. This is the backstop for
+# everything it cannot: a task whose row was written but whose message was
+# never redelivered, a poison job that exhausted its time limit, a crash
+# between the status write and the enqueue.
+#
+# It only ever moves a row from in-progress to `failed`. That is deliberately
+# the least destructive thing that unblocks a user: `failed` is what the
+# existing retry buttons already act on, so this needs no new UI and destroys
+# nothing. It does not delete, roll back, or re-run anything.
+
+# Rows in an in-progress state older than this are presumed lost. Well above
+# any legitimate run — the longest real pipeline is a full-length transcription
+# bounded by the 6h task time limit — so this fires only on genuine stalls.
+STUCK_TASK_THRESHOLD_HOURS = 8
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.unstick_lost_tasks",
+)
+def unstick_lost_tasks() -> None:
+    """Flip rows stranded in an in-progress state to `failed` (#398).
+
+    Runs hourly via Celery Beat. Idempotent and state-driven: a row already
+    terminal is skipped, so a re-run changes nothing and writes no duplicate
+    audit entry.
+    """
+    import asyncio
+
+    asyncio.run(_unstick_lost_tasks_async())
+
+
+async def _unstick_lost_tasks_async(
+    threshold_hours: int = STUCK_TASK_THRESHOLD_HOURS,
+) -> dict[str, int]:
+    """Return a per-pipeline count of rows unstuck. Separated for testing."""
+    import logging
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.generation_result import (
+        GENERATION_STATUS_FAILED,
+        GENERATION_STATUS_PENDING,
+        GenerationResult,
+    )
+    from app.models.lore_entry_draft import LoreEntryDraft, LoreDraftStatus
+    from app.models.session import (
+        AudioProcessingStatus,
+        LoreGenerationStatus,
+        Session,
+    )
+    from app.services import audit_service
+
+    logger = logging.getLogger(__name__)
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=threshold_hours)
+    counts = {"audio": 0, "lore": 0, "draft": 0, "workbench": 0}
+
+    # The message every unstuck row carries. It says what happened and what to
+    # do, because this text is what a GM actually sees on the session.
+    reason = (
+        "Processing did not finish — the worker was lost (restarted, killed, or "
+        "timed out). Nothing was deleted. Retry to run it again."
+    )
+
+    async with task_session() as db:
+        # ── Audio ─────────────────────────────────────────────────────────────
+        stuck_audio = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.audio_processing_status
+                        == AudioProcessingStatus.processing,
+                        Session.updated_at < cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for session in stuck_audio:
+            session.audio_processing_status = AudioProcessingStatus.failed
+            session.audio_processing_error = reason
+            counts["audio"] += 1
+
+        # ── Lore generation ───────────────────────────────────────────────────
+        stuck_lore = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.lore_generation_status.in_(
+                            [
+                                LoreGenerationStatus.pending,
+                                LoreGenerationStatus.extracting,
+                                LoreGenerationStatus.matching,
+                            ]
+                        ),
+                        Session.updated_at < cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for session in stuck_lore:
+            session.lore_generation_status = LoreGenerationStatus.failed
+            session.lore_generation_error = reason
+            counts["lore"] += 1
+
+        # ── Wiki drafts ───────────────────────────────────────────────────────
+        stuck_drafts = (
+            (
+                await db.execute(
+                    select(LoreEntryDraft).where(
+                        LoreEntryDraft.status == LoreDraftStatus.generating,
+                        LoreEntryDraft.updated_at < cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for draft in stuck_drafts:
+            draft.status = LoreDraftStatus.failed
+            draft.last_error = reason
+            counts["draft"] += 1
+
+        # ── Workbench generations ─────────────────────────────────────────────
+        stuck_generations = (
+            (
+                await db.execute(
+                    select(GenerationResult).where(
+                        GenerationResult.status == GENERATION_STATUS_PENDING,
+                        GenerationResult.created_at < cutoff,
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        for result in stuck_generations:
+            result.status = GENERATION_STATUS_FAILED
+            result.error = reason
+            counts["workbench"] += 1
+
+        total = sum(counts.values())
+        if total:
+            # Auditable, as the issue asks: counts only, never user content.
+            await audit_service.log_event(
+                db,
+                event="tasks.unstuck",
+                description=(
+                    f"Watchdog released {total} row(s) stranded in an in-progress "
+                    f"state for more than {threshold_hours}h: "
+                    f"{counts['audio']} audio, {counts['lore']} lore, "
+                    f"{counts['draft']} draft, {counts['workbench']} workbench"
+                ),
+                context={"threshold_hours": threshold_hours, **counts},
+            )
+            await db.commit()
+            logger.warning(
+                "unstick_lost_tasks: released %d stranded row(s) %s", total, counts
+            )
+        else:
+            logger.info("unstick_lost_tasks: nothing stranded")
+
+    return counts
