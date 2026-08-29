@@ -40,6 +40,7 @@ import {
   reopenForVoting,
   retryAudio,
   setAttendance as apiSetAttendance,
+  unapproveSessionContent,
   updateSession,
   upsertMyNote,
 } from "../api/sessions.js";
@@ -109,7 +110,7 @@ const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
 
 function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
-  const [busy, setBusy] = useState(null); // "approve" | "retry" | "lore" | "save"
+  const [busy, setBusy] = useState(null); // "approve" | "unapprove" | "retry" | "lore" | "save"
   const [actionError, setActionError] = useState(null);
   const [editingSummary, setEditingSummary] = useState(false);
   const [summaryDraft, setSummaryDraft] = useState("");
@@ -133,6 +134,20 @@ function AudioStatusSection({ session, isGm, onAction }) {
     setActionError(null);
     try {
       await approveSessionContent(session.id);
+      onAction();
+    } catch (e) {
+      setActionError(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleUnapprove = async () => {
+    if (!confirm("Withdraw approval so you can correct the summary? Quotes will be unpublished from players until you approve again.")) return;
+    setBusy("unapprove");
+    setActionError(null);
+    try {
+      await unapproveSessionContent(session.id);
       onAction();
     } catch (e) {
       setActionError(e.message);
@@ -273,12 +288,19 @@ function AudioStatusSection({ session, isGm, onAction }) {
             </button>
           )}
           {session.content_approved_at && (
-            <span className="text-xs text-gray-500 dark:text-gray-600">
+            <span className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-600">
               ✓ Approved{" "}
               {new Date(session.content_approved_at).toLocaleString(undefined, {
                 month: "short", day: "numeric", year: "numeric",
                 hour: "2-digit", minute: "2-digit",
               })}
+              <button
+                onClick={handleUnapprove}
+                disabled={busy === "unapprove"}
+                className="text-gray-500 hover:text-gray-300 underline disabled:opacity-50 transition"
+              >
+                {busy === "unapprove" ? "Withdrawing…" : "Withdraw approval"}
+              </button>
             </span>
           )}
           {status === "failed" && (

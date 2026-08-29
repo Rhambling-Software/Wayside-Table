@@ -81,6 +81,7 @@ vi.mock("../api/sessions.js", () => ({
   reopenForVoting: vi.fn(),
   retryAudio: vi.fn(),
   setAttendance: vi.fn(),
+  unapproveSessionContent: vi.fn(),
   updateSession: vi.fn(),
   upsertMyNote: vi.fn(),
 }));
@@ -514,6 +515,31 @@ describe("SessionDetail", () => {
     await screen.findByRole("heading", { level: 2, name: "Session One" });
     expect(screen.queryByRole("button", { name: "Approve summary" })).not.toBeInTheDocument();
     expect(screen.getByText(/✓ Approved/)).toBeInTheDocument();
+  });
+
+  it("does not show a withdraw-approval action when content isn't approved yet", async () => {
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      content_approved_at: null,
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Withdraw approval" })).not.toBeInTheDocument();
+  });
+
+  it("withdraws approval via the API and refreshes the session", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    sessionsApi.unapproveSessionContent.mockResolvedValue({ detail: "Approval withdrawn" });
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      content_approved_at: "2026-05-02T15:30:00Z",
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Withdraw approval" }));
+
+    expect(sessionsApi.unapproveSessionContent).toHaveBeenCalledWith("session-1");
+    await waitFor(() => expect(sessionsApi.fetchSession).toHaveBeenCalledTimes(2));
   });
 
   it("keeps the transcript Edit control available when audio_processing_status is 'approved' and content isn't approved yet", async () => {

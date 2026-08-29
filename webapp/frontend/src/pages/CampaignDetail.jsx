@@ -45,7 +45,7 @@ import {
   updateLoreEntry,
   updateMilestone,
 } from "../api/campaigns.js";
-import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, upsertMyNote } from "../api/sessions.js";
+import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, uncancelSession, uncompleteSession, upsertMyNote } from "../api/sessions.js";
 import { fetchCampaignAvailability } from "../api/availability.js";
 import { createSeries } from "../api/series.js";
 import { sendTestNotify } from "../api/users.js";
@@ -1167,6 +1167,28 @@ export default function CampaignDetail() {
     if (!confirm("Mark this session as completed?")) return;
     try {
       const updated = await completeSession(sessionId);
+      setSessions((prev) => prev.map((s) => s.id === updated.id ? updated : s));
+    } catch (e) {
+      setActionError(e.message);
+    }
+  };
+
+  // Reversible transitions (#416) — undo a completed/cancelled session the
+  // GM closed out too early. Same list-refresh pattern as handleEndSession.
+  const handleUncompleteSession = async (sessionId) => {
+    if (!confirm("Undo completion and reopen this session?")) return;
+    try {
+      const updated = await uncompleteSession(sessionId);
+      setSessions((prev) => prev.map((s) => s.id === updated.id ? updated : s));
+    } catch (e) {
+      setActionError(e.message);
+    }
+  };
+
+  const handleUncancelSession = async (sessionId) => {
+    if (!confirm("Reinstate this cancelled session?")) return;
+    try {
+      const updated = await uncancelSession(sessionId);
       setSessions((prev) => prev.map((s) => s.id === updated.id ? updated : s));
     } catch (e) {
       setActionError(e.message);
@@ -2702,6 +2724,15 @@ export default function CampaignDetail() {
                               End session
                             </button>
                           )}
+                          {sessionTab === "completed" && isGm && (
+                            <button
+                              onClick={() => handleUncompleteSession(s.id)}
+                              title="Reopen this session — undoes marking it completed"
+                              className="text-xs text-gray-500 hover:text-gray-300 transition shrink-0"
+                            >
+                              Undo complete
+                            </button>
+                          )}
                           {sessionTab === "cancelled" && isGm && (
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
@@ -2717,6 +2748,13 @@ export default function CampaignDetail() {
                                 className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition"
                               >
                                 Merge notes
+                              </button>
+                              <button
+                                onClick={() => handleUncancelSession(s.id)}
+                                title="Reinstate this session — undoes cancelling it"
+                                className="text-xs text-gray-500 hover:text-gray-300 transition"
+                              >
+                                Reinstate
                               </button>
                             </div>
                           )}

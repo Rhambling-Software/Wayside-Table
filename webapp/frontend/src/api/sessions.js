@@ -49,6 +49,14 @@ export const confirmSession = (sessionId, timeSlotId = null) =>
 export const completeSession = (sessionId) =>
   request(`/api/sessions/${sessionId}/complete`, { method: "POST" });
 
+// Reversible transitions (#416) — undo a completed/cancelled session, or
+// withdraw content approval, when the GM made the call too early.
+export const uncompleteSession = (sessionId) =>
+  request(`/api/sessions/${sessionId}/uncomplete`, { method: "POST" });
+
+export const uncancelSession = (sessionId) =>
+  request(`/api/sessions/${sessionId}/uncancel`, { method: "POST" });
+
 export const reopenForVoting = (sessionId, proposedTimes) =>
   request(`/api/sessions/${sessionId}/reopen-for-voting`, {
     method: "POST",
@@ -143,6 +151,10 @@ export const approveAudio = (sessionId) =>
 
 export const approveSessionContent = (sessionId) =>
   request(`/api/sessions/${sessionId}/approve`, { method: "POST" });
+
+// Withdraw approval (#416) — reopens the summary/quotes for correction.
+export const unapproveSessionContent = (sessionId) =>
+  request(`/api/sessions/${sessionId}/unapprove`, { method: "POST" });
 
 export const retryAudio = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/retry`, { method: "POST" });

@@ -539,6 +539,74 @@ async def complete_session(
     return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
 
 
+# ── Undoing a terminal transition (#416) ──────────────────────────────────────
+#
+# "Mark completed" and "Cancel" sat one click away from each other in the
+# campaign view and neither could be taken back. A mis-click fired the Discord
+# fan-out and left the session in a state no endpoint could leave, so the only
+# repair was an UPDATE against the database — the exact class of
+# manual-intervention stuck state this milestone exists to remove.
+#
+# What these deliberately do NOT do is pretend the side effects never happened.
+# A message already delivered to Discord cannot be recalled, and gm_notes
+# harvested from the shelf are now edited canon that a GM may have built on.
+# Both are left alone and named in the docstrings, because a reversal that
+# silently rewrote them would be a worse surprise than one that doesn't.
+
+
+async def uncomplete_session(db: AsyncSession, session: Session) -> Session:
+    """Move a completed session back to confirmed (GM-initiated).
+
+    Recovers a mis-clicked "Mark completed". Two things stay done:
+
+    - The completion notice already sent to Discord. Completing again posts a
+      second one; that is honest, and better than a silent divergence between
+      the channel and the app.
+    - Notes harvested from the shelf into ``LoreEntry.gm_notes``. Those are
+      plain text a GM may have since edited, so there is no safe automatic
+      unmerge. ``harvest_notes_on_complete`` is idempotent per card, so
+      completing again will not append them twice.
+    """
+    if session.status != SessionStatus.completed:
+        raise ValueError(
+            f"Cannot un-complete a session with status '{session.status.value}'"
+        )
+    session.status = SessionStatus.confirmed
+    await db.commit()
+    return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
+
+
+async def uncancel_session(db: AsyncSession, session: Session) -> Session:
+    """Reinstate a cancelled session (GM-initiated).
+
+    The status it returns to is reconstructed from the session itself rather
+    than remembered: a session holding a ``confirmed_time`` was confirmed when
+    it was cancelled, and one without it was still out for votes. Nothing
+    records the prior status, and inventing a column to store it would be a
+    migration in service of a guess.
+
+    Two things stay done, for the same reasons as ``uncomplete_session``:
+
+    - The cancellation notice, and the calendar cancellations emailed to
+      members (#189). Members will need the new invite that reinstating sends
+      on the next confirm.
+    - Carry-forward shelf cards pruned on cancel. Only cards that held no notes
+      and originated elsewhere are removed, so nothing session-specific was
+      lost — but they are not resurrected here, and the GM may need to re-pin.
+    """
+    if session.status != SessionStatus.cancelled:
+        raise ValueError(
+            f"Cannot reinstate a session with status '{session.status.value}'"
+        )
+    session.status = (
+        SessionStatus.confirmed
+        if session.confirmed_time is not None
+        else SessionStatus.proposed
+    )
+    await db.commit()
+    return await get_session_with_slots(db, session.id)  # type: ignore[return-value]
+
+
 async def confirm_session(
     db: AsyncSession,
     session: Session,

@@ -51,6 +51,7 @@ from app.models.lore_entry import LoreType
 from app.services import (
     attendance_service,
     audio_service,
+    audit_service,
     availability_service,
     calendar_service,
     game_system_service,
@@ -226,6 +227,67 @@ async def complete_session(
         return await session_service.complete_session(db, session)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
+@router.post("/sessions/{session_id}/uncomplete", response_model=SessionResponse)
+async def uncomplete_session(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Move a completed session back to confirmed (GM only) — undoes a mis-click.
+
+    Audited, because it rewrites a state players and Discord have already seen.
+    See ``session_service.uncomplete_session`` for what deliberately stays done.
+    """
+    try:
+        await audit_service.log_event(
+            db,
+            event="session.uncompleted",
+            description=(
+                f"Session {session.title or 'Untitled'} ({session_id}) moved back "
+                "to confirmed from completed"
+            ),
+            actor_id=current_user.id,
+            campaign_id=session.campaign_id,
+            target_type="session",
+            target_id=str(session_id),
+        )
+        return await session_service.uncomplete_session(db, session)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+
+@router.post("/sessions/{session_id}/uncancel", response_model=SessionResponse)
+async def uncancel_session(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Reinstate a cancelled session (GM only).
+
+    Returns to ``confirmed`` when the session still holds a confirmed time, and
+    to ``proposed`` when it does not. Audited for the same reason as
+    un-completing.
+    """
+    try:
+        await audit_service.log_event(
+            db,
+            event="session.uncancelled",
+            description=(
+                f"Session {session.title or 'Untitled'} ({session_id}) reinstated "
+                "from cancelled"
+            ),
+            actor_id=current_user.id,
+            campaign_id=session.campaign_id,
+            target_type="session",
+            target_id=str(session_id),
+        )
+        return await session_service.uncancel_session(db, session)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
 @router.post(
@@ -737,6 +799,66 @@ async def approve_session_content(
             )
 
     return {"detail": "Session content approved."}
+
+
+@router.post("/sessions/{session_id}/unapprove", status_code=status.HTTP_200_OK)
+async def unapprove_session_content(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Withdraw a content approval so the summary can be corrected (#416).
+
+    Approval was one-way, and approving is what reposts the summary to Discord.
+    A GM who approved and then spotted an error in the summary had no way to
+    get the corrected text into the channel — editing it changed the app and
+    nothing else, permanently. Withdrawing and approving again is that path.
+
+    Symmetric with approval in the two things approval publishes: the sign-off
+    stamp and the highlights shown to players. It deliberately does **not**
+    touch the audio's retention state. Approval may have moved the file to
+    trash, and the grace window runs from that moment by design (#427); pulling
+    it back out here would let an approve/unapprove cycle extend a bounded
+    retention window indefinitely, which is the behaviour that window exists to
+    prevent. The audio is recoverable from trash on its own terms.
+
+    Nothing already delivered to Discord is recalled — approving again reposts,
+    which is what the GM wants and all that is actually possible.
+    """
+    if session.content_approved_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Session content is not approved.",
+        )
+
+    from sqlalchemy import update as _update
+    from app.models.session_highlight import SessionHighlight
+
+    session.content_approved_at = None
+    session.content_approved_by_id = None
+
+    # Highlights go back to being GM-only drafts, mirroring the approve path.
+    await db.execute(
+        _update(SessionHighlight)
+        .where(SessionHighlight.session_id == session_id)
+        .values(approved=False)
+    )
+
+    await audit_service.log_event(
+        db,
+        event="session.content_unapproved",
+        description=(
+            f"Content approval withdrawn for session "
+            f"{session.title or 'Untitled'} ({session_id})"
+        ),
+        actor_id=current_user.id,
+        campaign_id=session.campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    await db.commit()
+    return {"detail": "Session content approval withdrawn."}
 
 
 @router.post("/sessions/{session_id}/audio/approve", status_code=status.HTTP_200_OK)

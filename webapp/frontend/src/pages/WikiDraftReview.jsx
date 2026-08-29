@@ -24,6 +24,7 @@ import {
   iterateLoreDraft,
   approveLoreDraft,
   discardLoreDraft,
+  resetLoreDraft,
 } from "../api/campaigns.js";
 import { fetchGameSystemSchema } from "../api/gameSystems.js";
 import {
@@ -105,6 +106,8 @@ export default function WikiDraftReview() {
   const [statsSaving, setStatsSaving] = useState(false);
   const [statsSaveState, setStatsSaveState] = useState("idle"); // idle | saving | saved | dirty
   const [submitting, setSubmitting] = useState(false);
+  const [resetting, setResetting] = useState(false); // #416 — reset a stuck `generating` draft
+  const [resetError, setResetError] = useState(null);
 
   const lastSyncedRef = useRef({ body: "", title: "", pronouns: "", sidebarFields: null });
 
@@ -403,6 +406,24 @@ export default function WikiDraftReview() {
     }
   }
 
+  // #416 — a draft can wedge in `generating` if the worker died mid-run. The
+  // backend refuses to reset one still within its first 15 minutes (that's
+  // just a slow LLM call), so a 409 here is expected and shown inline rather
+  // than folded into the page-level actionError.
+  async function handleResetDraft() {
+    if (!draft || resetting) return;
+    setResetting(true);
+    setResetError(null);
+    try {
+      const updated = await resetLoreDraft(campaignId, entryId, draft.id);
+      setDraft(updated);
+    } catch (e) {
+      setResetError(e.message);
+    } finally {
+      setResetting(false);
+    }
+  }
+
   // ── Rendering ──────────────────────────────────────────────────────────────
   if (loading) {
     return <PageShell><div className="p-8 text-sm text-gray-500">Loading…</div></PageShell>;
@@ -545,6 +566,16 @@ export default function WikiDraftReview() {
                 <p className="mt-1 text-amber-300/80">
                   This page will refresh automatically when it is ready (usually under 30 seconds).
                 </p>
+                <button
+                  onClick={handleResetDraft}
+                  disabled={resetting}
+                  className="mt-3 text-xs text-amber-300/70 underline hover:text-amber-200 disabled:opacity-50 transition"
+                >
+                  {resetting ? "Resetting…" : "This looks stuck — reset"}
+                </button>
+                {resetError && (
+                  <p className="mt-2 text-xs text-red-300">{resetError}</p>
+                )}
               </div>
             )}
 

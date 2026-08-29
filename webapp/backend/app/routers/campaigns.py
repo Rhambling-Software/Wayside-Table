@@ -3434,6 +3434,43 @@ async def approve_lore_draft(
     return _lore_response(updated_entry, current_user_id=current_user.id, is_gm=True)
 
 
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}/reset",
+    response_model=LoreDraftResponse,
+)
+async def reset_lore_draft(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    draft_id: uuid.UUID,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> LoreDraftResponse:
+    """Release a draft stuck generating, keeping the GM's work (#416).
+
+    409 while the draft could still plausibly be running; the message says to
+    wait. Discarding was previously the only exit and it deleted everything.
+    """
+    from app.services import draft_service
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+
+    draft = await draft_service.get_draft(db, draft_id, entry_id)
+    if draft is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Draft not found"
+        )
+
+    try:
+        updated = await draft_service.reset_stuck_draft(db, draft)
+    except (draft_service.DraftNotReadyError, draft_service.DraftNotStaleError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+    return _draft_response(updated)
+
+
 @router.delete(
     "/{campaign_id}/lore/{entry_id}/drafts/{draft_id}",
     status_code=status.HTTP_204_NO_CONTENT,

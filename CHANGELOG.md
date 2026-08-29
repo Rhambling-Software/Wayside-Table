@@ -10,6 +10,38 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **Four actions that could only be taken once can now be taken back.**
+  Marking a session complete, cancelling one, approving a summary and having a
+  wiki draft stall were all one-way doors: no endpoint could reverse them, so a
+  mis-click or a lost worker left editing the database by hand as the only
+  repair.
+
+  - **Undo complete** and **Reinstate** return a session to where it was. A
+    cancelled session goes back to confirmed if it still holds a time and to
+    proposed if it does not. Both are recorded in the audit log, because they
+    rewrite something players and Discord have already seen.
+  - **Withdraw approval** lets a GM correct a summary and publish the
+    correction. Approving is what posts the summary to Discord, and it could
+    only happen once — so an error spotted after approval was permanent in the
+    channel no matter how many times the text was fixed in the app. Quotes are
+    unpublished from players while the approval is withdrawn, mirroring what
+    approving did.
+  - **A wiki draft stuck generating can be released without discarding it.**
+    Discarding was the only exit and it deleted the draft outright, taking
+    every inline edit and every round of iteration with it. Releasing marks the
+    draft failed and changes nothing else, which is enough — iterating,
+    approving and discarding are all reachable from there. Guarded so a draft
+    that may still be running is left alone.
+
+  What none of these do is pretend the side effects never happened. A Discord
+  message already delivered is not recalled, shelf notes already merged into a
+  wiki entry's GM notes stay merged, and withdrawing an approval does not pull
+  the audio back out of the trash — that grace window is deliberately bounded
+  (see the retention change in v4.0.1) and an approve/withdraw cycle must not
+  be able to extend it.
+
 **Fixed**
 
 - **[webapp] A restart during processing no longer strands a session forever.**
