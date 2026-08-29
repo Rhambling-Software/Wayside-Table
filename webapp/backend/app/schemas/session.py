@@ -172,6 +172,9 @@ class SessionResponse(BaseModel):
     # Lore generation pipeline status (null = never triggered)
     lore_generation_status: str | None = None
     lore_generation_error: str | None = None
+    # Last sign of life from the lore run (#416) — lets the UI stop hiding the
+    # re-run action once a run has clearly stalled. Null when unknown.
+    lore_generation_progress_at: datetime | None = None
     # True when this confirmed session's likely attendance is below the
     # campaign quorum (see availability_service.evaluate_session_at_risk).
     # Always False for non-confirmed sessions or campaigns with no quorum set.

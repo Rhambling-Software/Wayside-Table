@@ -6,6 +6,7 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 
 import json
 import uuid
+from datetime import timedelta
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -24,7 +25,7 @@ from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.session import Session, SessionStatus
+from app.models.session import LoreGenerationStatus, Session, SessionStatus
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session_beat import SummarisationRunResponse
@@ -71,6 +72,25 @@ from app.schemas.highlight import (
 )
 
 router = APIRouter()
+
+
+# How long a lore run may go without reporting progress before a GM may
+# supersede it (#416). Generous enough to sit well clear of a slow multi-pass
+# extraction on a local model, and short enough that a GM is not staring at a
+# spinner for the rest of the evening. The pipeline stamps
+# ``lore_generation_progress_at`` at every phase change, so a long *healthy*
+# run keeps resetting this rather than ageing into it.
+LORE_GENERATION_STALE_AFTER = timedelta(minutes=30)
+
+# The three states that mean "a run is in flight". Kept next to the threshold
+# because the guard and the UI's hide rule have to agree on the same set.
+LORE_GENERATION_IN_PROGRESS = frozenset(
+    {
+        LoreGenerationStatus.pending,
+        LoreGenerationStatus.extracting,
+        LoreGenerationStatus.matching,
+    }
+)
 
 
 # ── Campaign-scoped: list + create ────────────────────────────────────────────
@@ -302,8 +322,22 @@ async def generate_lore_proposals(
     """Queue async lore proposal generation for a session (GM only).
 
     Returns 202 immediately; the frontend polls lore_generation_status on the
-    session to know when proposals are ready. Returns 409 if already pending.
+    session to know when proposals are ready.
+
+    409 while a run is genuinely in flight — all three in-progress states, not
+    just ``pending``. The guard used to name only ``pending``, so a call made
+    during ``extracting`` or ``matching`` fell straight through and queued a
+    *second* extraction over the same transcript: duplicate proposals and a
+    doubled token bill. Nothing exploited it because the UI hid the button for
+    every in-progress state, which is exactly the rule #416 asks us to relax —
+    so the guard had to be closed before relaxing it, not after.
+
+    Past ``LORE_GENERATION_STALE_AFTER`` with no sign of life, the run is taken
+    as lost and superseded. That threshold is what makes a stuck run reachable
+    again without waiting out the watchdog's hourly sweep (#398).
     """
+    from datetime import datetime, timezone
+
     from app.models.session import LoreGenerationStatus
     from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
 
@@ -312,14 +346,28 @@ async def generate_lore_proposals(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This session does not have a summary or transcript to analyse yet.",
         )
-    if session.lore_generation_status == LoreGenerationStatus.pending:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Lore generation is already in progress for this session.",
+
+    if session.lore_generation_status in LORE_GENERATION_IN_PROGRESS:
+        progress = session.lore_generation_progress_at
+        if progress is not None and progress.tzinfo is None:
+            progress = progress.replace(tzinfo=timezone.utc)
+        # A run predating this column reports no progress at all. Treat that as
+        # "still running" rather than "stuck": refusing costs a GM one more
+        # click, while guessing the other way silently pays for a second
+        # extraction. The watchdog still frees it either way.
+        fresh = (
+            progress is None
+            or datetime.now(timezone.utc) - progress < LORE_GENERATION_STALE_AFTER
         )
+        if fresh:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Lore generation is already in progress for this session.",
+            )
 
     session.lore_generation_status = LoreGenerationStatus.pending
     session.lore_generation_error = None
+    session.lore_generation_progress_at = datetime.now(timezone.utc)
     await db.commit()
 
     lore_task.delay(str(session_id))

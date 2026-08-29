@@ -44,6 +44,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] A stalled lore run no longer hides its own retry button.** The
+  re-run action was hidden for every in-progress state, so a run whose worker
+  died left the session showing "Extracting lore candidates…" with nothing to
+  click. Once a run has gone half an hour without any sign of progress, the
+  action comes back, labelled so it is clear the run is being replaced rather
+  than queued alongside. A run that is merely slow keeps reporting progress at
+  each stage and is left alone.
+
+  Closing the same hole from the other side: the endpoint behind that button
+  refused a second run only while the first was **queued**, not while it was
+  extracting or matching. Triggering it during either of those stages started a
+  **second extraction over the same transcript** — duplicate proposals, and
+  double the tokens. Nothing hit it in practice only because the button was
+  hidden, which is exactly the rule being relaxed here, so both halves ship
+  together.
+
 - **[webapp] A restart during processing no longer strands a session forever.**
   Celery acknowledged a job the moment it was *received*, so a worker that died
   mid-run took the job with it — nothing was redelivered and nothing was logged.

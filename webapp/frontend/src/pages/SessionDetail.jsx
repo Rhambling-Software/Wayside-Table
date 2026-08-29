@@ -108,6 +108,25 @@ const LORE_STATUS_LABELS = {
 
 const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
 
+// Mirrors LORE_GENERATION_STALE_AFTER in routers/sessions.py. The backend is
+// the authority — it 409s a run it still considers live — so a drift between
+// the two costs a rejected click with a clear message, never a duplicate run.
+const LORE_STALE_AFTER_MS = 30 * 60 * 1000;
+
+/** True when a lore run is in flight but has shown no sign of life in a while.
+ *
+ * The re-run action used to be hidden for every in-progress state, so a run
+ * killed mid-flight left the session unreachable from the GM's chair (#416).
+ * A null stamp means "no progress reported since the column existed" and is
+ * read as still-running, matching the backend's guard.
+ */
+function loreRunHasStalled(session) {
+  if (!LORE_STATUS_IN_PROGRESS.has(session?.lore_generation_status)) return false;
+  const progress = session?.lore_generation_progress_at;
+  if (!progress) return false;
+  return Date.now() - new Date(progress).getTime() > LORE_STALE_AFTER_MS;
+}
+
 function AudioStatusSection({ session, isGm, onAction }) {
   const [transcriptOpen, setTranscriptOpen] = useState(false);
   const [busy, setBusy] = useState(null); // "approve" | "unapprove" | "retry" | "lore" | "save"
@@ -313,14 +332,22 @@ function AudioStatusSection({ session, isGm, onAction }) {
             </button>
           )}
           {(session.summary || session.transcript) &&
-            !LORE_STATUS_IN_PROGRESS.has(session.lore_generation_status) && (
+            (!LORE_STATUS_IN_PROGRESS.has(session.lore_generation_status) ||
+              loreRunHasStalled(session)) && (
             <button
               onClick={handleGenerateLore}
               disabled={busy === "lore"}
+              title={
+                loreRunHasStalled(session)
+                  ? "This run has shown no progress for a while — start it again"
+                  : undefined
+              }
               className="rounded-lg border border-amber-700 px-3 py-1.5 text-xs font-medium text-amber-300 hover:border-amber-600 hover:bg-amber-950/40 disabled:opacity-50 transition"
             >
               {busy === "lore"
                 ? "Queuing…"
+                : loreRunHasStalled(session)
+                ? "Looks stuck — run again"
                 : session.lore_generation_status
                 ? "Re-run lore generation"
                 : "Generate lore proposals"}

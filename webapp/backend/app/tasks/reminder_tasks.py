@@ -505,6 +505,9 @@ def generate_lore_proposals(self, session_id: str) -> None:
                     )
                     session.lore_generation_status = LoreGenerationStatus.extracting
                     session.lore_generation_error = None
+                    # Sign of life, so a healthy run does not age into "stuck"
+                    # and invite a duplicate (#416).
+                    session.lore_generation_progress_at = datetime.now(timezone.utc)
                     await db.commit()
 
                     # Chunk on segment boundaries where the rows exist (#335).
@@ -807,6 +810,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                 session = await db.get(Session, _uuid.UUID(session_id))
                 if session:
                     session.lore_generation_status = LoreGenerationStatus.matching
+                    session.lore_generation_progress_at = datetime.now(timezone.utc)
                     await db.commit()
 
                 for entry_type, candidates in by_type.items():
@@ -2390,6 +2394,7 @@ def process_audio(
 
                 session.lore_generation_status = LoreGenerationStatus.pending
                 session.lore_generation_error = None
+                session.lore_generation_progress_at = datetime.now(timezone.utc)
 
                 # ── Quote board / session highlights (#116) ───────────────────
                 # Best-effort: a highlight failure must never fail audio

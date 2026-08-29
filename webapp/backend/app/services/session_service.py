@@ -272,6 +272,7 @@ async def build_session_response(
             else None
         ),
         lore_generation_error=session.lore_generation_error,
+        lore_generation_progress_at=session.lore_generation_progress_at,
         # #118 erasure notices are a transparency notice for every member, and
         # the note text is deliberately anonymous ("Contributions from a former
         # member were removed on ..."). The stored dict also carries the erased
