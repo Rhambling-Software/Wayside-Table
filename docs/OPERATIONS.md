@@ -202,6 +202,53 @@ Notes:
 
 ## Backups and Migration Safety
 
+### Where backups go, and what they cover
+
+Scheduled backups are **on by default** since #414, running every 24 hours, and
+write to the **`./backups` directory beside your `docker-compose.yml`**.
+
+That location is deliberate. It used to be a Docker named volume, which lives
+under `/var/lib/docker/volumes` — precisely the path people do not include when
+they back up a machine. Most operators back up `/home` and their project
+directories, so the dumps sat on the same disk *and* outside whatever backup
+habit already existed. `./backups` is visible, is inside the directory you
+already deploy from, and can be pointed at by `rclone`, `restic`, Duplicati or
+a plain `rsync` without knowing anything about Docker.
+
+The `migrate` one-shot creates the directory and fixes its ownership on every
+`up`, so there is nothing to prepare by hand. It runs as root for that single
+step; the long-running services stay unprivileged.
+
+> **What is covered, and what is not.**
+>
+> | | Covered by the app |
+> |---|---|
+> | Database | **Yes** — a nightly `pg_dump` into `./backups` |
+> | `media` volume (lore/character images) | **No** — back up separately |
+> | `audio_temp` volume (recordings) | **No** — see below |
+> | Off-host copy | **No** — see below |
+>
+> **A backup on the same disk is not a backup.** Everything above lands on the
+> host it came from, so it protects against a bad migration, a mistaken delete,
+> or a corrupted table — not against losing the machine. For that you need an
+> off-host copy, and the app does not yet make one (tracked on #414). Point
+> your own tooling at `./backups` until it does.
+
+**Upgrading from a named volume.** Installs from before #414 have their dumps
+in the `quest-board_backups` Docker volume. Nothing deletes them, and nothing
+moves them automatically — relocating somebody's only backups unasked is not
+something a deploy should do quietly. To bring them across:
+
+```bash
+docker run --rm \
+  -v quest-board_backups:/from \
+  -v "$PWD/backups":/to \
+  alpine sh -c 'cp -a /from/. /to/ && ls -l /to'
+```
+
+Then, once you have confirmed the files are present, remove the old volume with
+`docker volume rm quest-board_backups`.
+
 ### Manual backup
 
 ```bash

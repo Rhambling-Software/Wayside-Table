@@ -72,3 +72,6 @@ celerybeat.pid
 # ── Claude ─────────────────────────────────────────────────────────────────────
 .claude/
 docs/.internal/
+# Local database backups (#414). The app writes dumps here; they are data,
+# not source, and can contain every table in the instance.
+/backups/

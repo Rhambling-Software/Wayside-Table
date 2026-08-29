@@ -450,9 +450,16 @@ async def test_admin_set_audio_retention_non_admin_forbidden(gm_client: AsyncCli
 
 
 async def test_admin_get_backup_config_default(admin_client: AsyncClient):
+    """Backups are ON out of the box (#414).
+
+    This asserted ``False`` until #414. That default is why production ran for
+    months with an empty ``backup_logs`` and not one scheduled dump — the only
+    backups that existed had been taken by hand, mid-incident, by someone who
+    already knew the feature was there.
+    """
     resp = await admin_client.get("/api/admin/backup/config")
     assert resp.status_code == 200
-    assert resp.json()["enabled"] is False
+    assert resp.json()["enabled"] is True
     assert resp.json()["destination_path"] == "."
     assert resp.json()["backup_root"] == "/app/backups"
 
