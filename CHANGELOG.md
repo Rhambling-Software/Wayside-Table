@@ -10,6 +10,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.0.1] — 2026-08-29
+
+_Raw audio is never destroyed without a recovery window, and the secrets at
+rest are both readable and actually encrypted._
+
+**No migrations.** Nothing to rehearse, nothing to back out.
+
+⚠️ **Rebuild, do not pull.** The backend image changes (it now pins its
+PostgreSQL client to the database's major version), so deploy with
+`docker compose up -d --build`. A pull-and-restart will not apply it.
+
+⚠️ **Audio now occupies disk for longer.** Every retention mode reaches
+deletion through the trash, so audio survives its retention window **plus** the
+trash grace (minimum 7 days) rather than being removed the moment the window
+expires. Under the previous default it was deleted during processing and
+occupied nothing at all.
+
+**If the startup log names a setting as having been stored in plaintext,
+rotate that credential.** Re-encrypting protects it going forward; it does not
+un-expose a value that was already readable in every backup taken until then.
+
 **Security**
 
 - **Sensitive settings stored in plaintext are now encrypted on startup.**
