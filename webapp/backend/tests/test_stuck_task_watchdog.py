@@ -19,6 +19,13 @@ from sqlalchemy import delete as sa_delete, select, update as sa_update
 from app.database import AsyncSessionLocal
 from app.models.audit_log import AuditLog
 from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.generation_result import (
+    GENERATION_STATUS_FAILED,
+    GENERATION_STATUS_PENDING,
+    GenerationResult,
+)
+from app.models.lore_entry import LoreEntry, LoreType
+from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
 from app.models.session import (
     AudioProcessingStatus,
     LoreGenerationStatus,
@@ -59,6 +66,31 @@ async def _seed(db, **session_kwargs):
 
 async def _cleanup(campaign_id, user_id):
     async with AsyncSessionLocal() as db:
+        # Children before parents — these tests are the only rows in play, so
+        # ordering by hand is clearer than relying on cascade configuration.
+        entry_ids = (
+            (
+                await db.execute(
+                    select(LoreEntry.id).where(LoreEntry.campaign_id == campaign_id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if entry_ids:
+            await db.execute(
+                sa_delete(LoreEntryDraft).where(
+                    LoreEntryDraft.lore_entry_id.in_(entry_ids)
+                )
+            )
+        await db.execute(
+            sa_delete(LoreEntry).where(LoreEntry.campaign_id == campaign_id)
+        )
+        await db.execute(
+            sa_delete(GenerationResult).where(
+                GenerationResult.campaign_id == campaign_id
+            )
+        )
         await db.execute(sa_delete(Session).where(Session.campaign_id == campaign_id))
         await db.execute(
             sa_delete(CampaignMember).where(CampaignMember.campaign_id == campaign_id)
@@ -233,6 +265,100 @@ async def test_a_terminal_row_is_never_touched(engine):
             refreshed = await db.get(Session, session_id)
             assert refreshed.audio_processing_status == AudioProcessingStatus.approved
             assert refreshed.lore_generation_status == LoreGenerationStatus.ready
+    finally:
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+async def test_a_wiki_draft_stranded_mid_generation_is_released(engine):
+    """The draft branch, exercised for real rather than only queried.
+
+    Without this, the terminal-row test walks the draft query but never the
+    assignment beneath it, so a wrong column name here would pass CI and fail
+    the first time a worker actually died.
+    """
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign, session = await _seed(db)
+            entry = LoreEntry(
+                campaign_id=campaign.id,
+                entry_type=LoreType.npc,
+                title="Stranded Draft Subject",
+                body="Body as it stood before the worker died.",
+            )
+            db.add(entry)
+            await db.flush()
+            draft = LoreEntryDraft(
+                lore_entry_id=entry.id,
+                status=LoreDraftStatus.generating,
+                mode=LoreDraftMode.rephrase,
+                current_title="Stranded Draft Subject",
+                current_body="Three rounds of GM iteration live in here.",
+                iteration_count=3,
+            )
+            db.add(draft)
+            await db.commit()
+            draft_id = draft.id
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                sa_update(LoreEntryDraft)
+                .where(LoreEntryDraft.id == draft_id)
+                .values(updated_at=datetime.now(timezone.utc) - timedelta(hours=12))
+            )
+            await db.commit()
+
+        counts = await _unstick_lost_tasks_async()
+
+        assert counts["draft"] == 1
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(LoreEntryDraft, draft_id)
+            assert refreshed.status == LoreDraftStatus.failed
+            assert "worker was lost" in refreshed.last_error
+            # The whole point of failing rather than discarding: the GM's
+            # iteration survives, so retrying costs nothing they had done.
+            assert (
+                refreshed.current_body == "Three rounds of GM iteration live in here."
+            )
+            assert refreshed.iteration_count == 3
+    finally:
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+async def test_a_workbench_generation_stranded_pending_is_released(engine):
+    """The workbench branch, likewise exercised rather than only queried."""
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign, session = await _seed(db)
+            result = GenerationResult(
+                campaign_id=campaign.id,
+                tool_id="npc_generator",
+                params={"prompt": "a suspicious innkeeper"},
+                status=GENERATION_STATUS_PENDING,
+            )
+            db.add(result)
+            await db.commit()
+            result_id = result.id
+        async with AsyncSessionLocal() as db:
+            # This one ages on created_at — a pending row is never rewritten,
+            # so it has no later timestamp to age on.
+            await db.execute(
+                sa_update(GenerationResult)
+                .where(GenerationResult.id == result_id)
+                .values(created_at=datetime.now(timezone.utc) - timedelta(hours=12))
+            )
+            await db.commit()
+
+        counts = await _unstick_lost_tasks_async()
+
+        assert counts["workbench"] == 1
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(GenerationResult, result_id)
+            assert refreshed.status == GENERATION_STATUS_FAILED
+            assert "worker was lost" in refreshed.error
+            assert refreshed.params == {"prompt": "a suspicious innkeeper"}
     finally:
         if campaign is not None:
             await _cleanup(campaign.id, user.id)
