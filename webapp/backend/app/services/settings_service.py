@@ -178,6 +178,10 @@ _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 _MIN_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
+
+# Scheduled backups are ON unless an operator turns them off (#414). See
+# get_backup_config for why the previous default was wrong.
+_DEFAULT_BACKUP_ENABLED = True
 _DEFAULT_AUDIT_LOG_RETENTION_YEARS = 2
 
 # Recommended posture: keep transcripts, and move raw audio to the trash once
@@ -808,16 +812,31 @@ class BackupConfig:
 
 
 async def get_backup_config(db: AsyncSession) -> BackupConfig:
-    """Return the database backup configuration, with defaults if not set."""
+    """Return the database backup configuration, with defaults if not set.
+
+    **Enabled by default since #414.** It shipped off, and the consequence was
+    not theoretical: production ran for months with `backup_logs` empty and not
+    one scheduled dump ever taken. Every dump that existed had been made by
+    hand, during an incident, by someone who already knew to.
+
+    A backup an operator has to discover and switch on is a backup most
+    instances will not have. Off is the wrong default for the one feature whose
+    entire purpose is to be there before anyone thinks to want it — so an
+    install now takes a nightly dump unless it is deliberately turned off,
+    rather than only if someone found the setting.
+
+    An explicitly-stored ``enabled: false`` is still honoured; this changes the
+    default, not the operator's choice.
+    """
     value = await get_setting(db, KEY_BACKUP_CONFIG)
     if not value:
         return BackupConfig(
-            enabled=False,
+            enabled=_DEFAULT_BACKUP_ENABLED,
             destination_path=".",
             retention_count=_DEFAULT_BACKUP_RETENTION_COUNT,
         )
     return BackupConfig(
-        enabled=bool(value.get("enabled", False)),
+        enabled=bool(value.get("enabled", _DEFAULT_BACKUP_ENABLED)),
         destination_path=normalize_backup_destination(
             value.get("destination_path", _DEFAULT_BACKUP_DESTINATION)
         ),

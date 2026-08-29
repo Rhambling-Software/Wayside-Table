@@ -100,3 +100,66 @@ async def test_run_backup_logs_invalid_destination_failure():
         assert "within /app/backups" in (row.error_message or "")
 
     assert backup_failed_total._value.get() == before + 1
+
+
+# ── #414: enabled by default, and an explicit opt-out is still honoured ────────
+
+
+async def test_backups_are_enabled_when_nothing_is_configured():
+    """A fresh install takes backups without anyone finding the setting.
+
+    Run against the pre-#414 default and this fails: `enabled` was False, which
+    is how production reached months of uptime with `backup_logs` empty.
+    """
+    from sqlalchemy import delete as sa_delete
+
+    from app.models.app_setting import AppSetting
+    from app.services.settings_service import KEY_BACKUP_CONFIG, get_backup_config
+
+    async with AsyncSessionLocal() as db:
+        # No row at all — the state a brand-new instance is in.
+        await db.execute(
+            sa_delete(AppSetting).where(AppSetting.key == KEY_BACKUP_CONFIG)
+        )
+        await db.commit()
+
+    async with AsyncSessionLocal() as db:
+        config = await get_backup_config(db)
+
+    assert config.enabled is True
+    assert config.destination_path == "."
+    assert config.retention_count >= 1
+
+
+async def test_an_explicit_opt_out_is_still_respected():
+    """Changing the default must not override a decision the operator made.
+
+    Someone who deliberately turned backups off — limited disk, their own
+    external tooling — keeps that choice.
+    """
+    from app.services.settings_service import (
+        KEY_BACKUP_CONFIG,
+        get_backup_config,
+        set_setting,
+    )
+
+    async with AsyncSessionLocal() as db:
+        await set_setting(
+            db,
+            KEY_BACKUP_CONFIG,
+            {"enabled": False, "destination_path": ".", "retention_count": 5},
+        )
+
+    async with AsyncSessionLocal() as db:
+        assert (await get_backup_config(db)).enabled is False
+
+    # Restore the default state for any test that follows.
+    async with AsyncSessionLocal() as db:
+        from sqlalchemy import delete as sa_delete
+
+        from app.models.app_setting import AppSetting
+
+        await db.execute(
+            sa_delete(AppSetting).where(AppSetting.key == KEY_BACKUP_CONFIG)
+        )
+        await db.commit()

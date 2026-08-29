@@ -10,6 +10,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Changed**
+
+- **Scheduled database backups are now on by default, and land somewhere you
+  can see.** They shipped disabled, which meant an instance only had backups if
+  its operator went looking for the setting — production ran for months with no
+  scheduled dump ever taken. They now run nightly out of the box, writing to
+  **`./backups` beside your `docker-compose.yml`** instead of a Docker named
+  volume buried under `/var/lib/docker`. That is the difference between a file
+  your own backup tooling already sweeps up and one it never sees. An install
+  that has deliberately turned backups off keeps that choice.
+
+  **Upgrading:** your existing dumps are still in the `quest-board_backups`
+  volume. Nothing moves or deletes them — `docs/OPERATIONS.md` has a one-liner
+  to copy them across when you are ready.
+
+  **Still not covered:** the media and audio volumes, and any off-host copy. A
+  backup on the same disk survives a bad migration, not a dead machine. Point
+  your own tooling at `./backups` in the meantime.
+
 ## [4.0.1] — 2026-08-29
 
 _Raw audio is never destroyed without a recovery window, and the secrets at

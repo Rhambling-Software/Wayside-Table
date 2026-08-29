@@ -59,7 +59,25 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    command: alembic upgrade head
+    # Runs as root solely to prepare the bind-mounted backup directory (#414).
+    #
+    # Docker creates a missing bind-mount source on the host as root, and the
+    # app runs as the unprivileged `appuser` (uid 999) — so without this the
+    # first scheduled backup fails on a permission error, on a fresh install,
+    # silently, for the one feature whose whole job is to work unattended.
+    #
+    # This one-shot container is the right place for it: it already runs before
+    # backend/worker start, and doing it here means the long-running services
+    # keep their non-root posture rather than starting as root to fix a
+    # directory. Alembic connects with its own database credentials, so running
+    # it as root inside a throwaway container grants nothing extra.
+    user: root
+    volumes:
+      - ./backups:/app/backups
+    command: >
+      sh -c "mkdir -p /app/backups
+      && chown -R appuser:appuser /app/backups
+      && alembic upgrade head"
     restart: "no"
 
   backend:
@@ -70,7 +88,11 @@ services:
     env_file: .env
     volumes:
       - audio_temp:/tmp/questboard-audio
-      - backups:/app/backups
+      # Bind mount, not a named volume (#414): backups belong somewhere the
+      # operator can see and point their own tooling at. A named volume lives
+      # under /var/lib/docker, which is exactly the path people do not include
+      # in ad-hoc host backups.
+      - ./backups:/app/backups
       - media:/app/media
     depends_on:
       db:
@@ -97,7 +119,11 @@ services:
     env_file: .env
     volumes:
       - audio_temp:/tmp/questboard-audio
-      - backups:/app/backups
+      # Bind mount, not a named volume (#414): backups belong somewhere the
+      # operator can see and point their own tooling at. A named volume lives
+      # under /var/lib/docker, which is exactly the path people do not include
+      # in ad-hoc host backups.
+      - ./backups:/app/backups
     depends_on:
       db:
         condition: service_healthy
@@ -207,5 +233,10 @@ volumes:
   postgres_data:
   redis_data:
   audio_temp:
-  backups:
   media:
+  # `backups` was a named volume until #414 and is now the bind-mounted
+  # ./backups directory. An upgraded install's old dumps are still in the
+  # orphaned quest-board_backups volume — nothing deletes them, and
+  # docs/OPERATIONS.md explains how to copy them across. Deliberately not
+  # migrated automatically: moving somebody's only backups without being
+  # asked is not a thing this should do quietly.
