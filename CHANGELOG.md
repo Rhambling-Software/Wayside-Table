@@ -10,7 +10,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Security**
+
+- **Sensitive settings stored in plaintext are now encrypted on startup.**
+  Encryption only ever happened on write, and rows written before it was
+  introduced were passed through on read forever — so a credential that had
+  never been rotated since could still be sitting in clear text in the database
+  and in every backup, with nothing reporting it. Any such row is re-encrypted
+  at startup and logged by name. **If a row is reported, rotate that credential**
+  — it was readable in every backup taken until now.
+
 **Fixed**
+
+- **A database restored onto a host with a different `SECRET_KEY` no longer
+  crashes on first use.** Sensitive settings are encrypted with a key derived
+  from `SECRET_KEY`, which lives in `.env` and is not part of a database dump —
+  so restoring elsewhere left them unreadable, and reading one raised a raw
+  cryptography error out of the settings layer instead of taking the
+  "not configured" path every caller already handles. Unreadable settings now
+  degrade to unconfigured, are reported once and clearly, and are listed at
+  startup so the problem is found during the restore rather than days later
+  when a session fails to summarise. `docs/OPERATIONS.md` now states that
+  `SECRET_KEY` must be backed up alongside the database.
+- **Admin can distinguish "never configured" from "configured but
+  unreadable".** They render identically in every settings form, which is how a
+  restore produced a system that looked complete and was not.
 
 - **Raw audio is no longer deleted the moment a transcript exists.** The
   recommended retention mode destroyed the per-speaker WAVs inline during

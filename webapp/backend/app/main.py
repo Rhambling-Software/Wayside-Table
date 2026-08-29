@@ -80,6 +80,26 @@ async def lifespan(app: FastAPI):
         logger.exception("Database connectivity check failed at startup")
         raise
 
+    # Secrets at rest: report anything unreadable, upgrade anything plaintext
+    # (#428, #430). Deliberately non-fatal — an operator who has just restored
+    # onto a fresh host needs the app up to re-enter the settings the report
+    # tells them about, and a stricter check would lock them out of the only
+    # UI that can fix it.
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services.settings_service import audit_encrypted_settings
+
+        async with AsyncSessionLocal() as db:
+            audit = await audit_encrypted_settings(db)
+        logger.info(
+            "Encrypted settings audit: %d ok, %d re-encrypted, %d undecryptable",
+            len(audit.encrypted),
+            len(audit.reencrypted),
+            len(audit.undecryptable),
+        )
+    except Exception:
+        logger.exception("Encrypted settings audit failed at startup (continuing)")
+
     yield
 
     logger.info("Quest Board shutting down")

@@ -50,7 +50,12 @@ from app.config import settings
 from app.services.backup_path_service import normalize_backup_destination
 from app.services.llm_service import DEFAULT_CONTEXT_TOKENS
 from app.services.url_policy_service import normalize_service_url
-from app.crypto import decrypt_setting, encrypt_setting
+from app.crypto import (
+    UndecryptableSettingError,
+    decrypt_setting,
+    encrypt_setting,
+    is_encrypted,
+)
 from app.models.app_setting import AppSetting
 
 log = logging.getLogger(__name__)
@@ -282,6 +287,20 @@ async def get_setting(db: AsyncSession, key: str) -> dict | None:
 
     Sensitive keys (in _ENCRYPTED_KEYS) are decrypted transparently.
     Plaintext rows written before encryption was introduced are returned as-is.
+
+    A row that exists but **cannot be decrypted** returns ``None`` (#430), so it
+    takes the well-defined "not configured" path that every caller already
+    handles — the four policies at the top of this module. It used to raise
+    ``InvalidTag`` straight out of here, which bypassed all of them: a database
+    restored onto a host with a different ``SECRET_KEY`` left every LLM-touching
+    endpoint and task failing with an opaque cryptography error rather than the
+    graceful degradation those policies exist to provide.
+
+    Worth being explicit that this is a *demotion*, not a repair. An
+    undecryptable row is worse than an absent one, because the operator believes
+    the setting is configured. That is what the one-time log line and the
+    startup audit are for; returning ``None`` only stops it taking the process
+    down somewhere unrelated to the restore.
     """
     result = await db.execute(select(AppSetting).where(AppSetting.key == key))
     row = result.scalar_one_or_none()
@@ -289,8 +308,32 @@ async def get_setting(db: AsyncSession, key: str) -> dict | None:
         return None
     value = row.value
     if key in _ENCRYPTED_KEYS:
-        value = decrypt_setting(value)
+        try:
+            value = decrypt_setting(value)
+        except UndecryptableSettingError:
+            _warn_undecryptable_once(key)
+            return None
     return value
+
+
+# Keys already reported as undecryptable. Settings are read on nearly every
+# request, so without this the log fills with the same line and the startup
+# report is impossible to find.
+_undecryptable_warned: set[str] = set()
+
+
+def _warn_undecryptable_once(key: str) -> None:
+    if key in _undecryptable_warned:
+        return
+    _undecryptable_warned.add(key)
+    log.error(
+        "Setting %r could not be decrypted — it was encrypted with a different "
+        "SECRET_KEY, so it is being treated as not configured. Re-enter it in "
+        "Admin. This usually means the database was restored onto a host whose "
+        "SECRET_KEY differs from the one that wrote the row; SECRET_KEY lives "
+        "in .env and is not part of a database backup.",
+        key,
+    )
 
 
 async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSetting:
@@ -314,6 +357,107 @@ async def set_setting(db: AsyncSession, key: str, value: dict | None) -> AppSett
     await db.commit()
     await db.refresh(setting)
     return setting
+
+
+# ── Secrets-at-rest audit (#428, #430) ────────────────────────────────────────
+
+
+@dataclass
+class EncryptedSettingsAudit:
+    """What one pass over the encrypted settings rows found."""
+
+    encrypted: list[str]
+    """Rows already stored correctly."""
+
+    reencrypted: list[str]
+    """Plaintext rows that were rewritten through encrypt_setting (#428)."""
+
+    undecryptable: list[str]
+    """Rows that exist but cannot be read with this SECRET_KEY (#430)."""
+
+    @property
+    def needs_attention(self) -> bool:
+        return bool(self.undecryptable)
+
+
+async def audit_encrypted_settings(
+    db: AsyncSession, *, reencrypt: bool = True
+) -> EncryptedSettingsAudit:
+    """Check every _ENCRYPTED_KEYS row, and upgrade the plaintext ones.
+
+    Two defects share this one pass, because they are two halves of the same
+    question — *is what we stored actually protected, and can we still read it?*
+
+    **#428, plaintext at rest.** Encryption happens on write, and
+    ``decrypt_setting`` deliberately passes legacy plaintext rows through
+    unchanged. That backwards compatibility is correct as a *migration path* and
+    wrong as a permanent resting state: the bot API key had never been rotated
+    since encryption was introduced, so it was still sitting in clear text in
+    the database, in every ``pg_dump``, and in every off-host archive — and
+    nothing ever said so. Rows found in plaintext are rewritten through
+    ``encrypt_setting`` here, which is the same path a rotation would take.
+
+    **#430, undecryptable at rest.** A row encrypted under a different
+    ``SECRET_KEY`` is reported, loudly, at startup — so an operator learns during
+    the restore that produced it rather than when a session fails to summarise
+    days later.
+
+    Re-encrypting is deliberately *not* silent: it is logged per key, because a
+    credential that was readable in every backup taken until now should be
+    rotated, and the operator needs to know which ones to rotate.
+
+    *reencrypt=False* makes this a pure read, for callers that only want to
+    report (a health endpoint, a test).
+    """
+    result = await db.execute(
+        select(AppSetting).where(AppSetting.key.in_(sorted(_ENCRYPTED_KEYS)))
+    )
+    rows = list(result.scalars().all())
+
+    audit = EncryptedSettingsAudit(encrypted=[], reencrypted=[], undecryptable=[])
+    changed = False
+
+    for row in rows:
+        if row.value is None:
+            continue
+
+        if not is_encrypted(row.value):
+            # Plaintext. The value is readable as-is, so it can be re-encrypted
+            # without needing the old key.
+            if reencrypt:
+                row.value = encrypt_setting(row.value)
+                changed = True
+                audit.reencrypted.append(row.key)
+                log.warning(
+                    "Setting %r was stored in PLAINTEXT and has been re-encrypted. "
+                    "It was readable in the database and in every backup taken "
+                    "until now — rotate this credential.",
+                    row.key,
+                )
+            else:
+                audit.reencrypted.append(row.key)
+            continue
+
+        try:
+            decrypt_setting(row.value)
+        except UndecryptableSettingError:
+            audit.undecryptable.append(row.key)
+            continue
+        audit.encrypted.append(row.key)
+
+    if changed:
+        await db.commit()
+
+    if audit.undecryptable:
+        log.error(
+            "%d encrypted setting(s) cannot be decrypted with this SECRET_KEY "
+            "and will behave as NOT CONFIGURED: %s. This host's SECRET_KEY "
+            "differs from the one that wrote them — most likely a database "
+            "restored without its .env. Re-enter these in Admin.",
+            len(audit.undecryptable),
+            ", ".join(audit.undecryptable),
+        )
+    return audit
 
 
 # ── Typed helpers ──────────────────────────────────────────────────────────────
