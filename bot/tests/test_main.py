@@ -16,15 +16,54 @@ def _age_dir(path, minutes_ago: float) -> None:
     os.utime(path, (ts, ts))
 
 
-def test_cleanup_removes_old_orphaned_session_dir(tmp_path):
+def test_cleanup_removes_old_session_dir_that_captured_nothing(tmp_path):
+    """An empty dir past the age gate is a genuine orphan and goes.
+
+    This test asserted the opposite until #399: it wrote a non-empty
+    `123.wav` and required the sweep to delete it. That was the defect,
+    encoded as the specification — the bot deleting a real recording it had
+    already told the GM was safe. The empty case is what the sweep is
+    actually for.
+    """
     session_dir = tmp_path / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     session_dir.mkdir()
-    (session_dir / "123.wav").write_bytes(b"fake wav")
     _age_dir(session_dir, minutes_ago=120)
 
     _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
 
     assert not session_dir.exists()
+
+
+def test_cleanup_removes_old_session_dir_holding_only_empty_tracks(tmp_path):
+    """Zero-byte tracks are "opened but never written" — nothing to lose."""
+    session_dir = tmp_path / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    session_dir.mkdir()
+    (session_dir / "123.wav").write_bytes(b"")
+    (session_dir / "456.wav").write_bytes(b"")
+    _age_dir(session_dir, minutes_ago=120)
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert not session_dir.exists()
+
+
+def test_cleanup_never_deletes_a_dir_holding_real_audio(tmp_path):
+    """#399, the core of it: captured audio is never swept, marked or not.
+
+    Run this against the pre-#399 sweep and it fails — that version deleted
+    any unmarked directory past the age gate, which is how a failed upload,
+    a crash around the ack, and #397's "already has a transcript" branch all
+    ended with the recording destroyed an hour later.
+    """
+    session_dir = tmp_path / "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    session_dir.mkdir()
+    (session_dir / "123.wav").write_bytes(b"hours of real speech")
+    _age_dir(session_dir, minutes_ago=60 * 24 * 30)  # a month old, still kept
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert session_dir.exists()
+    assert (session_dir / "123.wav").read_bytes() == b"hours of real speech"
 
 
 def test_cleanup_preserves_fresh_session_dir(tmp_path):
@@ -54,14 +93,34 @@ def test_cleanup_preserves_marked_dir_even_when_very_old(tmp_path):
     assert (session_dir / "123.wav").exists()
 
 
-def test_cleanup_removes_old_raw_wav(tmp_path):
+def test_cleanup_removes_old_empty_raw_capture(tmp_path):
+    """A raw track opened and never written to is an orphan.
+
+    Also inverted by #399. This previously wrote `b"raw pcm"` and demanded
+    deletion — but the sink writes these incrementally in binary mode, so a
+    bot that died mid-session leaves hours of captured speech in exactly this
+    file. The old rule called that "an incomplete conversion" and destroyed it.
+    """
     raw_wav = tmp_path / "session123_456_raw.wav"
-    raw_wav.write_bytes(b"raw pcm")
+    raw_wav.write_bytes(b"")
     _age_dir(raw_wav, minutes_ago=120)
 
     _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
 
     assert not raw_wav.exists()
+
+
+def test_cleanup_keeps_raw_capture_that_holds_audio(tmp_path):
+    """Mid-recording crash: the only copy of what was captured. Never deleted."""
+    for name in ("session123_456_raw.s16le", "session123_789_raw.wav"):
+        raw = tmp_path / name
+        raw.write_bytes(b"\x01\x02" * 4096)
+        _age_dir(raw, minutes_ago=60 * 24 * 7)
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert (tmp_path / "session123_456_raw.s16le").exists()
+    assert (tmp_path / "session123_789_raw.wav").exists()
 
 
 def test_cleanup_preserves_fresh_raw_wav(tmp_path):
@@ -92,3 +151,145 @@ def test_second_call_simulating_reconnect_does_not_remove_fresh_dir(tmp_path):
     # Simulated reconnect — cleanup called again shortly after.
     _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
     assert session_dir.exists()
+
+
+# ── #399: a failed handoff is retried, and never swept in the meantime ────────
+
+
+def _pending_recording(tmp_path, session_id="aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"):
+    """A recording whose upload failed: real audio, manifest says not handed off."""
+    import json
+
+    from questboard_bot.cogs.recording import RECORDING_MANIFEST
+
+    d = tmp_path / session_id
+    d.mkdir()
+    (d / "123.wav").write_bytes(b"a whole session")
+    (d / "speakers.json").write_text('{"123": "Alice"}')
+    (d / RECORDING_MANIFEST).write_text(
+        json.dumps(
+            {
+                "session_id": session_id,
+                "guild_id": "g1",
+                "channel_id": "c1",
+                "duration_seconds": 4639,
+                "uncaptured_member_ids": ["999"],
+                "handed_off": False,
+                "attempts": 1,
+                "last_error": "backend unreachable",
+                "retry": True,
+            }
+        )
+    )
+    return d
+
+
+def test_a_failed_handoff_survives_a_restart_past_the_age_threshold(tmp_path):
+    """The exact scenario in #399.
+
+    A four-hour session, the upload fails during a backend maintenance window,
+    the GM is told it is safe, the bot is redeployed two hours later. Before
+    this fix the sweep deleted it and nobody found out until someone tried to
+    retry from the console.
+    """
+    d = _pending_recording(tmp_path)
+    _age_dir(d, minutes_ago=120)
+
+    _cleanup_audio_temp(str(tmp_path), min_age_minutes=60)
+
+    assert d.exists()
+    assert (d / "123.wav").read_bytes() == b"a whole session"
+
+
+async def test_startup_retries_a_pending_handoff_and_marks_it(tmp_path):
+    """And it does not merely survive — it is submitted on the next start."""
+    import uuid as _uuid
+
+    from questboard_bot.cogs.recording import (
+        HANDOFF_MARKER as MARKER,
+        read_recording_manifest,
+    )
+    from questboard_bot.main import _retry_pending_handoffs
+
+    d = _pending_recording(tmp_path)
+    calls = []
+
+    class _Api:
+        async def post_audio_tracks(self, **kwargs):
+            calls.append(kwargs)
+            return {"detail": "queued"}
+
+    recovered = await _retry_pending_handoffs(str(tmp_path), _Api())
+
+    assert recovered == 1
+    assert len(calls) == 1
+    # The stored payload is replayed verbatim — a reconstructed duration of 0
+    # would silently disable the backend's coverage guards (#421).
+    assert calls[0]["duration_seconds"] == 4639
+    assert calls[0]["uncaptured_member_ids"] == ["999"]
+    assert calls[0]["guild_id"] == "g1"
+    assert calls[0]["session_id"] == _uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+
+    assert (d / MARKER).exists()
+    assert read_recording_manifest(d)["handed_off"] is True
+
+
+async def test_a_retry_that_fails_again_keeps_the_audio_and_records_why(tmp_path):
+    from questboard_bot.cogs.recording import read_recording_manifest
+    from questboard_bot.main import _cleanup_audio_temp as sweep
+    from questboard_bot.main import _retry_pending_handoffs
+
+    d = _pending_recording(tmp_path)
+
+    class _Api:
+        async def post_audio_tracks(self, **kwargs):
+            raise RuntimeError("still unreachable")
+
+    recovered = await _retry_pending_handoffs(str(tmp_path), _Api())
+    assert recovered == 0
+
+    manifest = read_recording_manifest(d)
+    assert manifest["handed_off"] is False
+    assert manifest["attempts"] == 2
+    assert "still unreachable" in manifest["last_error"]
+    assert manifest["retry"] is True
+
+    # And the sweep still will not touch it, however many attempts have failed.
+    _age_dir(d, minutes_ago=60 * 24)
+    sweep(str(tmp_path), min_age_minutes=60)
+    assert (d / "123.wav").exists()
+
+
+async def test_a_terminal_refusal_is_not_retried_forever(tmp_path):
+    """#397's branch: the backend declining to overwrite is a final answer.
+
+    The take is still kept — that is the whole point of #397 — but re-posting
+    it every startup would just collect the same refusal.
+    """
+    from questboard_bot.cogs.recording import read_recording_manifest
+    from questboard_bot.main import _retry_pending_handoffs
+
+    d = _pending_recording(tmp_path)
+
+    class AudioAlreadySubmittedError(Exception):
+        pass
+
+    class _Api:
+        async def post_audio_tracks(self, **kwargs):
+            raise AudioAlreadySubmittedError("already has a transcript")
+
+    await _retry_pending_handoffs(str(tmp_path), _Api())
+    assert read_recording_manifest(d)["retry"] is False
+
+    # A second start does not ask again...
+    asked = []
+
+    class _Api2:
+        async def post_audio_tracks(self, **kwargs):
+            asked.append(kwargs)
+            return {}
+
+    await _retry_pending_handoffs(str(tmp_path), _Api2())
+    assert asked == []
+    # ...and the audio is still there.
+    assert (d / "123.wav").exists()
