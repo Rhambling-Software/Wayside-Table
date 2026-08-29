@@ -10,6 +10,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[bot] The bot no longer deletes recordings it told you were saved.** Its
+  startup cleanup removed any session directory that was unmarked and more than
+  an hour old, and the "this is safe" marker was only written *after* a
+  successful upload. So a failed upload, a crash around the moment of upload, a
+  crash mid-recording, or the backend declining to overwrite an existing
+  transcript all left a real recording looking like abandoned scratch — and the
+  next restart destroyed it. In two of those cases the bot had just told the GM
+  in the channel that the recording was safe.
+
+  Deletion now requires proof there is nothing to lose: anything holding a
+  non-empty track is kept, marked or not, and reported in the log instead. A
+  recording whose upload failed is also **retried automatically on the next
+  start**, replaying the original request rather than a reconstruction, so it
+  usually repairs itself without anyone noticing.
+
+  Raw capture files from a crash mid-session are likewise kept rather than
+  deleted. They still need finalising by hand — the log names the path — but
+  they are no longer thrown away.
+
 **Changed**
 
 - **Scheduled database backups are now on by default, and land somewhere you
@@ -28,7 +49,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Still not covered:** the media and audio volumes, and any off-host copy. A
   backup on the same disk survives a bad migration, not a dead machine. Point
   your own tooling at `./backups` in the meantime.
-
 ## [4.0.1] — 2026-08-29
 
 _Raw audio is never destroyed without a recovery window, and the secrets at

@@ -25,7 +25,12 @@ from questboard_bot.api_client import (
     BOT_EXPECTED_APP_VERSION,
     QuestBoardClient,
 )
-from questboard_bot.cogs.recording import HANDOFF_MARKER
+from questboard_bot.cogs.recording import (
+    HANDOFF_MARKER,
+    has_captured_audio,
+    read_recording_manifest,
+    update_recording_manifest,
+)
 from questboard_bot.config import Settings
 from questboard_bot.services.recording_status import build_recording_status
 from questboard_bot.services.redis_bus import listen_for_bot_notifications
@@ -131,6 +136,10 @@ class QuestBoardBot(commands.Bot):
         for cog in _COGS:
             await self.load_extension(cog)
         await self.tree.sync()
+        # Retry before sweeping, never the other way round (#399). A recording
+        # whose upload failed is exactly what the sweep used to destroy, so the
+        # attempt to rescue it has to come first.
+        await _retry_pending_handoffs(self.settings.audio_temp_dir, self.api)
         # Runs exactly once per process (unlike on_ready, which fires on every
         # gateway reconnect/resume) — see _cleanup_audio_temp for why that matters.
         _cleanup_audio_temp(self.settings.audio_temp_dir)
@@ -309,17 +318,97 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
 _DEFAULT_MIN_ORPHAN_AGE_MINUTES = 60
 
 
+async def _retry_pending_handoffs(audio_temp_dir: str, api) -> int:
+    """Re-submit recordings whose upload failed, before anything sweeps (#399).
+
+    A recording only reaches the backend if one HTTP call succeeds at exactly
+    the moment the session ends. A backend restart, a deploy, or a few seconds
+    of network trouble was enough to strand it — the GM was told an admin could
+    retry from the console, and nothing retried on its own.
+
+    Runs once per process, ahead of :func:`_cleanup_audio_temp`, and is
+    deliberately forgiving: a directory that fails again keeps its audio and is
+    tried again next start. Nothing here deletes anything.
+
+    Returns the number of directories successfully handed off.
+    """
+
+    p = Path(audio_temp_dir)
+    if not p.exists():
+        return 0
+
+    recovered = 0
+    for d in sorted(x for x in p.iterdir() if x.is_dir()):
+        if (d / HANDOFF_MARKER).exists():
+            continue  # already the backend's
+        manifest = read_recording_manifest(d)
+        if not manifest or manifest.get("handed_off"):
+            continue
+        if not manifest.get("retry", True):
+            continue  # terminal, e.g. the session already has a transcript
+        if not has_captured_audio(d):
+            continue  # nothing worth submitting
+
+        try:
+            await api.post_audio_tracks(
+                session_id=uuid.UUID(manifest["session_id"]),
+                session_dir=str(d),
+                guild_id=manifest.get("guild_id", ""),
+                channel_id=manifest.get("channel_id", ""),
+                duration_seconds=int(manifest.get("duration_seconds") or 0),
+                uncaptured_member_ids=manifest.get("uncaptured_member_ids") or [],
+            )
+        except Exception as exc:
+            # Including AudioAlreadySubmittedError: the backend declining to
+            # overwrite is a final answer, not a transient one, so stop asking.
+            terminal = type(exc).__name__ == "AudioAlreadySubmittedError"
+            update_recording_manifest(
+                d,
+                attempts=int(manifest.get("attempts") or 0) + 1,
+                last_error=str(exc)[:500],
+                retry=not terminal,
+            )
+            log.warning(
+                "Retry of pending handoff for %s failed (%s). Audio kept.",
+                d.name,
+                type(exc).__name__,
+            )
+            continue
+
+        (d / HANDOFF_MARKER).write_text(manifest["session_id"])
+        update_recording_manifest(d, handed_off=True, last_error=None)
+        recovered += 1
+        log.info("Recovered pending recording %s on startup.", d.name)
+
+    if recovered:
+        log.info("Handed off %d recording(s) that a previous run could not.", recovered)
+    return recovered
+
+
 def _cleanup_audio_temp(
     audio_temp_dir: str, min_age_minutes: float = _DEFAULT_MIN_ORPHAN_AGE_MINUTES
 ) -> None:
-    """Delete orphaned audio files left by a previous crashed run.
+    """Delete audio scratch that provably holds nothing, and only that.
 
-    The new recording architecture writes per-speaker WAVs into per-session
+    The recording architecture writes per-speaker WAVs into per-session
     subdirectories ({audio_temp}/{session_id}/*.wav) alongside a speakers.json.
-    If the bot crashed mid-recording, or crashed/restarted before it could
-    notify the backend, these directories are left behind and should be
-    removed on startup — the backend never received the upload so there is
-    nothing to preserve.
+    A crash can leave those behind, and clearing genuinely empty ones keeps the
+    volume tidy.
+
+    **This function used to reason that "the backend never received the upload
+    so there is nothing to preserve", and that sentence was wrong in the way
+    that costs a session (#399).** An upload the backend never received is
+    exactly the case where the bot holds the *only* copy. Four ordinary
+    situations produced a real, non-empty recording that had never been handed
+    off — a failed POST, a crash between the ack and the marker write, a crash
+    mid-recording, and #397's branch that declines to overwrite an existing
+    transcript — and this swept all of them an hour later. In two of those the
+    bot had just told the GM in the channel that the recording was safe.
+
+    So the test is no longer "is it marked and old" but **"can I prove there is
+    nothing here to lose"**. Anything holding a non-zero-byte WAV stays, marked
+    or not, and is reported instead. Disk growth is recoverable; a deleted
+    session is not — the same standard #427 settled on for the backend.
 
     Ownership rule: once RecordingCog._process gets a successful ack from
     POST /audio, it writes a HANDOFF_MARKER file into the session dir — from
@@ -350,16 +439,34 @@ def _cleanup_audio_temp(
 
     removed_files = 0
     removed_dirs = 0
+    kept = 0
     cutoff = time.time() - (min_age_minutes * 60)
 
     # Orphaned raw intermediate capture tracks in the root temp dir. Both
     # suffixes are swept: .s16le is what the sink writes now, .wav is what
     # pre-#321 builds left behind and may still be on an upgraded volume.
+    #
+    # Age alone is not enough to delete one (#399). The sink writes these
+    # incrementally in binary mode, so a bot that died mid-session leaves hours
+    # of already-captured speech here — and the previous rule destroyed it on
+    # the next restart, calling it an "incomplete conversion". Only a file with
+    # nothing in it is genuinely an orphan.
     for pattern in ("*_raw.s16le", "*_raw.wav"):
         for f in p.glob(pattern):
-            if f.stat().st_mtime < cutoff:
-                f.unlink(missing_ok=True)
-                removed_files += 1
+            if f.stat().st_mtime >= cutoff:
+                continue
+            if has_captured_audio(f):
+                kept += 1
+                log.warning(
+                    "AUDIO_ORPHAN keeping %s (%d bytes) — captured audio from an "
+                    "interrupted recording, never handed off. Not deleting; it "
+                    "needs finalising by hand.",
+                    f,
+                    f.stat().st_size,
+                )
+                continue
+            f.unlink(missing_ok=True)
+            removed_files += 1
 
     # Orphaned session subdirectories (UUID-named dirs containing per-speaker WAVs).
     for d in p.iterdir():
@@ -367,14 +474,41 @@ def _cleanup_audio_temp(
             continue
         if (d / HANDOFF_MARKER).exists():
             continue  # Backend-owned — never swept, regardless of age.
-        if d.stat().st_mtime < cutoff:
-            shutil.rmtree(d, ignore_errors=True)
-            removed_dirs += 1
+        if d.stat().st_mtime >= cutoff:
+            continue
 
-    if removed_files or removed_dirs:
+        # The rule that matters (#399): a directory holding audio is never
+        # deleted here, marked or not. The marker was only ever written after a
+        # successful ack, so four ordinary situations — a failed upload, a crash
+        # between the ack and the marker, a crash mid-recording, and #397's
+        # "this session already has a transcript" branch — all left a real
+        # recording unmarked. Every one of them was swept an hour later, in at
+        # least two cases directly after telling the GM the audio was safe.
+        #
+        # Deletion now requires positive evidence there is nothing to lose,
+        # which is the same standard #427 applied on the backend side.
+        if has_captured_audio(d):
+            kept += 1
+            manifest = read_recording_manifest(d)
+            log.warning(
+                "AUDIO_ORPHAN keeping %s — holds captured audio that was never "
+                "handed off (last error: %s). Not deleting.",
+                d,
+                (manifest or {}).get("last_error", "unknown"),
+            )
+            continue
+
+        shutil.rmtree(d, ignore_errors=True)
+        removed_dirs += 1
+
+    if removed_files or removed_dirs or kept:
         log.info(
-            "Cleaned up %d orphaned WAV file(s) and %d session dir(s) from %s",
-            removed_files, removed_dirs, audio_temp_dir,
+            "Audio sweep: removed %d empty capture file(s) and %d empty session "
+            "dir(s) from %s; kept %d item(s) holding real audio",
+            removed_files,
+            removed_dirs,
+            audio_temp_dir,
+            kept,
         )
 
 

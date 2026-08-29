@@ -58,6 +58,86 @@ log = logging.getLogger(__name__)
 # and out of the speakers.json read.
 HANDOFF_MARKER = ".handed-off"
 
+# Written into a session dir the moment it is created, before anything is sent
+# anywhere (#399). Records what the handoff needs so a failed upload can be
+# retried on the next startup, and — more importantly — states plainly that
+# this directory holds a real recording.
+#
+# The marker above only ever appeared *after* a successful ack, which left four
+# ways to end up with hours of captured speech in an unmarked directory: the
+# upload failing, the bot crashing between the ack and the marker write, the
+# bot crashing mid-recording, and #397's own "this session already has a
+# transcript" branch, which tells the GM in bold that **nothing was lost** and
+# then returns without marking anything. The sweep deleted all four an hour
+# later.
+RECORDING_MANIFEST = ".recording.json"
+
+
+def write_recording_manifest(
+    session_dir: Path,
+    *,
+    session_id,
+    guild_id: str,
+    channel_id: str,
+) -> None:
+    """Record what this directory is, and what a retry would need.
+
+    Best-effort: a manifest that cannot be written must not fail a recording
+    that has already been captured. The sweep's safety does not depend on this
+    file — it refuses to delete any directory containing audio regardless — so
+    a missing manifest costs an automatic retry, not the recording.
+    """
+    payload = {
+        "session_id": str(session_id),
+        "guild_id": str(guild_id or ""),
+        "channel_id": str(channel_id or ""),
+        "created_at": time.time(),
+        "handed_off": False,
+        "attempts": 0,
+        "last_error": None,
+    }
+    try:
+        (session_dir / RECORDING_MANIFEST).write_text(json.dumps(payload))
+    except OSError as exc:
+        log.warning("Could not write recording manifest in %s: %s", session_dir, exc)
+
+
+def read_recording_manifest(session_dir: Path) -> dict | None:
+    """The manifest for *session_dir*, or None if absent or unreadable."""
+    try:
+        return json.loads((session_dir / RECORDING_MANIFEST).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def update_recording_manifest(session_dir: Path, **fields) -> None:
+    """Merge *fields* into the manifest. Best-effort, for the same reason."""
+    current = read_recording_manifest(session_dir) or {}
+    current.update(fields)
+    try:
+        (session_dir / RECORDING_MANIFEST).write_text(json.dumps(current))
+    except OSError as exc:
+        log.warning("Could not update recording manifest in %s: %s", session_dir, exc)
+
+
+def has_captured_audio(path: Path) -> bool:
+    """Does *path* hold anything a person actually said?
+
+    The question the sweep must answer before deleting anything. A directory
+    with a non-empty WAV is hours of somebody's session; a directory with none
+    is a scratch dir from a crash that never captured a packet.
+
+    Zero-byte files count as nothing: a track opened and never written to is
+    exactly the never-recorded case this is meant to let through.
+    """
+    try:
+        if path.is_file():
+            return path.stat().st_size > 0
+        return any(f.stat().st_size > 0 for f in path.glob("*.wav"))
+    except OSError:
+        # Unreadable is not empty. Refuse to call it deletable.
+        return True
+
 # Denial messages for /record start|stop. They are deliberately distinct: a
 # member must be able to tell "Quest Board says you're not the GM" apart from
 # "Quest Board couldn't be asked", because the second one is a fail-closed deny
@@ -881,6 +961,16 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_dir.mkdir(parents=True, exist_ok=True)
             session_dir.chmod(0o700)
 
+            # Before anything is converted or sent (#399). If the process dies
+            # from here on, the next startup can still tell what this directory
+            # is and try the handoff again.
+            write_recording_manifest(
+                session_dir,
+                session_id=rec.session_id,
+                guild_id=rec.guild_id,
+                channel_id=rec.channel_id,
+            )
+
             # ── Resample each user's streamed raw WAV to 16 kHz mono ──────────
             speakers: dict[str, str] = {}   # discord_user_id → display_name
             total_size = 0
@@ -996,6 +1086,16 @@ class RecordingCog(commands.Cog, name="Recording"):
             )
 
             # ── Notify backend (session dir stays on volume) ──────────────────
+            #
+            # Record the exact payload first, so a retry sends the same thing
+            # rather than a reconstruction (#399). duration_seconds especially:
+            # defaulting it to 0 on a retry would silently disable the coverage
+            # guards, which is how #421 went unnoticed.
+            update_recording_manifest(
+                session_dir,
+                duration_seconds=duration_s,
+                uncaptured_member_ids=uncaptured_member_ids or [],
+            )
             try:
                 await self.bot.api.post_audio_tracks(
                     session_id=rec.session_id,
@@ -1011,10 +1111,26 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # GM review. Leading-dot name — ignored by process_audio's
                 # session_dir.glob("*.wav") and speakers.json reads.
                 (session_dir / HANDOFF_MARKER).write_text(str(rec.session_id))
+                update_recording_manifest(
+                    session_dir, handed_off=True, last_error=None
+                )
             except AudioAlreadySubmittedError:
                 # Not a failure: the backend refused rather than overwrite an
                 # existing transcript, and this take's audio is safe on disk in
                 # its own directory (#397).
+                #
+                # "Safe on disk" was not true until #399. This branch returned
+                # without marking anything, so the sweep deleted the take an
+                # hour later — while the message below promised in bold that
+                # nothing was lost. Recorded as a terminal outcome rather than a
+                # retryable one: re-posting would get the same refusal, and the
+                # decision to replace an existing transcript is a GM's to make.
+                update_recording_manifest(
+                    session_dir,
+                    handed_off=False,
+                    last_error="session already has a transcript; not retried",
+                    retry=False,
+                )
                 log.info(
                     "Session %s already has a transcript; this take was kept at %s "
                     "and not submitted.",
@@ -1033,9 +1149,19 @@ class RecordingCog(commands.Cog, name="Recording"):
                 log.error(
                     "Failed to notify backend for session %s: %s", rec.session_id, exc
                 )
+                # Retryable, and now actually retried — on the next startup, and
+                # never swept in the meantime (#399). Before this the promise
+                # below was false: the directory was unmarked, so the sweep
+                # deleted the recording an hour later and the "admin can retry"
+                # advice pointed at nothing.
+                update_recording_manifest(
+                    session_dir, handed_off=False, last_error=str(exc)[:500], retry=True
+                )
                 await channel.send(
-                    "⚠️ The recording was saved but could not be submitted to Quest Board. "
-                    "Check the bot logs — an admin can retry processing from the console."
+                    "⚠️ The recording was saved but could not be submitted to Quest "
+                    "Board yet. **It is safe on disk** and the bot will try again "
+                    "automatically when it next restarts. An admin can also retry "
+                    "processing from the console."
                 )
                 return
 
