@@ -3652,6 +3652,26 @@ async def _run_backup_async(*, force: bool = False) -> None:
             host = db_url.host or "localhost"
             port = str(db_url.port or 5432)
 
+            # Refuse to write a dump this server could not restore (#429).
+            # Checked before the file is created, so a mismatch is a failed
+            # backup in backup_logs rather than a success recording an
+            # unrestorable artefact.
+            from sqlalchemy import text as _text
+
+            from app.services.backup_client_service import (
+                check_dump_client_compatibility,
+                local_pg_dump_major,
+                server_major_from_version_num,
+            )
+
+            server_version_num = await db.scalar(_text("SHOW server_version_num"))
+            check_dump_client_compatibility(
+                local_pg_dump_major(),
+                server_major_from_version_num(
+                    int(server_version_num) if server_version_num else None
+                ),
+            )
+
             result = subprocess.run(
                 [
                     "pg_dump",

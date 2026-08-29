@@ -265,6 +265,23 @@ docker compose exec backend alembic upgrade head
 > A non-zero `undecryptable` count means exactly this situation. `GET
 > /api/admin/settings/secrets-health` reports the same thing on demand.
 
+> **Client and server versions must match.** `pg_dump` writes an archive format
+> that only an equal-or-newer `pg_restore` can read, and the dump is written
+> from the **backend** image while the restore runs against the **db** image.
+> The backend image therefore pins `postgresql-client-16` (`ARG PG_MAJOR` in the
+> `Dockerfile`) to match `postgres:16-alpine` in `docker-compose.yml`. **Move
+> those two together** — a test asserts they agree.
+>
+> This was not always so: the image previously took Debian's default client,
+> which is 17, so every dump it wrote was rejected by the server's own
+> `pg_restore` with `unsupported version (1.16) in file header` — while the job
+> reported success (#429). Since that fix the backup **refuses to run** rather
+> than writing a dump it knows cannot be restored, so a failing backup with a
+> version-mismatch message means the two have drifted apart again.
+>
+> To check what a dump was written by: `pg_restore --list <file> | head`, or
+> `docker compose exec backend pg_dump --version` for the current client.
+
 The dumps are PostgreSQL **custom-format** (`pg_dump --format=custom`), so they
 are restored with `pg_restore`. They are created connecting as
 `questboard_migrate` (the role that owns the schema), and are restored the same

@@ -22,7 +22,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
-- **A database restored onto a host with a different `SECRET_KEY` no longer
+- **Database backups are restorable again.** The backup ran `pg_dump` from the
+  backend image while a restore runs `pg_restore` against the database image,
+  and the two were on different major versions — so every dump was rejected by
+  the server's own tooling with `unsupported version (1.16) in file header`,
+  while the job reported success and recorded it as one. The backend image now
+  pins its client to the database's major version, a test asserts the two stay
+  in step, and the backup **refuses to run** rather than writing a dump it knows
+  cannot be restored. **Existing dumps written before this are not restorable
+  without a matching newer client** — replace them by taking a fresh backup
+  after upgrading.
   crashes on first use.** Sensitive settings are encrypted with a key derived
   from `SECRET_KEY`, which lives in `.env` and is not part of a database dump —
   so restoring elsewhere left them unreadable, and reading one raised a raw
