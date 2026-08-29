@@ -1,7 +1,7 @@
 """Tests for configurable audio & transcript retention policies (#119).
 
 Covers:
-  * inline delete_after_processing on the process_audio success path
+  * trash_after_processing on the process_audio success path (#427)
   * the enforce_retention Beat task: retain_days audio expiry (incl. the
     never-approved case), retain_months transcript expiry + FTS clearing +
     LoreExtractCache purge, and idempotency (no duplicate audit entry)
@@ -38,7 +38,7 @@ from app.models.user import User
 from app.schemas.campaign import CampaignResponse, CampaignUpdate
 from app.services import settings_service
 from app.services.settings_service import (
-    AUDIO_RETENTION_DELETE_AFTER_PROCESSING,
+    AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
     AUDIO_RETENTION_RETAIN_DAYS,
     AUDIO_RETENTION_RETAIN_INDEFINITELY,
     TRANSCRIPT_RETENTION_RETAIN_MONTHS,
@@ -104,16 +104,23 @@ async def _cleanup(campaign_id, user_id):
         await db.commit()
 
 
-# ── 1. Inline delete_after_processing on the success path ──────────────────────
+# ── 1. trash_after_processing keeps the bytes on disk (#427) ───────────────────
 
 
-async def test_delete_after_processing_removes_audio_immediately(engine):
+async def test_trash_after_processing_keeps_the_audio_on_disk(engine):
+    """The audio must still exist when process_audio finishes. Every mode.
+
+    This is the assertion the old behaviour could not pass: it used to
+    ``shutil.rmtree`` the directory 27 seconds after the transcript was written,
+    which is how a real session was lost. Run this against the pre-#427
+    implementation and it fails on the very first assert.
+    """
     session_dir = _make_audio_dir()
     user = campaign = None
     try:
         async with AsyncSessionLocal() as db:
             user, campaign = await _seed_campaign(
-                db, audio_retention_mode=AUDIO_RETENTION_DELETE_AFTER_PROCESSING
+                db, audio_retention_mode=AUDIO_RETENTION_TRASH_AFTER_PROCESSING
             )
             session = Session(
                 campaign_id=campaign.id,
@@ -131,24 +138,182 @@ async def test_delete_after_processing_removes_audio_immediately(engine):
             await db.commit()
             session_id = session.id
 
-            deleted = await apply_post_processing_audio_retention(
+            trashed = await apply_post_processing_audio_retention(
                 db, session, campaign, session_dir
             )
             await db.commit()
 
-        assert deleted is True
-        assert not session_dir.exists()
+        assert trashed is True
+        # The whole point: the bytes survive processing.
+        assert session_dir.exists()
+        assert list(session_dir.glob("*.wav"))
 
         async with AsyncSessionLocal() as db:
             refreshed = await db.get(Session, session_id)
-            assert refreshed.audio_file_path is None
-            assert refreshed.audio_processing_status == AudioProcessingStatus.approved
-            # Transcript is retained — only the raw audio was deleted.
+            # The path is kept — the sweeper needs it to find the directory and
+            # the admin restore flow needs it to bring the session back.
+            assert refreshed.audio_file_path == str(session_dir)
+            assert refreshed.audio_processing_status == AudioProcessingStatus.trashed
+            assert refreshed.audio_trashed_at is not None
             assert refreshed.transcript == "The party fought a dragon."
     finally:
         import shutil
 
         shutil.rmtree(session_dir, ignore_errors=True)
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+async def test_trashed_audio_survives_the_sweeper_until_the_grace_elapses(engine):
+    """Pass 2 must not undercut pass 1's grace (#427).
+
+    A session trashed today, whose retention window elapsed long ago, was
+    deleted on the very next Beat tick — the policy window and the trash grace
+    raced and the shorter one won. That made trash-on-success cosmetic, because
+    those sessions are trashed at the exact moment their transcript is written.
+    """
+    session_dir = _make_audio_dir()
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(
+                db,
+                audio_retention_mode=AUDIO_RETENTION_RETAIN_DAYS,
+                audio_retention_days=1,
+            )
+            session = Session(
+                campaign_id=campaign.id,
+                title="Trashed Today, Recorded Long Ago",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                audio_file_path=str(session_dir),
+                audio_processing_status=AudioProcessingStatus.trashed,
+                transcript="Old session.",
+                summary="Old.",
+                # Well outside the 1-day retention window...
+                transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=90),
+                # ...but trashed just now, so the grace has not run.
+                audio_trashed_at=datetime.now(timezone.utc),
+            )
+            db.add(session)
+            await db.commit()
+            session_id = session.id
+
+        await _enforce_retention_async()
+
+        assert session_dir.exists(), "grace period was not honoured"
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.audio_file_path == str(session_dir)
+            assert refreshed.audio_processing_status == AudioProcessingStatus.trashed
+    finally:
+        import shutil
+
+        shutil.rmtree(session_dir, ignore_errors=True)
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+async def test_trashed_audio_is_deleted_once_the_grace_has_elapsed(engine):
+    """The other half: the grace expires and the sweeper does its job."""
+    session_dir = _make_audio_dir()
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(
+                db, audio_retention_mode=AUDIO_RETENTION_TRASH_AFTER_PROCESSING
+            )
+            session = Session(
+                campaign_id=campaign.id,
+                title="Grace Elapsed",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                audio_file_path=str(session_dir),
+                audio_processing_status=AudioProcessingStatus.trashed,
+                transcript="Done.",
+                summary="Done.",
+                transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=30),
+                audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=30),
+            )
+            db.add(session)
+            await db.commit()
+            session_id = session.id
+
+        await _enforce_retention_async()
+
+        assert not session_dir.exists()
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.audio_file_path is None
+            assert refreshed.audio_processing_status == AudioProcessingStatus.approved
+    finally:
+        import shutil
+
+        shutil.rmtree(session_dir, ignore_errors=True)
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+# ── 1b. The grace floor and the mode rename (#427) ─────────────────────────────
+
+
+async def test_trash_grace_is_floored_at_seven_days(engine):
+    """A configured grace below the floor is clamped up, not honoured."""
+    async with AsyncSessionLocal() as db:
+        await settings_service.set_setting(
+            db, settings_service.KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": 1}
+        )
+        await db.commit()
+    try:
+        async with AsyncSessionLocal() as db:
+            assert await settings_service.get_audio_trash_retention_days(db) == 7
+
+        async with AsyncSessionLocal() as db:
+            await settings_service.set_setting(
+                db, settings_service.KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": 30}
+            )
+            await db.commit()
+        async with AsyncSessionLocal() as db:
+            # Above the floor is still honoured — this is a floor, not a pin.
+            assert await settings_service.get_audio_trash_retention_days(db) == 30
+    finally:
+        async with AsyncSessionLocal() as db:
+            await settings_service.set_setting(
+                db, settings_service.KEY_AUDIO_TRASH_RETENTION_DAYS, {"days": 7}
+            )
+            await db.commit()
+
+
+async def test_the_legacy_mode_name_still_resolves(engine):
+    """An install predating the rename keeps working, and is normalised.
+
+    ``delete_after_processing`` is written into app_settings and into
+    campaigns.audio_retention_mode on every install older than #427. It must
+    resolve to the new behaviour rather than falling through to the default.
+    """
+    assert (
+        settings_service.normalise_audio_retention_mode("delete_after_processing")
+        == AUDIO_RETENTION_TRASH_AFTER_PROCESSING
+    )
+    assert (
+        settings_service.normalise_audio_retention_mode("trash_after_processing")
+        == AUDIO_RETENTION_TRASH_AFTER_PROCESSING
+    )
+    assert settings_service.normalise_audio_retention_mode("nonsense") is None
+    assert settings_service.normalise_audio_retention_mode(None) is None
+
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            # A campaign row carrying the pre-rename value.
+            user, campaign = await _seed_campaign(
+                db, audio_retention_mode="delete_after_processing"
+            )
+            effective = await get_effective_retention(db, campaign)
+            assert effective["audio_mode"] == AUDIO_RETENTION_TRASH_AFTER_PROCESSING
+    finally:
         if campaign is not None:
             await _cleanup(campaign.id, user.id)
 
@@ -182,6 +347,24 @@ async def test_retain_days_deletes_unapproved_audio_past_window(engine):
             await db.commit()
             session_id = session.id
 
+        # Stage one: the window has elapsed, so the audio is TRASHED, not
+        # deleted (#427). Expiry is never itself destructive — every mode now
+        # reaches deletion through the trash and its grace.
+        await _enforce_retention_async()
+
+        assert session_dir.exists(), "an expiring window must not delete inline"
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.audio_file_path == str(session_dir)
+            assert refreshed.audio_processing_status == AudioProcessingStatus.trashed
+            assert refreshed.audio_trashed_at is not None
+            # Transcript untouched (default transcript mode = retain_indefinitely).
+            assert refreshed.transcript == "Session transcript."
+
+            # Stage two: age the trash stamp past the grace and sweep again.
+            refreshed.audio_trashed_at = datetime.now(timezone.utc) - timedelta(days=30)
+            await db.commit()
+
         await _enforce_retention_async()
 
         assert not session_dir.exists()
@@ -189,7 +372,6 @@ async def test_retain_days_deletes_unapproved_audio_past_window(engine):
             refreshed = await db.get(Session, session_id)
             assert refreshed.audio_file_path is None
             assert refreshed.audio_processing_status == AudioProcessingStatus.approved
-            # Transcript untouched (default transcript mode = retain_indefinitely).
             assert refreshed.transcript == "Session transcript."
     finally:
         import shutil
@@ -363,6 +545,15 @@ async def test_enforce_retention_is_idempotent(engine):
             await db.commit()
             session_id = session.id
 
+        # First run trashes (the window has elapsed); age it past the grace so
+        # the second run is the one that deletes.
+        await _enforce_retention_async()
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.audio_processing_status == AudioProcessingStatus.trashed
+            refreshed.audio_trashed_at = datetime.now(timezone.utc) - timedelta(days=30)
+            await db.commit()
+
         await _enforce_retention_async()
 
         async with AsyncSessionLocal() as db:
@@ -377,7 +568,7 @@ async def test_enforce_retention_is_idempotent(engine):
             assert refreshed.audio_file_path is None
         assert not session_dir.exists()
 
-        # Second run: nothing left to delete, no new retention.enforced entry.
+        # Third run: nothing left to do, no new retention.enforced entry.
         await _enforce_retention_async()
 
         async with AsyncSessionLocal() as db:
@@ -447,7 +638,7 @@ async def test_settings_retention_roundtrip(db):
 
     # Built-in default is the recommended transcript-only posture.
     settings_service_defaults = settings_service._DEFAULT_AUDIO_RETENTION_MODE
-    assert settings_service_defaults == AUDIO_RETENTION_DELETE_AFTER_PROCESSING
+    assert settings_service_defaults == AUDIO_RETENTION_TRASH_AFTER_PROCESSING
 
 
 def test_invalid_retention_mode_rejected():

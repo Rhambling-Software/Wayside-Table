@@ -7,6 +7,7 @@ from app.models.campaign import AttendanceAutofillMode, MemberRole
 from app.services.settings_service import (
     AUDIO_RETENTION_MODES,
     TRANSCRIPT_RETENTION_MODES,
+    normalise_audio_retention_mode,
 )
 from app.services.url_policy_service import validate_discord_webhook_url
 
@@ -65,12 +66,21 @@ def _validate_reminder_offsets(v: list[int] | None) -> list[int] | None:
 
 
 def _validate_audio_retention_mode(v: str | None) -> str | None:
-    if v is not None and v not in AUDIO_RETENTION_MODES:
+    """Accept the legacy mode name, but store the canonical one (#427).
+
+    A GM's browser may still be holding the pre-rename Admin form, and existing
+    campaign rows carry ``delete_after_processing``. Both are normalised here so
+    the old spelling cannot be written back after the rename.
+    """
+    if v is None:
+        return None
+    canonical = normalise_audio_retention_mode(v)
+    if canonical is None:
         raise ValueError(
             "audio_retention_mode must be one of "
             f"{sorted(AUDIO_RETENTION_MODES)} or null"
         )
-    return v
+    return canonical
 
 
 def _validate_transcript_retention_mode(v: str | None) -> str | None:

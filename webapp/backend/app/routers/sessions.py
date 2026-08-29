@@ -668,8 +668,11 @@ async def approve_session_content(
 
     # Audio-retention side effect, deliberately conditional: only move the
     # audio to trash if it's still sitting in 'ready' (a retain-mode install).
-    # Under delete_after_processing the audio is already 'approved' (deleted)
-    # by the time content approval happens, so there's nothing to trash.
+    # Under trash_after_processing it is already 'trashed' by the time content
+    # approval happens — trashed at processing, with the grace running from
+    # then — so this is a no-op and must stay one. Re-stamping audio_trashed_at
+    # here would silently extend the grace every time a GM approved, which is
+    # the opposite of a bounded retention window.
     if session.audio_processing_status == AudioProcessingStatus.ready:
         session.audio_processing_status = AudioProcessingStatus.trashed
         session.audio_trashed_at = datetime.now(timezone.utc)
@@ -748,7 +751,7 @@ async def approve_audio(
     Kept as a thin shim so existing clients/bookmarks keep working. Approving
     content is no longer gated on audio state — the old
     ``audio_processing_status != ready`` 409 guard was the bug that made
-    approval unreachable on a default (delete_after_processing) install.
+    approval unreachable on a default (trash-after-processing) install.
     """
     return await approve_session_content(
         session_id, session=session, current_user=current_user, db=db

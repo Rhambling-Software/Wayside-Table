@@ -558,7 +558,7 @@ async def failed_audio_session(
 async def approved_audio_session(
     db: AsyncSession, campaign: Campaign, gm_user: User
 ) -> Session:
-    """A session whose audio was already deleted (delete_after_processing mode).
+    """A session whose audio has already reached the terminal deleted state.
 
     audio_processing_status=approved is the terminal "MP3 permanently deleted"
     state — the regression case where content approval must still be reachable

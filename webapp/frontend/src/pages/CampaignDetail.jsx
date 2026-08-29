@@ -2246,7 +2246,7 @@ export default function CampaignDetail() {
                         className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                       >
                         <option value="">Use instance default</option>
-                        <option value="delete_after_processing">Delete after processing</option>
+                        <option value="trash_after_processing">Move to trash after processing</option>
                         <option value="retain_days">Keep for N days</option>
                         <option value="retain_indefinitely">Keep indefinitely</option>
                       </select>

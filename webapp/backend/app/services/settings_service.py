@@ -88,16 +88,43 @@ KEY_TRANSCRIPT_RETENTION_POLICY = "transcript_retention_policy"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
-AUDIO_RETENTION_DELETE_AFTER_PROCESSING = "delete_after_processing"
+#
+# ``trash_after_processing`` was called ``delete_after_processing`` until #427,
+# when it stopped deleting anything. The old name is still accepted on read —
+# it is written into app_settings rows and campaigns.audio_retention_mode on
+# every install that predates the rename — and is normalised through
+# :func:`normalise_audio_retention_mode`. A mode literally named "delete" that
+# does not delete is the kind of drift that costs a session, so the stored
+# value is migrated on read rather than left to mean two things at once.
+AUDIO_RETENTION_TRASH_AFTER_PROCESSING = "trash_after_processing"
 AUDIO_RETENTION_RETAIN_DAYS = "retain_days"
 AUDIO_RETENTION_RETAIN_INDEFINITELY = "retain_indefinitely"
+
+# Legacy value → canonical value. Read-side only; nothing writes the old name.
+_LEGACY_AUDIO_RETENTION_MODES = {
+    "delete_after_processing": AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
+}
+
 AUDIO_RETENTION_MODES = frozenset(
     {
-        AUDIO_RETENTION_DELETE_AFTER_PROCESSING,
+        AUDIO_RETENTION_TRASH_AFTER_PROCESSING,
         AUDIO_RETENTION_RETAIN_DAYS,
         AUDIO_RETENTION_RETAIN_INDEFINITELY,
     }
 )
+
+
+def normalise_audio_retention_mode(mode):
+    """Map a stored audio-retention mode to its canonical name, or ``None``.
+
+    Accepts the legacy ``delete_after_processing`` spelling so an install that
+    predates #427 keeps working without a data migration. Returns ``None`` for
+    anything unrecognised, which callers treat as "fall back to the default".
+    """
+    if mode in AUDIO_RETENTION_MODES:
+        return mode
+    return _LEGACY_AUDIO_RETENTION_MODES.get(mode)
+
 
 # Transcript (Session.transcript text) retention modes.
 TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY = "retain_indefinitely"
@@ -140,12 +167,18 @@ _ENCRYPTED_KEYS = {
 }
 
 _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
+
+# Hard floor on the trash grace, enforced rather than defaulted (#427). See
+# get_audio_trash_retention_days.
+_MIN_AUDIO_TRASH_RETENTION_DAYS = 7
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 _DEFAULT_AUDIT_LOG_RETENTION_YEARS = 2
 
-# Recommended posture: keep transcripts, delete raw audio after processing.
-_DEFAULT_AUDIO_RETENTION_MODE = AUDIO_RETENTION_DELETE_AFTER_PROCESSING
+# Recommended posture: keep transcripts, and move raw audio to the trash once
+# it has been processed — where it stays recoverable for the grace period
+# rather than being destroyed the instant a transcript exists (#427).
+_DEFAULT_AUDIO_RETENTION_MODE = AUDIO_RETENTION_TRASH_AFTER_PROCESSING
 _DEFAULT_AUDIO_RETENTION_DAYS = 7
 _DEFAULT_TRANSCRIPT_RETENTION_MODE = TRANSCRIPT_RETENTION_RETAIN_INDEFINITELY
 _DEFAULT_TRANSCRIPT_RETENTION_MONTHS = 12
@@ -470,12 +503,19 @@ async def get_bot_url(db: AsyncSession) -> str:
 async def get_audio_trash_retention_days(db: AsyncSession) -> int:
     """Return the grace period (days) before trashed audio is permanently deleted.
 
+    Floored at _MIN_AUDIO_TRASH_RETENTION_DAYS (7) rather than merely defaulted
+    to it (#427). Raw audio is the one artefact in this system that cannot be
+    regenerated — a transcript can be rebuilt from audio, and audio can be
+    rebuilt from nothing — so the grace is a floor in code, not a preference. A
+    stored value below it is clamped up, which means a misconfiguration (or a
+    row written by an older version) cannot reintroduce same-day loss.
+
     Falls back to _DEFAULT_AUDIO_TRASH_RETENTION_DAYS (7) if not configured.
     """
     value = await get_setting(db, KEY_AUDIO_TRASH_RETENTION_DAYS)
     if value and isinstance(value.get("days"), int):
-        return max(1, value["days"])
-    return _DEFAULT_AUDIO_TRASH_RETENTION_DAYS
+        return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, value["days"])
+    return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, _DEFAULT_AUDIO_TRASH_RETENTION_DAYS)
 
 
 async def get_audit_log_retention_years(db: AsyncSession) -> int:
@@ -515,8 +555,8 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
     audio = await get_setting(db, KEY_AUDIO_RETENTION_POLICY) or {}
     transcript = await get_setting(db, KEY_TRANSCRIPT_RETENTION_POLICY) or {}
 
-    audio_mode = audio.get("mode")
-    if audio_mode not in AUDIO_RETENTION_MODES:
+    audio_mode = normalise_audio_retention_mode(audio.get("mode"))
+    if audio_mode is None:
         audio_mode = _DEFAULT_AUDIO_RETENTION_MODE
     raw_days = audio.get("days")
     audio_days = (
@@ -542,11 +582,17 @@ async def get_retention_defaults(db: AsyncSession) -> RetentionPolicy:
 
 
 async def set_audio_retention_policy(db: AsyncSession, mode: str, days: int) -> None:
-    """Persist the instance-default audio retention policy."""
-    if mode not in AUDIO_RETENTION_MODES:
+    """Persist the instance-default audio retention policy.
+
+    The legacy ``delete_after_processing`` spelling is accepted and stored under
+    its canonical name, so an older client (or a saved Admin form) cannot write
+    the old value back after #427 renamed it.
+    """
+    canonical = normalise_audio_retention_mode(mode)
+    if canonical is None:
         raise ValueError(f"Invalid audio_retention_mode: {mode!r}")
     await set_setting(
-        db, KEY_AUDIO_RETENTION_POLICY, {"mode": mode, "days": max(1, int(days))}
+        db, KEY_AUDIO_RETENTION_POLICY, {"mode": canonical, "days": max(1, int(days))}
     )
 
 
@@ -582,8 +628,8 @@ async def get_effective_retention(db: AsyncSession, campaign) -> dict:
             "transcript_months": defaults.transcript_months,
         }
 
-    audio_mode = campaign.audio_retention_mode
-    if audio_mode not in AUDIO_RETENTION_MODES:
+    audio_mode = normalise_audio_retention_mode(campaign.audio_retention_mode)
+    if audio_mode is None:
         audio_mode = defaults.audio_mode
     audio_days_override = campaign.audio_retention_days
     audio_days = (
