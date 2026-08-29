@@ -58,6 +58,42 @@ celery_app.conf.update(
     result_backend_transport_options={
         "visibility_timeout": 8 * 24 * 3600,
     },
+    # ── Surviving a lost worker (#398) ────────────────────────────────────────
+    #
+    # Celery acknowledges a task the moment it is *received*, so a worker killed
+    # mid-job takes the task with it — nothing is redelivered, and nothing is
+    # logged. The session row had already been flipped to `processing` on
+    # intake, so it sat there forever: the GM's retry button and the admin's
+    # both require `failed` and 409 on `processing`, leaving a manual UPDATE as
+    # the only way out. An ordinary `docker compose up -d --build` during a
+    # three-hour transcription was enough to cause it.
+    #
+    # Acknowledging after completion instead means the broker redelivers what a
+    # dying worker was holding. Safe only because the re-submission guard landed
+    # first (#397, reminder_tasks.py): a redelivered process_audio refuses to
+    # overwrite an existing transcript rather than clobbering GM edits. That
+    # ordering was a stated precondition of this change, not an accident.
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    # The companions that make acks_late safe rather than merely different.
+    #
+    # Redelivery turns a task that kills its worker into a loop: it comes back,
+    # kills the next worker, and comes back again. A time limit converts that
+    # into an ordinary task failure, which the existing on_failure paths
+    # already record as `failed` and the retry buttons can act on.
+    #
+    # Six hours is deliberately generous — it sits just above
+    # max_recording_hours (6), so a legitimate full-length transcription is
+    # never cut off by it. This is a bound on pathology, not a performance
+    # budget. The soft limit fires first and raises SoftTimeLimitExceeded so a
+    # task can still record its own failure; the hard limit is the backstop for
+    # one that cannot.
+    task_soft_time_limit=6 * 3600,
+    task_time_limit=6 * 3600 + 600,
+    # With acks_late, a prefetching worker reserves several long tasks at once
+    # and redelivers all of them when it dies. One at a time keeps the blast
+    # radius of a worker loss to the job actually in flight.
+    worker_prefetch_multiplier=1,
     # Periodic tasks (requires celery beat worker)
     beat_schedule={
         "poll-session-reminders": {
@@ -85,6 +121,14 @@ celery_app.conf.update(
         "run-scheduled-backup": {
             "task": "app.tasks.reminder_tasks.run_scheduled_backup",
             "schedule": 86400.0,  # every 24 hours (no-ops if disabled in settings)
+        },
+        "unstick-lost-tasks": {
+            # Releases rows stranded in an in-progress state by a lost worker
+            # (#398). Hourly rather than daily: the whole point is that a GM
+            # stops seeing "Processing…" forever, and a day of that is already
+            # long enough to file a support ticket. Idempotent and state-driven.
+            "task": "app.tasks.reminder_tasks.unstick_lost_tasks",
+            "schedule": 3600.0,
         },
         "prune-audit-log": {
             "task": "app.tasks.reminder_tasks.prune_audit_log",

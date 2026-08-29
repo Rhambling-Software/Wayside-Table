@@ -12,6 +12,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] A restart during processing no longer strands a session forever.**
+  Celery acknowledged a job the moment it was *received*, so a worker that died
+  mid-run took the job with it — nothing was redelivered and nothing was logged.
+  The session had already been flipped to "Processing…" on intake, and both
+  retry buttons refuse to act on a session in that state, so the only way out
+  was an UPDATE against the database by hand. An ordinary
+  `docker compose up -d --build` during a three-hour transcription was enough to
+  cause it.
+
+  Work is now acknowledged on completion, so the queue redelivers whatever a
+  dying worker was holding. Two safeguards ship with it, because redelivery
+  alone would turn a job that kills its worker into a job that kills every
+  worker in turn: a six-hour limit (above the six-hour recording maximum, so a
+  legitimate full-length transcription is never cut off) converts that into an
+  ordinary failure, and each worker now reserves one long job at a time rather
+  than a batch.
+
+  An **hourly watchdog** is the backstop for anything redelivery cannot reach.
+  A job with no progress for eight hours is marked failed with a plain
+  explanation, which puts the retry button back within reach; audio, lore
+  extraction, entry drafts and Workbench generations are all covered. Nothing is
+  deleted, the audio path is left intact, and a job still legitimately running is
+  left alone. Transient network failures during transcription now retry twice on
+  their own before any of this applies.
+
 - **[bot] The bot no longer deletes recordings it told you were saved.** Its
   startup cleanup removed any session directory that was unmarked and more than
   an hour old, and the "this is safe" marker was only written *after* a
