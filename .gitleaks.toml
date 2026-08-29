@@ -1,0 +1,32 @@
+# gitleaks configuration for Quest Board.
+#
+# Extends the default ruleset rather than replacing it — every built-in rule
+# still applies. This file exists only to silence findings that are provably
+# not credentials, because a secret scanner that always reports one finding is
+# a scanner people stop reading.
+#
+# That risk is not hypothetical here. #428 found the bot API key sitting in
+# plaintext at rest and leaked into every backup; it went unnoticed for months.
+# The scanner's value is entirely in the signal being trustworthy, so a
+# permanent known-false finding is worth the few lines it takes to remove.
+#
+# Add to this file ONLY when the value is demonstrably not a live credential,
+# and say why in the description. If in doubt, rotate instead of allowlisting.
+
+title = "Quest Board"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = """
+Deliberately weak dummy secrets in the config-validation tests (#132).
+
+`webapp/backend/tests/test_config.py` tests that the application REFUSES to
+start with placeholder or weak secrets, so it necessarily contains strings
+shaped like secrets. `VALID_SECRET` is a 32-character hex literal chosen to be
+obviously fake — it is `0123456789abcdef` twice — and exists to prove the
+minimum-entropy check accepts a well-formed key. It has never been a live
+credential anywhere.
+"""
+paths = ['''webapp/backend/tests/test_config\.py''']
