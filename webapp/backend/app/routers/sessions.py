@@ -21,6 +21,7 @@ from app.auth.dependencies import (
     require_campaign_member,
     require_gm,
 )
+from app.concurrency import require_unmodified_since
 from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
@@ -178,6 +179,12 @@ async def update_session(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
 ) -> SessionResponse:
+    # #403 — a full-field update, so two GMs editing the same summary (or a GM
+    # editing while process_audio finishes) used to resolve to whoever
+    # committed last, with the other edit gone and unreported.
+    require_unmodified_since(
+        session.updated_at, data.expected_updated_at, what="session"
+    )
     try:
         return await session_service.update_session(db, session, data)
     except ValueError as exc:
@@ -550,6 +557,20 @@ async def upsert_my_note(
         )
         if not member:
             visibility = NoteVisibility.private
+
+    # #403 — this is a full replacement, and the Discord `/note` command
+    # appends to the same row. Without the check, a page loaded before the
+    # session and saved after it erases everything typed from a phone in
+    # between. `expected_updated_at` is absent on a first write (there is no
+    # row yet) and on clients that never sent one.
+    existing = await session_note_service.get_note(
+        db, session_id, current_user.id, visibility
+    )
+    require_unmodified_since(
+        existing.updated_at if existing else None,
+        data.expected_updated_at,
+        what="note",
+    )
 
     return await session_note_service.upsert_note(
         db, session_id, current_user.id, data.content, visibility

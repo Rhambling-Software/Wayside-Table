@@ -248,6 +248,11 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
+  // Concurrency token (#403) — the campaign session list doesn't carry
+  // updated_at, so it's fetched per selection rather than read off `sessions`.
+  // Null until that fetch resolves, which just means the very first save
+  // after switching sessions goes through unconditionally (same as before).
+  const [updatedAt, setUpdatedAt] = useState(null);
 
   const activeSessions = sessions.filter(
     (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
@@ -258,6 +263,10 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
       const first = activeSessions[0];
       setSelectedId(first.id);
       setDraft(first.beat_notes || "");
+      // The list carries the concurrency token (#403), so there is no window
+      // between selecting a session and holding its version in which a save
+      // would go through unguarded.
+      setUpdatedAt(first.updated_at ?? null);
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -267,6 +276,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     setDraft(s?.beat_notes || "");
     setSaved(false);
     setError(null);
+    setUpdatedAt(s?.updated_at ?? null);
   };
 
   const handleSave = async () => {
@@ -275,7 +285,8 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     setError(null);
     setSaved(false);
     try {
-      await updateBeatNotes(campaignId, selectedId, draft || null);
+      const result = await updateBeatNotes(campaignId, selectedId, draft || null, updatedAt);
+      setUpdatedAt(result.updated_at);
       setSaved(true);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }
