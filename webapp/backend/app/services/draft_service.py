@@ -17,6 +17,7 @@ approve — at which point ``update_lore_entry`` is called (which snapshots a
 
 import logging
 import uuid
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -544,6 +545,58 @@ async def approve_draft(
 
     refreshed = await lore_service.get_lore_entry(db, updated.id, updated.campaign_id)
     return refreshed or updated
+
+
+# How long a draft may sit in `generating` before a GM is allowed to declare it
+# stuck. Draft generation is a single LLM call, not the multi-pass extraction
+# the lore pipeline runs, so a quarter of an hour is already far outside the
+# normal range. The hourly watchdog (#398) reaches it eventually regardless;
+# this exists so a GM does not have to wait out that window.
+DRAFT_STALE_AFTER = timedelta(minutes=15)
+
+
+class DraftNotStaleError(Exception):
+    """Raised when a reset is attempted on a draft that may still be running."""
+
+
+async def reset_stuck_draft(db: AsyncSession, draft: LoreEntryDraft) -> LoreEntryDraft:
+    """Release a draft stranded in `generating`, keeping every edit (#416).
+
+    A worker killed mid-generation left the draft at `generating` forever.
+    ``iterate_draft`` refuses to touch a generating draft and only one draft may
+    exist per entry, so the single available exit was ``discard_draft`` — which
+    deletes the row outright, taking the GM's inline edits, their accumulated
+    iterations and the LLM output with it. Trading away a session's worth of
+    work to unstick a status field is not a recovery path.
+
+    This moves the draft to `failed` and changes nothing else, which is enough:
+    every other action is already reachable from `failed`. The GM can iterate on
+    what is there, approve it, or discard it — now by choice rather than by
+    force.
+
+    Guarded by ``DRAFT_STALE_AFTER`` so a GM cannot derail a run that is merely
+    slow. ``updated_at`` is a safe clock here precisely because nothing writes
+    to a draft while it generates, so it still holds the moment the run began.
+    """
+    if draft.status != LoreDraftStatus.generating:
+        raise DraftNotReadyError("Only a draft stuck generating can be reset")
+
+    started = draft.updated_at
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - started < DRAFT_STALE_AFTER:
+        raise DraftNotStaleError(
+            "This draft may still be generating — give it a few more minutes"
+        )
+
+    draft.status = LoreDraftStatus.failed
+    draft.last_error = (
+        "Generation did not finish — the worker was lost. Your edits are intact; "
+        "iterate to try again."
+    )
+    await db.commit()
+    await db.refresh(draft)
+    return draft
 
 
 async def discard_draft(db: AsyncSession, draft: LoreEntryDraft) -> None:

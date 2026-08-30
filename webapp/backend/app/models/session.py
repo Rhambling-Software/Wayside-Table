@@ -234,6 +234,13 @@ class Session(Base):
         SAEnum(LoreGenerationStatus, name="loregenerationstatus"), nullable=True
     )
     lore_generation_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Last sign of life from the current lore run (#416): stamped when queued
+    # and at each phase transition. Deliberately not `updated_at`, which any
+    # unrelated write to the session resets. NULL means no run has reported
+    # progress since the column existed, and is read as "unknown, leave alone".
+    lore_generation_progress_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # GM-only pre-session planning notes (intended outcome, planned encounters, hooks).
     beat_notes: Mapped[str | None] = mapped_column(Text, nullable=True)

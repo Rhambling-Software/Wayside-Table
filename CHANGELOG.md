@@ -10,7 +10,55 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **Four actions that could only be taken once can now be taken back.**
+  Marking a session complete, cancelling one, approving a summary and having a
+  wiki draft stall were all one-way doors: no endpoint could reverse them, so a
+  mis-click or a lost worker left editing the database by hand as the only
+  repair.
+
+  - **Undo complete** and **Reinstate** return a session to where it was. A
+    cancelled session goes back to confirmed if it still holds a time and to
+    proposed if it does not. Both are recorded in the audit log, because they
+    rewrite something players and Discord have already seen.
+  - **Withdraw approval** lets a GM correct a summary and publish the
+    correction. Approving is what posts the summary to Discord, and it could
+    only happen once — so an error spotted after approval was permanent in the
+    channel no matter how many times the text was fixed in the app. Quotes are
+    unpublished from players while the approval is withdrawn, mirroring what
+    approving did.
+  - **A wiki draft stuck generating can be released without discarding it.**
+    Discarding was the only exit and it deleted the draft outright, taking
+    every inline edit and every round of iteration with it. Releasing marks the
+    draft failed and changes nothing else, which is enough — iterating,
+    approving and discarding are all reachable from there. Guarded so a draft
+    that may still be running is left alone.
+
+  What none of these do is pretend the side effects never happened. A Discord
+  message already delivered is not recalled, shelf notes already merged into a
+  wiki entry's GM notes stay merged, and withdrawing an approval does not pull
+  the audio back out of the trash — that grace window is deliberately bounded
+  (see the retention change in v4.0.1) and an approve/withdraw cycle must not
+  be able to extend it.
+
 **Fixed**
+
+- **[webapp] A stalled lore run no longer hides its own retry button.** The
+  re-run action was hidden for every in-progress state, so a run whose worker
+  died left the session showing "Extracting lore candidates…" with nothing to
+  click. Once a run has gone half an hour without any sign of progress, the
+  action comes back, labelled so it is clear the run is being replaced rather
+  than queued alongside. A run that is merely slow keeps reporting progress at
+  each stage and is left alone.
+
+  Closing the same hole from the other side: the endpoint behind that button
+  refused a second run only while the first was **queued**, not while it was
+  extracting or matching. Triggering it during either of those stages started a
+  **second extraction over the same transcript** — duplicate proposals, and
+  double the tokens. Nothing hit it in practice only because the button was
+  hidden, which is exactly the rule being relaxed here, so both halves ship
+  together.
 
 - **[webapp] A restart during processing no longer strands a session forever.**
   Celery acknowledged a job the moment it was *received*, so a worker that died

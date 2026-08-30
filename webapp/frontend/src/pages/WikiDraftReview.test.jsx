@@ -60,6 +60,7 @@ vi.mock("../api/campaigns.js", () => ({
   iterateLoreDraft: vi.fn(),
   approveLoreDraft: vi.fn(),
   discardLoreDraft: vi.fn(),
+  resetLoreDraft: vi.fn(),
 }));
 
 vi.mock("../api/gameSystems.js", () => ({
@@ -175,6 +176,49 @@ describe("WikiDraftReview — stat block review (#130)", () => {
         })
       );
     }, { timeout: 3000 });
+  });
+});
+
+// ── Stuck-draft reset (#416) ────────────────────────────────────────────────
+
+describe("WikiDraftReview — stuck-draft reset (#416)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("does not show the reset action for a ready draft", async () => {
+    await renderReview({ draft: buildDraft({ status: "ready" }) });
+
+    expect(screen.queryByRole("button", { name: "This looks stuck — reset" })).not.toBeInTheDocument();
+  });
+
+  it("shows a reset action for a generating draft and calls the API", async () => {
+    const user = userEvent.setup();
+    campaignsApi.resetLoreDraft.mockResolvedValue(
+      buildDraft({ status: "failed", last_error: "Reset by GM" })
+    );
+    await renderReview({ draft: buildDraft({ status: "generating" }) });
+
+    await user.click(await screen.findByRole("button", { name: "This looks stuck — reset" }));
+
+    expect(campaignsApi.resetLoreDraft).toHaveBeenCalledWith("campaign-1", "entry-1", "draft-1");
+  });
+
+  it("shows the backend's detail message inline on a 409 instead of the page-level error banner", async () => {
+    const user = userEvent.setup();
+    campaignsApi.resetLoreDraft.mockRejectedValue(
+      new Error("This draft has only been generating for 4 minutes — wait a bit longer before resetting.")
+    );
+    await renderReview({ draft: buildDraft({ status: "generating" }) });
+
+    await user.click(await screen.findByRole("button", { name: "This looks stuck — reset" }));
+
+    expect(await screen.findByText(/wait a bit longer before resetting/)).toBeInTheDocument();
   });
 });
 

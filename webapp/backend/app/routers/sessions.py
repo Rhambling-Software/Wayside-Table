@@ -6,6 +6,7 @@ Session-scoped:   GET/PATCH/DELETE/POST /api/sessions/{session_id}[/confirm]
 
 import json
 import uuid
+from datetime import timedelta
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -24,7 +25,7 @@ from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.session import Session, SessionStatus
+from app.models.session import LoreGenerationStatus, Session, SessionStatus
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session_beat import SummarisationRunResponse
@@ -51,6 +52,7 @@ from app.models.lore_entry import LoreType
 from app.services import (
     attendance_service,
     audio_service,
+    audit_service,
     availability_service,
     calendar_service,
     game_system_service,
@@ -70,6 +72,25 @@ from app.schemas.highlight import (
 )
 
 router = APIRouter()
+
+
+# How long a lore run may go without reporting progress before a GM may
+# supersede it (#416). Generous enough to sit well clear of a slow multi-pass
+# extraction on a local model, and short enough that a GM is not staring at a
+# spinner for the rest of the evening. The pipeline stamps
+# ``lore_generation_progress_at`` at every phase change, so a long *healthy*
+# run keeps resetting this rather than ageing into it.
+LORE_GENERATION_STALE_AFTER = timedelta(minutes=30)
+
+# The three states that mean "a run is in flight". Kept next to the threshold
+# because the guard and the UI's hide rule have to agree on the same set.
+LORE_GENERATION_IN_PROGRESS = frozenset(
+    {
+        LoreGenerationStatus.pending,
+        LoreGenerationStatus.extracting,
+        LoreGenerationStatus.matching,
+    }
+)
 
 
 # ── Campaign-scoped: list + create ────────────────────────────────────────────
@@ -228,6 +249,67 @@ async def complete_session(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
 
 
+@router.post("/sessions/{session_id}/uncomplete", response_model=SessionResponse)
+async def uncomplete_session(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Move a completed session back to confirmed (GM only) — undoes a mis-click.
+
+    Audited, because it rewrites a state players and Discord have already seen.
+    See ``session_service.uncomplete_session`` for what deliberately stays done.
+    """
+    try:
+        await audit_service.log_event(
+            db,
+            event="session.uncompleted",
+            description=(
+                f"Session {session.title or 'Untitled'} ({session_id}) moved back "
+                "to confirmed from completed"
+            ),
+            actor_id=current_user.id,
+            campaign_id=session.campaign_id,
+            target_type="session",
+            target_id=str(session_id),
+        )
+        return await session_service.uncomplete_session(db, session)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+
+@router.post("/sessions/{session_id}/uncancel", response_model=SessionResponse)
+async def uncancel_session(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> SessionResponse:
+    """Reinstate a cancelled session (GM only).
+
+    Returns to ``confirmed`` when the session still holds a confirmed time, and
+    to ``proposed`` when it does not. Audited for the same reason as
+    un-completing.
+    """
+    try:
+        await audit_service.log_event(
+            db,
+            event="session.uncancelled",
+            description=(
+                f"Session {session.title or 'Untitled'} ({session_id}) reinstated "
+                "from cancelled"
+            ),
+            actor_id=current_user.id,
+            campaign_id=session.campaign_id,
+            target_type="session",
+            target_id=str(session_id),
+        )
+        return await session_service.uncancel_session(db, session)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
+
+
 @router.post(
     "/sessions/{session_id}/lore-proposals/generate",
     status_code=status.HTTP_202_ACCEPTED,
@@ -240,8 +322,22 @@ async def generate_lore_proposals(
     """Queue async lore proposal generation for a session (GM only).
 
     Returns 202 immediately; the frontend polls lore_generation_status on the
-    session to know when proposals are ready. Returns 409 if already pending.
+    session to know when proposals are ready.
+
+    409 while a run is genuinely in flight — all three in-progress states, not
+    just ``pending``. The guard used to name only ``pending``, so a call made
+    during ``extracting`` or ``matching`` fell straight through and queued a
+    *second* extraction over the same transcript: duplicate proposals and a
+    doubled token bill. Nothing exploited it because the UI hid the button for
+    every in-progress state, which is exactly the rule #416 asks us to relax —
+    so the guard had to be closed before relaxing it, not after.
+
+    Past ``LORE_GENERATION_STALE_AFTER`` with no sign of life, the run is taken
+    as lost and superseded. That threshold is what makes a stuck run reachable
+    again without waiting out the watchdog's hourly sweep (#398).
     """
+    from datetime import datetime, timezone
+
     from app.models.session import LoreGenerationStatus
     from app.tasks.reminder_tasks import generate_lore_proposals as lore_task
 
@@ -250,14 +346,28 @@ async def generate_lore_proposals(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="This session does not have a summary or transcript to analyse yet.",
         )
-    if session.lore_generation_status == LoreGenerationStatus.pending:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Lore generation is already in progress for this session.",
+
+    if session.lore_generation_status in LORE_GENERATION_IN_PROGRESS:
+        progress = session.lore_generation_progress_at
+        if progress is not None and progress.tzinfo is None:
+            progress = progress.replace(tzinfo=timezone.utc)
+        # A run predating this column reports no progress at all. Treat that as
+        # "still running" rather than "stuck": refusing costs a GM one more
+        # click, while guessing the other way silently pays for a second
+        # extraction. The watchdog still frees it either way.
+        fresh = (
+            progress is None
+            or datetime.now(timezone.utc) - progress < LORE_GENERATION_STALE_AFTER
         )
+        if fresh:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Lore generation is already in progress for this session.",
+            )
 
     session.lore_generation_status = LoreGenerationStatus.pending
     session.lore_generation_error = None
+    session.lore_generation_progress_at = datetime.now(timezone.utc)
     await db.commit()
 
     lore_task.delay(str(session_id))
@@ -737,6 +847,66 @@ async def approve_session_content(
             )
 
     return {"detail": "Session content approved."}
+
+
+@router.post("/sessions/{session_id}/unapprove", status_code=status.HTTP_200_OK)
+async def unapprove_session_content(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_gm),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Withdraw a content approval so the summary can be corrected (#416).
+
+    Approval was one-way, and approving is what reposts the summary to Discord.
+    A GM who approved and then spotted an error in the summary had no way to
+    get the corrected text into the channel — editing it changed the app and
+    nothing else, permanently. Withdrawing and approving again is that path.
+
+    Symmetric with approval in the two things approval publishes: the sign-off
+    stamp and the highlights shown to players. It deliberately does **not**
+    touch the audio's retention state. Approval may have moved the file to
+    trash, and the grace window runs from that moment by design (#427); pulling
+    it back out here would let an approve/unapprove cycle extend a bounded
+    retention window indefinitely, which is the behaviour that window exists to
+    prevent. The audio is recoverable from trash on its own terms.
+
+    Nothing already delivered to Discord is recalled — approving again reposts,
+    which is what the GM wants and all that is actually possible.
+    """
+    if session.content_approved_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Session content is not approved.",
+        )
+
+    from sqlalchemy import update as _update
+    from app.models.session_highlight import SessionHighlight
+
+    session.content_approved_at = None
+    session.content_approved_by_id = None
+
+    # Highlights go back to being GM-only drafts, mirroring the approve path.
+    await db.execute(
+        _update(SessionHighlight)
+        .where(SessionHighlight.session_id == session_id)
+        .values(approved=False)
+    )
+
+    await audit_service.log_event(
+        db,
+        event="session.content_unapproved",
+        description=(
+            f"Content approval withdrawn for session "
+            f"{session.title or 'Untitled'} ({session_id})"
+        ),
+        actor_id=current_user.id,
+        campaign_id=session.campaign_id,
+        target_type="session",
+        target_id=str(session_id),
+    )
+    await db.commit()
+    return {"detail": "Session content approval withdrawn."}
 
 
 @router.post("/sessions/{session_id}/audio/approve", status_code=status.HTTP_200_OK)

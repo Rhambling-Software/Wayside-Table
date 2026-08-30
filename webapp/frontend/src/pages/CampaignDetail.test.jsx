@@ -45,6 +45,8 @@ vi.mock("../api/sessions.js", () => ({
   fetchMyNotes: vi.fn(),
   fetchSessions: vi.fn(),
   fetchSessionsPage: vi.fn(),
+  uncancelSession: vi.fn(),
+  uncompleteSession: vi.fn(),
   upsertMyNote: vi.fn(),
 }));
 
@@ -145,7 +147,7 @@ function buildCampaign(overrides = {}) {
   };
 }
 
-async function renderPage(campaignOverrides = {}, members = [], loreEntries = [], gameSystems = [], convertQueue = []) {
+async function renderPage(campaignOverrides = {}, members = [], loreEntries = [], gameSystems = [], convertQueue = [], sessionsPage = { items: [], total: 0 }) {
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
   campaignsApi.fetchMembers.mockResolvedValue(members);
   campaignsApi.fetchUnlinkedMembers.mockResolvedValue([]);
@@ -161,7 +163,7 @@ async function renderPage(campaignOverrides = {}, members = [], loreEntries = []
   gameSystemsApi.fetchGameSystems.mockResolvedValue(gameSystems);
 
   const { fetchSessionsPage } = await import("../api/sessions.js");
-  fetchSessionsPage.mockResolvedValue({ items: [], total: 0 });
+  fetchSessionsPage.mockResolvedValue(sessionsPage);
 
   const lootApi = await import("../api/loot.js");
   lootApi.fetchLoot.mockResolvedValue([]);
@@ -236,6 +238,36 @@ describe("CampaignDetail", () => {
     expect(
       await screen.findByText("No upcoming sessions. Create one above.")
     ).toBeInTheDocument();
+  });
+
+  // ── Reversible session transitions (#416) ──────────────────────────────────
+
+  it("shows an Undo complete action for a completed session and calls the API", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { uncompleteSession } = await import("../api/sessions.js");
+    const completedSession = {
+      id: "session-1",
+      title: "Old Session",
+      status: "completed",
+      scheduling_mode: "direct",
+      confirmed_time: "2026-04-21T20:00:00Z",
+    };
+    uncompleteSession.mockResolvedValue({ ...completedSession, status: "confirmed" });
+
+    await renderPage(
+      {},
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+      [],
+      [],
+      [],
+      { items: [completedSession], total: 1 },
+    );
+
+    await user.click(await screen.findByRole("button", { name: /^Completed/ }));
+    await user.click(await screen.findByRole("button", { name: "Undo complete" }));
+
+    expect(uncompleteSession).toHaveBeenCalledWith("session-1");
   });
 
   it("uses the dashboard wiki tab as a launcher instead of an embedded entry list", async () => {

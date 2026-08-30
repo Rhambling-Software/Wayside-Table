@@ -81,6 +81,7 @@ vi.mock("../api/sessions.js", () => ({
   reopenForVoting: vi.fn(),
   retryAudio: vi.fn(),
   setAttendance: vi.fn(),
+  unapproveSessionContent: vi.fn(),
   updateSession: vi.fn(),
   upsertMyNote: vi.fn(),
 }));
@@ -514,6 +515,74 @@ describe("SessionDetail", () => {
     await screen.findByRole("heading", { level: 2, name: "Session One" });
     expect(screen.queryByRole("button", { name: "Approve summary" })).not.toBeInTheDocument();
     expect(screen.getByText(/✓ Approved/)).toBeInTheDocument();
+  });
+
+  it("does not show a withdraw-approval action when content isn't approved yet", async () => {
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      content_approved_at: null,
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: "Withdraw approval" })).not.toBeInTheDocument();
+  });
+
+  it("withdraws approval via the API and refreshes the session", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    sessionsApi.unapproveSessionContent.mockResolvedValue({ detail: "Approval withdrawn" });
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      content_approved_at: "2026-05-02T15:30:00Z",
+    });
+
+    await user.click(await screen.findByRole("button", { name: "Withdraw approval" }));
+
+    expect(sessionsApi.unapproveSessionContent).toHaveBeenCalledWith("session-1");
+    await waitFor(() => expect(sessionsApi.fetchSession).toHaveBeenCalledTimes(2));
+  });
+
+  // ── A stalled lore run stops hiding its own retry (#416) ────────────────────
+
+  it("hides the lore re-run action while a run is still making progress", async () => {
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      lore_generation_status: "extracting",
+      lore_generation_progress_at: new Date(Date.now() - 60 * 1000).toISOString(),
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(
+      screen.queryByRole("button", { name: /lore generation|run again/i })
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers to run lore generation again once a run has stalled", async () => {
+    const user = userEvent.setup();
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      lore_generation_status: "extracting",
+      lore_generation_progress_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(),
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "Looks stuck — run again" })
+    );
+
+    expect(sessionsApi.generateLoreProposals).toHaveBeenCalledWith("session-1");
+  });
+
+  it("treats a run with no progress stamp as still running, matching the backend", async () => {
+    await renderPage("completed", {
+      summary: "A great session happened.",
+      lore_generation_status: "extracting",
+      lore_generation_progress_at: null,
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(
+      screen.queryByRole("button", { name: /lore generation|run again/i })
+    ).not.toBeInTheDocument();
   });
 
   it("keeps the transcript Edit control available when audio_processing_status is 'approved' and content isn't approved yet", async () => {

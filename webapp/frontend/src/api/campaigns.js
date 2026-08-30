@@ -308,6 +308,16 @@ export const discardLoreDraft = (campaignId, entryId, draftId) =>
   });
 
 /**
+ * Reset a draft stuck in `generating` (#416). 409 if it isn't `generating`,
+ * or if it hasn't been generating long enough yet — the backend's detail
+ * message tells the GM how much longer to wait.
+ */
+export const resetLoreDraft = (campaignId, entryId, draftId) =>
+  request(`${BASE}/${campaignId}/lore/${entryId}/drafts/${draftId}/reset`, {
+    method: "POST",
+  });
+
+/**
  * Land pre-generated text into an existing entry as a review draft (#141).
  * The reusable "append a GM Workbench generator's output to an entry" action:
  * seeds a `ready` draft (no LLM call) whose body is the entry's body + `text`,
