@@ -2559,9 +2559,22 @@ def process_audio(
                 # first_time=True fires the once-only side effects too.
                 from app.services.summary_events import on_session_summary_available
 
-                on_session_summary_available(
+                enqueue_failures = on_session_summary_available(
                     session_id_str, str(session.campaign_id), first_time=True
                 )
+
+                # #413 — lore_generation_status was committed as `pending`
+                # above, so a swallowed enqueue failure leaves the session
+                # claiming work is queued that nobody will ever pick up. Say so
+                # instead: `failed` is the state the retry paths accept, so the
+                # GM gets a button rather than a spinner.
+                if "generate_lore_proposals" in enqueue_failures:
+                    session.lore_generation_status = LoreGenerationStatus.failed
+                    session.lore_generation_error = (
+                        "Could not queue lore generation — the task broker was "
+                        "unreachable. Nothing was lost; run it again."
+                    )
+                    await db.commit()
 
                 word_count = len(transcript.split())
                 title = session.title or "Untitled Session"

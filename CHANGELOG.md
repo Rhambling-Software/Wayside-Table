@@ -10,6 +10,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **A queue hiccup no longer leaves lore generation stuck at "queued…".** The
+  session was marked queued before the job was actually handed to the queue, so
+  a momentary blip left it claiming work that nobody would ever pick up — and
+  because it looked busy, re-running it was refused. The failure is now
+  reported straight away, as a failure, with the re-run available immediately
+  rather than after a wait.
+
 **Added**
 
 - **You are told before a recording is deleted for good.** Audio reaches
