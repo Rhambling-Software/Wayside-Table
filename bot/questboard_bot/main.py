@@ -29,6 +29,7 @@ from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
     has_captured_audio,
     read_recording_manifest,
+    recover_interrupted_recordings,
     update_recording_manifest,
 )
 from questboard_bot.config import Settings
@@ -123,6 +124,11 @@ class QuestBoardBot(commands.Bot):
         self.settings = settings
         self.api = QuestBoardClient(settings.questboard_api_url, settings.bot_api_key)
         self._redis_listener_task: asyncio.Task | None = None
+        # Recovery of interrupted recordings runs once per process (#399).
+        # on_ready fires again on every gateway reconnect, and converting a
+        # four-hour session repeatedly would be pointless work at best.
+        self._recovery_started = False
+        self._recovery_task: asyncio.Task | None = None
 
         intents = discord.Intents.default()
         intents.message_content = True  # Privileged — enable in Developer Portal
@@ -153,6 +159,17 @@ class QuestBoardBot(commands.Bot):
                 listen_for_bot_notifications(self, self.settings.redis_url),
                 name="redis-bot-notifications",
             )
+        # Deliberately here and not in setup_hook (#399): resolving a speaker's
+        # guild nickname needs a warm member cache, which only exists once the
+        # gateway is ready, and re-encoding hours of audio must not sit in front
+        # of the bot answering commands. Fire-and-forget for the same reason —
+        # the task logs its own failures and never raises into on_ready.
+        if not self._recovery_started:
+            self._recovery_started = True
+            self._recovery_task = asyncio.create_task(
+                recover_interrupted_recordings(self, self.settings.audio_temp_dir),
+                name="recover-interrupted-recordings",
+            )
 
     async def _apply_remote_settings(self) -> None:
         """Confirm connectivity to Quest Board at startup.
@@ -170,6 +187,15 @@ class QuestBoardBot(commands.Bot):
             )
 
     async def close(self) -> None:
+        # Cancelling mid-recovery is safe: a raw track is only unlinked after
+        # its handoff is acked, so an interrupted run finds the same work again
+        # on the next start (#399).
+        if self._recovery_task is not None:
+            self._recovery_task.cancel()
+            try:
+                await self._recovery_task
+            except (asyncio.CancelledError, Exception):
+                pass
         if self._redis_listener_task is not None:
             self._redis_listener_task.cancel()
             try:
@@ -428,7 +454,9 @@ def _cleanup_audio_temp(
 
     Raw intermediate capture tracks ({audio_temp}/{session_id}_*_raw.s16le,
     and *_raw.wav from pre-#321 builds) from an incomplete conversion are also
-    removed, subject to the same age gate.
+    removed, subject to the same age gate — but only when they hold no audio.
+    Ones that do are left for :func:`recover_interrupted_recordings`, which
+    runs after on_ready and finishes the handoff the crash interrupted.
 
     MP3 files are intentionally left in place — their lifecycle is managed
     by the backend (cleanup_trashed_audio Celery Beat task).
@@ -459,8 +487,9 @@ def _cleanup_audio_temp(
                 kept += 1
                 log.warning(
                     "AUDIO_ORPHAN keeping %s (%d bytes) — captured audio from an "
-                    "interrupted recording, never handed off. Not deleting; it "
-                    "needs finalising by hand.",
+                    "interrupted recording, never handed off. Not deleting; "
+                    "recover_interrupted_recordings finalises it once the "
+                    "gateway is ready.",
                     f,
                     f.stat().st_size,
                 )

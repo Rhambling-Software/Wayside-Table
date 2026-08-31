@@ -120,6 +120,63 @@ def update_recording_manifest(session_dir: Path, **fields) -> None:
         log.warning("Could not update recording manifest in %s: %s", session_dir, exc)
 
 
+def group_raw_tracks(audio_temp_dir: Path) -> dict[str, list[tuple[str, Path]]]:
+    """Group leftover raw capture files by session id (#399).
+
+    Raw tracks are ``{session_id}_{user_id}_raw.s16le`` in the audio_temp base
+    directory, and the normal stop path deletes each one the moment it has been
+    converted. Their presence at startup therefore means one thing: that
+    recording never finished converting — the bot died mid-session or mid-stop.
+    No marker or manifest is needed to know it, which matters because a crash
+    during recording happens before either exists.
+
+    Returns ``{session_id: [(user_id, path), ...]}``. Files whose name does not
+    parse are skipped rather than guessed at.
+    """
+    grouped: dict[str, list[tuple[str, Path]]] = {}
+    for f in sorted(audio_temp_dir.glob(f"*_raw{PerUserPCMSink.RAW_SUFFIX}")):
+        stem = f.name[: -len(f"_raw{PerUserPCMSink.RAW_SUFFIX}")]
+        session_id, _, user_id = stem.rpartition("_")
+        if not session_id or not user_id:
+            log.warning("Ignoring unparseable raw track name: %s", f.name)
+            continue
+        try:
+            # The session id becomes a directory name and a request path, so it
+            # is checked rather than trusted. These are the bot's own files, but
+            # "no guessing" should be literal: a name that does not parse is
+            # skipped, never turned into a path.
+            uuid.UUID(session_id)
+        except ValueError:
+            log.warning("Ignoring raw track with a non-UUID session id: %s", f.name)
+            continue
+        grouped.setdefault(session_id, []).append((user_id, f))
+    return grouped
+
+
+def raw_duration_seconds(tracks: list[tuple[str, Path]]) -> int:
+    """Wall-clock length of an interrupted recording, from the bytes on disk.
+
+    Exact rather than estimated, and this is the part that makes recovery
+    honest at all. Placement in these files is *absolute*: every track is
+    padded with silence from the session's t0 before each append (see
+    PerUserPCMSink), so byte offset N is always N / BYTES_PER_SECOND seconds
+    from the start — for every speaker, including one who first spoke an hour
+    in. The longest track is therefore the session length, and the tracks are
+    already mutually aligned.
+
+    Without that property a recovered recording could not be merged at all:
+    per-speaker timelines on their own private clocks scramble the session,
+    which is the whole of #320.
+    """
+    longest = 0
+    for _, path in tracks:
+        try:
+            longest = max(longest, path.stat().st_size)
+        except OSError:
+            continue
+    return longest // PerUserPCMSink.BYTES_PER_SECOND
+
+
 def has_captured_audio(path: Path) -> bool:
     """Does *path* hold anything a person actually said?
 
@@ -1264,6 +1321,239 @@ def _uploaded_embed(
     embed.add_field(name="Duration", value=duration_label, inline=True)
     embed.set_footer(text=f"{campaign_name} • Processing on Quest Board")
     return embed
+
+
+async def recover_interrupted_recordings(bot, audio_temp_dir: str) -> dict[str, int]:
+    """Finalise recordings the bot died in the middle of, and hand them off (#399).
+
+    A crash mid-session leaves per-speaker raw tracks on disk and nothing else:
+    no session directory, no manifest, no marker — those are all created at
+    stop. Until now the sweep called such a directory "an incomplete
+    conversion" with "nothing to preserve" and deleted it, destroying hours of
+    already-captured speech. #399's first pass stopped the deleting; this
+    finishes the job the crash interrupted.
+
+    Safe to do automatically because the raw tracks are already aligned — see
+    ``raw_duration_seconds``. Nothing is reconstructed or guessed: the audio is
+    converted as-is, and the only thing recovered from elsewhere is what the
+    speakers were called.
+
+    Idempotent by construction: a raw track is deleted only after it converts,
+    so a second run sees nothing. Re-submitting a session the backend has
+    already transcribed is refused by #397's guard rather than overwriting it.
+
+    Returns counts. Never raises — a recovery that fails must leave the audio
+    exactly where it was for someone to look at, not take the bot down with it.
+    """
+    counts = {"sessions": 0, "recovered": 0, "failed": 0}
+    base = Path(audio_temp_dir)
+    if not base.is_dir():
+        return counts
+
+    grouped = group_raw_tracks(base)
+    counts["sessions"] = len(grouped)
+    if not grouped:
+        return counts
+
+    for session_id, tracks in grouped.items():
+        try:
+            if await _recover_one_recording(bot, base, session_id, tracks):
+                counts["recovered"] += 1
+        except Exception as exc:
+            counts["failed"] += 1
+            log.error(
+                "Could not recover interrupted recording for session %s: %s. "
+                "The raw tracks are untouched at %s.",
+                session_id,
+                exc,
+                base,
+            )
+    return counts
+
+
+async def _recover_one_recording(
+    bot, base: Path, session_id: str, tracks: list[tuple[str, Path]]
+) -> bool:
+    """Convert and hand off one interrupted recording. True if it was submitted."""
+    session_dir = base / session_id
+
+    # Already the backend's. _retry_pending_handoffs runs first (setup_hook,
+    # before the gateway is even up) and may have just succeeded on a directory
+    # whose raw tracks are still here because the crash landed between the
+    # conversion and the ack. Re-submitting would queue process_audio a second
+    # time for the same session — and the 409 guard would not stop it, because
+    # the first run has not written a transcript yet.
+    if (session_dir / HANDOFF_MARKER).exists():
+        log.info(
+            "Session %s was already handed off; dropping its leftover raw tracks.",
+            session_id,
+        )
+        _drop_raw_tracks([p for _, p in tracks])
+        return False
+
+    duration_s = raw_duration_seconds(tracks)
+    if duration_s <= 0:
+        # Tracks were opened but nothing was ever written — the genuinely
+        # never-recorded case the sweep is entitled to clear.
+        log.info("Session %s has raw tracks but no audio; leaving them.", session_id)
+        return False
+
+    # Decide what is audible before creating anything on disk. Same silence
+    # policy as the normal stop path: a speaker who was present but never
+    # audible must be proposed for attendance, not for having spoken — the
+    # defect #425 fixed and #432 found still reachable.
+    audible: list[tuple[str, Path]] = []
+    silent_user_ids: list[str] = []
+    for user_id_str, raw_track in tracks:
+        try:
+            raw_bytes = raw_track.stat().st_size
+        except OSError:
+            continue
+        if raw_bytes < RecordingCog.MIN_SPEECH_BYTES:
+            silent_user_ids.append(user_id_str)
+        else:
+            audible.append((user_id_str, raw_track))
+
+    if not audible:
+        log.info(
+            "Session %s has %d raw track(s), none above the speech threshold; "
+            "leaving them in place.",
+            session_id,
+            len(silent_user_ids),
+        )
+        return False
+
+    # Only the backend knows which guild and channel this session belongs to —
+    # the filenames carry the session and user ids and nothing else. This is
+    # not merely a nicety for nicknames: POST /audio matches the session
+    # against the guild id, and process_audio hands the channel straight to
+    # the session_summarised event. Guessing either produces a rejected
+    # handoff or a silent one.
+    #
+    # So a failed lookup stops here rather than proceeding with blanks. Nothing
+    # is deleted, nothing is half-written, and the next start tries again — the
+    # backend being briefly down at boot is an ordinary thing, not a reason to
+    # spend the only copy of a session on a request that cannot succeed.
+    summary = await bot.api.get_session_summary(uuid.UUID(session_id))
+    guild_id = summary.guild_id or ""
+    channel_id = summary.notification_channel_id or ""
+    if not guild_id:
+        log.warning(
+            "Session %s has raw tracks but no guild on its campaign; leaving "
+            "them in place. Nothing was deleted.",
+            session_id,
+        )
+        return False
+
+    session_dir.mkdir(parents=True, exist_ok=True)
+    write_recording_manifest(
+        session_dir, session_id=session_id, guild_id=guild_id, channel_id=channel_id
+    )
+
+    speakers: dict[str, str] = {}
+    converted: list[Path] = []
+    for user_id_str, raw_track in audible:
+        out_wav = session_dir / f"{user_id_str}.wav"
+        await convert_to_whisper_wav(raw_track, out_wav, raw_s16le=True)
+        converted.append(raw_track)
+        speakers[user_id_str] = _resolve_speaker_name(bot, guild_id, user_id_str)
+
+    (session_dir / "speakers.json").write_text(json.dumps(speakers, ensure_ascii=False))
+    update_recording_manifest(
+        session_dir,
+        duration_seconds=duration_s,
+        uncaptured_member_ids=sorted(silent_user_ids),
+    )
+
+    try:
+        await bot.api.post_audio_tracks(
+            session_id=uuid.UUID(session_id),
+            session_dir=str(session_dir),
+            guild_id=guild_id,
+            channel_id=channel_id,
+            duration_seconds=duration_s,
+            uncaptured_member_ids=sorted(silent_user_ids),
+        )
+    except AudioAlreadySubmittedError:
+        # The session was transcribed some other way. Keep the take, stop
+        # retrying it — replacing a transcript is a GM's decision (#397).
+        update_recording_manifest(
+            session_dir,
+            handed_off=False,
+            last_error="session already has a transcript; not retried",
+            retry=False,
+        )
+        _drop_raw_tracks(converted)
+        log.info(
+            "Recovered take for session %s kept at %s but not submitted — the "
+            "session already has a transcript.",
+            session_id,
+            session_dir.name,
+        )
+        return False
+
+    (session_dir / HANDOFF_MARKER).write_text(session_id)
+    update_recording_manifest(session_dir, handed_off=True, last_error=None)
+    # Only now: a raw track deleted before its handoff succeeded would leave
+    # the WAV as the sole copy, converted from something already gone.
+    _drop_raw_tracks(converted)
+    log.info(
+        "Recovered an interrupted recording: session=%s speakers=%d silent=%d "
+        "duration=%ds",
+        session_id,
+        len(speakers),
+        len(silent_user_ids),
+        duration_s,
+    )
+    return True
+
+
+def _resolve_speaker_name(bot, guild_id: str, user_id_str: str) -> str:
+    """Guild nickname if we can get it, global name next, placeholder last.
+
+    Same order as the normal stop path and for the same reason: the nickname is
+    what people are called at that table, and a player who set theirs to their
+    character name loses that identity to the global name (#344).
+    """
+    # Each step is guarded separately so a failure in one does not skip the
+    # next. Folding them into a single try means an unparseable guild id costs
+    # the *global* name too, and the transcript falls all the way to
+    # "Unknown speaker" for someone Discord could have named perfectly well.
+    #
+    # Broad excepts on purpose throughout: a name that cannot be resolved is a
+    # cosmetic loss, and the placeholder is what the normal path already falls
+    # back to. Failing the recovery over one would trade the recording for it.
+    try:
+        uid = int(user_id_str)
+    except (TypeError, ValueError):
+        return unknown_speaker_label(user_id_str)
+
+    try:
+        guild = bot.get_guild(int(guild_id)) if guild_id else None
+        member = guild.get_member(uid) if guild else None
+        if member is not None:
+            return member.display_name
+    except Exception:
+        pass
+
+    try:
+        discord_user = bot.get_user(uid)
+        if discord_user is not None:
+            return discord_user.display_name
+    except Exception:
+        pass
+
+    return unknown_speaker_label(user_id_str)
+
+
+def _drop_raw_tracks(tracks: list[Path]) -> None:
+    """Release raw capture tracks whose audio is safely elsewhere.
+
+    Every caller must be able to answer "where is the other copy?" first — the
+    handoff has been acked, or the directory was already the backend's.
+    """
+    for raw_track in tracks:
+        raw_track.unlink(missing_ok=True)
 
 
 async def setup(bot: commands.Bot) -> None:

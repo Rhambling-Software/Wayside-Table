@@ -746,6 +746,24 @@ class SessionSummaryResponse(BaseModel):
     summary: str | None
     session_notes: str | None
     feedback_counts: FeedbackCounts | None = None
+    # Which Discord guild owns this session (#399). Additive, and free — the
+    # handler already loads the campaign for campaign_name.
+    #
+    # Needed by the bot's recovery of a recording interrupted mid-session: the
+    # raw capture files carry only the session and user ids, and resolving a
+    # speaker's *guild nickname* — what people are actually called at that
+    # table, and what a player who renamed themselves to their character
+    # expects to see (#344) — requires knowing the guild. Without it the
+    # recovered transcript would fall back to global Discord names and lose
+    # that identity for exactly the sessions that already went wrong.
+    guild_id: str | None = None
+    # The campaign's notification channel (#399), for the same recovery path.
+    # process_audio passes the channel it was handed straight through to the
+    # session_summarised event, and the bot drops an event with an empty
+    # channel_id with a log warning — so a recovered recording would be
+    # transcribed and summarised and then say nothing in Discord, which looks
+    # exactly like the recovery having done nothing at all.
+    notification_channel_id: str | None = None
 
 
 @router.get("/bot/sessions/{session_id}/summary", response_model=SessionSummaryResponse)
@@ -799,6 +817,10 @@ async def bot_session_summary(
         summary=session.summary,
         session_notes=session.session_notes,
         feedback_counts=feedback_counts,
+        guild_id=campaign.guild_id if campaign else None,
+        notification_channel_id=(
+            campaign.notification_channel_id if campaign else None
+        ),
     )
 
 

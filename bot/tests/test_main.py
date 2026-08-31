@@ -293,3 +293,55 @@ async def test_a_terminal_refusal_is_not_retried_forever(tmp_path):
     assert asked == []
     # ...and the audio is still there.
     assert (d / "123.wav").exists()
+
+
+# ── Recovery is wired to on_ready, once per process (#399) ────────────────────
+
+
+async def test_recovery_runs_once_however_often_the_gateway_reconnects(monkeypatch):
+    """on_ready fires again on every reconnect; recovery must not.
+
+    A resumed gateway session re-fires on_ready, and re-encoding hours of audio
+    on every network blip would be pointless at best. Worse, two concurrent
+    runs over the same raw tracks race each other on the unlink.
+    """
+    import questboard_bot.main as main
+
+    calls = []
+
+    async def _fake_recovery(bot, audio_temp_dir):
+        calls.append(audio_temp_dir)
+        return {"sessions": 0, "recovered": 0, "failed": 0}
+
+    monkeypatch.setattr(main, "recover_interrupted_recordings", _fake_recovery)
+
+    class _Bot:
+        """Just the on_ready path — no gateway, no cogs."""
+
+        settings = type("S", (), {"audio_temp_dir": "/tmp/qb-audio", "redis_url": ""})()
+        user = type("U", (), {"id": 1})()
+        _redis_listener_task = None
+        _recovery_started = False
+        _recovery_task = None
+        _apply_remote_settings = main.QuestBoardBot._apply_remote_settings
+        api = type("A", (), {"get_bot_settings": staticmethod(lambda: None)})()
+
+    bot = _Bot()
+
+    async def _noop(self=None):
+        return None
+
+    bot._apply_remote_settings = _noop
+
+    async def _fake_listener(_bot, _url):
+        return None
+
+    monkeypatch.setattr(main, "listen_for_bot_notifications", _fake_listener)
+
+    await main.QuestBoardBot.on_ready(bot)
+    await main.QuestBoardBot.on_ready(bot)
+    await main.QuestBoardBot.on_ready(bot)
+
+    assert bot._recovery_task is not None
+    await bot._recovery_task
+    assert calls == ["/tmp/qb-audio"]
