@@ -385,7 +385,35 @@ async def generate_lore_proposals(
     session.lore_generation_progress_at = datetime.now(timezone.utc)
     await db.commit()
 
-    lore_task.delay(str(session_id))
+    # #413 — the broker is deliberately configured to fail fast (2s timeouts,
+    # no retry), so an unreachable broker is a routine event, not an edge case.
+    # Left unhandled it commits `pending` and queues nothing: the session shows
+    # "queued…" with no work behind it, and the guard above then treats that
+    # ghost as a live run.
+    #
+    # The status is written before the enqueue on purpose. Reversing the order,
+    # as the issue suggests, races the worker: the task does not require
+    # `pending` on pickup, so a fast worker can set `extracting` before the
+    # commit lands and have it overwritten. Marking `failed` on the way out is
+    # the same repair without the race, and it is immediate rather than waiting
+    # on the staleness threshold (#416) or the watchdog (#398).
+    try:
+        lore_task.delay(str(session_id))
+    except Exception as exc:
+        session.lore_generation_status = LoreGenerationStatus.failed
+        session.lore_generation_error = (
+            "Could not queue lore generation — the task broker was unreachable. "
+            "Nothing was lost; run it again."
+        )
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=(
+                "Could not queue lore generation right now — the task broker is "
+                "unreachable. Nothing was lost; try again shortly."
+            ),
+        ) from exc
+
     return {"detail": "Lore generation queued."}
 
 

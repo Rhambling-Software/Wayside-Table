@@ -18,25 +18,32 @@ import logging
 logger = logging.getLogger(__name__)
 
 
-def _safe_delay(task, task_name: str, *args) -> None:
+def _safe_delay(task, task_name: str, *args) -> bool:
     """Enqueue a Celery task, logging (not raising) on broker failure.
 
     Used so one broker hiccup can't prevent the other fan-out tasks in the
     same call from being enqueued.
+
+    Returns whether the enqueue succeeded. The caller needs that for any task
+    whose status was already committed as "queued" (#413): swallowing the
+    failure there leaves a row claiming work is in flight that nobody will ever
+    pick up.
     """
     try:
         task.delay(*args)
+        return True
     except Exception as exc:
         logger.warning(
             "on_session_summary_available: failed to enqueue %s: %s",
             task_name,
             exc,
         )
+        return False
 
 
 def on_session_summary_available(
     session_id: str, campaign_id: str, *, first_time: bool
-) -> None:
+) -> set[str]:
     """Fan out to every task that reacts to a session's summary being available.
 
     Call this once, right after a session's ``summary`` column is committed
@@ -67,14 +74,22 @@ def on_session_summary_available(
         update_campaign_storyline,
     )
 
-    _safe_delay(update_campaign_storyline, "update_campaign_storyline", session_id)
-    _safe_delay(generate_journal_entry, "generate_journal_entry", session_id)
-    _safe_delay(
+    failed: set[str] = set()
+
+    def _fire(task, name: str, *args) -> None:
+        if not _safe_delay(task, name, *args):
+            failed.add(name)
+
+    _fire(update_campaign_storyline, "update_campaign_storyline", session_id)
+    _fire(generate_journal_entry, "generate_journal_entry", session_id)
+    _fire(
         generate_session_title_suggestions,
         "generate_session_title_suggestions",
         campaign_id,
     )
 
     if first_time:
-        _safe_delay(send_recap_email, "send_recap_email", session_id)
-        _safe_delay(generate_lore_proposals, "generate_lore_proposals", session_id)
+        _fire(send_recap_email, "send_recap_email", session_id)
+        _fire(generate_lore_proposals, "generate_lore_proposals", session_id)
+
+    return failed
