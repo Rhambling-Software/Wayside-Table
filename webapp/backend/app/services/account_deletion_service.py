@@ -123,16 +123,36 @@ async def _repoint_anonymize(
     user_id: uuid.UUID,
     tombstone_id: uuid.UUID,
     conflict_cols: list[str],
-) -> int:
+    merge_text_col: str | None = None,
+) -> tuple[int, int]:
     """Repoint ``model.user_id`` rows from ``user_id`` to the tombstone.
 
     ``conflict_cols`` are the other columns of a uniqueness constraint that
     includes ``user_id`` (e.g. votes are unique on ``(time_slot_id, user_id)``).
-    Any of the user's rows that would collide with an existing tombstone row on
-    those columns are deleted first, so the repoint never raises an
-    IntegrityError. Within a single deletion the tombstone has no prior rows, so
-    nothing is dropped; the guard only matters across repeated deletions that
-    accumulate on the tombstone. Returns the number of rows repointed.
+    A row that would collide with one the tombstone already owns cannot simply
+    be repointed — the constraint forbids two rows for one user — so something
+    has to give. Within a single deletion the tombstone owns nothing and this
+    never fires; it only matters across repeated deletions accumulating there.
+
+    ``merge_text_col`` decides what gives (#412):
+
+    - **Set** (session notes): the colliding row's text is appended to the
+      tombstone's existing row before the row is removed, so the content
+      survives even though the row cannot. Two departed GMs' notes on one
+      session end up as one tombstone note containing both.
+    - **None** (votes, attendance, lore ownership): the colliding row is
+      dropped. Merging is not meaningful for these — one vote per person is
+      the whole point of the constraint, attendance is a single yes/no, and an
+      ownership link is not additive — and the data model has exactly one
+      tombstone, so two anonymised people genuinely cannot both be represented.
+      That is a real limit, not an oversight, which is why the count is
+      returned and recorded rather than discarded.
+
+    Returns ``(repointed, lost)`` — where ``lost`` counts only collisions
+    whose content did **not** survive. A merged note is not lost, and neither
+    is a blank one, so both report zero. Counting "collisions handled" instead
+    would report the same number whether the text was preserved or destroyed,
+    which is the one thing this number exists to tell apart.
     """
     tomb = model.__table__.alias("tomb")
     # Explicit FROM on the alias so the outer model columns auto-correlate; a
@@ -145,18 +165,62 @@ async def _repoint_anonymize(
             *[tomb.c[c] == getattr(model, c) for c in conflict_cols],
         )
     )
-    collide = delete(model).where(
-        model.user_id == user_id,
-        collision.exists(),
+
+    colliding = list(
+        (
+            await db.execute(
+                select(model).where(model.user_id == user_id, collision.exists())
+            )
+        )
+        .scalars()
+        .all()
     )
-    await db.execute(collide.execution_options(synchronize_session=False))
+
+    lost = 0
+    for row in colliding:
+        incoming = (
+            (getattr(row, merge_text_col) or "").strip() if merge_text_col else ""
+        )
+        if not merge_text_col:
+            # Nothing to merge; the row goes and takes its meaning with it.
+            lost += 1
+            continue
+        if not incoming:
+            # A blank note carries nothing, so nothing is lost by dropping it.
+            continue
+        existing = await db.scalar(
+            select(model).where(
+                model.user_id == tombstone_id,
+                *[getattr(model, c) == getattr(row, c) for c in conflict_cols],
+            )
+        )
+        if existing is None:
+            # The collision subquery saw one; if it has gone, the plain repoint
+            # below will carry this row across intact.
+            continue
+        kept = (getattr(existing, merge_text_col) or "").strip()
+        # Separated by a rule so a reader can see two people wrote this,
+        # without naming either — both accounts are gone.
+        setattr(
+            existing,
+            merge_text_col,
+            f"{kept}\n\n---\n\n{incoming}" if kept else incoming,
+        )
+    if colliding:
+        await db.flush()
+        await db.execute(
+            delete(model)
+            .where(model.user_id == user_id, collision.exists())
+            .execution_options(synchronize_session=False)
+        )
+
     result = await db.execute(
         update(model)
         .where(model.user_id == user_id)
         .values(user_id=tombstone_id)
         .execution_options(synchronize_session=False)
     )
-    return result.rowcount or 0
+    return result.rowcount or 0, lost
 
 
 async def _delete_where(db: AsyncSession, model, whereclause) -> int:
@@ -230,10 +294,17 @@ async def delete_user_account(
     )
 
     # ── 2. Anonymize uniqueness-constrained history to the tombstone ───────────
-    counts["votes"] = await _repoint_anonymize(
+    #
+    # Every `*_lost` count below is a row that could not be repointed
+    # because the tombstone already owned one for the same key (#412). They are
+    # recorded rather than swallowed: a second departing member's history
+    # shrinking a tally is a real consequence of having exactly one tombstone,
+    # and it should be visible in the audit entry rather than inferred from
+    # numbers that quietly stopped adding up.
+    counts["votes"], counts["votes_lost"] = await _repoint_anonymize(
         db, Vote, user_id=uid, tombstone_id=tid, conflict_cols=["time_slot_id"]
     )
-    counts["attendance"] = await _repoint_anonymize(
+    counts["attendance"], counts["attendance_lost"] = await _repoint_anonymize(
         db,
         SessionAttendance,
         user_id=uid,
@@ -241,14 +312,18 @@ async def delete_user_account(
         conflict_cols=["session_id"],
     )
     # Only public/shared notes remain (private ones were deleted above).
-    counts["shared_notes"] = await _repoint_anonymize(
+    # Merged rather than dropped: note text is the one thing here that is
+    # additive, and losing a departed GM's writing is indistinguishable from it
+    # never having been written.
+    counts["shared_notes"], counts["shared_notes_lost"] = await _repoint_anonymize(
         db,
         SessionNote,
         user_id=uid,
         tombstone_id=tid,
         conflict_cols=["session_id", "visibility"],
+        merge_text_col="content",
     )
-    counts["lore_owners"] = await _repoint_anonymize(
+    counts["lore_owners"], counts["lore_owners_lost"] = await _repoint_anonymize(
         db,
         LoreEntryOwner,
         user_id=uid,

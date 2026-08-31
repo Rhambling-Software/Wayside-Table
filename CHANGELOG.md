@@ -12,6 +12,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **A departing member's shared notes are kept when someone else has already
+  left.** Deleting an account anonymises what you wrote onto a shared "Deleted
+  user" record. If a second person later deleted their account and had written
+  on the same session, their note collided with the first one and was thrown
+  away instead — so the campaign quietly lost one person's writing, in a way
+  indistinguishable from it never having been written.
+
+  Both accounts' notes are now kept together on that session.
+
+  Votes and attendance still cannot be merged — one vote per person is the
+  point of the rule, and there is only ever one "Deleted user" — so a second
+  departure genuinely does reduce those tallies by one. That was already true;
+  what is new is that it is now counted and recorded in the audit log rather
+  than happening silently.
+
+**Fixed**
+
 - **The campaign journal works for campaigns with more than one GM.** It
   errored outright for every member of a co-GM campaign — the page looked as
   though everyone's notes had vanished, when in fact it was crashing while
