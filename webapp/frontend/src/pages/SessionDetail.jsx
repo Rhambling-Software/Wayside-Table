@@ -18,6 +18,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import {
   formatSessionTime,
@@ -135,6 +136,18 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [summaryDraft, setSummaryDraft] = useState("");
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [transcriptDraft, setTranscriptDraft] = useState("");
+
+  // #410 — both editors hold their draft in component state, so a tab close or
+  // reload discarded it with no prompt. Compared against what the session
+  // actually holds, so merely opening an editor is not "unsaved".
+  //
+  // This warns on unload only; it does not block in-app navigation. That needs
+  // React Router's useBlocker, which throws without a data router, and this app
+  // mounts <BrowserRouter> — see useUnsavedChangesWarning and #410.
+  useUnsavedChangesWarning(
+    (editingSummary && summaryDraft !== (session?.summary || "")) ||
+      (editingTranscript && transcriptDraft !== (session?.transcript || ""))
+  );
 
   const status = session.audio_processing_status;
   const hasAudioData = status || session.summary || session.transcript;

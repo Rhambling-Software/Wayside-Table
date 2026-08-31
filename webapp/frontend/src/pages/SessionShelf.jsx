@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
+import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
 import NavBar from "../components/NavBar.jsx";
 import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
@@ -191,6 +192,66 @@ function SceneBar({ cards, scenes, active, onPick }) {
 // CopyFromSelect's idiom, and keyboard-reachable on a card) plus "New scene…",
 // which swaps in a text input. Clearing sends "" — the API's sentinel for "no
 // scene", since null there means "leave unchanged".
+/** The shelf's tonight-notes field, saved on a debounce rather than on blur.
+ *
+ * This is the app's primary at-the-table writing surface: a GM types into it
+ * between scenes, during play. It saved only on `onBlur`, and `Ctrl+W` with
+ * focus still in the field never fires `onBlur` — so closing the tab mid-note
+ * discarded everything typed since the last accidental blur, silently (#410).
+ *
+ * Debounced rather than per-keystroke because every save is a PATCH; and still
+ * saved on blur, so leaving the field commits immediately instead of waiting
+ * out the timer. `beforeunload` covers the remaining gap — the second or two
+ * between the last keystroke and the debounce firing.
+ */
+const NOTES_SAVE_DEBOUNCE_MS = 1500;
+
+function TonightNotes({ card, onSaveNotes, ...textareaProps }) {
+  const stored = card.tonight_notes || "";
+  const [value, setValue] = useState(stored);
+  const timer = useRef(null);
+
+  // Follow the card when it changes underneath us (a reload, a sweep), but
+  // never clobber what is being typed right now.
+  useEffect(() => {
+    if (timer.current === null) setValue(stored);
+  }, [stored]);
+
+  useUnsavedChangesWarning(value !== stored);
+
+  const flush = useCallback(
+    (next) => {
+      if (timer.current !== null) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      if (next !== stored) onSaveNotes(card, next);
+    },
+    [card, onSaveNotes, stored],
+  );
+
+  useEffect(() => () => {
+    if (timer.current !== null) clearTimeout(timer.current);
+  }, []);
+
+  return (
+    <textarea
+      {...textareaProps}
+      value={value}
+      onChange={(e) => {
+        const next = e.target.value;
+        setValue(next);
+        if (timer.current !== null) clearTimeout(timer.current);
+        timer.current = setTimeout(() => {
+          timer.current = null;
+          if (next !== stored) onSaveNotes(card, next);
+        }, NOTES_SAVE_DEBOUNCE_MS);
+      }}
+      onBlur={(e) => flush(e.target.value)}
+    />
+  );
+}
+
 function SceneSelect({ card, scenes, onAssign }) {
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
@@ -544,9 +605,9 @@ function ShelfCard({
       {/* Scene tag + notes — pinned below the scroll area */}
       <div className="shrink-0 space-y-1.5 px-3 pb-3 pt-2">
         <SceneSelect card={card} scenes={scenes} onAssign={onAssignScene} />
-        <textarea
-          defaultValue={card.tonight_notes || ""}
-          onBlur={(e) => onSaveNotes(card, e.target.value)}
+        <TonightNotes
+          card={card}
+          onSaveNotes={onSaveNotes}
           placeholder="Tonight's notes…"
           rows={2}
           aria-label="Tonight's notes"
@@ -643,9 +704,9 @@ function SpotlightStage({ card, position, total, onClose, onPrev, onNext, onSave
       </div>
 
       <div className="shrink-0 border-t border-gray-200 dark:border-gray-800 px-4 py-2">
-        <textarea
-          defaultValue={card.tonight_notes || ""}
-          onBlur={(e) => onSaveNotes(card, e.target.value)}
+        <TonightNotes
+          card={card}
+          onSaveNotes={onSaveNotes}
           placeholder="Tonight's notes…"
           rows={2}
           aria-label="Tonight's notes"
