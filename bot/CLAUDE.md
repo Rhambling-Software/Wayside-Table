@@ -68,14 +68,30 @@ The planned `/record/status` endpoint will also require `X-Bot-Key`.
 ## Recording pipeline
 
 bot joins voice with `VoiceRecvClient` →
-`PerUserPCMSink` accumulates 48 kHz stereo s16le PCM per user in memory →
-on stop: PCM flushed to per-user WAV files via Python `wave` module →
-FFmpeg resamples each WAV to 16 kHz mono (`utils/audio.py`) →
-bot writes WAVs + `speakers.json` to `{audio_temp}/{session_id}/` on shared volume →
+`PerUserPCMSink` streams each speaker's 48 kHz stereo s16le PCM **straight to
+disk** as it arrives, one headerless `{session_id}_{user_id}_raw.s16le` per
+speaker in the `audio_temp` root (#82 for the streaming, #321 for headerless) →
+on stop: each raw track is resampled to 16 kHz mono by FFmpeg (`utils/audio.py`)
+into `{audio_temp}/{session_id}/{user_id}.wav`, and the raw track is deleted →
+bot writes `speakers.json` + `.recording.json` manifest to the session dir →
 bot POSTs session directory path to `POST /api/bot/sessions/{id}/audio` →
+bot writes a `.handed-off` marker once the backend acks →
 backend Celery task runs Whisper + summarisation →
 backend calls `POST <bot_url>/notify` with `event_type: "session_summarised"` →
 bot posts summary embed with 👍/⚠️/❌ feedback reactions
+
+Memory is bounded: nothing is buffered for the length of the session. The
+description above said "accumulates … in memory" until #176 — that was true
+before #82 and has been wrong since, which matters because the whole reason a
+crash is now survivable is that the audio was already on disk.
+
+**Placement is absolute, not incremental.** Before appending a packet the sink
+computes where it belongs from `clock() - t0` and pads that speaker's file with
+silence to close any gap, so byte offset N is always `N / BYTES_PER_SECOND`
+seconds from the session start, for every speaker. That is what makes the
+tracks mutually aligned without a mixing step, and what lets
+`recover_interrupted_recordings` finalise a crashed session (#399). Per-speaker
+private clocks are the whole of #320 — do not reintroduce them.
 
 Transcription, summarisation, and Q&A all live in `webapp/backend/app/services/audio_service.py`.
 The bot owns only Discord voice capture (`cogs/recording.py`) and FFmpeg resampling (`utils/audio.py`).
