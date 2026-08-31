@@ -24,7 +24,7 @@ import { Link } from "react-router";
 import { createLoreEntry } from "../api/campaigns.js";
 import { createLoot } from "../api/loot.js";
 import { createArc, createThread, updateBeatNotes } from "../api/planning.js";
-import { updateSession } from "../api/sessions.js";
+import { fetchSession, updateSession } from "../api/sessions.js";
 import WorkbenchResultActions from "./WorkbenchResultActions.jsx";
 
 // ── description ──────────────────────────────────────────────────────────────
@@ -531,7 +531,7 @@ function formatPrepSheet(output) {
   return sections.join("\n\n");
 }
 
-function PrepResult({ output, campaignId, sessionId, sessions, loreEntries = [] }) {
+function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
   const [saveBusy, setSaveBusy] = useState(null); // "append" | "replace" | null
   const [saveStatus, setSaveStatus] = useState(null); // { kind, msg } | null
 
@@ -540,9 +540,15 @@ function PrepResult({ output, campaignId, sessionId, sessions, loreEntries = [] 
     setSaveStatus(null);
     try {
       const formatted = formatPrepSheet(output);
-      const current = sessions.find((s) => s.id === sessionId)?.beat_notes || "";
+      // #454 — this used to read `beat_notes` off the campaign session list,
+      // which has never carried that field. `current` was therefore always
+      // "", so Append composed the sheet alone and replaced the GM's prep,
+      // then reported "Appended". Fetch the session, which is the only place
+      // beat_notes is readable, and which returns it to GMs only.
+      const full = await fetchSession(sessionId);
+      const current = full.beat_notes || "";
       const next = current ? `${current}\n\n${formatted}` : formatted;
-      await updateBeatNotes(campaignId, sessionId, next);
+      await updateBeatNotes(campaignId, sessionId, next, full.updated_at);
       setSaveStatus({ kind: "ok", msg: "Appended to beat notes." });
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
@@ -709,12 +715,11 @@ export const sessionPrepConfig = {
     return upcoming.length === 0 ? "No upcoming sessions." : null;
   },
   buildParams: (values) => ({ session_id: values.session_id }),
-  renderResult: (output, { campaignId, values, ctx, loreEntries }) => (
+  renderResult: (output, { campaignId, values, loreEntries }) => (
     <PrepResult
       output={output}
       campaignId={campaignId}
       sessionId={values.session_id}
-      sessions={ctx.sessions || []}
       loreEntries={loreEntries || []}
     />
   ),

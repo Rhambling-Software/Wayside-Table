@@ -254,6 +254,9 @@ async def build_session_response(
         time_slots=list(session.time_slots),
         recording_url=session.recording_url,
         transcript=session.transcript if is_gm else None,
+        # Same gate as transcript, for the same reason (#454): this endpoint is
+        # member-readable and beat notes are the GM's plan for the evening.
+        beat_notes=session.beat_notes if is_gm else None,
         summary=session.summary,
         canonical_names=session.canonical_names or [],
         transcript_updated_at=session.transcript_updated_at,
