@@ -367,3 +367,17 @@ Every task that sends a notification follows this pattern:
 - **Admin-configurable secrets** (SMTP password, bot API key, LLM API key) are
   stored in `app_settings` via `settings_service`, not in env vars, so they can
   be rotated without a redeploy.
+- **`overrides.@babel/plugin-transform-runtime` in `webapp/frontend/package.json`
+  is deliberate, and constrains a package that is not installed (#316).**
+  `@vitejs/plugin-react` 6.1.1 declares `@rolldown/plugin-babel` as an *optional*
+  peer, whose own optional peer `@babel/plugin-transform-runtime` resolves to
+  8.0.1, which peers on `@babel/core@^8`. The tree has 7.29.7, so npm's
+  incremental resolution fails with ERESOLVE — and Renovate's lockfile step
+  fails with it, which is why #316 sat red for six runs with a `package.json`
+  that said 6.1.1 and a lockfile that said 6.0.5. None of those packages end up
+  in the tree; the override exists purely to stop npm speculatively resolving
+  that chain. Without it, a full from-scratch regen is the only way to move
+  `@vitejs/plugin-react`, and that drags 61 unrelated transitive bumps with it.
+  **Remove this when the frontend moves to Babel 8** — at that point it would
+  hold `@babel/plugin-transform-runtime` back rather than unblock anything.
+  JSON has no comments, which is the only reason this note lives here.

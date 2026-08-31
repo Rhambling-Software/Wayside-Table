@@ -10,6 +10,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Changed**
+
+- **[webapp] Build tooling: `@vitejs/plugin-react` 6.0.5 → 6.1.1.** Purely a
+  build-time dependency; nothing about the app itself changes.
+
+  The update had been stuck since it was first offered, because 6.1.1 declares
+  an optional peer whose own optional peer wants Babel 8 while the project is
+  on Babel 7 — enough for npm to refuse the update even though none of those
+  packages are actually installed. A single `overrides` entry stops npm chasing
+  that chain, which unblocks it without dragging in 61 unrelated dependency
+  bumps as the alternative would have.
+
 **Fixed**
 
 - **[bot] A recording interrupted by a crash now finishes itself on the next
