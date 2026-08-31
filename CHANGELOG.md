@@ -12,6 +12,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[bot] A vote that doesn't reach Quest Board now tells you.** Reacting to a
+  poll in Discord leaves your emoji on the message whether or not the vote was
+  actually recorded — so a brief backend outage during a voting window meant
+  several people believed they had voted when they hadn't. Voting would then
+  close on the tally that happened to arrive, confirm a time, and nobody would
+  ever learn a vote had gone missing.
+
+  A reaction that fails to register now gets you a DM saying so and what to do,
+  while there is still time to fix it. If your DMs are closed, the bot marks the
+  message with ❗ instead. Successful reactions stay silent.
+
+  The same applies to RSVPs and summary feedback, and to reactions on a poll
+  Quest Board has stopped tracking (an old poll, or a bot restart) — previously
+  indistinguishable from reacting to any other message, and equally silent.
+
+**Fixed**
+
 - **A departing member's shared notes are kept when someone else has already
   left.** Deleting an account anonymises what you wrote onto a shared "Deleted
   user" record. If a second person later deleted their account and had written
