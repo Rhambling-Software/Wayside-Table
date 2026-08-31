@@ -112,6 +112,14 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.materialize_session_series",
             "schedule": 3600.0,  # every hour (rolling 28-day materialization window)
         },
+        "check-bot-event-stream": {
+            # Samples whether bot events are ageing out before the bot reads
+            # them (#415). Read-only; publishes a gauge an operator can size
+            # BOT_EVENTS_MAXLEN from. Hourly is ample — the interesting case is
+            # a bot down for a maintenance window, measured in hours.
+            "task": "app.tasks.reminder_tasks.check_bot_event_stream",
+            "schedule": 3600.0,
+        },
         "warn-before-audio-deletion": {
             # Notice before retention removes a recording for good (#402).
             # Scheduled ahead of enforce-retention in this table for readability
