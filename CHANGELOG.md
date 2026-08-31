@@ -12,6 +12,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **"Append to beat notes" no longer wipes them.** The Workbench's session-prep
+  tool composed its append against a field the campaign session list has never
+  returned, so the existing notes always read as empty — the generated sheet
+  replaced whatever the GM had written, and the tool reported *"Appended to
+  beat notes."* A GM with an evening of hand-written prep lost it, and was told
+  the opposite. There is no undo for beat notes.
+
+  The same root cause left the **beat-notes editor opening blank** no matter
+  what was stored, so typing there and saving replaced the stored notes too.
+
+  Beat notes now have a read path and both places use it. If the current notes
+  cannot be loaded, appending fails and says so rather than composing against
+  nothing — a button labelled Append must never be able to replace. The notes
+  stay GM-only: the read is gated the same way the transcript is, so a player
+  cannot see the GM's plan for the evening.
+
+**Fixed**
+
 - **Two people editing the same thing no longer silently erase each other.**
   Notes, summaries and planning notes were saved last-write-wins with no check
   of any kind, so whoever clicked Save second won and the other edit was gone —

@@ -14,7 +14,7 @@ import GeneratorPanel from "../components/GeneratorPanel.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
 import { defaultSessionId as defaultShelfSessionId } from "../components/AddToShelf.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
-import { fetchSessions, generateNameOptions } from "../api/sessions.js";
+import { fetchSession, fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
 
 /** A session's calendar date in the campaign zone, for title-fallback labels. */
@@ -248,11 +248,12 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  // Concurrency token (#403) — the campaign session list doesn't carry
-  // updated_at, so it's fetched per selection rather than read off `sessions`.
-  // Null until that fetch resolves, which just means the very first save
-  // after switching sessions goes through unconditionally (same as before).
+  // Concurrency token (#403), from the same fetch that loads the notes.
   const [updatedAt, setUpdatedAt] = useState(null);
+  // #454 — beat_notes is readable only from the session detail endpoint, and
+  // only by a GM. Reading it off `sessions` (the campaign list) is what made
+  // this editor open blank no matter what was stored.
+  const [loadingNotes, setLoadingNotes] = useState(false);
 
   const activeSessions = sessions.filter(
     (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
@@ -260,23 +261,37 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
 
   useEffect(() => {
     if (activeSessions.length > 0 && !selectedId) {
-      const first = activeSessions[0];
-      setSelectedId(first.id);
-      setDraft(first.beat_notes || "");
-      // The list carries the concurrency token (#403), so there is no window
-      // between selecting a session and holding its version in which a save
-      // would go through unguarded.
-      setUpdatedAt(first.updated_at ?? null);
+      setSelectedId(activeSessions[0].id);
+      loadNotes(activeSessions[0].id);
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** Load a session's stored beat notes and its concurrency token together.
+   *
+   * On failure the draft is left empty and the error shown, rather than
+   * silently presenting a blank box that would replace the stored notes on
+   * the next save (#454).
+   */
+  async function loadNotes(id) {
+    setLoadingNotes(true);
+    setError(null);
+    try {
+      const full = await fetchSession(id);
+      setDraft(full.beat_notes || "");
+      setUpdatedAt(full.updated_at ?? null);
+    } catch (e) {
+      setDraft("");
+      setUpdatedAt(null);
+      setError(`Couldn't load this session's beat notes: ${e.message}`);
+    } finally {
+      setLoadingNotes(false);
+    }
+  }
+
   const handleSessionChange = (id) => {
     setSelectedId(id);
-    const s = sessions.find((s) => s.id === id);
-    setDraft(s?.beat_notes || "");
     setSaved(false);
-    setError(null);
-    setUpdatedAt(s?.updated_at ?? null);
+    loadNotes(id);
   };
 
   const handleSave = async () => {
@@ -318,14 +333,17 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
             rows={6}
             value={draft}
             onChange={(e) => { setDraft(e.target.value); setSaved(false); }}
-            placeholder="Intended outcome, planned encounters, hooks to introduce…"
+            disabled={loadingNotes}
+            placeholder={loadingNotes ? "Loading…" : "Intended outcome, planned encounters, hooks to introduce…"}
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
           />
           <div className="flex items-center justify-between">
             {saved && <span className="text-xs text-emerald-400">Saved.</span>}
             <button
               onClick={handleSave}
-              disabled={busy}
+              // Saving mid-load would write the empty draft over the stored
+              // notes — the shape of the bug this fixes (#454).
+              disabled={busy || loadingNotes}
               className="ml-auto rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
             >
               {busy ? "Saving…" : "Save Notes"}

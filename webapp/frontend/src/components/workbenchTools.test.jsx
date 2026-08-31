@@ -43,6 +43,7 @@ vi.mock("../api/loot.js", () => ({
 }));
 
 vi.mock("../api/sessions.js", () => ({
+  fetchSession: vi.fn(),
   updateSession: vi.fn(),
 }));
 
@@ -495,17 +496,28 @@ describe("session_prep", () => {
     expect(screen.getByText(OUTPUT.scenes[0])).toBeInTheDocument();
   });
 
-  it("appends and replaces the session's beat notes", async () => {
+  // This test used to hand `PrepResult` a sessions array with `beat_notes` on
+  // it and assert the append composed correctly. It passed for a year while
+  // the feature was broken: the campaign session list has never returned that
+  // field, so in production `current` was always "" and Append silently
+  // replaced the GM's prep (#454). The composition logic was right; the test
+  // fabricated a source shape that did not exist. Notes now come from
+  // fetchSession, which is the only place beat_notes is readable.
+  it("appends to the beat notes the server actually holds", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    const sessionsWithNotes = [{ ...SESSIONS[0], beat_notes: "Existing notes." }, SESSIONS[1]];
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({
       id: "r1",
       status: "ready",
       output: OUTPUT,
     });
+    sessionsApi.fetchSession.mockResolvedValue({
+      id: "s1",
+      beat_notes: "Existing notes.",
+      updated_at: "2026-05-02T15:30:00Z",
+    });
     planningApi.updateBeatNotes.mockResolvedValue({});
-    renderPanel(sessionsWithNotes);
+    renderPanel();
 
     await user.click(screen.getByRole("button", { name: "Generate" }));
     await act(async () => {
@@ -521,11 +533,57 @@ describe("session_prep", () => {
         "c1",
         "s1",
         "Existing notes." + "\n\n" + formatted,
+        "2026-05-02T15:30:00Z",
       ),
     );
     expect(await screen.findByText("Appended to beat notes.")).toBeInTheDocument();
+  });
+
+  it("refuses to append when the current notes cannot be read", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    sessionsApi.fetchSession.mockRejectedValue(new Error("Network error"));
+    renderPanel();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await screen.findByText(OUTPUT.strong_start);
+
+    await user.click(screen.getByRole("button", { name: "Append to beat notes" }));
+
+    // Failing loudly is the point. Composing against "" when the real value is
+    // unknown is precisely how a button labelled Append came to replace.
+    await screen.findByText("Network error");
+    expect(planningApi.updateBeatNotes).not.toHaveBeenCalled();
+  });
+
+  it("replaces the beat notes, which is what that button says", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    planningApi.updateBeatNotes.mockResolvedValue({});
+    renderPanel();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await screen.findByText(OUTPUT.strong_start);
 
     await user.click(screen.getByRole("button", { name: "Replace beat notes" }));
+
+    const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
       expect(planningApi.updateBeatNotes).toHaveBeenLastCalledWith("c1", "s1", formatted),
     );

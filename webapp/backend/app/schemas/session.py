@@ -183,6 +183,14 @@ class SessionResponse(BaseModel):
     # Last sign of life from the lore run (#416) — lets the UI stop hiding the
     # re-run action once a run has clearly stalled. Null when unknown.
     lore_generation_progress_at: datetime | None = None
+    # GM-only pre-session planning notes (#454). Stripped for non-GMs by
+    # build_session_response, exactly as `transcript` is — the session detail
+    # endpoint is member-readable, and beat notes are the GM's plan for the
+    # evening, not something players should be able to read ahead.
+    #
+    # There was no read path for this field at all before #454, which is why
+    # the beat-notes editor opened empty and "Append" silently replaced.
+    beat_notes: str | None = None
     # The version token for conditional writes (#403). Present on the model
     # since #107 but never exposed, so no client could compare-and-swap even if
     # it wanted to — send it back as `expected_updated_at` on a PATCH.
