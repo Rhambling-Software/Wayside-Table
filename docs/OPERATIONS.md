@@ -276,9 +276,23 @@ docker compose exec backend alembic upgrade head
   `make backup-now`, with retention. This is the authoritative record.
 - **`media` volume** — uploaded lore/character images. Permanent user data, but
   **not** captured by the DB dump. Back it up separately (below).
-- **`audio_temp` volume** — deliberately **excluded**. It is transient scratch
-  space: the bot writes per-session WAVs here and they are removed once
-  transcription is approved. Nothing here needs to survive a restore.
+- **`audio_temp` volume** — **not** transient, despite the name, and covered by
+  the built-in backup only if you turn it on (below). Recordings here are
+  frequently the only copy of something:
+  - `process_audio` never deletes a session directory. It stays until a GM
+    approves the transcript, which can be days or weeks.
+  - `retain_indefinitely` is a supported per-campaign audio retention mode, so
+    a group can legitimately keep every recording here forever.
+  - A session whose **transcription failed** has no transcript at all, so its
+    audio is the only record that the session happened.
+  - Trashed audio sits out a grace period (minimum 7 days) before deletion, and
+    is restorable for the whole of it.
+
+  > This entry used to read "deliberately excluded … transient scratch space …
+  > nothing here needs to survive a restore". That was wrong by the time anyone
+  > relied on it, and an operator who followed it lost every recording on the
+  > instance during a restore. Retention behaviour moved underneath the
+  > sentence and the sentence did not move with it.
 
 > A dump you have never restored is an untested backup. Rehearse the restore
 > below on a throwaway host at least once, and after any change to the DB roles
@@ -391,9 +405,90 @@ way. End to end:
 ### Off-host backup copies
 
 The `backups` volume lives on the **same host and disk** as `postgres_data`, so
-a single disk/host failure loses the database *and* every backup of it. Copy the
-dumps off-host. A pull-based cron on a second machine keeps the credentials off
-the app host:
+a single disk/host failure loses the database *and* every backup of it.
+
+#### Built in: ship with rclone (recommended)
+
+Set **Admin → Backups → Off-host remote** to an rclone destination and the
+scheduled backup copies each finished artefact there itself. `rclone` ships in
+the backend image; one binary covers S3, B2, Backblaze, SFTP, WebDAV and the
+rest, so this works the same for a homelab NAS and for hosted object storage.
+
+Credentials stay in **rclone's** own configuration, never in Quest Board's
+database. The backup task runs on the `worker` service, which already reads
+`.env`, so the simplest route is to put rclone's own environment variables
+straight in there:
+
+```bash
+# .env — one remote named "s3backups"
+RCLONE_CONFIG_S3BACKUPS_TYPE=s3
+RCLONE_CONFIG_S3BACKUPS_PROVIDER=Other
+RCLONE_CONFIG_S3BACKUPS_ENDPOINT=https://s3.example.net
+RCLONE_CONFIG_S3BACKUPS_ACCESS_KEY_ID=...
+RCLONE_CONFIG_S3BACKUPS_SECRET_ACCESS_KEY=...
+```
+
+Or mount a config file and point `RCLONE_CONFIG_PATH` at it:
+
+```yaml
+# docker-compose.override.yml
+services:
+  worker:
+    volumes:
+      - ./rclone.conf:/etc/rclone/rclone.conf:ro
+```
+```bash
+# .env
+RCLONE_CONFIG_PATH=/etc/rclone/rclone.conf
+```
+
+Either way, set the remote to `s3backups:my-bucket/questboard`. Verify it before
+relying on it — `docker compose exec worker rclone lsd s3backups:` should list
+your buckets — then use **Run backup now** and check the log below it.
+
+The image ships Debian's `rclone`, which lags upstream. If you need a provider
+or flag it does not have, mount a newer binary over `/usr/bin/rclone` or use the
+manual route below.
+
+Three behaviours worth knowing before you rely on it:
+
+- **A backup that cannot be shipped is recorded as `failed`,** even though
+  `pg_dump` succeeded. A dump sitting on the disk it was meant to protect is
+  not a backup, and recording it as success is how an instance discovers it has
+  none at the worst possible moment. The local dump is still kept.
+- **We `rclone copy`, never `rclone sync`.** `sync` mirrors, so a run whose
+  local backup directory was empty — a fresh volume, a bad mount, the disk
+  failure this exists for — would delete the entire off-host set at the moment
+  it became the only copy.
+- **Consequently we never prune the remote.** Use a bucket lifecycle rule or a
+  scheduled `rclone delete --min-age 90d <remote>`. Unbounded storage is
+  recoverable; a deleted backup set is not.
+
+Avoid pasting an rclone *inline connection string*
+(`:s3,access_key_id=…,secret_access_key=…:bucket`) into the remote field if you
+can use a named remote instead. It works, and the credentials are redacted from
+the audit log and backup history — but a named remote keeps them out of the
+application database entirely.
+
+#### Including the audio volume
+
+**Admin → Backups → Include audio recordings** adds a
+`questboard_audio_<timestamp>.tar.gz` of the `audio_temp` volume to each run.
+It is **off by default**, unlike scheduled backups themselves: audio is far
+larger than a dump, and silently multiplying an existing install's disk usage
+on upgrade could fill the volume and break the database backups too.
+
+Turn it on if you keep recordings — see "What gets backed up" above for why
+that volume is not the scratch space it looks like. One caveat: a recording
+being written while the snapshot runs is captured mid-write. Nothing is locked,
+because the alternative is stalling a live session to take a backup; every
+completed recording in the same archive is intact.
+
+#### Manual alternative
+
+If you would rather not give the app storage credentials at all, copy the
+dumps off-host yourself. A pull-based cron on a second machine keeps the
+credentials off the app host:
 
 ```bash
 # On a separate backup host, hourly cron. Adjust the SSH target and the
@@ -432,6 +527,30 @@ docker run --rm \
 ```
 
 Include the media tarballs in the same off-host copy job as the DB dumps.
+
+### Restoring the `audio_temp` volume
+
+If you enabled audio snapshots, each backup run leaves a
+`questboard_audio_<timestamp>.tar.gz` beside the dump. Restore it the same way
+as `media`, with the app stopped so nothing is writing:
+
+```bash
+docker run --rm \
+  -v questboard_audio_temp:/audio \
+  -v "$(pwd)":/backup alpine \
+  sh -c "tar xzf /backup/questboard_audio_YYYYMMDDTHHMMSSZ.tar.gz -C /audio"
+```
+
+Extract **over** the existing contents rather than clearing first (note the
+absence of the `rm -rf` used for `media`). A recording that arrived after the
+snapshot was taken is real data that nothing else has a copy of — wiping the
+volume to make the restore "clean" would destroy exactly the sessions most
+likely to matter.
+
+Restore the database dump **before** the audio, then check
+Admin → Recordings: a session whose row says `processing` but whose directory
+is present will be picked up by the stuck-task watchdog; one whose audio is
+missing shows the error rather than failing silently.
 
 ---
 

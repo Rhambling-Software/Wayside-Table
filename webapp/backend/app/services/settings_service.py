@@ -809,6 +809,13 @@ class BackupConfig:
     enabled: bool
     destination_path: str
     retention_count: int
+    # rclone destination for the off-host copy, or "" for local-only (#414).
+    # A dump on the same host it backs up survives none of the failures that
+    # actually destroy an instance.
+    remote: str = ""
+    # Snapshot the audio volume alongside the dump. Off by default, unlike
+    # `enabled` — see get_backup_config.
+    include_audio: bool = False
 
 
 async def get_backup_config(db: AsyncSession) -> BackupConfig:
@@ -827,6 +834,16 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
 
     An explicitly-stored ``enabled: false`` is still honoured; this changes the
     default, not the operator's choice.
+
+    ``include_audio`` deliberately does **not** get the same treatment, and the
+    difference is disk. Enabling dumps by default costs a few megabytes a night
+    on any instance; enabling audio snapshots by default could multiply an
+    existing install's storage on the next upgrade, and a full volume breaks
+    the database backups too — turning a durability feature into the outage it
+    was meant to prevent. It also buys nothing on its own: a tar of the audio
+    volume written *to the same host* protects against no failure the volume
+    itself doesn't already survive. It is worth its cost only alongside
+    ``remote``, which is a deliberate act of configuration either way.
     """
     value = await get_setting(db, KEY_BACKUP_CONFIG)
     if not value:
@@ -834,6 +851,8 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
             enabled=_DEFAULT_BACKUP_ENABLED,
             destination_path=".",
             retention_count=_DEFAULT_BACKUP_RETENTION_COUNT,
+            remote="",
+            include_audio=False,
         )
     return BackupConfig(
         enabled=bool(value.get("enabled", _DEFAULT_BACKUP_ENABLED)),
@@ -843,6 +862,10 @@ async def get_backup_config(db: AsyncSession) -> BackupConfig:
         retention_count=int(
             value.get("retention_count", _DEFAULT_BACKUP_RETENTION_COUNT)
         ),
+        # Stored values are read leniently: an install that predates #414's
+        # off-host support has neither key, and must keep working unchanged.
+        remote=str(value.get("remote", "") or ""),
+        include_audio=bool(value.get("include_audio", False)),
     )
 
 

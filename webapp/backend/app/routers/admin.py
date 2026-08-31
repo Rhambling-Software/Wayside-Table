@@ -362,6 +362,10 @@ class BackupConfigRequest(BaseModel):
     enabled: bool
     destination_path: str
     retention_count: int
+    # Additive (#414): an older admin UI omits both and keeps local-only
+    # behaviour rather than silently clearing a configured remote.
+    remote: str | None = None
+    include_audio: bool | None = None
 
 
 class BackupLogItem(BaseModel):
@@ -384,12 +388,19 @@ async def get_backup_config_endpoint(
     """Return the current database backup configuration."""
     from app.services.settings_service import get_backup_config
 
+    from app.services.backup_offsite_service import rclone_available
+
     config = await get_backup_config(db)
     return {
         "enabled": config.enabled,
         "destination_path": config.destination_path,
         "retention_count": config.retention_count,
         "backup_root": get_backup_root_display(),
+        "remote": config.remote,
+        "include_audio": config.include_audio,
+        # So the UI can say "configured but this image can't do it" rather than
+        # letting the operator find out from a failed backup (#414).
+        "rclone_available": rclone_available(),
     }
 
 
@@ -401,12 +412,30 @@ async def set_backup_config_endpoint(
 ) -> dict:
     """Update the database backup configuration."""
     from app.services import audit_service
-    from app.services.settings_service import KEY_BACKUP_CONFIG, set_setting
+    from app.services.settings_service import (
+        KEY_BACKUP_CONFIG,
+        get_backup_config,
+        set_setting,
+    )
+
+    from app.services.backup_offsite_service import redact_remote, validate_remote
 
     try:
         normalized_destination = normalize_backup_destination(data.destination_path)
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+    existing = await get_backup_config(db)
+    try:
+        # Omitted (None) keeps the stored value; "" is an explicit clear.
+        remote = (
+            existing.remote if data.remote is None else validate_remote(data.remote)
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    include_audio = (
+        existing.include_audio if data.include_audio is None else data.include_audio
+    )
 
     retention_count = max(1, data.retention_count)
     await set_setting(
@@ -416,9 +445,16 @@ async def set_backup_config_endpoint(
             "enabled": data.enabled,
             "destination_path": normalized_destination,
             "retention_count": retention_count,
+            "remote": remote,
+            "include_audio": include_audio,
         },
     )
-    # No secrets in backup config — destination/retention are safe to log as-is.
+    # The remote CAN carry secrets, unlike the rest of this config (#414):
+    # rclone accepts an inline connection string of the form
+    # ":s3,access_key_id=…,secret_access_key=…:bucket", which is easy to paste
+    # into the field without realising it would land verbatim in the audit log.
+    # Named remotes keep their credentials in rclone's own config and are
+    # unaffected.
     await audit_service.log_event(
         db,
         event="admin.settings.backup.updated",
@@ -428,6 +464,8 @@ async def set_backup_config_endpoint(
             "enabled": data.enabled,
             "destination_path": normalized_destination,
             "retention_count": retention_count,
+            "remote": redact_remote(remote),
+            "include_audio": include_audio,
         },
     )
     await db.commit()
@@ -436,6 +474,8 @@ async def set_backup_config_endpoint(
         "destination_path": normalized_destination,
         "retention_count": retention_count,
         "backup_root": get_backup_root_display(),
+        "remote": remote,
+        "include_audio": include_audio,
     }
 
 

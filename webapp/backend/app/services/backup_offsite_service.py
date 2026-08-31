@@ -1,0 +1,238 @@
+"""Shipping backups off the host that made them, and snapshotting audio (#414).
+
+The product's only backup mechanism wrote a `pg_dump` to a directory on the
+same host it was backing up. Losing that host — hardware fault, accidental
+deprovisioning, ransomware — took the database, the recordings, and every
+backup of the database at the same moment, for every group on the instance.
+A backup that only exists on the machine it protects is not a backup.
+
+Two pieces live here:
+
+* :func:`snapshot_audio_volume` — a tar of the audio volume, which the DB dump
+  does not and cannot contain.
+* :func:`ship_to_remote` — an ``rclone copy`` of the finished artefacts to
+  wherever the operator has configured.
+
+**Why rclone rather than an S3 SDK.** One mechanism covers S3, B2, SFTP,
+WebDAV and the rest, so a self-hoster with a NAS is served as well as a hosted
+instance on object storage; `docs/OPERATIONS.md` already recommended it for the
+manual version of this job; and rclone keeps its own credentials, so Quest
+Board never stores another secret it would have to encrypt, rotate, and leak.
+"""
+
+import logging
+import re
+import shutil
+import subprocess
+import tarfile
+from pathlib import Path
+
+log = logging.getLogger(__name__)
+
+# Generous, because these are large files over someone else's network. The
+# point of a nightly job is that it finishes before the next one, not that it
+# finishes quickly.
+DEFAULT_SHIP_TIMEOUT_SECONDS = 3600
+DEFAULT_ARCHIVE_TIMEOUT_SECONDS = 1800
+
+
+class OffsiteBackupError(RuntimeError):
+    """Raised when a backup could not be placed off-host."""
+
+
+def redact_remote(remote: str) -> str:
+    """Hide anything secret in a remote spec before it reaches a log or the DB.
+
+    A named remote (``s3-backups:bucket/path``) is an alias into the operator's
+    own rclone config and carries nothing sensitive. But rclone also accepts an
+    inline *connection string* — ``:s3,access_key_id=AKIA…,secret_access_key=…:bucket``
+    — which carries live credentials in the value itself. That form is easy to
+    paste into an admin field without realising it will be written to
+    `backup_logs.destination` and read back by anyone who can see the backup
+    history.
+
+    So the parameter section is replaced wholesale rather than pattern-matched
+    for known key names: a redactor that only knows the secrets it was told
+    about leaks the next one rclone adds.
+    """
+    if not remote:
+        return ""
+    if not remote.startswith(":"):
+        return remote
+    # :backend,params:path → keep the backend and the path, drop the middle.
+    match = re.match(r"^:([A-Za-z0-9_-]+),[^:]*:(.*)$", remote)
+    if match:
+        return f":{match.group(1)},<redacted>:{match.group(2)}"
+    return ":<redacted>"
+
+
+def validate_remote(remote: str | None) -> str:
+    """Normalise a configured remote, or "" for "no off-host copy".
+
+    Rejects anything that is not recognisably an rclone destination, so a
+    mistyped value fails when it is saved rather than silently at 3am when the
+    backup it was supposed to protect is the one that needed it.
+    """
+    if remote is None:
+        return ""
+    trimmed = remote.strip()
+    if not trimmed:
+        return ""
+
+    # No leading dash, so a remote can never look like a flag to rclone.
+    #
+    # This is defence in depth rather than a live hole: the check below already
+    # demands a "," or ":" straight after the name, and rclone's parser accepts
+    # neither in flag syntax, so probes like "--dry-run:", "--config:x",
+    # "--dump:headers" and "-P:x" all come back as "unknown flag" today. But
+    # that argument is a property of rclone's *current* flag grammar, and it
+    # would have to be re-derived every time rclone adds a flag. Rejecting the
+    # shape outright — with the "--" separator in ship_to_remote as the second
+    # layer — costs two lines and removes the need to make the argument at all.
+    #
+    # Only an admin can set this field, so the exposure was never anonymous;
+    # but "admin of the app" and "can hand arbitrary flags to a subprocess" are
+    # different privileges, and --config or --dump would bridge them.
+    if trimmed.startswith("-"):
+        raise ValueError("Remote must not begin with '-'")
+
+    # Either ":backend,params:path" (inline) or "name:path" (configured remote).
+    #
+    # The name may not *start* with a dash either, which duplicates the check
+    # above on purpose: it is what still refuses a flag-shaped remote if that
+    # one is ever removed as redundant. No test can observe this clause
+    # independently while the explicit check stands in front of it — that is
+    # the nature of the redundancy, not an oversight.
+    if not re.match(r"^:?[A-Za-z0-9_][A-Za-z0-9_-]*[,:]", trimmed):
+        raise ValueError(
+            "Remote must be an rclone destination, e.g. 's3-backups:my-bucket/questboard'"
+        )
+    if ":" not in trimmed.lstrip(":"):
+        raise ValueError(
+            "Remote must include a colon separating the remote name from the path, "
+            "e.g. 's3-backups:my-bucket/questboard'"
+        )
+    return trimmed
+
+
+def rclone_available() -> bool:
+    """Is the rclone binary on PATH?"""
+    return shutil.which("rclone") is not None
+
+
+def snapshot_audio_volume(
+    audio_dir: Path,
+    dest_path: Path,
+    *,
+    timeout: int = DEFAULT_ARCHIVE_TIMEOUT_SECONDS,
+) -> int:
+    """Tar *audio_dir* to *dest_path*. Returns the archive size in bytes.
+
+    The DB dump cannot contain this: the recordings are files on a volume, and
+    only their metadata is in Postgres. `docs/OPERATIONS.md` used to call the
+    volume "transient scratch … nothing here needs to survive a restore", and
+    that stopped being true some time ago — `process_audio` never deletes a
+    session directory (it waits for a GM to approve it), `retain_indefinitely`
+    is a supported retention mode, and a session whose transcription *failed*
+    has its audio as the only copy of anything at all.
+
+    Consistency caveat, which the docs also carry: a recording being written
+    while this runs is captured mid-write. Nothing is locked, because the
+    alternative is blocking a live session's capture to take a backup. A torn
+    tail on one in-progress file is an acceptable price; every completed
+    recording in the same archive is intact.
+    """
+    if not audio_dir.is_dir():
+        log.info("Audio volume %s does not exist; skipping snapshot.", audio_dir)
+        return 0
+
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    # tarfile rather than shelling out to tar: no extra binary to depend on,
+    # and the errors come back as exceptions rather than a return code.
+    with tarfile.open(dest_path, "w:gz") as tar:
+        tar.add(audio_dir, arcname=".")
+    return dest_path.stat().st_size
+
+
+def ship_to_remote(
+    paths: list[Path],
+    remote: str,
+    *,
+    timeout: int = DEFAULT_SHIP_TIMEOUT_SECONDS,
+    config_path: str | None = None,
+) -> str:
+    """Copy *paths* to *remote* with rclone. Returns the redacted destination.
+
+    Uses ``rclone copy``, never ``rclone sync``, and that is deliberate rather
+    than incidental. ``sync`` makes the destination mirror the source, so a run
+    whose local backup directory was empty — a fresh volume, a bad mount, the
+    disk failure this whole feature exists for — would delete the entire
+    off-host backup set at exactly the moment it became the only copy. That is
+    the same shape as the guard in `reconcile_audio_directories`: an empty
+    source is evidence of a problem, never an instruction to delete.
+
+    The cost is that the remote is never pruned by us. That is the right trade
+    — object storage lifecycle rules and `rclone delete --min-age` both exist,
+    and unbounded storage is recoverable while a deleted backup set is not.
+    `docs/OPERATIONS.md` covers it.
+
+    Raises :class:`OffsiteBackupError` on any failure, including rclone being
+    absent, so the caller records a *failed* backup rather than a success that
+    only ever existed on the host it was protecting.
+    """
+    if not paths:
+        raise OffsiteBackupError("Nothing to ship")
+    if not rclone_available():
+        raise OffsiteBackupError(
+            "An off-host backup remote is configured but rclone is not installed "
+            "in this image. The local dump was written and kept."
+        )
+
+    safe_remote = redact_remote(remote)
+    env_note = f" (config: {config_path})" if config_path else ""
+
+    for path in paths:
+        # "--" ends flag parsing, so neither the local path nor the operator's
+        # remote can be read as a flag however they are spelled. Verified
+        # against the rclone in this image: with it, "--dry-run:" is treated as
+        # a destination ("didn't find section in config file") rather than an
+        # unknown flag. validate_remote is the first layer; this is the one
+        # that does not depend on rclone's flag grammar staying as it is.
+        cmd = ["rclone", "copy"]
+        if config_path:
+            cmd += ["--config", config_path]
+        cmd += ["--", str(path), remote]
+        try:
+            result = subprocess.run(
+                cmd, capture_output=True, timeout=timeout, check=False
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise OffsiteBackupError(
+                f"rclone timed out after {timeout}s copying {path.name} to {safe_remote}"
+            ) from exc
+        except OSError as exc:
+            raise OffsiteBackupError(f"Could not run rclone: {exc}") from exc
+
+        if result.returncode != 0:
+            # rclone echoes the destination on failure, so its stderr can carry
+            # an inline connection string straight into backup_logs.
+            stderr = _redact_text(result.stderr.decode(errors="replace"), remote)
+            raise OffsiteBackupError(
+                f"rclone failed copying {path.name} to {safe_remote}: "
+                f"{stderr.strip() or 'exited non-zero'}"
+            )
+
+    log.info(
+        "Shipped %d backup artefact(s) off-host to %s%s",
+        len(paths),
+        safe_remote,
+        env_note,
+    )
+    return safe_remote
+
+
+def _redact_text(text: str, remote: str) -> str:
+    """Strip a verbatim remote spec out of captured output."""
+    if remote and remote.startswith(":"):
+        return text.replace(remote, redact_remote(remote))
+    return text

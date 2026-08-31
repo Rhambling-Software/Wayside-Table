@@ -1230,6 +1230,8 @@ function BackupSection() {
         enabled: form.enabled,
         destination_path: form.destination_path,
         retention_count: parseInt(form.retention_count, 10) || 5,
+        remote: form.remote ?? "",
+        include_audio: !!form.include_audio,
       });
       setConfig(updated);
       setSuccess("Backup settings saved.");
@@ -1319,6 +1321,53 @@ function BackupSection() {
                 className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
+          </div>
+
+          <div className="rounded-lg border border-gray-200 dark:border-gray-800 p-3 space-y-3">
+            <div>
+              <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+                Off-host remote (rclone destination)
+              </label>
+              <input
+                type="text"
+                value={form.remote ?? ""}
+                onChange={(e) => setForm((f) => ({ ...f, remote: e.target.value }))}
+                placeholder="s3backups:my-bucket/questboard"
+                className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              />
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+                Backups are written to the same host they protect, so a lost host
+                takes the database and every backup of it together. Set a remote
+                and each backup is copied off-host too. Credentials belong in
+                rclone&rsquo;s own config, not here.
+              </p>
+              {form.remote && form.rclone_available === false && (
+                <p className="mt-1 text-xs text-amber-600 dark:text-amber-500">
+                  rclone is not installed in this image, so backups will fail
+                  until it is. The local dump is still written and kept.
+                </p>
+              )}
+            </div>
+
+            <label className="flex items-start gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={!!form.include_audio}
+                onChange={(e) =>
+                  setForm((f) => ({ ...f, include_audio: e.target.checked }))
+                }
+                className="mt-0.5 rounded border-gray-300 dark:border-gray-700"
+              />
+              <span>
+                Include audio recordings
+                <span className="block text-xs text-gray-500 dark:text-gray-500">
+                  The database dump cannot contain recordings. A session whose
+                  transcription failed has its audio as the only record it
+                  happened. Off by default because audio is much larger than a
+                  dump &mdash; check your disk before enabling.
+                </span>
+              </span>
+            </label>
           </div>
 
           <div className="flex items-center justify-between pt-1">

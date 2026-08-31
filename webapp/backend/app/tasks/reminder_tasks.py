@@ -3958,6 +3958,7 @@ async def _run_backup_async(*, force: bool = False) -> None:
     import os
     import subprocess
     from datetime import datetime, timezone
+    from pathlib import Path
 
     from sqlalchemy.engine import make_url
 
@@ -4051,22 +4052,54 @@ async def _run_backup_async(*, force: bool = False) -> None:
                 raise RuntimeError(result.stderr.decode() or "pg_dump exited non-zero")
 
             size = dest_path.stat().st_size
+            artefacts = [dest_path]
 
-            # Enforce retention: keep only the N most recent backups
-            existing = sorted(dest_dir.glob("questboard_*.dump"))
-            for old in existing[: max(0, len(existing) - config.retention_count)]:
-                try:
-                    old.resolve().relative_to(get_backup_root())
-                except ValueError as exc:
-                    raise RuntimeError(
-                        f"Refusing to delete backup outside root: {old}"
-                    ) from exc
-                old.unlink(missing_ok=True)
+            # Snapshot the audio volume (#414). The dump cannot contain it —
+            # the recordings are files, and only their metadata is in Postgres.
+            if config.include_audio:
+                from app.services.backup_offsite_service import snapshot_audio_volume
+
+                audio_archive = dest_dir / f"questboard_audio_{timestamp}.tar.gz"
+                audio_size = snapshot_audio_volume(
+                    Path(settings.audio_temp_dir), audio_archive
+                )
+                if audio_size:
+                    artefacts.append(audio_archive)
+                    size += audio_size
+
+            # Enforce retention: keep only the N most recent backups. Applied
+            # before shipping so a run that prunes then fails to ship still
+            # leaves the local set consistent.
+            for pattern in ("questboard_*.dump", "questboard_audio_*.tar.gz"):
+                existing = sorted(dest_dir.glob(pattern))
+                for old in existing[: max(0, len(existing) - config.retention_count)]:
+                    try:
+                        old.resolve().relative_to(get_backup_root())
+                    except ValueError as exc:
+                        raise RuntimeError(
+                            f"Refusing to delete backup outside root: {old}"
+                        ) from exc
+                    old.unlink(missing_ok=True)
+
+            # Ship off-host. A failure here fails the whole backup, even though
+            # pg_dump succeeded: a dump that exists only on the machine it is
+            # backing up is exactly the state #414 exists to stop recording as
+            # a success. The local files are kept regardless — the next run
+            # copies them too, since rclone copy is additive.
+            destination = str(dest_path)
+            if config.remote:
+                from app.services.backup_offsite_service import ship_to_remote
+
+                destination = ship_to_remote(
+                    artefacts,
+                    config.remote,
+                    config_path=settings.rclone_config_path or None,
+                )
 
             log.status = BackupStatus.success
             log.completed_at = datetime.now(timezone.utc)
             log.size_bytes = size
-            log.destination = str(dest_path)
+            log.destination = destination
 
         except Exception as exc:
             logger.error("run_scheduled_backup failed: %s", exc)
