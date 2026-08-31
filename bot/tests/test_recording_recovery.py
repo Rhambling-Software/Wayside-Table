@@ -10,6 +10,7 @@ because the claim being tested is about what survives a crash.
 """
 
 import json
+import wave
 import uuid
 from pathlib import Path
 
@@ -91,25 +92,30 @@ class _Bot:
 
 
 @pytest.fixture(autouse=True)
-def _fake_ffmpeg(monkeypatch):
-    """Stand in for FFmpeg, writing a real (small) output file.
+def _no_ffmpeg(monkeypatch):
+    """Fail loudly if anything in these tests shells out to FFmpeg.
 
-    The conversion itself is covered in test_audio.py; what matters here is
-    that a WAV lands where the backend will look for it, and — critically —
-    that the raw track is not unlinked until after the handoff is acked.
+    Since #176 the sink writes 16 kHz mono directly, so finalising a
+    current-format track only wraps it in a WAV header — `wrap_raw_as_wav`,
+    pure Python, which these tests run for real rather than mock.
+
+    This used to be a *stand-in* for FFmpeg, and leaving it that way after the
+    change would have been worse than useless: an autouse fixture patching a
+    function nothing calls any more, with assertions inside it that could never
+    fire, quietly asserting nothing on every test in the file. Inverting it
+    keeps it meaningful — it now catches the regression where a track gets
+    re-encoded into the format it is already in.
     """
-    converted: list[tuple[Path, Path]] = []
 
-    async def _convert(input_path, output_path, *, raw_s16le=False):
-        assert raw_s16le is True, "raw capture tracks are headerless s16le"
-        assert input_path.exists(), "converting a raw track that is already gone"
-        output_path.write_bytes(b"RIFF" + input_path.read_bytes()[:64])
-        converted.append((input_path, output_path))
+    async def _unexpected(*args, **kwargs):
+        raise AssertionError(
+            "convert_to_whisper_wav was called for a current-format track; it "
+            "is already 16 kHz mono and only needs a header (#176)"
+        )
 
     monkeypatch.setattr(
-        "questboard_bot.cogs.recording.convert_to_whisper_wav", _convert
+        "questboard_bot.cogs.recording.convert_to_whisper_wav", _unexpected
     )
-    return converted
 
 
 # ── group_raw_tracks / raw_duration_seconds ───────────────────────────────────
@@ -369,3 +375,154 @@ def test_a_track_whose_session_id_is_not_a_uuid_is_skipped(tmp_path):
     grouped = group_raw_tracks(tmp_path)
 
     assert set(grouped) == {SESSION_ID}
+
+
+# ── Raw tracks are self-describing (#176) ─────────────────────────────────────
+#
+# The capture format changed from 48 kHz stereo to 16 kHz mono. These files are
+# headerless, so nothing in a track says which it is — and #399 recovers them
+# automatically at startup, so a bot upgraded between a crash and a restart
+# reads the old bytes with the new constants unless the name carries the format.
+
+from questboard_bot.cogs.recording import (  # noqa: E402
+    RAW_TRACK_FORMATS,
+    finalise_raw_track,
+    min_speech_bytes,
+    raw_bytes_per_second,
+    raw_track_format,
+)
+
+LEGACY_SUFFIX = ".s16le"
+LEGACY_BPS = 48_000 * 2 * 2
+
+
+def _legacy_raw(tmp_path: Path, user_id: str, seconds: float, session_id=SESSION_ID):
+    """A track in the pre-#176 capture format: 48 kHz stereo."""
+    f = tmp_path / f"{session_id}_{user_id}_raw{LEGACY_SUFFIX}"
+    f.write_bytes(b"\x01\x02" * int(seconds * LEGACY_BPS / 2))
+    return f
+
+
+def test_both_capture_formats_are_recognised(tmp_path):
+    assert raw_track_format(_raw(tmp_path, "111", 1)) == (16_000, 1)
+    assert raw_track_format(_legacy_raw(tmp_path, "222", 1)) == (48_000, 2)
+
+
+def test_an_unrecognised_format_is_reported_rather_than_assumed(tmp_path):
+    stray = tmp_path / "something_raw.flac"
+    stray.write_bytes(b"x" * 100)
+    assert raw_track_format(stray) is None
+    assert raw_bytes_per_second(stray) is None
+
+
+def test_a_legacy_track_is_measured_at_its_own_rate_not_todays(tmp_path):
+    """The hazard the format marker exists for.
+
+    A 60-second 48 kHz stereo track is 11.5 MB. Divided by today's 32 kB/s that
+    is six minutes — and the backend's duration invariant (#324) would reject a
+    recording that is perfectly fine, or accept a wildly wrong length.
+    """
+    track = _legacy_raw(tmp_path, "111", 60)
+
+    assert raw_duration_seconds([("111", track)]) == 60
+    assert track.stat().st_size // PerUserPCMSink.BYTES_PER_SECOND == 360
+
+
+def test_a_mixed_format_session_measures_each_track_correctly(tmp_path):
+    """Possible for real: an upgrade lands between two speakers' tracks."""
+    new = _raw(tmp_path, "111", 30)
+    old = _legacy_raw(tmp_path, "222", 90)
+
+    assert raw_duration_seconds([("111", new), ("222", old)]) == 90
+
+
+def test_a_track_of_unknown_format_contributes_nothing_to_duration(tmp_path):
+    good = _raw(tmp_path, "111", 30)
+    stray = tmp_path / f"{SESSION_ID}_222_raw.flac"
+    stray.write_bytes(b"x" * 10_000_000)
+
+    assert raw_duration_seconds([("111", good), ("222", stray)]) == 30
+
+
+def test_grouping_finds_tracks_in_either_format(tmp_path):
+    _raw(tmp_path, "111", 1)
+    _legacy_raw(tmp_path, "222", 1)
+
+    grouped = group_raw_tracks(tmp_path)
+
+    assert set(grouped) == {SESSION_ID}
+    assert sorted(u for u, _ in grouped[SESSION_ID]) == ["111", "222"]
+
+
+def test_a_current_format_track_is_not_collected_twice(tmp_path):
+    """Both suffixes end in '.s16le', so the legacy glob also matches it."""
+    _raw(tmp_path, "111", 1)
+
+    tracks = group_raw_tracks(tmp_path)[SESSION_ID]
+
+    assert len(tracks) == 1
+    assert raw_track_format(tracks[0][1]) == (16_000, 1)
+
+
+def test_the_speech_threshold_is_half_a_second_in_each_format(tmp_path):
+    """A fixed byte count stopped meaning a fixed duration."""
+    assert min_speech_bytes(_raw(tmp_path, "111", 1)) == 16_000
+    assert min_speech_bytes(_legacy_raw(tmp_path, "222", 1)) == 96_000
+
+
+async def test_a_current_format_track_is_wrapped_not_re_encoded(tmp_path, monkeypatch):
+    """It is already 16 kHz mono; running FFmpeg over it is pure waste."""
+    called = []
+    monkeypatch.setattr(
+        "questboard_bot.cogs.recording.convert_to_whisper_wav",
+        lambda *a, **k: called.append(k) or _noop(),
+    )
+    track = _raw(tmp_path, "111", 1)
+    out = tmp_path / "111.wav"
+
+    await finalise_raw_track(track, out)
+
+    assert called == [], "FFmpeg was invoked to convert audio into its own format"
+    assert out.exists()
+    with wave.open(str(out)) as w:
+        assert w.getframerate() == 16_000
+        assert w.getnchannels() == 1
+
+
+async def test_a_legacy_track_is_resampled_at_48k_stereo(tmp_path, monkeypatch):
+    """Declaring today's rate on old bytes yields the wrong length and pitch."""
+    seen = {}
+
+    async def _fake(inp, outp, **kwargs):
+        seen.update(kwargs)
+        outp.write_bytes(b"RIFF")
+
+    monkeypatch.setattr(
+        "questboard_bot.cogs.recording.convert_to_whisper_wav", _fake
+    )
+
+    await finalise_raw_track(_legacy_raw(tmp_path, "111", 1), tmp_path / "o.wav")
+
+    assert seen["raw_s16le"] is True
+    assert seen["input_rate"] == 48_000
+    assert seen["input_channels"] == 2
+
+
+async def test_an_unknown_format_refuses_rather_than_guessing(tmp_path):
+    stray = tmp_path / "x_raw.flac"
+    stray.write_bytes(b"x" * 100)
+
+    with pytest.raises(RuntimeError, match="Unknown raw capture format"):
+        await finalise_raw_track(stray, tmp_path / "o.wav")
+
+
+def test_the_format_table_never_redefines_a_suffix():
+    """A changed meaning for an existing suffix silently reinterprets old audio."""
+    assert RAW_TRACK_FORMATS[".s16le"] == (48_000, 2)
+    assert RAW_TRACK_FORMATS[".16k-mono.s16le"] == (16_000, 1)
+    # Newest first, so the shared '.s16le' tail cannot shadow a newer format.
+    assert list(RAW_TRACK_FORMATS)[0] == ".16k-mono.s16le"
+
+
+async def _noop():
+    return None

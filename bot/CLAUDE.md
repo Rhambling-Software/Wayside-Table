@@ -25,10 +25,19 @@ summarisation live in the backend. The bot's job is Discord in/out and audio cap
 - **discord-ext-voice-recv 0.5.2a179** — voice receiving extension for discord.py.
   Provides `VoiceRecvClient` and `AudioSink`. Used for per-speaker PCM capture in
   `recording.py` via the custom `PerUserPCMSink` class.
+- **numpy** — the anti-aliasing low-pass and 3:1 decimation that convert
+  Discord's 48 kHz stereo to Whisper's 16 kHz mono during capture
+  (`utils/resample.py`, #176). Not optional and not replaceable with
+  `audioop.ratecv`, which has no anti-aliasing filter: measured, it turned a
+  12 kHz tone into a 4 kHz one at full amplitude. A proper FIR at 50 frames per
+  second per speaker is also not something pure Python can do on the event loop
+  — numpy makes it 0.4% of a core per speaker.
 - aiohttp — HTTP server for incoming calls from Quest Board
 - httpx — async HTTP client for outgoing Quest Board API calls
 - Pydantic Settings v2 — configuration
-- FFmpeg — per-speaker WAV → 16 kHz mono resampling via subprocess (`utils/audio.py`)
+- FFmpeg — MP3 mixdown, and resampling legacy 48 kHz capture tracks left by a
+  pre-#176 build (`utils/audio.py`). No longer on the normal recording path:
+  the sink emits 16 kHz mono itself (`utils/resample.py`)
 
 ## Directory layout
 
@@ -68,11 +77,14 @@ The planned `/record/status` endpoint will also require `X-Bot-Key`.
 ## Recording pipeline
 
 bot joins voice with `VoiceRecvClient` →
-`PerUserPCMSink` streams each speaker's 48 kHz stereo s16le PCM **straight to
-disk** as it arrives, one headerless `{session_id}_{user_id}_raw.s16le` per
-speaker in the `audio_temp` root (#82 for the streaming, #321 for headerless) →
-on stop: each raw track is resampled to 16 kHz mono by FFmpeg (`utils/audio.py`)
-into `{audio_temp}/{session_id}/{user_id}.wav`, and the raw track is deleted →
+`PerUserPCMSink` converts each speaker's frames from Discord's 48 kHz stereo to
+Whisper's 16 kHz mono as they arrive (`utils/resample.py`) and streams the
+result **straight to disk**, one headerless
+`{session_id}_{user_id}_raw.16k-mono.s16le` per speaker in the `audio_temp`
+root (#82 streaming, #321 headerless, #176 in-capture conversion) →
+on stop: each raw track gets a WAV header written around it — no re-encoding,
+it is already in the target format — into
+`{audio_temp}/{session_id}/{user_id}.wav`, and the raw track is deleted →
 bot writes `speakers.json` + `.recording.json` manifest to the session dir →
 bot POSTs session directory path to `POST /api/bot/sessions/{id}/audio` →
 bot writes a `.handed-off` marker once the backend acks →
@@ -94,7 +106,8 @@ tracks mutually aligned without a mixing step, and what lets
 private clocks are the whole of #320 — do not reintroduce them.
 
 Transcription, summarisation, and Q&A all live in `webapp/backend/app/services/audio_service.py`.
-The bot owns only Discord voice capture (`cogs/recording.py`) and FFmpeg resampling (`utils/audio.py`).
+The bot owns only Discord voice capture (`cogs/recording.py`) and the in-capture
+48 kHz stereo → 16 kHz mono conversion (`utils/resample.py`).
 Whisper/LLM configuration lives in the Quest Board admin panel (Admin → Bot Settings).
 
 ## Bot → backend authentication
