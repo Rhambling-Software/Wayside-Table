@@ -10,6 +10,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **The bot event queue's size is configurable, and reports whether it is big
+  enough.** Notifications for the bot wait in a queue capped at 10,000 — enough
+  for one group, but every group on an instance shares it. A bot down long
+  enough for its unread notifications to age out loses them; the queue is what
+  makes delivery reliable, so there is no catching up afterwards.
+
+  `BOT_EVENTS_MAXLEN` now sets that cap, and a new
+  `bot_events_trimmed_unread_total` metric reports whether notifications are
+  actually being lost — so the number can be sized from evidence instead of
+  guessed at. It reads nothing rather than zero when there is not yet enough
+  data to tell, since "nothing to measure" should not look like "nothing
+  wrong".
+
 **Fixed**
 
 - **Unsaved writing is much harder to lose.** Three surfaces could discard

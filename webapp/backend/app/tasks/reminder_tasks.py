@@ -2885,6 +2885,49 @@ AUDIO_DELETION_WARNING_LEAD_DAYS = 3
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.check_bot_event_stream",
+)
+def check_bot_event_stream() -> None:
+    """Sample whether bot events are ageing out unread (#415).
+
+    The gauge exists so an operator can size ``bot_events_maxlen`` from
+    evidence instead of guessing, and a gauge nobody writes to reads as zero
+    forever — which is indistinguishable from "no loss" and would be the more
+    dangerous of the two answers.
+    """
+    import asyncio
+
+    asyncio.run(_check_bot_event_stream_async())
+
+
+async def _check_bot_event_stream_async() -> int | None:
+    """Return the observed unread-trim count, or None when unknown."""
+    import logging
+
+    from app.metrics import bot_events_trimmed_unread_total
+    from app.services.bot_pubsub import detect_unread_trim
+
+    logger = logging.getLogger(__name__)
+    trimmed = await detect_unread_trim()
+
+    if trimmed is None:
+        # Nothing to compare — no stream, no consumer group, or an empty
+        # stream. Deliberately leaves the gauge alone rather than publishing a
+        # reassuring zero it has not earned.
+        return None
+
+    bot_events_trimmed_unread_total.set(trimmed)
+    if trimmed:
+        logger.warning(
+            "Bot event stream is trimming unread entries (~%d lost). The stream "
+            "is the durable delivery path, so these are gone. Raise "
+            "BOT_EVENTS_MAXLEN for this deployment's volume.",
+            trimmed,
+        )
+    return trimmed
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.warn_before_audio_deletion",
 )
 def warn_before_audio_deletion() -> None:

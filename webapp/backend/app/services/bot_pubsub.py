@@ -38,9 +38,24 @@ RECORDING_STATUS_TTL_SECONDS = 15
 # Durable bot-event stream + consumer group (bot side must match these names).
 BOT_EVENTS_STREAM = "qb:bot:events"
 BOT_EVENTS_GROUP = "qb-bot-workers"
+
+
 # Cap the stream so a bot that is down for a long time (or never starts) cannot
 # grow it without bound. ``~`` (approximate) lets Redis trim on macro-node
 # boundaries, which is cheaper than exact trimming.
+#
+# Configurable since #415: every tenant's events share this one stream, so the
+# right cap depends on deployment volume and how long a maintenance window
+# realistically runs. Trimming an *unread* entry loses it outright — there is
+# no catch-up — so an instance that outgrows its cap needs to know before that
+# happens, which is what ``detect_unread_trim`` below is for.
+def _events_maxlen() -> int:
+    """Read the cap at call time so a settings change needs no code change."""
+    return settings.bot_events_maxlen
+
+
+# Kept for callers and tests that referenced the old constant. The functions
+# below read the setting rather than this, so overriding the setting works.
 BOT_EVENTS_MAXLEN = 10000
 
 # Module-level connection pools (Redis DB 0) built once at import so every publish
@@ -85,7 +100,7 @@ def publish_bot_event(payload: dict) -> None:
     client.xadd(
         BOT_EVENTS_STREAM,
         {"data": json.dumps(payload)},
-        maxlen=BOT_EVENTS_MAXLEN,
+        maxlen=_events_maxlen(),
         approximate=True,
     )
 
@@ -97,9 +112,66 @@ async def publish_bot_event_async(payload: dict) -> None:
     await client.xadd(
         BOT_EVENTS_STREAM,
         {"data": json.dumps(payload)},
-        maxlen=BOT_EVENTS_MAXLEN,
+        maxlen=_events_maxlen(),
         approximate=True,
     )
+
+
+def _stream_id_sort_key(entry_id: str) -> tuple[int, int]:
+    """Order Redis stream ids, which are ``<ms>-<seq>`` and not comparable as text.
+
+    ``"9-0"`` sorts after ``"10-0"`` lexically, which would invert the very
+    comparison this exists to make.
+    """
+    ms, _, seq = entry_id.partition("-")
+    return int(ms), int(seq or 0)
+
+
+async def detect_unread_trim() -> int | None:
+    """Return how many entries were trimmed before the bot read them (#415).
+
+    The cap is enforced by ``XADD MAXLEN``, which drops the *oldest* entries
+    regardless of whether anyone consumed them. A bot down long enough loses
+    those outright — the stream is the durable path, so there is no catch-up.
+
+    Detected by comparing the consumer group's ``last-delivered-id`` against
+    the stream's oldest surviving entry. If the group never got as far as what
+    is now the first entry, everything between was trimmed unread.
+
+    Returns 0 when the group is keeping up, ``None`` when there is nothing to
+    compare yet (no stream, no group, or an empty stream) — deliberately not 0,
+    because "no data" and "no loss" are different answers and only one of them
+    should reassure anyone.
+    """
+    client = aioredis.Redis(connection_pool=_async_pool)
+    try:
+        info = await client.xinfo_stream(BOT_EVENTS_STREAM)
+        groups = await client.xinfo_groups(BOT_EVENTS_STREAM)
+    except Exception as exc:
+        # A missing stream is the normal state before the first event.
+        logger.debug("Bot event stream not inspectable yet: %s", exc)
+        return None
+
+    first_entry = info.get("first-entry")
+    if not first_entry:
+        return None
+    first_id = first_entry[0] if isinstance(first_entry, (list, tuple)) else first_entry
+
+    group = next((g for g in groups if g.get("name") == BOT_EVENTS_GROUP), None)
+    if group is None:
+        return None
+    last_delivered = group.get("last-delivered-id")
+    if not last_delivered:
+        return None
+
+    if _stream_id_sort_key(last_delivered) >= _stream_id_sort_key(first_id):
+        return 0
+
+    # The group's cursor is behind the oldest surviving entry: the gap between
+    # them is gone. Redis cannot say exactly how many, so report the group's
+    # own lag if it offers one and fall back to "at least one".
+    lag = group.get("lag")
+    return int(lag) if isinstance(lag, int) and lag > 0 else 1
 
 
 async def get_cached_recording_status(guild_id: str) -> dict | None:

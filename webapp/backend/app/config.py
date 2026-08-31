@@ -101,6 +101,18 @@ class Settings(BaseSettings):
     session_ttl_seconds: int = 8 * 3600  # 8 hours
     metrics_token: str = ""
 
+    # ── Bot event stream ──────────────────────────────────────────────────────
+    # How many events the durable bot stream retains (#415). A bot that is down
+    # long enough for its unread events to be trimmed loses them outright —
+    # there is no catch-up once they are gone.
+    #
+    # 10,000 was chosen for a single self-hosted group and never revisited for
+    # multi-tenant volume, where every tenant's events share this one stream.
+    # Sizing it is a deployment question, not a code constant, so it is settable
+    # here; `bot_events_trimmed_unread_total` reports whether the value in use
+    # is actually big enough rather than leaving it to guesswork.
+    bot_events_maxlen: int = 10000
+
     # ── Error reporting (optional) ────────────────────────────────────────────
     # When set, app/main.py initializes sentry-sdk (with its Celery + FastAPI
     # integrations) at startup. Left empty by default — the app boots and runs

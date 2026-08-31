@@ -15,6 +15,10 @@ Metrics collected:
   - bot_event_delivery_failed_total (counter) — bot notification delivery
                                   failures (Redis stream publish or HTTP
                                   /notify fast path)
+  - bot_events_trimmed_unread_total (gauge) — bot events aged out of the
+                                  stream before the bot read them; non-zero
+                                  means the stream cap is too small for this
+                                  deployment (#415)
 
 Usage: mount the router in main.py like any other router.
 """
@@ -26,6 +30,7 @@ from fastapi import APIRouter, HTTPException, Request, Response, status
 from prometheus_client import (
     CONTENT_TYPE_LATEST,
     Counter,
+    Gauge,
     Histogram,
     generate_latest,
 )
@@ -70,6 +75,16 @@ celery_task_failed_total = Counter(
 bot_event_delivery_failed_total = Counter(
     "bot_event_delivery_failed_total",
     "Total bot notification delivery failures (Redis stream publish or HTTP /notify)",
+)
+
+# Non-zero means the stream cap (settings.bot_events_maxlen) is too small for
+# this deployment's volume: events aged out before the bot read them, and the
+# stream is the durable path, so they are simply gone (#415). A gauge rather
+# than a counter — it reports the currently-observable gap, which is what an
+# operator needs to decide whether to raise the cap.
+bot_events_trimmed_unread_total = Gauge(
+    "bot_events_trimmed_unread_total",
+    "Bot events trimmed from the stream before the bot consumed them",
 )
 
 
