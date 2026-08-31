@@ -12,6 +12,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **Recordings left behind by a deleted campaign are now reclaimed.** Deleting
+  a campaign removed its sessions but left every recording on disk, and nothing
+  ever cleaned them up — one sweep only looks at sessions that still exist, and
+  the other treats a handed-off recording as permanently off-limits. On a busy
+  instance that is storage that only ever grows.
+
+  A daily job now removes recording folders that no session refers to, after
+  giving each a week's grace, and records what it removed in the audit log.
+
+  It is deliberately cautious about it: it only ever touches folders it
+  recognises as its own, it leaves anything recent alone, and if the session
+  list comes back empty it refuses to do anything at all — an instance with
+  recordings on disk and no sessions has a database problem, and treating that
+  as "everything is an orphan" would delete every recording on the volume.
+
+**Added**
+
 - **The bot event queue's size is configurable, and reports whether it is big
   enough.** Notifications for the bot wait in a queue capped at 10,000 — enough
   for one group, but every group on an instance shares it. A bot down long

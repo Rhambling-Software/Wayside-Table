@@ -112,6 +112,16 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.materialize_session_series",
             "schedule": 3600.0,  # every hour (rolling 28-day materialization window)
         },
+        "reconcile-audio-directories": {
+            # Removes audio directories no session row refers to (#406) — the
+            # gap between the backend's row-driven sweeps and the bot's
+            # marker-driven one, which a hard-deleted campaign falls straight
+            # through. Daily, with a 7-day grace on each directory, so a
+            # campaign delete is reclaimed within a bounded time rather than
+            # needing its own cleanup path.
+            "task": "app.tasks.reminder_tasks.reconcile_audio_directories",
+            "schedule": 86400.0,
+        },
         "check-bot-event-stream": {
             # Samples whether bot events are ageing out before the bot reads
             # them (#415). Read-only; publishes a gauge an operator can size
