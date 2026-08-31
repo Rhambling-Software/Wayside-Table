@@ -34,6 +34,13 @@ class CampaignStoryline(Base):
     generated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Set when a GM edits the body by hand (#400). Its presence is what tells
+    # the automatic per-session rebuild to leave this body alone — the
+    # distinction between "generated" and "authored" that the rebuild never
+    # had. An explicit regenerate rebuilds and clears it.
+    manually_edited_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )

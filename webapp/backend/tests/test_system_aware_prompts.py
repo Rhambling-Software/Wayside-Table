@@ -7,10 +7,13 @@ registry, or the untouched free-text ``campaign.game_system`` column when it
 is not. Free-form (unlinked) campaigns must keep byte-identical prompts —
 that's the regression this suite guards.
 
-Covers the helper directly, then each of the three call sites it feeds:
-``audio_service.summarise`` (via the session canonical-name refresh route),
+Covers the helper directly, then two of the call sites it feeds:
 ``audio_service.generate_name_options`` (including the per-system category
-hint override), and ``lore_service.generate_session_lore_proposals``.
+hint override) and ``lore_service.generate_session_lore_proposals``.
+
+``audio_service.summarise`` was a third, reached through the canonical-name
+route until that route stopped summarising (#401). See the note where those
+tests used to be.
 """
 
 import json
@@ -22,7 +25,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.campaign import Campaign
 from app.models.session import (
-    AudioProcessingStatus,
     SchedulingMode,
     Session,
     SessionStatus,
@@ -96,88 +98,21 @@ async def test_never_crashes_on_unloaded_game_system_ref(
     assert result == game_system_service.BUILTIN_SYSTEMS["dnd5e"]["prompt_hint"]
 
 
-# ── summarise() call site: POST /sessions/{id}/canonical-names ─────────────
-
-
-@patch("app.services.audio_service.summarise", new_callable=AsyncMock)
-@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
-async def test_canonical_name_summarise_gets_prompt_hint_for_linked_campaign(
-    mock_llm_config,
-    mock_summarise,
-    gm_client: AsyncClient,
-    dnd5e_campaign: Campaign,
-    gm_user: User,
-    db: AsyncSession,
-):
-    mock_llm_config.return_value = SimpleNamespace(
-        endpoint_url="https://api.openai.com/v1/chat/completions",
-        api_key="test-key",
-        model="gpt-4o-mini",
-        context_tokens=128_000,
-    )
-    mock_summarise.return_value = "Refreshed summary."
-
-    s = Session(
-        campaign_id=dnd5e_campaign.id,
-        title="Linked Session",
-        scheduling_mode=SchedulingMode.direct,
-        status=SessionStatus.completed,
-        created_by=gm_user.id,
-        audio_file_path="/tmp/questboard-audio-test/dnd.mp3",
-        audio_processing_status=AudioProcessingStatus.ready,
-        summary="AI-generated summary.",
-        transcript="Full transcript text.",
-    )
-    db.add(s)
-    await db.flush()
-
-    resp = await gm_client.post(
-        f"/api/sessions/{s.id}/canonical-names",
-        json={
-            "category": "place",
-            "prompt": "smuggler cove",
-            "selected_name": "Blackwake",
-            "options": [{"name": "Blackwake", "description": ""}],
-        },
-    )
-    assert resp.status_code == 200
-
-    game_system_arg = mock_summarise.call_args.args[2]
-    assert "D&D 5th Edition characters" in game_system_arg
-
-
-@patch("app.services.audio_service.summarise", new_callable=AsyncMock)
-@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
-async def test_canonical_name_summarise_unchanged_for_free_form_campaign(
-    mock_llm_config,
-    mock_summarise,
-    gm_client: AsyncClient,
-    ready_audio_session: Session,
-):
-    mock_llm_config.return_value = SimpleNamespace(
-        endpoint_url="https://api.openai.com/v1/chat/completions",
-        api_key="test-key",
-        model="gpt-4o-mini",
-        context_tokens=128_000,
-    )
-    mock_summarise.return_value = "Refreshed summary."
-
-    resp = await gm_client.post(
-        f"/api/sessions/{ready_audio_session.id}/canonical-names",
-        json={
-            "category": "place",
-            "prompt": "smuggler cove",
-            "selected_name": "Blackwake",
-            "options": [{"name": "Blackwake", "description": ""}],
-        },
-    )
-    assert resp.status_code == 200
-
-    game_system_arg = mock_summarise.call_args.args[2]
-    # `campaign` fixture (backing `ready_audio_session`) is unlinked — the raw
-    # free-text column ("D&D 5e") must pass through unchanged, not the (much
-    # longer) registry prompt_hint.
-    assert game_system_arg == "D&D 5e"
+# ── summarise() call site ─────────────────────────────────────────────────────
+#
+# Two tests used to live here, driving the summarise call site through
+# POST /sessions/{id}/canonical-names. That endpoint no longer summarises —
+# doing so silently destroyed GM-edited summaries (#401) — so their vehicle is
+# gone and they were removed rather than rewritten to assert nothing.
+#
+# The behaviour they checked is still covered: the linked-vs-free-form
+# distinction is unit-tested directly above, and threading into a call site is
+# covered twice below (generate_name_options, lore proposals).
+#
+# What is NOT covered any more is that `summarise`'s own remaining call site —
+# process_audio, reminder_tasks.py:2211 — passes the resolved context. No test
+# drives _process_audio_async at all today, so adding that needs a harness this
+# file does not have. Recorded here rather than left as a silent gap.
 
 
 # ── generate_name_options() call site: POST /sessions/{id}/name-options ────

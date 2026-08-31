@@ -3587,6 +3587,10 @@ class StorylineResponse(BaseModel):
     body: str | None
     last_updated_session_id: uuid.UUID | None
     generated_at: datetime | None
+    # Non-null once a GM has edited by hand (#400), which pauses the automatic
+    # per-session rebuild. Exposed so the UI can say so rather than leaving the
+    # GM to wonder why their storyline stopped updating itself.
+    manually_edited_at: datetime | None = None
     updated_at: datetime
 
     model_config = {"from_attributes": True}
@@ -3623,7 +3627,15 @@ async def patch_storyline(
     _: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> StorylineResponse:
-    """GM manual edit of the storyline body."""
+    """GM manual edit of the storyline body.
+
+    Marks the storyline as hand-authored (#400), which stops the per-session
+    rebuild from overwriting it. Before this, the automatic rebuild fired on
+    every transcription in the campaign and replaced the body wholesale — with
+    no storyline history to recover the GM's writing from.
+    """
+    from datetime import datetime, timezone
+
     from sqlalchemy import select as sel
     from app.models.campaign_storyline import CampaignStoryline
 
@@ -3637,6 +3649,7 @@ async def patch_storyline(
 
     if body.body is not None:
         storyline.body = body.body
+        storyline.manually_edited_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(storyline)
     return StorylineResponse.model_validate(storyline)
