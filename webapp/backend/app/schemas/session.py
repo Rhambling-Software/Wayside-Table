@@ -300,11 +300,26 @@ class ApplyAttendanceProposalsResponse(BaseModel):
 # ── Campaign notes (aggregated journal) ────────────────────────────────────────
 
 
+class GmPublicNote(BaseModel):
+    """One GM's public note for a session, with who wrote it (#411).
+
+    Attributed because a campaign may have co-GMs. Two unattributed notes
+    stacked under one "GM Notes" heading read as one person contradicting
+    themselves.
+    """
+
+    author: str
+    content: str
+
+
 class CampaignNoteEntry(BaseModel):
     session_id: uuid.UUID
     session_title: str | None
     confirmed_time: datetime | None
     my_notes: list[str]  # all of the user's own notes (private + public)
-    gm_public_note: str | None
+    # Every GM's public note, not one (#411). This was a single field, and the
+    # query behind it used scalar_one_or_none() against a per-GM row set — so
+    # any campaign with co-GMs 500'd the whole journal for every member.
+    gm_public_notes: list[GmPublicNote] = Field(default_factory=list)
 
     model_config = {"from_attributes": True}
