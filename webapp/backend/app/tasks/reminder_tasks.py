@@ -2884,6 +2884,149 @@ def _subtract_months(dt: datetime, months: int) -> datetime:
 AUDIO_DELETION_WARNING_LEAD_DAYS = 3
 
 
+# How long an unreferenced audio directory must sit before it is removed
+# (#406). Generous on purpose: the cost of waiting a week is disk, and the cost
+# of being wrong is a recording nobody can ever get back. It also has to clear
+# any window in which a directory legitimately exists without a row pointing at
+# it — the bot creates the directory before the backend records the path.
+AUDIO_ORPHAN_GRACE_DAYS = 7
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.reconcile_audio_directories",
+)
+def reconcile_audio_directories() -> None:
+    """Remove audio directories no session refers to any more (#406).
+
+    Neither existing sweep can see these. The backend's retention passes
+    iterate database rows, so a directory whose row is gone is invisible to
+    them by construction; the bot's startup sweep deliberately skips anything
+    marked handed-off, "regardless of age". A hard-deleted campaign therefore
+    leaves its recordings on the volume forever.
+    """
+    import asyncio
+
+    asyncio.run(_reconcile_audio_directories_async())
+
+
+async def _reconcile_audio_directories_async(
+    grace_days: int = AUDIO_ORPHAN_GRACE_DAYS,
+) -> dict[str, int]:
+    """Return counts of what was examined and removed. Separated for testing."""
+    import logging
+    import shutil
+    import uuid as _uuid
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.session import Session
+    from app.services import audit_service
+    from app.services.audio_path_service import get_audio_root
+
+    logger = logging.getLogger(__name__)
+    counts = {"examined": 0, "orphaned": 0, "removed": 0, "too_new": 0}
+
+    root = get_audio_root()
+    if not root.is_dir():
+        return counts
+
+    directories = [d for d in root.iterdir() if d.is_dir()]
+    counts["examined"] = len(directories)
+    if not directories:
+        return counts
+
+    async with task_session() as db:
+        known = {
+            str(sid) for sid in (await db.execute(select(Session.id))).scalars().all()
+        }
+
+        # The safety invariant, and the reason this task is written the way it
+        # is. "Delete everything not in the database" deletes *everything* the
+        # moment that set comes back empty — a failed query, a half-migrated
+        # schema, a database pointed at the wrong host. #399 is the same shape:
+        # a sweep whose premise ("the backend never received this") was simply
+        # false, deleting real recordings with total confidence.
+        #
+        # An installation with directories on disk and no sessions at all is
+        # not a state worth acting on automatically. Refuse and say so.
+        if not known:
+            logger.error(
+                "reconcile_audio_directories: %d audio directories on disk but "
+                "the sessions table is empty. Refusing to delete anything — "
+                "this looks like a database problem, not %d orphans.",
+                len(directories),
+                len(directories),
+            )
+            return counts
+
+        cutoff = datetime.now(timezone.utc) - timedelta(days=grace_days)
+        removed_paths: list[str] = []
+
+        for directory in directories:
+            # The directory name is the session id the bot wrote it for. A name
+            # that is not a uuid was not created by this pipeline, so it is not
+            # ours to delete.
+            try:
+                _uuid.UUID(directory.name)
+            except ValueError:
+                logger.info(
+                    "reconcile_audio_directories: ignoring non-session directory %s",
+                    directory.name,
+                )
+                continue
+
+            if directory.name in known:
+                continue
+
+            counts["orphaned"] += 1
+
+            # mtime, not ctime: a directory being written to right now is
+            # recent by either measure, but mtime also covers a long recording
+            # whose directory was created hours before it finished.
+            mtime = datetime.fromtimestamp(directory.stat().st_mtime, tz=timezone.utc)
+            if mtime > cutoff:
+                counts["too_new"] += 1
+                continue
+
+            try:
+                shutil.rmtree(directory, ignore_errors=False)
+            except Exception as exc:
+                logger.error(
+                    "reconcile_audio_directories: could not remove %s: %s",
+                    directory,
+                    exc,
+                )
+                continue
+
+            counts["removed"] += 1
+            removed_paths.append(directory.name)
+
+        if counts["removed"]:
+            # Auditable, as the issue asks. Session ids only — a directory name
+            # is not content, and the rows they named are already gone.
+            await audit_service.log_event(
+                db,
+                event="audio.orphans_reconciled",
+                description=(
+                    f"Removed {counts['removed']} audio directory(ies) with no "
+                    f"session row, unreferenced for more than {grace_days} day(s)"
+                ),
+                context={"session_ids": removed_paths},
+            )
+            await db.commit()
+            logger.info(
+                "reconcile_audio_directories: removed %d orphan(s); %d still "
+                "inside the %d-day grace",
+                counts["removed"],
+                counts["too_new"],
+                grace_days,
+            )
+
+    return counts
+
+
 @celery_app.task(
     name="app.tasks.reminder_tasks.check_bot_event_stream",
 )
