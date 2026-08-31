@@ -63,6 +63,10 @@ class SessionUpdate(BaseModel):
     # GM can manually edit the AI-generated summary and transcript before approving
     summary: str | None = Field(default=None, max_length=100000)
     transcript: str | None = Field(default=None, max_length=500000)
+    # As on SessionNoteUpsert (#403): the version the editor loaded. Two GMs
+    # editing the same summary, or a GM editing while process_audio finishes,
+    # previously resolved to whoever committed last.
+    expected_updated_at: datetime | None = None
 
 
 class ConfirmRequest(BaseModel):
@@ -101,6 +105,10 @@ class SessionListItem(BaseModel):
     end_time: datetime | None = None
     created_at: datetime
     has_summary: bool = False
+    # The concurrency token (#403), so an editor working from a list does not
+    # need a second round trip just to learn the version it is editing — and
+    # cannot save unconditionally in the window before that trip returns.
+    updated_at: datetime | None = None
 
     model_config = {"from_attributes": True}
 
@@ -175,6 +183,10 @@ class SessionResponse(BaseModel):
     # Last sign of life from the lore run (#416) — lets the UI stop hiding the
     # re-run action once a run has clearly stalled. Null when unknown.
     lore_generation_progress_at: datetime | None = None
+    # The version token for conditional writes (#403). Present on the model
+    # since #107 but never exposed, so no client could compare-and-swap even if
+    # it wanted to — send it back as `expected_updated_at` on a PATCH.
+    updated_at: datetime | None = None
     # True when this confirmed session's likely attendance is below the
     # campaign quorum (see availability_service.evaluate_session_at_risk).
     # Always False for non-confirmed sessions or campaigns with no quorum set.
@@ -218,6 +230,11 @@ class CanonicalNameSelectRequest(BaseModel):
 class SessionNoteUpsert(BaseModel):
     content: str = Field(max_length=50000)
     visibility: NoteVisibility = NoteVisibility.private
+    # The updated_at the client last saw (#403). Optional: the bot appends
+    # server-side and needs no token, and older clients keep working. Sent by
+    # any client that replaces the whole note, which is what could clobber a
+    # Discord-captured line. A mismatch is a 409, never a silent overwrite.
+    expected_updated_at: datetime | None = None
 
 
 class SessionNoteResponse(BaseModel):

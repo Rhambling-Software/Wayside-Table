@@ -32,6 +32,7 @@ from app.auth.dependencies import (
     require_campaign_member,
     require_gm,
 )
+from app.concurrency import require_unmodified_since
 from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
@@ -4799,6 +4800,10 @@ async def delete_arc(
 
 class BeatNotesUpdate(BaseModel):
     beat_notes: str | None = None
+    # The session version the editor loaded (#403). Beat notes are a
+    # full-replace write, so two tabs — or two GMs — overwrote each other
+    # silently. Optional, as everywhere else; see app/concurrency.py.
+    expected_updated_at: datetime | None = None
 
 
 @router.patch("/{campaign_id}/planning/sessions/{session_id}/beat-notes")
@@ -4821,9 +4826,19 @@ async def update_beat_notes(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found."
         )
+    require_unmodified_since(
+        session.updated_at, data.expected_updated_at, what="session's beat notes"
+    )
     session.beat_notes = data.beat_notes
+    # Stamped explicitly, not left to the column's onupdate — Postgres `now()`
+    # is transaction start time, so it would not move within one transaction
+    # and the token would stop distinguishing writes. See app/concurrency.py.
+    session.updated_at = datetime.now(timezone.utc)
     await db.commit()
-    return {"beat_notes": session.beat_notes}
+    # Commit expires the instance — reload so the caller gets the token its
+    # next save will need.
+    await db.refresh(session)
+    return {"beat_notes": session.beat_notes, "updated_at": session.updated_at}
 
 
 # ── Plot threads ───────────────────────────────────────────────────────────────

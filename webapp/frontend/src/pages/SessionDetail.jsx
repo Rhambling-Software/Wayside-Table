@@ -205,7 +205,11 @@ function AudioStatusSection({ session, isGm, onAction }) {
     setBusy("save");
     setActionError(null);
     try {
-      await updateSession(session.id, { [field]: value });
+      // #403 — expected_updated_at guards against two GMs (or a GM racing
+      // process_audio) clobbering each other's edit. onAction() below
+      // refetches the session, so the prop carries the new token for the
+      // next edit with no extra bookkeeping here.
+      await updateSession(session.id, { [field]: value, expected_updated_at: session.updated_at });
       onDone();
       onAction();
     } catch (e) {
@@ -522,6 +526,11 @@ export default function SessionDetail() {
   const [editingPublic, setEditingPublic] = useState(false);
   const [publicInput, setPublicInput] = useState("");
   const [savingPublic, setSavingPublic] = useState(false);
+  // A 409 on note save (#403) — someone else's write landed first. Kept
+  // separate from actionError so it renders next to the note that conflicted
+  // rather than as a page-wide banner, and so it never auto-discards what's
+  // still typed in the textarea.
+  const [noteConflict, setNoteConflict] = useState(null); // { visibility, message } | null
 
   // Attendance (completed sessions, GM only)
   const [attendance, setAttendance] = useState([]);
@@ -765,17 +774,42 @@ export default function SessionDetail() {
 
   const handleSaveNote = async (visibility, content, setSaving, setEditing) => {
     setSaving(true);
+    setNoteConflict(null);
     try {
-      const saved = await upsertMyNote(id, content, visibility);
+      // expected_updated_at (#403) is whatever this note carried as last
+      // loaded — from the initial fetch, or from a prior save's response.
+      const current = myNotes.find((n) => n.visibility === visibility);
+      const saved = await upsertMyNote(id, content, visibility, current?.updated_at);
       setMyNotes((prev) => {
         const next = prev.filter((n) => n.visibility !== visibility);
         return [...next, saved];
       });
       setEditing(false);
     } catch (e) {
-      setActionError(e.message);
+      if (e.status === 409) {
+        // Someone else's write landed first. Leave the textarea and editing
+        // state alone — the user's typed text must not vanish silently; only
+        // "Reload" (handleReloadNote) replaces it, and only on request.
+        setNoteConflict({ visibility, message: e.message });
+      } else {
+        setActionError(e.message);
+      }
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** Reload one note from the server after a 409, discarding the unsaved
+   *  draft on request (#403) — never done automatically. */
+  const handleReloadNote = async (visibility, setInput) => {
+    try {
+      const notes = await fetchMyNotes(id);
+      setMyNotes(notes ?? []);
+      const note = (notes ?? []).find((n) => n.visibility === visibility);
+      setInput(note?.content ?? "");
+      setNoteConflict(null);
+    } catch (e) {
+      setActionError(e.message);
     }
   };
 
@@ -1285,6 +1319,18 @@ export default function SessionDetail() {
                       onSubmit={(e) => { e.preventDefault(); handleSaveNote("private", privateInput, setSavingPrivate, setEditingPrivate); }}
                       className="space-y-2"
                     >
+                      {noteConflict?.visibility === "private" && (
+                        <div className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300 space-y-1.5">
+                          <p>{noteConflict.message}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleReloadNote("private", setPrivateInput)}
+                            className="font-medium underline hover:text-red-200 transition"
+                          >
+                            Reload from server (replaces what you've typed here)
+                          </button>
+                        </div>
+                      )}
                       <textarea
                         rows={4}
                         autoFocus
@@ -1296,7 +1342,7 @@ export default function SessionDetail() {
                       <div className="flex gap-2 justify-end">
                         <button
                           type="button"
-                          onClick={() => { setEditingPrivate(false); setPrivateInput(privateNote?.content ?? ""); }}
+                          onClick={() => { setEditingPrivate(false); setPrivateInput(privateNote?.content ?? ""); setNoteConflict(null); }}
                           className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
                         >
                           Cancel
@@ -1342,6 +1388,18 @@ export default function SessionDetail() {
                       onSubmit={(e) => { e.preventDefault(); handleSaveNote("public", publicInput, setSavingPublic, setEditingPublic); }}
                       className="space-y-2"
                     >
+                      {noteConflict?.visibility === "public" && (
+                        <div className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300 space-y-1.5">
+                          <p>{noteConflict.message}</p>
+                          <button
+                            type="button"
+                            onClick={() => handleReloadNote("public", setPublicInput)}
+                            className="font-medium underline hover:text-red-200 transition"
+                          >
+                            Reload from server (replaces what you've typed here)
+                          </button>
+                        </div>
+                      )}
                       <textarea
                         rows={4}
                         autoFocus
@@ -1353,7 +1411,7 @@ export default function SessionDetail() {
                       <div className="flex gap-2 justify-end">
                         <button
                           type="button"
-                          onClick={() => { setEditingPublic(false); setPublicInput(publicNote?.content ?? ""); }}
+                          onClick={() => { setEditingPublic(false); setPublicInput(publicNote?.content ?? ""); setNoteConflict(null); }}
                           className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition"
                         >
                           Cancel

@@ -10,6 +10,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **Two people editing the same thing no longer silently erase each other.**
+  Notes, summaries and planning notes were saved last-write-wins with no check
+  of any kind, so whoever clicked Save second won and the other edit was gone —
+  no error, no warning, nothing in a log.
+
+  The case that actually bit: you open a session on a laptop, type notes from
+  your phone over Discord all evening (which correctly appends them), then click
+  Save on the laptop out of habit at the end of the night. The laptop still held
+  the note as it looked before the session, and saving replaced the whole
+  evening with it.
+
+  Saves now carry the version they were based on. If the thing changed
+  underneath you, the save is refused and you are told to reload rather than
+  finding out later that something is missing. Nothing is auto-merged and
+  nothing you typed is thrown away — you choose what to keep.
+
+  Appending instead of replacing was the other option and is worse for a text
+  editor: fixing a typo would duplicate the whole note rather than correct it.
+  Refusing the write loses nothing either way.
+
 **Added**
 
 - **Four actions that could only be taken once can now be taken back.**

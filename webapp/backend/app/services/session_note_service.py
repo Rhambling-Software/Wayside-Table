@@ -49,6 +49,26 @@ async def upsert_note(
     return note
 
 
+async def get_note(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    user_id: uuid.UUID,
+    visibility: NoteVisibility,
+) -> SessionNote | None:
+    """Return the one note for this (session, user, visibility), or None.
+
+    Split out for the conditional-write check (#403), which needs the current
+    row's ``updated_at`` before ``upsert_note`` overwrites it.
+    """
+    return await db.scalar(
+        select(SessionNote).where(
+            SessionNote.session_id == session_id,
+            SessionNote.user_id == user_id,
+            SessionNote.visibility == visibility,
+        )
+    )
+
+
 async def get_notes(
     db: AsyncSession,
     session_id: uuid.UUID,

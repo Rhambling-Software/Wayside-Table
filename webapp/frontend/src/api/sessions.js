@@ -31,6 +31,9 @@ export const createSession = (campaignId, data) =>
     body: JSON.stringify(data),
   });
 
+// `data` is forwarded as-is, so a caller doing a full-replace write (summary,
+// transcript, session_notes) can include `expected_updated_at` (#403) to make
+// it a conditional write — no signature change needed here for that.
 export const updateSession = (sessionId, data) =>
   request(`/api/sessions/${sessionId}`, {
     method: "PATCH",
@@ -108,10 +111,13 @@ export const deleteVote = (sessionId, slotId) =>
 export const fetchMyNotes = (sessionId) =>
   request(`/api/sessions/${sessionId}/my-notes`);
 
-export const upsertMyNote = (sessionId, content, visibility = "private") =>
+// expectedUpdatedAt is optional (#403) — the version the caller last loaded.
+// A mismatch on the backend is a 409, not a silent overwrite; omitted, the
+// write proceeds unconditionally (JSON.stringify drops an undefined value).
+export const upsertMyNote = (sessionId, content, visibility = "private", expectedUpdatedAt) =>
   request(`/api/sessions/${sessionId}/my-note`, {
     method: "PUT",
-    body: JSON.stringify({ content, visibility }),
+    body: JSON.stringify({ content, visibility, expected_updated_at: expectedUpdatedAt }),
   });
 
 // ── Attendance ──────────────────────────────────────────────────────────────────

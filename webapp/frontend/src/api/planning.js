@@ -36,10 +36,13 @@ export const deleteArc = (campaignId, arcId) =>
 
 // ── Beat notes ────────────────────────────────────────────────────────────────
 
-export const updateBeatNotes = (campaignId, sessionId, beat_notes) =>
+// expectedUpdatedAt is optional (#403) — the session version the caller last
+// loaded. Omitted, the write proceeds unconditionally (JSON.stringify drops
+// an undefined value); the response is `{ beat_notes, updated_at }`.
+export const updateBeatNotes = (campaignId, sessionId, beat_notes, expectedUpdatedAt) =>
   request(`/api/campaigns/${campaignId}/planning/sessions/${sessionId}/beat-notes`, {
     method: "PATCH",
-    body: JSON.stringify({ beat_notes }),
+    body: JSON.stringify({ beat_notes, expected_updated_at: expectedUpdatedAt }),
   });
 
 // ── Plot threads ──────────────────────────────────────────────────────────────

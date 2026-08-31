@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import SessionDetail from "./SessionDetail.jsx";
@@ -115,7 +115,9 @@ function buildSession(status, overrides = {}) {
   };
 }
 
-async function renderPage(status, overrides = {}) {
+// myNotes lets tests seed the private/public note panels (with an updated_at
+// token) without hand-rolling the whole renderPage call each time (#403).
+async function renderPage(status, overrides = {}, myNotes = []) {
   campaignsApi.fetchMembers.mockResolvedValue([
     { user_id: "user-1", role: "gm", display_name: "GM" },
   ]);
@@ -126,7 +128,7 @@ async function renderPage(status, overrides = {}) {
   });
   sessionsApi.fetchSession.mockResolvedValue(buildSession(status, overrides));
   sessionsApi.fetchVotes.mockResolvedValue([]);
-  sessionsApi.fetchMyNotes.mockResolvedValue([]);
+  sessionsApi.fetchMyNotes.mockResolvedValue(myNotes);
   sessionsApi.fetchAttendance.mockResolvedValue([]);
   // TitleSuggestions only mounts inside the (opt-in) GM edit form; default to
   // no suggestions so tests that don't open the edit form never touch this.
@@ -620,6 +622,79 @@ describe("SessionDetail", () => {
     await user.click(chip);
 
     expect(screen.getByPlaceholderText("Session title (optional)")).toHaveValue("The Shattered Crown");
+  });
+
+  // ── Conditional writes (#403) ───────────────────────────────────────────────
+  // A stale save must not silently clobber content written elsewhere in the
+  // meantime — see app/concurrency.py on the backend for the full scenario.
+
+  it("sends the loaded note's updated_at as expected_updated_at when saving a note", async () => {
+    const user = userEvent.setup();
+    sessionsApi.upsertMyNote.mockResolvedValue({
+      visibility: "private",
+      content: "Updated from the laptop.",
+      updated_at: "2026-05-02T12:00:00Z",
+    });
+    await renderPage("confirmed", {}, [
+      { visibility: "private", content: "Original note.", updated_at: "2026-05-01T10:00:00Z" },
+    ]);
+
+    const notesSection = (await screen.findByRole("heading", { name: /My Notes/ })).closest("section");
+    await user.click(within(notesSection).getByRole("button", { name: "Edit" }));
+    const textarea = within(notesSection).getByPlaceholderText("Your private notes for this session…");
+    await user.clear(textarea);
+    await user.type(textarea, "Updated from the laptop.");
+    await user.click(within(notesSection).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(sessionsApi.upsertMyNote).toHaveBeenCalledWith(
+      "session-1", "Updated from the laptop.", "private", "2026-05-01T10:00:00Z"
+    ));
+  });
+
+  it("shows the conflict message on a 409 note save and keeps the user's unsaved text", async () => {
+    const user = userEvent.setup();
+    const err = new Error(
+      "This note was changed somewhere else since you opened it. Reload to see the current version before saving."
+    );
+    err.status = 409;
+    sessionsApi.upsertMyNote.mockRejectedValue(err);
+    await renderPage("confirmed", {}, [
+      { visibility: "private", content: "Original note.", updated_at: "2026-05-01T10:00:00Z" },
+    ]);
+
+    const notesSection = (await screen.findByRole("heading", { name: /My Notes/ })).closest("section");
+    await user.click(within(notesSection).getByRole("button", { name: "Edit" }));
+    const textarea = within(notesSection).getByPlaceholderText("Your private notes for this session…");
+    await user.clear(textarea);
+    await user.type(textarea, "Typed from the phone tonight.");
+    await user.click(within(notesSection).getByRole("button", { name: "Save" }));
+
+    expect(await within(notesSection).findByText(/changed somewhere else/)).toBeInTheDocument();
+    // The unsaved text must still be there — a 409 must never silently discard it.
+    expect(textarea).toHaveValue("Typed from the phone tonight.");
+    // An explicit Reload control, not an automatic reload that would erase it.
+    expect(within(notesSection).getByRole("button", { name: /Reload/ })).toBeInTheDocument();
+  });
+
+  it("sends the session's updated_at as expected_updated_at when saving an edited summary", async () => {
+    const user = userEvent.setup();
+    sessionsApi.updateSession.mockResolvedValue({});
+    await renderPage("completed", {
+      summary: "Original summary.",
+      updated_at: "2026-05-02T08:00:00Z",
+    });
+
+    const summaryHeading = await screen.findByText("Session Summary");
+    await user.click(within(summaryHeading.closest("div")).getByRole("button", { name: "Edit" }));
+    const textarea = screen.getByPlaceholderText("Write a summary of what happened this session…");
+    await user.clear(textarea);
+    await user.type(textarea, "Edited summary.");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(sessionsApi.updateSession).toHaveBeenCalledWith(
+      "session-1",
+      { summary: "Edited summary.", expected_updated_at: "2026-05-02T08:00:00Z" }
+    ));
   });
 
 });

@@ -284,6 +284,7 @@ async def build_session_response(
             if isinstance(note, dict)
         ],
         transcript_feedback_counts=counts,
+        updated_at=session.updated_at,
         at_risk=at_risk,
     )
 
@@ -334,6 +335,9 @@ async def update_session(
     - reschedule_time: reschedules a confirmed session to a new time
     """
     updates = data.model_dump(exclude_unset=True)
+    # Not a field to apply — the caller's concurrency token, already checked by
+    # the router before we got here (#403).
+    updates.pop("expected_updated_at", None)
 
     # Handle proposed_times — replace all existing slots
     if "proposed_times" in updates:
@@ -378,6 +382,13 @@ async def update_session(
 
     for field, value in updates.items():
         setattr(session, field, value)
+    # Stamp the concurrency token from the wall clock rather than leaving it to
+    # the column's `onupdate=func.now()` (#403). Postgres `now()` is
+    # *transaction* start time, so two writes inside one transaction get
+    # identical timestamps and the token stops distinguishing them — the same
+    # trap migration d5e6f7a8b0c1 hit with `created_at`. `upsert_note` already
+    # stamps explicitly for this reason.
+    session.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
     if "summary" in updates:
