@@ -78,8 +78,32 @@ def validate_remote(remote: str | None) -> str:
     trimmed = remote.strip()
     if not trimmed:
         return ""
+
+    # No leading dash, so a remote can never look like a flag to rclone.
+    #
+    # This is defence in depth rather than a live hole: the check below already
+    # demands a "," or ":" straight after the name, and rclone's parser accepts
+    # neither in flag syntax, so probes like "--dry-run:", "--config:x",
+    # "--dump:headers" and "-P:x" all come back as "unknown flag" today. But
+    # that argument is a property of rclone's *current* flag grammar, and it
+    # would have to be re-derived every time rclone adds a flag. Rejecting the
+    # shape outright — with the "--" separator in ship_to_remote as the second
+    # layer — costs two lines and removes the need to make the argument at all.
+    #
+    # Only an admin can set this field, so the exposure was never anonymous;
+    # but "admin of the app" and "can hand arbitrary flags to a subprocess" are
+    # different privileges, and --config or --dump would bridge them.
+    if trimmed.startswith("-"):
+        raise ValueError("Remote must not begin with '-'")
+
     # Either ":backend,params:path" (inline) or "name:path" (configured remote).
-    if not re.match(r"^:?[A-Za-z0-9_-]+[,:]", trimmed):
+    #
+    # The name may not *start* with a dash either, which duplicates the check
+    # above on purpose: it is what still refuses a flag-shaped remote if that
+    # one is ever removed as redundant. No test can observe this clause
+    # independently while the explicit check stands in front of it — that is
+    # the nature of the redundancy, not an oversight.
+    if not re.match(r"^:?[A-Za-z0-9_][A-Za-z0-9_-]*[,:]", trimmed):
         raise ValueError(
             "Remote must be an rclone destination, e.g. 's3-backups:my-bucket/questboard'"
         )
@@ -168,9 +192,16 @@ def ship_to_remote(
     env_note = f" (config: {config_path})" if config_path else ""
 
     for path in paths:
-        cmd = ["rclone", "copy", str(path), remote]
+        # "--" ends flag parsing, so neither the local path nor the operator's
+        # remote can be read as a flag however they are spelled. Verified
+        # against the rclone in this image: with it, "--dry-run:" is treated as
+        # a destination ("didn't find section in config file") rather than an
+        # unknown flag. validate_remote is the first layer; this is the one
+        # that does not depend on rclone's flag grammar staying as it is.
+        cmd = ["rclone", "copy"]
         if config_path:
-            cmd[1:1] = ["--config", config_path]
+            cmd += ["--config", config_path]
+        cmd += ["--", str(path), remote]
         try:
             result = subprocess.run(
                 cmd, capture_output=True, timeout=timeout, check=False

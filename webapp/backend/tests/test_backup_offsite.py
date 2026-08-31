@@ -105,6 +105,69 @@ def test_a_malformed_remote_is_rejected_at_save_time(value):
         validate_remote(value)
 
 
+@pytest.mark.parametrize(
+    "value",
+    ["--dry-run:", "--config:x", "--dump:headers", "-P:x", "-,x"],
+)
+def test_a_remote_that_looks_like_a_flag_is_rejected(value):
+    """Argument injection: the remote becomes argv for a subprocess.
+
+    None of these reach anything dangerous on today's rclone — its parser wants
+    "=" or a separate argv element for a flag value, so a string carrying the
+    "," or ":" this field requires comes back as "unknown flag" (verified
+    against the binary in the backend image). But that is a property of
+    rclone's current flag grammar, not of our input handling, and re-deriving
+    it on every rclone upgrade is not a plan.
+    """
+    with pytest.raises(ValueError):
+        validate_remote(value)
+
+
+def test_the_leading_dash_rejection_is_what_rejects_a_flag_shaped_remote():
+    """Pin the specific guard, not just that *something* rejected it.
+
+    Two checks independently refuse a flag-shaped remote — the explicit
+    leading-dash test and the tightened name pattern — so removing either one
+    alone leaves the other catching every case. That redundancy is deliberate
+    for a guard on subprocess argv, but it means a test asserting only
+    "ValueError" cannot tell which layer is doing the work, and would stay
+    green while one was quietly removed. The message distinguishes them.
+    """
+    with pytest.raises(ValueError, match="must not begin with"):
+        validate_remote("--config:x")
+
+
+def test_the_inline_connection_string_form_still_validates():
+    """The tightened rule must not break the legitimate ':backend,…:path' form."""
+    assert validate_remote(":s3,env_auth=true:bucket/path") == (
+        ":s3,env_auth=true:bucket/path"
+    )
+
+
+def test_flag_parsing_is_terminated_before_the_operands(tmp_path):
+    """The layer that does not depend on rclone's flag grammar.
+
+    Verified against the image's rclone: after "--", a destination spelled
+    "--dry-run:" is treated as a remote ("didn't find section in config file")
+    rather than parsed as a flag.
+    """
+    f = tmp_path / "questboard_x.dump"
+    f.write_bytes(b"dump")
+    run, calls = _fake_rclone()
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=run):
+            ship_to_remote([f], "s3-backups:bucket", config_path="/etc/rclone.conf")
+
+    cmd = calls[0]
+    assert "--" in cmd, "flag parsing is never terminated"
+    sep = cmd.index("--")
+    # Everything the operator controls sits after the separator...
+    assert cmd[sep + 1 :] == [str(f), "s3-backups:bucket"]
+    # ...and everything we control sits before it.
+    assert cmd[:sep] == ["rclone", "copy", "--config", "/etc/rclone.conf"]
+
+
 # ── Audio snapshot ────────────────────────────────────────────────────────────
 
 
@@ -127,6 +190,15 @@ def test_a_missing_audio_volume_is_reported_as_nothing_not_as_a_failure(tmp_path
 
 
 # ── Shipping ──────────────────────────────────────────────────────────────────
+
+
+def _operand(cmd):
+    """The source path rclone was given — the first argument after ``--``.
+
+    Indexed off the separator rather than a fixed position so these tests do
+    not silently stop asserting anything if the flag layout changes.
+    """
+    return cmd[cmd.index("--") + 1]
 
 
 def _fake_rclone(returncode=0, stderr=b""):
@@ -180,7 +252,7 @@ def test_every_artefact_is_shipped_not_just_the_dump(tmp_path):
         with patch("subprocess.run", side_effect=run):
             ship_to_remote([dump, audio], "s3-backups:bucket")
 
-    shipped = {Path(cmd[2]).name for cmd in calls}
+    shipped = {Path(_operand(cmd)).name for cmd in calls}
     assert shipped == {"questboard_x.dump", "questboard_audio_x.tar.gz"}
 
 
@@ -344,7 +416,7 @@ async def test_the_audio_snapshot_is_shipped_alongside_the_dump(tmp_path):
 
     def rclone_ok(command):
         if command[0] == "rclone":
-            shipped.append(Path(command[2]).name)
+            shipped.append(Path(_operand(command)).name)
 
         class R:
             returncode = 0
