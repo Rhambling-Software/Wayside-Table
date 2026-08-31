@@ -91,6 +91,7 @@ _COLOR_COMPLETED = 0x99AAB5   # Grey
 _COLOR_SUMMARISED = 0x57F287  # Green — summary ready
 _COLOR_AT_RISK = 0xE67E22     # Orange — session at risk (below quorum)
 _COLOR_REVEAL = 0x9B59B6      # Purple — shelf card revealed to the table
+_COLOR_DELETION = 0xED4245    # Red — a recording is about to be deleted for good
 
 # Transcript accuracy feedback reactions seeded on session_summarised embeds.
 _FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
@@ -265,6 +266,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             "session_summary_approved": self._handle_summary_approved,
             "vote_update": self._handle_vote_update,
             "shelf_reveal": self._handle_shelf_reveal,
+            "audio_deletion_pending": self._handle_audio_deletion_pending,
             "test": self._handle_test,
         }
         handler = _handlers.get(event_type)
@@ -625,6 +627,53 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             session_id,
             likely,
             quorum,
+        )
+
+    async def _handle_audio_deletion_pending(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Warn that a recording is about to be deleted for good (#402).
+
+        Sent once per trip through the trash, not daily — the backend holds the
+        sent-marker. This is the only notice a GM gets, so it says what will go,
+        when, and what to do, and it says plainly when the recording is the only
+        copy of anything for that session (a failed transcription produced no
+        transcript to fall back on).
+        """
+        title = extra.get("title") or "Untitled Session"
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+        failed = bool(extra.get("processing_failed"))
+
+        description = (
+            "This session's **recording** is scheduled for permanent deletion."
+        )
+        if failed:
+            description += (
+                "\n\nTranscription failed for this session, so there is **no "
+                "transcript** — the recording is the only copy of it."
+            )
+
+        embed = discord.Embed(
+            title=f"🗑️ Recording about to be deleted — {title}",
+            description=description,
+            color=_COLOR_DELETION,
+        )
+        _add_time_field(embed, extra.get("deletion_at"), "Deleted after")
+        embed.add_field(
+            name="Keep it?",
+            value=(
+                "Open the session in Quest Board and restore the audio, or ask "
+                "an admin to. Doing nothing lets it be removed."
+            ),
+            inline=False,
+        )
+        embed.set_footer(text=campaign_name)
+
+        await channel.send(embed=embed)
+        log.info(
+            "Posted audio_deletion_pending (session_id=%s failed=%s)",
+            session_id,
+            failed,
         )
 
     async def _handle_shelf_reveal(

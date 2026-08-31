@@ -112,6 +112,15 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.materialize_session_series",
             "schedule": 3600.0,  # every hour (rolling 28-day materialization window)
         },
+        "warn-before-audio-deletion": {
+            # Notice before retention removes a recording for good (#402).
+            # Scheduled ahead of enforce-retention in this table for readability
+            # only — they are independent, and the warning's lead time is what
+            # actually keeps it ahead of the sweep. Idempotent per trip through
+            # the trash via audio_deletion_warned_at.
+            "task": "app.tasks.reminder_tasks.warn_before_audio_deletion",
+            "schedule": 86400.0,  # every 24 hours
+        },
         "enforce-retention": {
             # Configurable audio/transcript retention (#119). Subsumes the legacy
             # cleanup_trashed_audio grace-period sweep; idempotent + state-driven.

@@ -22,6 +22,7 @@ from app.auth.dependencies import (
     require_gm,
 )
 from app.concurrency import require_unmodified_since
+from app.retention import permanent_deletion_at
 from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
@@ -165,8 +166,17 @@ async def get_session(
     at_risk = False
     if session.status == SessionStatus.confirmed:
         at_risk, _, _ = await availability_service.evaluate_session_at_risk(db, session)
+    # The countdown before retention removes the recording for good (#402).
+    # Same helper the admin list and the warning task use, so the GM is not
+    # shown a different deadline from the one the sweep enforces.
+    deletion_at = permanent_deletion_at(
+        session, await settings_service.get_audio_trash_retention_days(db)
+    )
     return await session_service.build_session_response(
-        session, is_gm=is_gm, at_risk=at_risk
+        session,
+        is_gm=is_gm,
+        at_risk=at_risk,
+        audio_permanent_deletion_at=deletion_at,
     )
 
 

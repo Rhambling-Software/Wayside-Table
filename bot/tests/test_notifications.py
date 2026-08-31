@@ -106,6 +106,55 @@ async def test_handle_session_at_risk_posts_embed(cog, channel):
     assert "4" in embed.description
 
 
+# ── _handle_audio_deletion_pending (#402) ─────────────────────────────────────
+
+
+async def test_handle_audio_deletion_pending_posts_embed(cog, channel):
+    """The only notice a GM gets before a recording is removed for good."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "audio_deletion_pending",
+            {
+                "title": "The Salt Marsh Job",
+                "campaign_name": "Westmarch",
+                "deletion_at": "2026-04-01T19:00:00+00:00",
+                "processing_failed": False,
+            },
+        )
+    )
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "The Salt Marsh Job" in embed.title
+    assert "deleted" in embed.title.lower()
+    # It must say when, not merely that something will happen.
+    assert any("Deleted after" in f.name for f in embed.fields)
+    # And how to stop it, since doing nothing is what loses the recording.
+    assert any("restore" in f.value.lower() for f in embed.fields)
+
+
+async def test_handle_audio_deletion_pending_says_when_there_is_no_transcript(
+    cog, channel
+):
+    """The failed case is the one where the recording is the only copy.
+
+    A GM triaging a notification needs to know that losing this audio loses the
+    session entirely, not just its media.
+    """
+    await cog.on_bot_notify(
+        _base_payload(
+            "audio_deletion_pending",
+            {
+                "title": "The Salt Marsh Job",
+                "campaign_name": "Westmarch",
+                "deletion_at": "2026-04-01T19:00:00+00:00",
+                "processing_failed": True,
+            },
+        )
+    )
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "no transcript" in embed.description.lower()
+
+
 # ── _handle_confirmed ─────────────────────────────────────────────────────────
 
 

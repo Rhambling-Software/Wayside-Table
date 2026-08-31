@@ -207,6 +207,15 @@ class Session(Base):
     audio_trashed_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
+    # When the "this recording is about to be deleted" warning went out (#402).
+    # A sent-marker, not a schedule: the warning task runs daily and would
+    # otherwise re-announce the same recording every day of its grace period,
+    # which trains a GM to ignore exactly the message they must not ignore.
+    # Cleared whenever the audio leaves the trash, so a restored-then-retrashed
+    # recording is warned about again.
+    audio_deletion_warned_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     # ── Content approval (GM sign-off on transcript/summary) ───────────────────
     # Deliberately independent of audio_processing_status, which tracks only

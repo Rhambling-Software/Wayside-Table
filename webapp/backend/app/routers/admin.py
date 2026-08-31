@@ -6,7 +6,7 @@ Covers:
 """
 
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_admin
 from app.database import get_db
+from app.retention import permanent_deletion_at
 from app.models.campaign import Campaign
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
@@ -86,12 +87,9 @@ async def list_recordings(
             trasher = await db.get(User, session.audio_trashed_by_id)
             trasher_name = trasher.effective_display_name if trasher else None
 
-        deletion_at: datetime | None = None
-        if (
-            session.audio_processing_status == AudioProcessingStatus.trashed
-            and session.audio_trashed_at
-        ):
-            deletion_at = session.audio_trashed_at + timedelta(days=retention_days)
+        # Shared with the GM-facing countdown and the warning task (#402), so
+        # all three agree on when the sweep actually fires.
+        deletion_at = permanent_deletion_at(session, retention_days)
         audio_file_path: str | None = None
         if session.audio_file_path:
             try:
@@ -147,6 +145,7 @@ async def restore_audio(
 
     session.audio_processing_status = AudioProcessingStatus.ready
     session.audio_trashed_at = None
+    session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)
     session.audio_trashed_by_id = None
     await db.commit()
     return {"detail": "Audio restored to 'ready' state."}

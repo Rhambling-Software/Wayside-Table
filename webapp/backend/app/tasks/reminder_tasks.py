@@ -2700,6 +2700,9 @@ async def _cleanup_trashed_audio_async() -> None:
                     )
                     session.audio_file_path = None
                     session.audio_trashed_at = None
+                    session.audio_deletion_warned_at = (
+                        None  # re-warn if it is trashed again (#402)
+                    )
                     session.audio_trashed_by_id = None
                     changed = True
                     continue
@@ -2712,6 +2715,9 @@ async def _cleanup_trashed_audio_async() -> None:
             session.audio_processing_status = AudioProcessingStatus.approved
             session.audio_file_path = None
             session.audio_trashed_at = None
+            session.audio_deletion_warned_at = (
+                None  # re-warn if it is trashed again (#402)
+            )
             session.audio_trashed_by_id = None
             changed = True
 
@@ -2825,6 +2831,7 @@ def _delete_session_audio_dir(session, logger) -> bool:
         session.audio_processing_error = f"Invalid audio path quarantined: {exc}"
         session.audio_file_path = None
         session.audio_trashed_at = None
+        session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)
         session.audio_trashed_by_id = None
         return False
 
@@ -2840,6 +2847,7 @@ def _delete_session_audio_dir(session, logger) -> bool:
     session.audio_processing_status = AudioProcessingStatus.approved
     session.audio_file_path = None
     session.audio_trashed_at = None
+    session.audio_deletion_warned_at = None  # re-warn if it is trashed again (#402)
     session.audio_trashed_by_id = None
     logger.info("Retention: deleted audio for session=%s", session.id)
     return True
@@ -2854,6 +2862,132 @@ def _subtract_months(dt: datetime, months: int) -> datetime:
     month = month_index % 12 + 1
     day = min(dt.day, calendar.monthrange(year, month)[1])
     return dt.replace(year=year, month=month, day=day)
+
+
+# How much notice a GM gets before a recording is permanently removed (#402).
+# Long enough to survive a weekend and most of a working week, because the
+# scenario this exists for is a GM who is away — a warning that lands after
+# they have already stopped looking is the same as no warning.
+AUDIO_DELETION_WARNING_LEAD_DAYS = 3
+
+
+@celery_app.task(
+    name="app.tasks.reminder_tasks.warn_before_audio_deletion",
+)
+def warn_before_audio_deletion() -> None:
+    """Tell the GM before retention removes a recording for good (#402).
+
+    Runs daily via Celery Beat. Idempotent per trip through the trash: the
+    ``audio_deletion_warned_at`` marker stops a daily re-announcement, which
+    would train a GM to ignore precisely the message they must not ignore.
+    """
+    import asyncio
+
+    asyncio.run(_warn_before_audio_deletion_async())
+
+
+async def _warn_before_audio_deletion_async(
+    lead_days: int = AUDIO_DELETION_WARNING_LEAD_DAYS,
+) -> int:
+    """Return the number of warnings sent. Separated for testing."""
+    import logging
+    from datetime import datetime, timedelta, timezone
+
+    from sqlalchemy import select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign
+    from app.models.session import AudioProcessingStatus, Session
+    from app.retention import permanent_deletion_at
+    from app.services import audit_service, settings_service
+    from app.services.bot_pubsub import publish_bot_event_async
+
+    logger = logging.getLogger(__name__)
+    sent = 0
+
+    async with task_session() as db:
+        retention_days = await settings_service.get_audio_trash_retention_days(db)
+        horizon = datetime.now(timezone.utc) + timedelta(days=lead_days)
+
+        candidates = (
+            (
+                await db.execute(
+                    select(Session).where(
+                        Session.audio_processing_status
+                        == AudioProcessingStatus.trashed,
+                        Session.audio_trashed_at.isnot(None),
+                        Session.audio_deletion_warned_at.is_(None),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+
+        for session in candidates:
+            deletion_at = permanent_deletion_at(session, retention_days)
+            # Computed by the same helper the countdown uses, so what the GM is
+            # told matches when the sweep actually fires (app/retention.py).
+            if deletion_at is None or deletion_at > horizon:
+                continue
+
+            campaign = await db.get(Campaign, session.campaign_id)
+            # Mark before publishing, not after. A publish that fails is
+            # retried by the stream; a publish that succeeds while the marker
+            # write fails would re-announce tomorrow, and the whole point of
+            # the marker is that this message stays rare enough to be read.
+            session.audio_deletion_warned_at = datetime.now(timezone.utc)
+            sent += 1
+
+            if campaign and campaign.guild_id and campaign.notification_channel_id:
+                try:
+                    await publish_bot_event_async(
+                        {
+                            "event_type": "audio_deletion_pending",
+                            "session_id": str(session.id),
+                            "guild_id": campaign.guild_id,
+                            "channel_id": campaign.notification_channel_id,
+                            "extra": {
+                                "title": session.title or "Untitled Session",
+                                "campaign_name": campaign.name,
+                                "deletion_at": deletion_at.isoformat(),
+                                # The failed case is the one where this audio is
+                                # the only copy of anything, so the bot can say
+                                # so rather than making the GM work it out.
+                                "processing_failed": bool(
+                                    session.audio_processing_error
+                                ),
+                            },
+                        },
+                    )
+                except Exception as exc:
+                    logger.warning(
+                        "warn_before_audio_deletion: notify failed (session=%s): %s",
+                        session.id,
+                        exc,
+                    )
+            else:
+                # No Discord routing configured. The countdown on the session
+                # page is the fallback, and the marker still moves so this does
+                # not retry forever against a campaign that cannot be reached.
+                logger.info(
+                    "warn_before_audio_deletion: session %s has no Discord routing; "
+                    "countdown is visible in-app only",
+                    session.id,
+                )
+
+        if sent:
+            await audit_service.log_event(
+                db,
+                event="audio.deletion_warned",
+                description=(
+                    f"Warned about {sent} recording(s) due for permanent deletion "
+                    f"within {lead_days} day(s)"
+                ),
+            )
+        await db.commit()
+
+    return sent
 
 
 @celery_app.task(

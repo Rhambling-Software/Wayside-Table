@@ -288,6 +288,26 @@ function AudioStatusSection({ session, isGm, onAction }) {
         </p>
       )}
 
+      {/* #402 — the countdown before retention removes the recording for good.
+          Previously visible only in the admin console, so the GM whose session
+          it is had no way to see it. Shown to any member: it is a fact about
+          their own session, and the one who notices may not be the GM. */}
+      {session.audio_permanent_deletion_at && (
+        <p className="text-xs text-amber-300 bg-amber-900/20 rounded-lg px-3 py-2">
+          This recording is in the trash and will be permanently deleted on{" "}
+          <strong>
+            {new Date(session.audio_permanent_deletion_at).toLocaleString(undefined, {
+              month: "short", day: "numeric", year: "numeric",
+              hour: "2-digit", minute: "2-digit",
+            })}
+          </strong>
+          {session.audio_processing_error
+            ? " — transcription failed for this session, so the recording is the only copy of it."
+            : "."}{" "}
+          An admin can restore it before then.
+        </p>
+      )}
+
       {/* Feedback tally — GM only, shown while content approval is pending */}
       {isGm && session.summary && !session.content_approved_at && hasFeedback && (
         <div className="flex items-center gap-4 text-sm">

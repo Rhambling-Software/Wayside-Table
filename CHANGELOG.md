@@ -10,6 +10,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **You are told before a recording is deleted for good.** Audio reaches
+  deletion through the trash, and until now nothing announced that the clock
+  was running — the countdown existed only in the admin console, so noticing
+  required knowing to go and look there.
+
+  Quest Board now posts to your campaign's Discord channel a few days out,
+  saying which recording, exactly when, and how to keep it. Once per trip
+  through the trash, not daily: a message that arrives every morning is one you
+  stop reading. The same countdown appears on the session page itself.
+
+  It says explicitly when a session's transcription **failed**, because that is
+  the case where the recording is the only copy of anything — no transcript was
+  ever produced — and losing it loses the session rather than just its media.
+
 **Fixed**
 
 - **"Append to beat notes" no longer wipes them.** The Workbench's session-prep
