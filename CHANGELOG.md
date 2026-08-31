@@ -10,6 +10,44 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Backups can now leave the machine they are protecting.** Until now
+  the scheduled backup wrote a database dump to a folder on the same host and
+  disk as the database itself. Losing that host — a failed disk, a
+  deprovisioned server, ransomware — took the database, the recordings, and
+  every backup of the database at the same moment.
+
+  Set an off-host destination in **Admin → Backups** and each backup is copied
+  there as well. It uses rclone, so the same setting works for S3, Backblaze,
+  a NAS over SFTP, and most other storage; your storage credentials live in
+  rclone's own configuration and are never stored by Quest Board.
+
+  A backup that cannot be copied off-host is now reported as **failed**, even
+  though the dump itself worked. A backup sitting on the disk it was supposed
+  to protect is not a backup, and calling it a success is how an instance finds
+  out it has none at the worst possible moment. The local copy is still kept.
+
+- **[webapp] Recordings can be included in backups.** A database dump cannot
+  contain audio files. Switch on **Include audio recordings** and each backup
+  gains a compressed archive of them.
+
+  It is off by default because recordings are far larger than a dump — check
+  your disk space before enabling it. But if you keep recordings at all, you
+  probably want it: a session whose transcription failed has no transcript, so
+  its audio is the only record that the session happened.
+
+**Fixed**
+
+- **[docs] The operations guide told you to leave recordings out of your
+  backups.** It described the audio volume as scratch space that "does not need
+  to survive a restore". That stopped being true some time ago — recordings
+  stay until a GM approves them, a campaign can be set to keep them forever,
+  and a failed transcription leaves the audio as the only copy of anything.
+  Anyone who followed that advice would have lost every recording on the
+  instance during a restore. The guide now describes what the volume actually
+  holds, and how to back it up and restore it.
+
 **Changed**
 
 - **[webapp] Build tooling: `@vitejs/plugin-react` 6.0.5 → 6.1.1.** Purely a

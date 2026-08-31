@@ -88,6 +88,14 @@ class Settings(BaseSettings):
     # Shared volume path — must match the bot's AUDIO_TEMP_DIR mount.
     audio_temp_dir: str = "/tmp/questboard-audio"
 
+    # ── Off-host backups ───────────────────────────────────────────────────────
+    # Path to an rclone config file, if the operator mounts one (#414). The
+    # remote itself is an admin setting; the *credentials* stay here, in
+    # rclone's own file, so Quest Board never becomes another place a storage
+    # key can leak from. Blank uses rclone's own defaults, which includes its
+    # RCLONE_CONFIG_* environment variables — the natural choice for Compose.
+    rclone_config_path: str = ""
+
     # ── Media storage ──────────────────────────────────────────────────────────
     # Filesystem root for uploaded images. Served at MEDIA_URL by the backend.
     media_root: str = "/app/media"

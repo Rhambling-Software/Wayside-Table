@@ -39,9 +39,13 @@ ARG PG_MAJOR=16
 
 # ffmpeg is used by the audio worker for VAD silence trimming (silencedetect +
 # per-span cutting) before transcription. libmagic1 is for upload sniffing.
+# rclone ships backups off the host that made them (#414) — one binary covers
+# S3, B2, SFTP and the rest, so a self-hoster with a NAS and a hosted instance
+# on object storage use the same mechanism, and the credentials stay in
+# rclone's own config rather than becoming another secret in our database.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        libmagic1 ffmpeg curl ca-certificates gnupg \
+        libmagic1 ffmpeg rclone curl ca-certificates gnupg \
     && curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc \
         | gpg --dearmor -o /usr/share/keyrings/pgdg.gpg \
     && . /etc/os-release \

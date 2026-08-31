@@ -1,0 +1,411 @@
+"""Off-host backup shipping and audio snapshots (#414).
+
+The failure this covers is the one that ends an instance: the host is lost, and
+the database, the recordings and every backup of the database go with it,
+because they were all on the same disk. So most of these tests are about what
+happens when something goes wrong — a backup feature that only works on the
+happy path is decoration.
+"""
+
+import subprocess
+import tarfile
+from pathlib import Path
+from unittest.mock import patch
+
+import pytest
+from sqlalchemy import select
+
+from app.database import AsyncSessionLocal
+from app.models.backup_log import BackupLog, BackupStatus
+from app.services.backup_offsite_service import (
+    OffsiteBackupError,
+    redact_remote,
+    ship_to_remote,
+    snapshot_audio_volume,
+    validate_remote,
+)
+from app.services.backup_path_service import get_backup_root
+from app.services.settings_service import (
+    KEY_BACKUP_CONFIG,
+    get_backup_config,
+    set_setting,
+)
+from app.tasks.reminder_tasks import _run_backup_async
+
+
+@pytest.fixture(autouse=True)
+async def _schema(engine):
+    """Pull in the session-scoped schema explicitly.
+
+    The task tests below go through ``AsyncSessionLocal`` rather than the ``db``
+    fixture, because they exercise the Celery task's own session handling. That
+    means they request no fixture that builds the schema, so without this they
+    pass or fail depending on whether something earlier in the run happened to
+    create the tables first.
+    """
+    yield
+
+
+# ── Redaction ─────────────────────────────────────────────────────────────────
+
+
+def test_a_named_remote_is_not_secret_and_is_kept_readable():
+    """Operators need to see where their backups went."""
+    assert redact_remote("s3-backups:my-bucket/questboard") == (
+        "s3-backups:my-bucket/questboard"
+    )
+
+
+def test_an_inline_connection_string_has_its_credentials_removed():
+    """rclone accepts credentials inline, and this field is easy to paste into.
+
+    Without this the access key lands verbatim in backup_logs.destination and
+    the admin audit log, readable by anyone who can see the backup history.
+    """
+    raw = ":s3,access_key_id=AKIAEXAMPLE,secret_access_key=s3cr3t:bucket/path"
+
+    out = redact_remote(raw)
+
+    assert "AKIAEXAMPLE" not in out
+    assert "s3cr3t" not in out
+    # Still says enough to identify the destination.
+    assert out.startswith(":s3,")
+    assert "bucket/path" in out
+
+
+def test_redaction_drops_the_whole_parameter_block_not_known_key_names():
+    """A redactor that only knows today's secret names leaks tomorrow's."""
+    raw = ":s3,some_future_token=abc123,region=eu-west-1:bucket"
+
+    out = redact_remote(raw)
+
+    assert "abc123" not in out
+
+
+def test_redacting_an_empty_remote_is_not_an_error():
+    assert redact_remote("") == ""
+
+
+# ── Validation ────────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("value", ["", "   ", None])
+def test_a_blank_remote_means_local_only(value):
+    assert validate_remote(value) == ""
+
+
+def test_a_valid_remote_is_accepted():
+    assert validate_remote(" s3-backups:bucket/path ") == "s3-backups:bucket/path"
+
+
+@pytest.mark.parametrize("value", ["not-a-remote", "/local/path", "s3-backups"])
+def test_a_malformed_remote_is_rejected_at_save_time(value):
+    """Fail when it is typed, not at 3am during the incident it was for."""
+    with pytest.raises(ValueError):
+        validate_remote(value)
+
+
+# ── Audio snapshot ────────────────────────────────────────────────────────────
+
+
+def test_the_audio_volume_is_captured_because_the_dump_cannot_contain_it(tmp_path):
+    audio = tmp_path / "audio"
+    (audio / "session-1").mkdir(parents=True)
+    (audio / "session-1" / "111.wav").write_bytes(b"RIFFwav-bytes")
+    dest = tmp_path / "out" / "audio.tar.gz"
+
+    size = snapshot_audio_volume(audio, dest)
+
+    assert size > 0
+    with tarfile.open(dest) as tar:
+        assert "./session-1/111.wav" in tar.getnames()
+
+
+def test_a_missing_audio_volume_is_reported_as_nothing_not_as_a_failure(tmp_path):
+    """A fresh install has no audio yet; that must not fail the DB backup."""
+    assert snapshot_audio_volume(tmp_path / "nope", tmp_path / "a.tar.gz") == 0
+
+
+# ── Shipping ──────────────────────────────────────────────────────────────────
+
+
+def _fake_rclone(returncode=0, stderr=b""):
+    calls = []
+
+    def run(cmd, capture_output=False, timeout=None, check=False):
+        calls.append(list(cmd))
+
+        class R:
+            pass
+
+        R.returncode = returncode
+        R.stderr = stderr
+        R.stdout = b""
+        return R()
+
+    return run, calls
+
+
+def test_shipping_uses_copy_and_never_sync(tmp_path):
+    """The single most important assertion in this file.
+
+    `rclone sync` makes the destination mirror the source, so a run whose local
+    backup directory was empty — a fresh volume, a bad mount, the disk failure
+    this feature exists for — would delete the entire off-host backup set at
+    exactly the moment it became the only copy.
+    """
+    f = tmp_path / "questboard_x.dump"
+    f.write_bytes(b"dump")
+    run, calls = _fake_rclone()
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=run):
+            ship_to_remote([f], "s3-backups:bucket/path")
+
+    assert calls, "rclone was never invoked"
+    for cmd in calls:
+        assert cmd[0] == "rclone"
+        assert "sync" not in cmd
+        assert "copy" in cmd
+
+
+def test_every_artefact_is_shipped_not_just_the_dump(tmp_path):
+    dump = tmp_path / "questboard_x.dump"
+    dump.write_bytes(b"dump")
+    audio = tmp_path / "questboard_audio_x.tar.gz"
+    audio.write_bytes(b"tar")
+    run, calls = _fake_rclone()
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=run):
+            ship_to_remote([dump, audio], "s3-backups:bucket")
+
+    shipped = {Path(cmd[2]).name for cmd in calls}
+    assert shipped == {"questboard_x.dump", "questboard_audio_x.tar.gz"}
+
+
+def test_a_configured_remote_without_rclone_installed_is_an_error(tmp_path):
+    """Silently skipping would record a success for a backup that never left."""
+    f = tmp_path / "d.dump"
+    f.write_bytes(b"x")
+
+    with patch("shutil.which", return_value=None):
+        with pytest.raises(OffsiteBackupError, match="rclone is not installed"):
+            ship_to_remote([f], "s3-backups:bucket")
+
+
+def test_rclone_failure_output_cannot_leak_the_connection_string(tmp_path):
+    """rclone echoes the destination on failure, straight into backup_logs."""
+    f = tmp_path / "d.dump"
+    f.write_bytes(b"x")
+    secret = ":s3,secret_access_key=LEAKYVALUE:bucket"
+    run, _ = _fake_rclone(returncode=1, stderr=f"failed to copy to {secret}".encode())
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=run):
+            with pytest.raises(OffsiteBackupError) as exc:
+                ship_to_remote([f], secret)
+
+    assert "LEAKYVALUE" not in str(exc.value)
+
+
+def test_a_timeout_is_a_failure_not_a_hang(tmp_path):
+    f = tmp_path / "d.dump"
+    f.write_bytes(b"x")
+
+    def run(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 1)
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=run):
+            with pytest.raises(OffsiteBackupError, match="timed out"):
+                ship_to_remote([f], "s3-backups:bucket")
+
+
+# ── The task end to end ───────────────────────────────────────────────────────
+
+
+async def _configure(**overrides):
+    config = {
+        "enabled": True,
+        "destination_path": "offsite-tests",
+        "retention_count": 2,
+    }
+    config.update(overrides)
+    (get_backup_root() / "offsite-tests").mkdir(parents=True, exist_ok=True)
+    async with AsyncSessionLocal() as db:
+        await set_setting(db, KEY_BACKUP_CONFIG, config)
+
+
+def _fake_pg_dump(extra=None):
+    def run(command, capture_output=False, env=None, timeout=None, check=False):
+        class R:
+            returncode = 0
+            stderr = b""
+            stdout = b""
+
+        if command[:2] == ["pg_dump", "--version"]:
+            R.stdout = b"pg_dump (PostgreSQL) 16.15"
+            return R()
+        if command[0] == "pg_dump":
+            dest = next(a for a in command if a.startswith("--file="))
+            Path(dest.split("=", 1)[1]).write_bytes(b"dump-bytes")
+            return R()
+        if extra is not None:
+            return extra(command)
+        return R()
+
+    return run
+
+
+async def _latest_log():
+    async with AsyncSessionLocal() as db:
+        return await db.scalar(
+            select(BackupLog).order_by(BackupLog.started_at.desc()).limit(1)
+        )
+
+
+async def test_a_backup_that_cannot_leave_the_host_is_recorded_as_failed():
+    """The whole point of #414.
+
+    pg_dump succeeded, so the old code would have logged success — for a dump
+    sitting on the disk it was meant to protect. That is the state this issue
+    exists to stop reporting as a working backup.
+    """
+    await _configure(remote="s3-backups:bucket/path")
+
+    def rclone_fails(command):
+        class R:
+            returncode = 1
+            stderr = b"connection refused"
+            stdout = b""
+
+        return R()
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=_fake_pg_dump(rclone_fails)):
+            await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.failed
+    assert "rclone" in (row.error_message or "")
+
+
+async def test_a_failed_shipment_keeps_the_local_dump():
+    """Losing the local copy too would make a bad night catastrophic."""
+    await _configure(remote="s3-backups:bucket/path")
+
+    def rclone_fails(command):
+        class R:
+            returncode = 1
+            stderr = b"nope"
+            stdout = b""
+
+        return R()
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=_fake_pg_dump(rclone_fails)):
+            await _run_backup_async(force=True)
+
+    dumps = list((get_backup_root() / "offsite-tests").glob("questboard_*.dump"))
+    assert dumps, "the local dump was destroyed by a shipping failure"
+
+
+async def test_local_only_backups_still_work_and_never_invoke_rclone():
+    """An install that predates this feature must be unaffected."""
+    await _configure()
+    seen = []
+
+    def watch(command):
+        seen.append(command[0])
+
+        class R:
+            returncode = 0
+            stderr = b""
+            stdout = b""
+
+        return R()
+
+    with patch("subprocess.run", side_effect=_fake_pg_dump(watch)):
+        await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert "rclone" not in seen
+
+
+async def test_the_audio_snapshot_is_shipped_alongside_the_dump(tmp_path):
+    await _configure(remote="s3-backups:bucket", include_audio=True)
+    audio = tmp_path / "audio"
+    (audio / "s1").mkdir(parents=True)
+    (audio / "s1" / "1.wav").write_bytes(b"wav")
+
+    shipped = []
+
+    def rclone_ok(command):
+        if command[0] == "rclone":
+            shipped.append(Path(command[2]).name)
+
+        class R:
+            returncode = 0
+            stderr = b""
+            stdout = b""
+
+        return R()
+
+    with patch("app.config.settings.audio_temp_dir", str(audio)):
+        with patch("shutil.which", return_value="/usr/bin/rclone"):
+            with patch("subprocess.run", side_effect=_fake_pg_dump(rclone_ok)):
+                await _run_backup_async(force=True)
+
+    assert any(
+        name.startswith("questboard_audio_") for name in shipped
+    ), "the audio volume was not shipped; the DB dump cannot contain it"
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+
+
+async def test_the_stored_destination_never_contains_credentials():
+    await _configure(remote=":s3,secret_access_key=LEAKY:bucket")
+
+    def rclone_ok(command):
+        class R:
+            returncode = 0
+            stderr = b""
+            stdout = b""
+
+        return R()
+
+    with patch("shutil.which", return_value="/usr/bin/rclone"):
+        with patch("subprocess.run", side_effect=_fake_pg_dump(rclone_ok)):
+            await _run_backup_async(force=True)
+
+    row = await _latest_log()
+    assert row.status == BackupStatus.success
+    assert "LEAKY" not in (row.destination or "")
+
+
+# ── Config compatibility ──────────────────────────────────────────────────────
+
+
+async def test_a_config_written_before_this_feature_still_loads():
+    """Neither key exists on an existing install; it must stay local-only."""
+    async with AsyncSessionLocal() as db:
+        await set_setting(
+            db,
+            KEY_BACKUP_CONFIG,
+            {"enabled": True, "destination_path": ".", "retention_count": 3},
+        )
+        config = await get_backup_config(db)
+
+    assert config.remote == ""
+    assert config.include_audio is False
+
+
+async def test_audio_snapshots_are_off_by_default():
+    """Unlike `enabled`, this one could multiply an install's disk on upgrade."""
+    async with AsyncSessionLocal() as db:
+        await set_setting(db, KEY_BACKUP_CONFIG, {})
+        config = await get_backup_config(db)
+
+    assert config.include_audio is False
