@@ -544,6 +544,39 @@ describe("SessionDetail", () => {
     await waitFor(() => expect(sessionsApi.fetchSession).toHaveBeenCalledTimes(2));
   });
 
+  // ── The deletion countdown (#402) ───────────────────────────────────────────
+
+  it("shows when a trashed recording will be permanently deleted", async () => {
+    await renderPage("completed", {
+      audio_processing_status: "trashed",
+      audio_permanent_deletion_at: "2026-05-09T15:30:00Z",
+    });
+
+    expect(
+      await screen.findByText(/permanently deleted on/i)
+    ).toBeInTheDocument();
+  });
+
+  it("says the recording is the only copy when transcription failed", async () => {
+    await renderPage("completed", {
+      audio_processing_status: "trashed",
+      audio_processing_error: "Whisper endpoint unreachable.",
+      audio_permanent_deletion_at: "2026-05-09T15:30:00Z",
+    });
+
+    expect(await screen.findByText(/only copy of it/i)).toBeInTheDocument();
+  });
+
+  it("shows no countdown when nothing is pending deletion", async () => {
+    await renderPage("completed", {
+      audio_processing_status: "ready",
+      audio_permanent_deletion_at: null,
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByText(/permanently deleted on/i)).not.toBeInTheDocument();
+  });
+
   // ── A stalled lore run stops hiding its own retry (#416) ────────────────────
 
   it("hides the lore re-run action while a run is still making progress", async () => {

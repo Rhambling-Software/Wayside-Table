@@ -172,6 +172,12 @@ class SessionResponse(BaseModel):
     # Audio pipeline status (null = no recording ever submitted)
     audio_processing_status: str | None = None
     audio_processing_error: str | None = None
+    # When this session's trashed audio becomes eligible for permanent deletion
+    # (#402). Null when nothing is pending. Previously computed only on the
+    # admin recordings page, so the GM whose recording it is had no way to see
+    # the countdown — least of all for a failed transcription, where the audio
+    # is the only copy of anything for that session.
+    audio_permanent_deletion_at: datetime | None = None
     # GM sign-off on the transcript/summary content — independent of
     # audio_processing_status (see app.models.session.Session).
     content_approved_at: datetime | None = None

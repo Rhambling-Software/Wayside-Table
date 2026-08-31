@@ -208,6 +208,7 @@ async def build_session_response(
     session: Session,
     is_gm: bool = False,
     at_risk: bool = False,
+    audio_permanent_deletion_at: datetime | None = None,
 ) -> SessionResponse:
     """Build a SessionResponse from a Session ORM object.
 
@@ -288,6 +289,9 @@ async def build_session_response(
         ],
         transcript_feedback_counts=counts,
         updated_at=session.updated_at,
+        # Passed in rather than computed here (#402): the deadline depends on
+        # the configured trash grace, and this function has no db handle.
+        audio_permanent_deletion_at=audio_permanent_deletion_at,
         at_risk=at_risk,
     )
 
