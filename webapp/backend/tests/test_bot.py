@@ -542,6 +542,50 @@ async def test_bot_session_summary(
     assert data["summary"] == "AI-generated summary."
 
 
+async def test_bot_session_summary_carries_guild_and_channel(
+    bot_client: AsyncClient,
+    db: AsyncSession,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    """The bot's crash-recovery path has no other way to learn these (#399).
+
+    Raw capture tracks left by a bot that died mid-session are named only for
+    the session and the speaker. Recovering one needs the guild (POST /audio
+    matches the session against it, and a *nickname* is only resolvable within
+    a guild — #344) and the notification channel (process_audio passes it
+    straight to session_summarised, and the bot drops an event with an empty
+    channel, so the recovered session would say nothing in Discord).
+    """
+    campaign.guild_id = "700000000000000001"
+    campaign.notification_channel_id = "700000000000000002"
+    await db.flush()
+
+    resp = await bot_client.get(f"/api/bot/sessions/{ready_audio_session.id}/summary")
+
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["guild_id"] == "700000000000000001"
+    assert data["notification_channel_id"] == "700000000000000002"
+
+
+async def test_bot_session_summary_guild_is_null_when_unset(
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    ready_audio_session: Session,
+):
+    """A campaign with no Discord link reports null, not an empty string.
+
+    Recovery treats a falsy guild as "leave the audio alone"; a placeholder
+    that reads as a real value would send a handoff guaranteed to be rejected.
+    """
+    resp = await bot_client.get(f"/api/bot/sessions/{ready_audio_session.id}/summary")
+
+    assert resp.status_code == 200
+    assert resp.json()["guild_id"] is None
+    assert resp.json()["notification_channel_id"] is None
+
+
 # ── Bot unlink Discord ─────────────────────────────────────────────────────────
 
 

@@ -110,6 +110,30 @@ The bot records **per-speaker** audio rather than mixing to a single track:
 The per-session audio directory is **not** deleted automatically — it is kept
 until a GM approves it, so it can be re-processed if transcription fails.
 
+**Crash recovery (#399).** Steps 2–4 all happen at stop, so a bot that dies
+mid-session leaves only the raw per-speaker capture tracks
+(`{audio_temp}/{session_id}_{user_id}_raw.s16le`) — no session directory, no
+manifest, no handoff marker. Their presence at startup is therefore a reliable
+signal on its own that a recording never finished, since the normal stop path
+deletes each raw track the moment it converts.
+
+Two startup passes handle the two failure shapes, and neither ever deletes
+audio:
+
+- `_retry_pending_handoffs` (`main.py`, in `setup_hook`) re-posts a *converted*
+  session directory whose upload failed.
+- `recover_interrupted_recordings` (`cogs/recording.py`, a background task
+  started from `on_ready`) converts and hands off raw tracks from a crash
+  during capture. It runs after `on_ready` rather than in `setup_hook` because
+  resolving guild nicknames needs a warm member cache, and once per process
+  because `on_ready` re-fires on every gateway reconnect.
+
+Recovery is safe to automate only because placement in the raw tracks is
+**absolute** — each is silence-padded from the session's t0 before every append
+— so the tracks are already mutually aligned and the session length is exactly
+`max(file size) / BYTES_PER_SECOND`. Do not change that property without
+revisiting this; per-speaker private clocks are the whole of #320.
+
 All Whisper and LLM configuration belongs to the backend (`Admin → Bot Settings`).
 The bot only owns capture, per-speaker WAV encoding, and the volume write.
 

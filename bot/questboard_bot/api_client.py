@@ -143,6 +143,17 @@ class SessionSummaryResponse(BaseModel):
     summary: str | None
     session_notes: str | None
     feedback_counts: FeedbackCounts | None = None
+    # Which guild owns this session, and where its notifications go (#399).
+    # Both are needed to recover a recording the bot died in the middle of:
+    # the raw capture files carry only the session and user ids, so the guild
+    # is what makes a *nickname* resolvable (#344) and it is also what
+    # POST /audio matches the session against, and the channel is what the
+    # eventual session_summarised event is posted to.
+    #
+    # Optional so an older backend that omits them still parses; recovery then
+    # declines rather than guessing, and the audio is left untouched on disk.
+    guild_id: str | None = None
+    notification_channel_id: str | None = None
 
 
 class SessionListItem(BaseModel):

@@ -10,6 +10,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[bot] A recording interrupted by a crash now finishes itself on the next
+  start.** If the bot went down mid-session, the audio it had already captured
+  was left as raw working files, and there was no way to get it to Quest Board
+  short of someone converting it by hand — the earlier fix stopped that audio
+  being deleted, but stopped there. A recording that was interrupted an hour
+  into a four-hour session sat on disk indefinitely.
+
+  On its next start the bot now converts what it captured and hands it over for
+  transcription, and the session appears as normal. Nothing is reconstructed:
+  the tracks were already recorded against a single session clock, so the
+  timings and who-said-what are the real ones. Speakers are named the way they
+  are on any other recording — server nickname first, so a player whose
+  nickname is their character's name still shows up as that character.
+
+  It errs towards leaving the audio alone. If it cannot reach Quest Board, or
+  the session's group has no Discord server attached, it changes nothing and
+  tries again next start. If the session already has a transcript it keeps the
+  take but will not overwrite what is there.
+
 **Added**
 
 - **Recordings left behind by a deleted campaign are now reclaimed.** Deleting
