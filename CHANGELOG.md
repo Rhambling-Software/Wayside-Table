@@ -28,6 +28,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   stay GM-only: the read is gated the same way the transcript is, so a player
   cannot see the GM's plan for the evening.
 
+- **Nothing the app generates will overwrite what you wrote.** Two paths did,
+  both silently, and neither keeps history — so the work was not merely
+  replaced, it was gone.
+
+  **The campaign storyline** was rebuilt from raw session summaries every time
+  *any* session in the campaign was transcribed, re-transcribed, or had its
+  summary touched. An hour spent turning AI summaries into a readable chronicle
+  survived until the next recording. A hand-edited storyline is now left alone;
+  the "Regenerate" button still rebuilds it, because that is you asking.
+
+  **Picking a canonical name** — settling what to call a tavern — re-summarised
+  the whole session and replaced the summary with it. A GM who had corrected
+  the AI's mistakes by hand got those mistakes back, from an action that only
+  claimed to name something. Naming no longer touches the summary at all; the
+  name still applies to everything generated afterwards, which is what it was
+  for.
+
+  The two compounded: one canonical-name pick could destroy a corrected summary
+  *and* the campaign chronicle, because the first rewrite triggered the second.
+
 **Fixed**
 
 - **Two people editing the same thing no longer silently erase each other.**

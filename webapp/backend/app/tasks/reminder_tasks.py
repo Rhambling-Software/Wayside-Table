@@ -4560,9 +4560,31 @@ async def _update_campaign_storyline_async(
         db.add(storyline)
         await db.flush()
 
+    # #400 — a hand-written storyline is not ours to rebuild. This task fires
+    # on every transcription, every summary edit and every canonical-name pick,
+    # for any session in the campaign; before this check it overwrote the body
+    # unconditionally, and there is no history table to recover from. An hour
+    # of a GM's writing was one recorded session away from being gone.
+    #
+    # The explicit regenerate (full_regenerate=True) is the GM saying "rebuild
+    # it anyway", so it proceeds and clears the mark. That is also what finally
+    # makes the flag mean something: both branches above still compute the same
+    # body, so this is the only place the two paths actually differ.
+    if storyline.manually_edited_at is not None and not full_regenerate:
+        logger.info(
+            "update_campaign_storyline: campaign %s was hand-edited at %s — "
+            "leaving it alone (regenerate explicitly to rebuild)",
+            campaign_id,
+            storyline.manually_edited_at,
+        )
+        return
+
     storyline.body = new_body
     storyline.last_updated_session_id = session.id
     storyline.generated_at = datetime.now(timezone.utc)
+    # A rebuild the GM asked for replaces their draft knowingly, so the body is
+    # generated again and the mark no longer applies.
+    storyline.manually_edited_at = None
     await db.commit()
     logger.info(
         "update_campaign_storyline: campaign %s updated (%d chapters)",

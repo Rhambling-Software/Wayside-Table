@@ -383,20 +383,32 @@ async def test_generate_name_options_for_session(
 
 @patch("app.services.audio_service.summarise", new_callable=AsyncMock)
 @patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
-async def test_select_canonical_name_refreshes_summary_for_transcribed_session(
+async def test_select_canonical_name_leaves_the_summary_alone(
     mock_llm_config,
     mock_summarise,
     gm_client: AsyncClient,
     ready_audio_session: Session,
     db: AsyncSession,
 ):
+    """Inverted deliberately (#401).
+
+    This test used to require the opposite — that picking a name refreshed the
+    summary — and so it was the defect written down as the specification. What
+    that behaviour actually did was discard a GM's hand-corrections and
+    reintroduce the mistakes they had just fixed, from an action whose stated
+    purpose is naming.
+
+    The name still lands in canonical_names, which every later generation
+    reads, so nothing is lost by not rewriting prose that was already approved.
+    """
     mock_llm_config.return_value = SimpleNamespace(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
         context_tokens=128_000,
     )
-    mock_summarise.return_value = "Refreshed summary using Blackwake."
+    mock_summarise.return_value = "A regeneration that must never happen here."
+    original_summary = ready_audio_session.summary
 
     resp = await gm_client.post(
         f"/api/sessions/{ready_audio_session.id}/canonical-names",
@@ -413,12 +425,13 @@ async def test_select_canonical_name_refreshes_summary_for_transcribed_session(
 
     assert resp.status_code == 200
     data = resp.json()
-    assert data["summary"] == "Refreshed summary using Blackwake."
+    assert data["summary"] == original_summary
     assert data["canonical_names"][0]["selected_name"] == "Blackwake"
+    mock_summarise.assert_not_awaited()
 
     refreshed = await db.get(Session, ready_audio_session.id)
     assert refreshed is not None
-    assert refreshed.summary == "Refreshed summary using Blackwake."
+    assert refreshed.summary == original_summary
     assert refreshed.canonical_names[0]["selected_name"] == "Blackwake"
 
 

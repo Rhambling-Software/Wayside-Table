@@ -52,11 +52,9 @@ from app.schemas.session import (
 from app.models.lore_entry import LoreType
 from app.services import (
     attendance_service,
-    audio_service,
     audit_service,
     availability_service,
     calendar_service,
-    game_system_service,
     lore_service,
     loot_service,
     session_beat_service,
@@ -440,7 +438,20 @@ async def select_canonical_name(
     session: Session = Depends(get_session_for_gm),
     db: AsyncSession = Depends(get_db),
 ) -> SessionResponse:
-    """Persist a canonical name choice and refresh the summary when possible."""
+    """Persist a canonical name choice (GM only).
+
+    It used to re-summarise the session as a side effect (#401): picking a name
+    for a tavern replaced the whole summary with a fresh LLM generation,
+    discarding whatever the GM had corrected by hand and reintroducing the very
+    mistakes they had just fixed. Nothing in the UI suggested that naming
+    something would rewrite the recap, and there was no snapshot to recover.
+
+    That rewrite bought nothing. The picked name lands in
+    ``session.canonical_names``, which every later generation already reads, so
+    the name is applied going forward without touching prose a GM has approved.
+    A GM who does want the new name folded into the existing summary can
+    re-run the summary deliberately, where they can see what changed.
+    """
     session_service.upsert_canonical_name(
         session,
         category=data.category,
@@ -463,47 +474,6 @@ async def select_canonical_name(
         body=data.selected_description or "",
         linked_session_id=session.id,
     )
-
-    if session.transcript:
-        campaign = await db.get(Campaign, session.campaign_id)
-        llm_cfg = await settings_service.get_llm_config(db)
-        if llm_cfg is not None:
-            try:
-                session.summary = await audio_service.summarise(
-                    session.transcript,
-                    campaign.name if campaign else "Quest Board",
-                    (
-                        await game_system_service.resolve_system_prompt_context(
-                            db, campaign
-                        )
-                        if campaign
-                        else None
-                    ),
-                    llm_cfg.endpoint_url,
-                    llm_cfg.api_key,
-                    llm_cfg.model,
-                    session.canonical_names or [],
-                    # Without this `summarise` sees window=0, skips the
-                    # fits_in_context branch entirely and sends the whole
-                    # transcript in one prompt — the exact defect #331 exists
-                    # for, on the one summarise call site that is not
-                    # process_audio. #336 threaded the window through every
-                    # generate_structured_text caller and missed this one,
-                    # because it reaches the provider through `summarise`
-                    # instead.
-                    context_tokens=llm_cfg.context_tokens,
-                )
-                await db.commit()
-
-                # Summary was regenerated — fan out. Not the initial
-                # transcription, so first_time=False.
-                from app.services.summary_events import on_session_summary_available
-
-                on_session_summary_available(
-                    str(session.id), str(session.campaign_id), first_time=False
-                )
-            except RuntimeError:
-                pass
 
     await db.commit()
     refreshed = await session_service.get_session_with_slots(db, session.id)
