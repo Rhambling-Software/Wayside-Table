@@ -333,3 +333,162 @@ async def test_on_raw_reaction_remove_delegates(cog, bot, notifications_cog, pla
 
     bot.api.put_vote.assert_called_once()
     assert bot.api.put_vote.call_args.kwargs["availability"] == "no"
+
+
+# ── A failed reaction is visible to the player (#409) ─────────────────────────
+#
+# Every failure below used to be a log line and nothing else. The reaction
+# stays on the message either way, so the player had every reason to think it
+# landed — and auto_close_voting would later confirm a time from whatever
+# votes did arrive, with nothing to say the tally was short.
+
+
+def _bot_authored(payload, bot_user_id: int = BOT_USER_ID):
+    """Mark a payload as a reaction on one of the bot's own messages."""
+    payload.message_author_id = bot_user_id
+    payload.channel_id = 987654321098765432
+    return payload
+
+
+async def test_a_failed_vote_tells_the_player(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """The issue's scenario: a backend blip during a busy voting window."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_vote.side_effect = RuntimeError("backend down")
+    mock_user = AsyncMock()
+    bot.get_user.return_value = mock_user
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_user.send.assert_called_once()
+    said = mock_user.send.call_args.args[0]
+    # It has to say the vote did NOT count — "something went wrong" leaves the
+    # player guessing whether to redo it.
+    assert "wasn't counted" in said
+    assert "before voting closes" in said
+
+
+async def test_a_failed_rsvp_tells_the_player(
+    cog, bot, notifications_cog, platform_link_response
+):
+    notifications_cog.get_message_mapping.return_value = _attendance_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_attendance.side_effect = RuntimeError("backend down")
+    mock_user = AsyncMock()
+    bot.get_user.return_value = mock_user
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "✅"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_user.send.assert_called_once()
+    assert "wasn't saved" in mock_user.send.call_args.args[0]
+
+
+async def test_a_failed_feedback_reaction_tells_the_player(
+    cog, bot, notifications_cog, platform_link_response
+):
+    notifications_cog.get_message_mapping.return_value = _feedback_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_transcript_feedback.side_effect = RuntimeError("backend down")
+    mock_user = AsyncMock()
+    bot.get_user.return_value = mock_user
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "👍"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_user.send.assert_called_once()
+    assert "wasn't saved" in mock_user.send.call_args.args[0]
+
+
+async def test_a_successful_vote_says_nothing(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """Silence is correct when it worked. A DM per vote would be unusable."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    mock_user = AsyncMock()
+    bot.get_user.return_value = mock_user
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_user.send.assert_not_called()
+
+
+# ── A lost mapping is not the same as "not ours" ──────────────────────────────
+
+
+async def test_a_lost_poll_mapping_tells_the_player(cog, bot, notifications_cog):
+    """The Redis TTL expired, or the bot restarted on its in-memory fallback.
+
+    Previously identical to "not one of our messages": a bare return, and a
+    vote dropped in silence.
+    """
+    notifications_cog.get_message_mapping.return_value = None
+    mock_user = AsyncMock()
+    bot.get_user.return_value = mock_user
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_user.send.assert_called_once()
+    assert "wasn't recorded" in mock_user.send.call_args.args[0]
+
+
+async def test_an_unrelated_reaction_on_a_bot_message_stays_quiet(
+    cog, bot, notifications_cog
+):
+    """The bot posts reminders and summaries too.
+
+    A 🎉 on a reminder is not a lost vote, and DMing about it would train
+    people to ignore the message that matters.
+    """
+    notifications_cog.get_message_mapping.return_value = None
+    mock_user = AsyncMock()
+    bot.get_user.return_value = mock_user
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🎉"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_user.send.assert_not_called()
+
+
+async def test_a_reaction_on_someone_elses_message_stays_quiet(
+    cog, bot, notifications_cog
+):
+    """Not our message at all — even with an emoji we happen to use."""
+    notifications_cog.get_message_mapping.return_value = None
+    mock_user = AsyncMock()
+    bot.get_user.return_value = mock_user
+
+    payload = _make_payload(USER_ID, MESSAGE_ID, "🇦")
+    payload.message_author_id = 999000999000999000  # some human
+    payload.channel_id = 987654321098765432
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_user.send.assert_not_called()
+
+
+async def test_a_closed_dm_falls_back_to_marking_the_message(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """DMs off is common. Without a fallback the failure is silent again."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    bot.api.put_vote.side_effect = RuntimeError("backend down")
+    mock_user = AsyncMock()
+    mock_user.send.side_effect = discord.Forbidden(MagicMock(), "DMs disabled")
+    bot.get_user.return_value = mock_user
+
+    mock_message = AsyncMock()
+    mock_channel = MagicMock()
+    mock_channel.fetch_message = AsyncMock(return_value=mock_message)
+    bot.get_channel.return_value = mock_channel
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    mock_message.add_reaction.assert_called_once_with("❗")

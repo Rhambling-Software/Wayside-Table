@@ -23,8 +23,14 @@ Old message mappings without a "type" key default to "voting" for
 backwards-compatibility with Redis entries written before v0.8.0.
 
 If the reacting user has no Quest Board platform link, they receive a DM
-prompting them to run /link.  All other errors are logged and swallowed so
-that a transient API failure does not surface as a visible Discord error.
+prompting them to run /link.
+
+Every other failure used to be logged server-side and swallowed (#409). The
+reaction stays on the message either way, so a player whose vote never reached
+the backend had every reason to believe it landed — and `auto_close_voting`
+would later confirm a time from the votes that *did* arrive, with nothing to
+say the tally was incomplete. Failures now tell the reacting player, so they
+can retry while it still matters.
 """
 
 import logging
@@ -49,6 +55,26 @@ _FEEDBACK_EMOJI_TO_RATING: dict[str, str] = {
     "⚠️": "issues",
     "❌": "wrong",
 }
+
+# Every emoji this cog acts on. Used to tell "the mapping for a poll has
+# expired" apart from "someone reacted to an unrelated bot message" (#409):
+# the bot posts reminders and summaries too, and a 👍 on one of those must not
+# produce a "your vote failed" DM. A slot emoji on a bot message we have no
+# mapping for is a different matter — that was a poll.
+_TRACKED_EMOJIS: frozenset[str] = frozenset(
+    _SLOT_EMOJIS + [_ATTEND_YES, _ATTEND_NO] + list(_FEEDBACK_EMOJI_TO_RATING)
+)
+
+# Shown when the reaction is on a bot message whose mapping is gone — the
+# 30-day Redis TTL expired, or the bot restarted while on its in-memory
+# fallback. Distinct from a backend failure because the remedy is different:
+# nothing will make this poll work again.
+_LOST_MAPPING_MSG = (
+    "Your reaction couldn't be matched to a poll in Quest Board, so **it wasn't "
+    "recorded**.\n\nThis usually means the poll is old enough that Quest Board "
+    "has stopped tracking it, or the bot restarted since it was posted. Ask "
+    "your GM to re-post the poll, or vote in Quest Board directly."
+)
 
 
 class VotingCog(commands.Cog, name="Voting"):
@@ -83,7 +109,29 @@ class VotingCog(commands.Cog, name="Voting"):
 
         mapping = await notifications.get_message_mapping(payload.message_id)
         if mapping is None:
-            return  # Not one of our tracked messages — ignore.
+            # Two very different situations reach here, and they used to share
+            # one bare `return` (#409). A reaction on someone else's message,
+            # or a casual 👍 on a reminder, is genuinely not ours. A *tracked*
+            # emoji on a message this bot posted was a poll whose mapping is
+            # gone — expired TTL, or a restart while on the in-memory
+            # fallback — and that player's vote is being dropped in silence.
+            #
+            # message_author_id is only populated on reaction *add*; on remove
+            # it is None, so an un-vote against a lost mapping stays silent.
+            # Acceptable: removing a vote that was never recorded changes
+            # nothing, and guessing would mean DMing people who reacted to
+            # anything at all.
+            if (
+                payload.message_author_id == self.bot.user.id
+                and str(payload.emoji) in _TRACKED_EMOJIS
+            ):
+                log.warning(
+                    "Lost message mapping for message_id=%s (user=%s, emoji=%s) — "
+                    "reaction not recorded.",
+                    payload.message_id, payload.user_id, payload.emoji,
+                )
+                await self._notify_failure(payload, _LOST_MAPPING_MSG)
+            return
 
         try:
             session_id_str: str = mapping["session_id"]
@@ -160,6 +208,12 @@ class VotingCog(commands.Cog, name="Voting"):
                 "Failed to record attendance for user %s session %s: %s",
                 discord_user_id, session_uuid, exc,
             )
+            await self._notify_failure(
+                payload,
+                "Quest Board couldn't record your RSVP just now, so **it wasn't "
+                "saved** — your reaction on the message doesn't reflect it.\n\n"
+                "Try reacting again in a minute, or set it in Quest Board.",
+            )
 
     async def _handle_vote_reaction(
         self,
@@ -214,6 +268,16 @@ class VotingCog(commands.Cog, name="Voting"):
                 "Failed to record vote for user %s session %s slot %s: %s",
                 discord_user_id, session_uuid, slot_id_str, exc,
             )
+            # The sharpest case: voting auto-closes on the tally that arrived,
+            # so a vote lost here can decide the session time without anyone
+            # knowing a vote was missing.
+            await self._notify_failure(
+                payload,
+                "Quest Board couldn't record your vote just now, so **it wasn't "
+                "counted** — your reaction on the poll doesn't reflect it.\n\n"
+                "Try reacting again in a minute, or vote in Quest Board "
+                "directly, before voting closes.",
+            )
 
     async def _handle_feedback_reaction(
         self,
@@ -244,6 +308,11 @@ class VotingCog(commands.Cog, name="Voting"):
                     "Failed to record transcript feedback for user %s session %s: %s",
                     discord_user_id, session_uuid, exc,
                 )
+                await self._notify_failure(
+                    payload,
+                    "Quest Board couldn't record your feedback on that summary, "
+                    "so **it wasn't saved**. Try reacting again in a minute.",
+                )
         else:
             # Remove feedback regardless of which emoji was un-reacted.
             if emoji_str not in _FEEDBACK_EMOJI_TO_RATING:
@@ -262,6 +331,47 @@ class VotingCog(commands.Cog, name="Voting"):
                     "Failed to remove transcript feedback for user %s session %s: %s",
                     discord_user_id, session_uuid, exc,
                 )
+                await self._notify_failure(
+                    payload,
+                    "Quest Board couldn't withdraw your feedback on that summary, "
+                    "so **it is still recorded**. Try again in a minute.",
+                )
+
+    async def _notify_failure(
+        self, payload: discord.RawReactionActionEvent, message: str
+    ) -> None:
+        """Tell the reacting player their reaction did not register (#409).
+
+        DM first: the failure is theirs, and a channel-wide notice on a shared
+        poll would confuse everyone else. If DMs are closed there is no private
+        channel to use, so fall back to an ❗ on the message — worse, but the
+        alternative is the silence this exists to remove.
+        """
+        try:
+            user = self.bot.get_user(payload.user_id) or await self.bot.fetch_user(
+                payload.user_id
+            )
+            await user.send(message)
+            return
+        except discord.Forbidden:
+            log.debug("Cannot DM user %s (DMs disabled); marking the message.",
+                      payload.user_id)
+        except Exception as exc:
+            log.warning("Failed to DM user %s about a failed reaction: %s",
+                        payload.user_id, exc)
+
+        try:
+            channel = self.bot.get_channel(payload.channel_id)
+            if channel is None:
+                return
+            msg = await channel.fetch_message(payload.message_id)
+            await msg.add_reaction("❗")
+        except Exception as exc:
+            # Nothing left to try. Logged so the silence is at least on record.
+            log.warning(
+                "Could not surface a failed reaction for user %s on message %s: %s",
+                payload.user_id, payload.message_id, exc,
+            )
 
     async def _prompt_link(self, user_id: int) -> None:
         """DM an unlinked user to run /link."""
