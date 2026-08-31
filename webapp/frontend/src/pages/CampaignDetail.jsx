@@ -2857,10 +2857,20 @@ export default function CampaignDetail() {
                             ))}
                           </div>
                         )}
-                        {entry.gm_public_note && (
+                        {entry.gm_public_notes?.length > 0 && (
                           <div className={entry.my_notes?.length > 0 ? "mt-3 pt-3 border-t border-gray-200 dark:border-gray-800" : ""}>
                             <p className="text-xs text-amber-500 font-medium uppercase tracking-wide mb-1">GM Notes</p>
-                            <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{entry.gm_public_note}</p>
+                            {/* Attributed when there is more than one — co-GM
+                                campaigns are supported, and this journal used
+                                to 500 outright for them (#411). */}
+                            {entry.gm_public_notes.map((note, i) => (
+                              <div key={i} className={i > 0 ? "mt-2" : ""}>
+                                {entry.gm_public_notes.length > 1 && (
+                                  <p className="text-xs text-gray-500 dark:text-gray-500">{note.author}</p>
+                                )}
+                                <p className="text-sm text-gray-700 dark:text-gray-300 whitespace-pre-wrap">{note.content}</p>
+                              </div>
+                            ))}
                           </div>
                         )}
                       </article>

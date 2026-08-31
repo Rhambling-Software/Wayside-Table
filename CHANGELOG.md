@@ -12,6 +12,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **The campaign journal works for campaigns with more than one GM.** It
+  errored outright for every member of a co-GM campaign — the page looked as
+  though everyone's notes had vanished, when in fact it was crashing while
+  loading them. Co-GMs are supported everywhere else in the app; this one query
+  assumed there was exactly one.
+
+  Both GMs' public notes now appear, each labelled with who wrote it, so two
+  people's notes under one "GM Notes" heading no longer read as one person
+  contradicting themselves.
+
+**Fixed**
+
 - **A queue hiccup no longer leaves lore generation stuck at "queued…".** The
   session was marked queued before the job was actually handed to the queue, so
   a momentary blip left it claiming work that nobody would ever pick up — and

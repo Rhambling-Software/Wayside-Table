@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import CampaignMember, MemberRole
 from app.models.session import Session, SessionStatus
 from app.models.session_note import NoteVisibility, SessionNote
-from app.schemas.session import CampaignNoteEntry
+from app.models.user import User
+from app.schemas.session import CampaignNoteEntry, GmPublicNote
 
 
 async def upsert_note(
@@ -93,7 +94,9 @@ async def get_campaign_notes(
 
     Each entry contains:
       - All of the user's own notes for that session (private + public).
-      - The GM's public note for that session (if the user is not the GM).
+      - Every *other* GM's public note for that session, attributed (#411).
+        Co-GM campaigns are supported everywhere else in the app, and this
+        query assumed exactly one GM.
 
     Sessions are ordered by confirmed_time ascending (chronological journal).
     Sessions with no notes at all are omitted.
@@ -113,14 +116,18 @@ async def get_campaign_notes(
 
     session_ids = [s.id for s in sessions]
 
-    # Find the GM of this campaign
+    # Every GM of this campaign, not "the" GM (#411). This used
+    # scalar_one_or_none() against a query returning one row per GM, so a
+    # campaign with co-GMs raised MultipleResultsFound and 500'd the journal
+    # for every member of that campaign — a read-path crash surfacing as
+    # "my notes are gone".
     gm_result = await db.execute(
         select(CampaignMember.user_id).where(
             CampaignMember.campaign_id == campaign_id,
             CampaignMember.role == MemberRole.gm,
         )
     )
-    gm_id: uuid.UUID | None = gm_result.scalar_one_or_none()
+    gm_ids: set[uuid.UUID] = set(gm_result.scalars().all())
 
     # Fetch ALL of the current user's notes for sessions in this campaign
     my_notes_result = await db.execute(
@@ -134,23 +141,32 @@ async def get_campaign_notes(
     for n in my_notes_result.scalars().all():
         my_notes_by_session.setdefault(n.session_id, []).append(n)
 
-    # Fetch the GM's public notes for all sessions (if user is not the GM)
-    gm_public_notes: dict[uuid.UUID, SessionNote] = {}
-    if gm_id and gm_id != user_id:
-        gm_result2 = await db.execute(
-            select(SessionNote).where(
+    # Every GM's public notes for these sessions, excluding the reader's own —
+    # those already appear under `my_notes`, and repeating them would read as
+    # the journal duplicating itself.
+    gm_public_notes: dict[uuid.UUID, list[GmPublicNote]] = {}
+    other_gm_ids = gm_ids - {user_id}
+    if other_gm_ids:
+        gm_notes_result = await db.execute(
+            select(SessionNote, User)
+            .join(User, User.id == SessionNote.user_id)
+            .where(
                 SessionNote.session_id.in_(session_ids),
-                SessionNote.user_id == gm_id,
+                SessionNote.user_id.in_(other_gm_ids),
                 SessionNote.visibility == NoteVisibility.public,
             )
+            .order_by(SessionNote.created_at)
         )
-        gm_public_notes = {n.session_id: n for n in gm_result2.scalars().all()}
+        for note, author in gm_notes_result:
+            gm_public_notes.setdefault(note.session_id, []).append(
+                GmPublicNote(author=author.effective_display_name, content=note.content)
+            )
 
     entries: list[CampaignNoteEntry] = []
     for session in sessions:
         my_notes = my_notes_by_session.get(session.id, [])
-        gm_note = gm_public_notes.get(session.id)
-        if not my_notes and not gm_note:
+        gm_notes = gm_public_notes.get(session.id, [])
+        if not my_notes and not gm_notes:
             continue
         entries.append(
             CampaignNoteEntry(
@@ -160,7 +176,7 @@ async def get_campaign_notes(
                 my_notes=[
                     n.content for n in sorted(my_notes, key=lambda n: n.created_at)
                 ],
-                gm_public_note=gm_note.content if gm_note else None,
+                gm_public_notes=gm_notes,
             )
         )
 
