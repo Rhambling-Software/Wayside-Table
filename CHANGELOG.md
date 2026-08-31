@@ -12,6 +12,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **Unsaved writing is much harder to lose.** Three surfaces could discard
+  work with no warning:
+
+  - **The Session Shelf's tonight-notes** — the field you type into during
+    play — only saved when it lost focus. Closing the tab with the cursor
+    still in it lost everything since the last time you clicked away. It now
+    saves as you type, a moment after you stop.
+  - **The Beat Planner** discarded your draft when you switched sessions in
+    its own dropdown. It now asks first.
+  - **Session summary and transcript editors**, the Beat Planner and the Shelf
+    all now warn before a tab close or reload with unsaved text.
+
+  Note that the browser shows its own generic "Leave site?" wording for that
+  warning — it does not let an app supply the message. Warning on *in-app*
+  navigation needs a change to how the app routes pages and is tracked
+  separately.
+
+**Fixed**
+
 - **[bot] A vote that doesn't reach Quest Board now tells you.** Reacting to a
   poll in Discord leaves your emoji on the message whether or not the vote was
   actually recorded — so a brief backend outage during a voting window meant

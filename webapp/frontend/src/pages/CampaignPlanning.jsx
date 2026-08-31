@@ -16,6 +16,7 @@ import { defaultSessionId as defaultShelfSessionId } from "../components/AddToSh
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSession, fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
+import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
 
 /** A session's calendar date in the campaign zone, for title-fallback labels. */
 function sessionDateLabel(iso, timeZone) {
@@ -254,6 +255,11 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   // only by a GM. Reading it off `sessions` (the campaign list) is what made
   // this editor open blank no matter what was stored.
   const [loadingNotes, setLoadingNotes] = useState(false);
+  // What was last loaded or saved, so an edit can be told from a reload (#410).
+  const [committed, setCommitted] = useState("");
+
+  const isDirty = !loadingNotes && draft !== committed;
+  useUnsavedChangesWarning(isDirty);
 
   const activeSessions = sessions.filter(
     (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
@@ -278,9 +284,11 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     try {
       const full = await fetchSession(id);
       setDraft(full.beat_notes || "");
+      setCommitted(full.beat_notes || "");
       setUpdatedAt(full.updated_at ?? null);
     } catch (e) {
       setDraft("");
+      setCommitted("");
       setUpdatedAt(null);
       setError(`Couldn't load this session's beat notes: ${e.message}`);
     } finally {
@@ -289,6 +297,19 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   }
 
   const handleSessionChange = (id) => {
+    // #410 — this used to overwrite the draft unconditionally. Switching
+    // session in the planner's *own* dropdown silently discarded whatever the
+    // GM was mid-typing; not an external navigation they might expect to cost
+    // them something, but the tool's own control.
+    if (
+      isDirty &&
+      !confirm(
+        "You have unsaved beat notes for the current session. " +
+          "Switching sessions will discard them. Continue?"
+      )
+    ) {
+      return;
+    }
     setSelectedId(id);
     setSaved(false);
     loadNotes(id);
@@ -302,6 +323,8 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     try {
       const result = await updateBeatNotes(campaignId, selectedId, draft || null, updatedAt);
       setUpdatedAt(result.updated_at);
+      // The draft is now what the server holds, so it is no longer unsaved.
+      setCommitted(draft);
       setSaved(true);
     } catch (e) { setError(e.message); }
     finally { setBusy(false); }

@@ -243,3 +243,87 @@ describe("SessionShelf reveal to table (#245)", () => {
     expect(box).toHaveValue("Already shown to the table.");
   });
 });
+
+
+// ── Tonight's notes survive a tab close mid-typing (#410) ────────────────────
+//
+// This field saved only on `onBlur`. Ctrl+W with focus still inside never
+// fires onBlur, so everything typed since the last accidental blur was lost —
+// during live play, on the app's primary at-the-table writing surface.
+
+describe("SessionShelf tonight-notes (#410)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("saves typed notes without ever losing focus", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    shelfApi.updateShelfCard.mockResolvedValue(
+      buildCard({ id: "c1", card_kind: "generation", tonight_notes: "lever" }),
+    );
+    await renderShelf();
+
+    const field = screen.getAllByLabelText("Tonight's notes")[0];
+    await user.type(field, "lever");
+
+    // No blur anywhere in this test — that is the whole point.
+    await vi.advanceTimersByTimeAsync(2000);
+
+    await waitFor(() =>
+      expect(shelfApi.updateShelfCard).toHaveBeenCalledWith(
+        "session-1",
+        "c1",
+        { tonight_notes: "lever" },
+      ),
+    );
+  });
+
+  it("does not save on every keystroke", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    shelfApi.updateShelfCard.mockResolvedValue(buildCard({ id: "c1" }));
+    await renderShelf();
+
+    const field = screen.getAllByLabelText("Tonight's notes")[0];
+    await user.type(field, "a lever in the crypt");
+
+    // Debounced: one PATCH for the burst, not one per character.
+    await vi.advanceTimersByTimeAsync(2000);
+    await waitFor(() => expect(shelfApi.updateShelfCard).toHaveBeenCalledTimes(1));
+  });
+
+  it("still commits immediately on blur rather than waiting out the timer", async () => {
+    const user = userEvent.setup();
+    shelfApi.updateShelfCard.mockResolvedValue(buildCard({ id: "c1" }));
+    await renderShelf();
+
+    const field = screen.getAllByLabelText("Tonight's notes")[0];
+    await user.type(field, "lever");
+    await user.tab();
+
+    await waitFor(() => expect(shelfApi.updateShelfCard).toHaveBeenCalled());
+  });
+
+  it("does not save when nothing changed", async () => {
+    const user = userEvent.setup();
+    await renderShelf([
+      buildCard({
+        id: "c1",
+        card_kind: "generation",
+        tonight_notes: "already here",
+        snapshot: { kind: "generation", title: "Ravenshade", output: {} },
+      }),
+    ]);
+
+    const field = screen.getAllByLabelText("Tonight's notes")[0];
+    await user.click(field);
+    await user.tab();
+
+    expect(shelfApi.updateShelfCard).not.toHaveBeenCalled();
+  });
+});
