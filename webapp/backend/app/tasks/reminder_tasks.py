@@ -3434,6 +3434,59 @@ _TRANSCRIPT_LINE_RE = _re.compile(
 _ERASURE_MARKER = "[removed]"
 
 
+async def _ambiguous_labels(
+    db, campaign_id, member_user_id, labels: set[str]
+) -> set[str]:
+    """Which of *labels* could just as easily belong to somebody else (#407).
+
+    Speaker labels are display names and character names. Nothing makes them
+    unique — two players called Alex are an ordinary situation, not a corner
+    case — and a name-matched erasure cannot tell their lines apart. Since the
+    scrub is deliberately irreversible, guessing wrong destroys a staying
+    member's transcript lines and quotes with nothing to restore from.
+
+    Returns the labels that also belong to *another* current member of the same
+    campaign, comparing case-insensitively and ignoring surrounding whitespace
+    because that is how a person reading the two names would compare them.
+    """
+    from sqlalchemy import select as _select
+
+    from app.models.campaign import CampaignMember
+    from app.models.user import User
+
+    if not labels:
+        return set()
+
+    wanted = {label.strip().casefold() for label in labels if label and label.strip()}
+    if not wanted:
+        return set()
+
+    others = list(
+        (
+            await db.execute(
+                _select(CampaignMember, User)
+                .join(User, User.id == CampaignMember.user_id)
+                .where(
+                    CampaignMember.campaign_id == campaign_id,
+                    CampaignMember.user_id != member_user_id,
+                )
+            )
+        ).all()
+    )
+
+    taken: set[str] = set()
+    for other_member, other_user in others:
+        for name in (*other_member.character_names, other_user.display_name):
+            if name and name.strip():
+                taken.add(name.strip().casefold())
+
+    return {
+        label
+        for label in labels
+        if label and label.strip().casefold() in (wanted & taken)
+    }
+
+
 def _labels_for_owner(rows, discord_user_id: str | None) -> set[str]:
     """Every label *discord_user_id* actually spoke under in this session.
 
@@ -3630,7 +3683,7 @@ async def run_member_erasure(
     import logging
     from datetime import datetime as _dt, timezone as _tz
 
-    from sqlalchemy import delete as _delete, select as _select
+    from sqlalchemy import delete as _delete, func, select as _select
 
     from app.models.campaign import Campaign, CampaignMember
     from app.models.lore_extract_cache import LoreExtractCache
@@ -3683,14 +3736,37 @@ async def run_member_erasure(
     affected_ids: set = set()
     wavs_deleted = 0
 
+    # Names this member shares with somebody still in the campaign (#407).
+    # Matching on one of these cannot distinguish the two people, and the scrub
+    # is irreversible, so they are withheld from every name-based decision
+    # below. The authoritative per-row owner key is unaffected and still does
+    # the exact thing for any session recorded since #335.
+    ambiguous = await _ambiguous_labels(db, campaign_id, member_user_id, labels)
+    safe_labels = labels - ambiguous
+    if ambiguous:
+        logger.warning(
+            "erase_member_recordings: %d label(s) for member %s are shared with "
+            "another member of campaign %s and will not be used to match "
+            "content: %s. Anything attributable by track owner is still erased "
+            "exactly; the rest needs a human.",
+            len(ambiguous),
+            member_user_id,
+            campaign_id,
+            sorted(ambiguous),
+        )
+
     # ── 2. Transcript scrub (by track owner, falling back to labels) ──────────
     # Labels this member turns out to have spoken under, learned from the rows
     # as we go. Their quote highlights are matched on the same set, so a
     # nickname they used two sessions ago still gets erased.
+    # Seeded from the full name set, not the filtered one: the ambiguous ones
+    # are removed once, at the point of deletion below. Filtering in both
+    # places sounds safer and is worse — each filter hides the other, so
+    # removing either leaves every test green.
     seen_labels: set[str] = set(labels)
     for session in sessions:
         changed, session_labels = await _scrub_session_transcript(
-            db, session, labels, discord_user_id
+            db, session, safe_labels, discord_user_id
         )
         seen_labels |= session_labels
         if changed:
@@ -3733,16 +3809,50 @@ async def run_member_erasure(
         cache_rows = res.rowcount or 0
 
     # ── 5. Delete the member's attributed quote highlights ────────────────────
+    # A highlight records only a speaker *name* — there is no owner column to
+    # fall back on, so a shared name is genuinely undecidable here (#407). The
+    # ambiguous ones are withheld rather than deleted: erasing a quote that
+    # might be the staying member's is the irreversible mistake, and an
+    # un-erased quote is a gap someone can still close by hand.
+    #
+    # `seen_labels` picks up owner-derived labels along the way, and one of
+    # those can be ambiguous too — both Alexes' rows say "Alex" — so the filter
+    # is applied here rather than only to the seed set.
     quotes_deleted = 0
-    if seen_labels:
+    deletable_labels = seen_labels - ambiguous
+    if deletable_labels:
         res = await db.execute(
             _delete(SessionHighlight).where(
                 SessionHighlight.campaign_id == campaign_id,
                 SessionHighlight.kind == HighlightKind.quote,
-                SessionHighlight.speaker.in_(list(seen_labels)),
+                SessionHighlight.speaker.in_(list(deletable_labels)),
             )
         )
         quotes_deleted = res.rowcount or 0
+
+    quotes_withheld = 0
+    if ambiguous:
+        quotes_withheld = (
+            await db.scalar(
+                _select(func.count())
+                .select_from(SessionHighlight)
+                .where(
+                    SessionHighlight.campaign_id == campaign_id,
+                    SessionHighlight.kind == HighlightKind.quote,
+                    SessionHighlight.speaker.in_(list(ambiguous)),
+                )
+            )
+            or 0
+        )
+        if quotes_withheld:
+            logger.warning(
+                "erase_member_recordings: %d quote highlight(s) in campaign %s "
+                "carry a name shared with another member and were NOT deleted. "
+                "Review them by hand: %s",
+                quotes_withheld,
+                campaign_id,
+                sorted(ambiguous),
+            )
 
     changed_anything = bool(affected_ids) or quotes_deleted > 0 or cache_rows > 0
 
@@ -3798,6 +3908,10 @@ async def run_member_erasure(
                 "wavs_deleted": wavs_deleted,
                 "cache_rows": cache_rows,
                 "quotes_deleted": quotes_deleted,
+                # What could not be decided, so the erasure record says plainly
+                # that it is incomplete rather than implying it finished (#407).
+                "ambiguous_labels": sorted(ambiguous),
+                "quotes_withheld": quotes_withheld,
             },
         )
         await db.commit()
