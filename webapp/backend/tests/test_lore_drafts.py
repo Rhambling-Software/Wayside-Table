@@ -408,6 +408,7 @@ async def test_worker_rephrase_writes_llm_result(
             "api_key": "",
             "model": "",
             "context_tokens": 128_000,
+            "provider": "",
         },
     )()
 
@@ -458,6 +459,7 @@ async def test_worker_merge_uses_proposal_body(
             "api_key": "",
             "model": "",
             "context_tokens": 128_000,
+            "provider": "",
         },
     )()
     merge_mock = AsyncMock(return_value="Existing body. Owner: Mira.")
@@ -503,6 +505,7 @@ async def test_worker_records_failure_on_llm_error(
             "api_key": "",
             "model": "",
             "context_tokens": 128_000,
+            "provider": "",
         },
     )()
 

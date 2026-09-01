@@ -135,6 +135,7 @@ def recorded_calls(monkeypatch):
         model,
         system_prompt,
         context_tokens=None,
+        llm_provider=None,
         record=None,
     ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
@@ -398,6 +399,7 @@ async def test_truncation_in_a_window_marks_the_record_too(monkeypatch):
         api_key="",
         model="qwen3.5",
         context_tokens=2048,
+        llm_provider="",
         record=record,
     )
 
@@ -469,6 +471,7 @@ async def test_a_dozen_windows_all_reach_the_reduce_step(recorded_calls):
         api_key="",
         model="m",
         context_tokens=1300,
+        llm_provider="",
     )
 
     window_calls = [
@@ -510,6 +513,7 @@ async def test_notes_too_large_to_reduce_are_condensed_again(monkeypatch):
         model,
         system_prompt,
         context_tokens=None,
+        llm_provider=None,
         record=None,
     ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
@@ -528,6 +532,7 @@ async def test_notes_too_large_to_reduce_are_condensed_again(monkeypatch):
         api_key="",
         model="m",
         context_tokens=1200,
+        llm_provider="",
     )
 
     assert out == "The final summary."
@@ -557,6 +562,7 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
         model,
         system_prompt,
         context_tokens=None,
+        llm_provider=None,
         record=None,
     ):
         seen.append(system_prompt)
@@ -571,6 +577,7 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
         api_key="",
         model="m",
         context_tokens=1200,
+        llm_provider="",
         window_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
         reduce_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
     )

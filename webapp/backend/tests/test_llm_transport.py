@@ -865,3 +865,137 @@ def test_an_untruncated_response_reports_nothing(json_mode):
         )
         is False
     )
+
+
+# ── Prompt-consumption checking across every provider (#351) ──────────────────
+#
+# `_warn_if_prompt_truncated` used to be called from exactly one site — the
+# Ollama path — so a front-truncated prompt on llama.cpp, Anthropic or OpenAI
+# produced no signal at all. Usage reading now goes through the provider, so one
+# check covers all four. These assert that it actually does.
+
+_LONG_PROMPT = "the party descends into the crypt. " * 400
+
+
+def _usage_payload(provider: str, prompt_tokens: int) -> dict:
+    """A successful response reporting *prompt_tokens* consumed."""
+    return {
+        "ollama": {
+            "response": '{"ok": true}',
+            "done_reason": "stop",
+            "prompt_eval_count": prompt_tokens,
+        },
+        "llamacpp": {
+            "choices": [
+                {"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}
+            ],
+            "usage": {"prompt_tokens": prompt_tokens},
+        },
+        "openai": {
+            "choices": [
+                {"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}
+            ],
+            "usage": {"prompt_tokens": prompt_tokens},
+        },
+        "anthropic": {
+            "content": [{"type": "text", "text": '{"ok": true}'}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": prompt_tokens},
+        },
+    }[provider]
+
+
+@pytest.mark.parametrize(
+    "url,provider",
+    [
+        (_OLLAMA_URL, "ollama"),
+        (_LLAMACPP_URL, "llamacpp"),
+    ],
+)
+async def test_a_short_prompt_count_warns_on_a_non_caching_provider(
+    url, provider, caplog
+):
+    """The regression this closed: llama.cpp never looked at the input side.
+
+    Both self-hosted paths front-truncate and neither caches, so a low count
+    here has exactly one meaning — and these are the deployments where the
+    window is most likely misconfigured in the first place.
+    """
+    payload = _usage_payload(provider, prompt_tokens=5)
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with caplog.at_level("WARNING"):
+            await llm_service.generate_structured_text(
+                _LONG_PROMPT, url, model="m", json_mode=True
+            )
+
+    assert "may have been truncated" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "url,provider",
+    [
+        (_ANTHROPIC_URL, "anthropic"),
+        (_OPENAI_URL, "openai"),
+    ],
+)
+async def test_a_caching_provider_stays_quiet_because_the_count_is_ambiguous(
+    url, provider, caplog
+):
+    """A low input count on a caching provider means "cache hit" at least as
+    often as "truncated", and the two are indistinguishable from here.
+
+    Both hosted providers cache prompt prefixes; neither front-truncates. So
+    the check is skipped rather than fired — a warning on every second request
+    trains an operator to ignore the one that matters.
+    """
+    payload = _usage_payload(provider, prompt_tokens=5)
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with caplog.at_level("WARNING"):
+            await llm_service.generate_structured_text(
+                _LONG_PROMPT, url, model="m", json_mode=True
+            )
+
+    assert "may have been truncated" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "url,provider",
+    [
+        (_OLLAMA_URL, "ollama"),
+        (_LLAMACPP_URL, "llamacpp"),
+    ],
+)
+async def test_a_full_prompt_count_warns_on_nobody(url, provider, caplog):
+    """The check must mean "short", not "we looked"."""
+    payload = _usage_payload(
+        provider, prompt_tokens=llm_service.estimate_tokens(_LONG_PROMPT)
+    )
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with caplog.at_level("WARNING"):
+            await llm_service.generate_structured_text(
+                _LONG_PROMPT, url, model="m", json_mode=True
+            )
+
+    assert "may have been truncated" not in caplog.text
+
+
+async def test_an_explicitly_configured_provider_overrides_the_url(caplog):
+    """A gateway on a custom domain is no longer read as llama.cpp.
+
+    Asserted through the wire body rather than a log line: the Ollama transport
+    is the only one carrying a visible trace (options.num_ctx), so this proves
+    the *transport* switched, not merely the label.
+    """
+    captured: dict = {}
+    payload = _usage_payload("ollama", prompt_tokens=900)
+    with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
+        await llm_service.generate_structured_text(
+            "make some json",
+            "https://ai.mycompany.example/v1",
+            model="m",
+            json_mode=True,
+            llm_provider="ollama",
+        )
+
+    assert captured["url"].endswith("/api/generate")
+    assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS

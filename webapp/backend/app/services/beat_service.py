@@ -601,6 +601,7 @@ async def extract_beats(
     api_key: str,
     model: str,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
     on_repair=None,
 ) -> list:
     """Run one beat-extraction call and return the raw beat objects.
@@ -633,6 +634,7 @@ async def extract_beats(
         system_prompt=EXTRACT_SYSTEM_PROMPT,
         json_mode=True,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
         json_schema=EXTRACT_SCHEMA,
         # No output cap. This is the one structured call whose response length
         # scales with the *input* — a window's worth of beats — and it was

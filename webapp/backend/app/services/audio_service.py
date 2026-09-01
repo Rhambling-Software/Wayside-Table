@@ -39,6 +39,8 @@ from pathlib import Path
 
 import httpx
 
+from app.providers.asr import transcribe_to_completion
+from app.providers.registry import resolve_asr_provider
 from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
@@ -506,6 +508,8 @@ async def transcribe_track(
     *,
     language: str | None = None,
     return_language: bool = False,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> list[dict] | tuple[list[dict], str | None]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
 
@@ -520,56 +524,72 @@ async def transcribe_track(
     With *return_language* the server's detected language is returned alongside
     the segments, so a caller can detect once and reuse the answer.
 
+    *vocabulary* is campaign proper nouns to bias the model toward; the adapter
+    maps it to whatever its provider accepts, and truncates to the declared
+    limit. Nothing populates it yet — that is #355.
+
     Raises RuntimeError on Whisper errors or empty audio.
+
+    ## Why this goes through the provider abstraction (#350)
+
+    The wire format is unchanged — the bundled adapter sends the same multipart
+    ``POST /transcribe`` with the same fields — but the transport now lives
+    behind a contract several providers can satisfy, so adding a managed one is
+    a registry entry rather than a branch here.
+
+    The dict shape returned is deliberately the same as before. Words exist on
+    the result and are not read yet: on this provider they are interpolated
+    from segments rather than measured, so nothing downstream would gain
+    precision by consuming them, and pushing a new shape through
+    ``merge_attributed_transcript`` and the segment rows is a change worth
+    making when #352 makes the words real.
+
+    Speaker identity is stamped here from the ``Track`` we submitted. It cannot
+    come from the provider — :class:`TranscriptionResult` has no speaker field
+    at all — which is the structural version of the rule #342 had to enforce by
+    convention.
     """
-    url = f"{endpoint_url.rstrip('/')}/transcribe"
-    headers = {}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    provider = resolve_asr_provider(
+        endpoint_url, provider=asr_provider, api_key=api_key
+    )
 
-    log.info("Transcribing track for %r via %s", track.label, endpoint_url)
+    log.info(
+        "Transcribing track for %r via %s (%s)",
+        track.label,
+        endpoint_url,
+        provider.capabilities.name,
+    )
 
-    form = {"speaker": track.label}
-    if language:
-        form["language"] = language
+    result = await transcribe_to_completion(
+        provider,
+        # The label, so the value the server sees and logs is what it always
+        # was. It is write-only from our side: the echo comes back and is
+        # discarded, because ownership is authoritative (#342).
+        track_id=track.label,
+        audio_path=track.path,
+        language=language,
+        vocabulary=vocabulary,
+    )
 
-    async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
-        with track.path.open("rb") as fh:
-            resp = await client.post(
-                url,
-                headers=headers,
-                files={"audio": (track.path.name, fh, "audio/wav")},
-                data=form,
-            )
-
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
-        )
-
-    data = resp.json()
     segments = [
         {
-            "start": seg["start"],
-            "end": seg["end"],
-            "text": seg["text"].strip(),
-            # We sent this file; we know whose it is. The server's echo is
-            # deliberately ignored rather than preferred (#342).
+            "start": seg.start,
+            "end": seg.end,
+            "text": seg.text,
             "speaker": track.label,
             "track_owner_id": track.owner_id,
         }
-        for seg in data.get("segments", [])
-        if seg.get("text", "").strip()
+        for seg in result.segments
     ]
 
     log.info(
-        "Track transcription complete: speaker=%r segments=%d",
+        "Track transcription complete: speaker=%r segments=%d%s",
         track.label,
         len(segments),
+        f" (degraded: {', '.join(result.degraded)})" if result.degraded else "",
     )
     if return_language:
-        detected = data.get("language") or data.get("detected_language")
-        return segments, (str(detected) if detected else None)
+        return segments, result.language
     return segments
 
 
@@ -2041,6 +2061,7 @@ async def _dispatch_prose(
     model: str,
     system_prompt: str,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
     record: "SummarisationRecord | None" = None,
 ) -> str:
     """Send one prose generation to whichever provider *endpoint_url* names.
@@ -2275,6 +2296,7 @@ async def _summarise_from_beats(
     api_key: str,
     model: str,
     context_tokens: int,
+    llm_provider: str | None = None,
     record: "SummarisationRecord | None" = None,
 ) -> str | None:
     """Extract structured beats, validate them in code, then compose prose.
@@ -2308,6 +2330,7 @@ async def _summarise_from_beats(
             api_key=api_key,
             model=model,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
             on_repair=_note_schema_not_enforced,
         )
 
@@ -2368,6 +2391,7 @@ async def _summarise_from_beats(
             api_key=api_key,
             model=model,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
             record=record,
             # This is a beat list, not a transcript, and saying so matters:
             # the default prompts describe '[HH:MM:SS] Speaker: text' excerpts
@@ -2390,6 +2414,7 @@ async def _summarise_from_beats(
         model=model,
         system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
         record=record,
     )
 
@@ -2401,6 +2426,7 @@ async def _summarise_from_beats(
             model=model,
             system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
             record=record,
         )
 
@@ -2543,6 +2569,7 @@ async def _summarise_chunked(
     api_key: str,
     model: str,
     context_tokens: int,
+    llm_provider: str | None = None,
     record: "SummarisationRecord | None" = None,
     window_system_prompt: str | None = None,
     reduce_system_prompt: str | None = None,
@@ -2596,6 +2623,7 @@ async def _summarise_chunked(
             model=model,
             system_prompt=window_system_prompt or _WINDOW_SYSTEM_PROMPT,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
             record=record,
         )
         if note.strip():
@@ -2650,6 +2678,7 @@ async def _summarise_chunked(
             api_key=api_key,
             model=model,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
             record=record,
             # The recursion is over *notes* now, not the original input, so the
             # caller's override no longer describes what the model is reading —
@@ -2667,6 +2696,7 @@ async def _summarise_chunked(
         model=model,
         system_prompt=reduce_system_prompt or _REDUCE_SYSTEM_PROMPT,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
         record=record,
     )
 
@@ -2737,6 +2767,7 @@ async def summarise(
     canonical_names: list[dict] | None = None,
     speaker_legend: str = "",
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
     identities: list | None = None,
     record: "SummarisationRecord | None" = None,
     use_beats: bool = True,
@@ -2827,6 +2858,7 @@ async def summarise(
             api_key=api_key,
             model=model,
             context_tokens=window or _FALLBACK_CONTEXT_TOKENS,
+            llm_provider=llm_provider,
             record=record,
         )
         if summary is not None and record is not None:
@@ -2844,6 +2876,7 @@ async def summarise(
                 api_key=api_key,
                 model=model,
                 context_tokens=window,
+                llm_provider=llm_provider,
                 record=record,
             )
         else:
@@ -2854,6 +2887,7 @@ async def summarise(
                 model=model,
                 system_prompt=_SUMMARISE_SYSTEM_PROMPT,
                 context_tokens=context_tokens,
+                llm_provider=llm_provider,
                 record=record,
             )
 
@@ -2974,6 +3008,7 @@ async def extract_highlights(
     *,
     max_quotes: int = 5,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> list[dict]:
     """Extract validated quotes + key moments from a diarized *transcript*.
 
@@ -3010,6 +3045,7 @@ async def extract_highlights(
             json_mode=True,
             json_schema=_HIGHLIGHTS_SCHEMA,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
         )
     except Exception as exc:
         log.warning("extract_highlights: LLM call failed: %s", type(exc).__name__)
@@ -3213,6 +3249,7 @@ async def extract_lore_from_chunk(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> list[dict]:
     """Phase 1 — extract candidate lore entities from one transcript chunk.
 
@@ -3226,6 +3263,7 @@ async def extract_lore_from_chunk(
         system_prompt=_LORE_EXTRACT_SYSTEM_PROMPT,
         max_tokens=None,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
     )
     payload = extract_json_object(raw)
     items = payload.get("extracts")
@@ -3252,6 +3290,7 @@ async def deduplicate_extracts(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> list[dict]:
     """Phase 3 — merge duplicate extracts across chunks.
 
@@ -3271,6 +3310,7 @@ async def deduplicate_extracts(
             system_prompt=_LORE_DEDUP_SYSTEM_PROMPT,
             max_tokens=None,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
         )
         payload = extract_json_object(raw)
         items = payload.get("extracts")
@@ -3312,6 +3352,7 @@ async def match_extracts_to_lore(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> list[dict]:
     """Phase 4 — match candidates for one category against existing lore.
 
@@ -3338,6 +3379,7 @@ async def match_extracts_to_lore(
         system_prompt=_LORE_MATCH_SYSTEM_PROMPT,
         max_tokens=None,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
     )
     payload = extract_json_object(raw)
     items = payload.get("proposals")
@@ -3371,6 +3413,7 @@ async def merge_lore_entry_body(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> str:
     """Merge new session-extracted content into an existing wiki entry body.
 
@@ -3393,6 +3436,7 @@ async def merge_lore_entry_body(
             json_mode=False,
             max_tokens=2048,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
         )
         merged = merged.strip()
         if merged:
@@ -3416,6 +3460,7 @@ async def rephrase_lore_entry_body(
     directives: str | None = None,
     feedback: str | None = None,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> str:
     """Rephrase / clean up a wiki entry body without changing its meaning.
 
@@ -3443,6 +3488,7 @@ async def rephrase_lore_entry_body(
         # finish_reason='length' with empty content.
         max_tokens=None,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
     )
     rewritten = rewritten.strip()
     if not rewritten:
@@ -3461,6 +3507,7 @@ async def expand_lore_entry_backstory(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> str:
     """Return a fuller backstory for an NPC/creature entry (append-only prose).
 
@@ -3490,6 +3537,7 @@ async def expand_lore_entry_backstory(
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
     )
     expanded = expanded.strip()
     if not expanded:
@@ -3508,6 +3556,7 @@ async def promote_lore_entry_body(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> str:
     """Turn a shelf card's scratch content into a clean wiki entry body (#247).
 
@@ -3543,6 +3592,7 @@ async def promote_lore_entry_body(
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
     )
     promoted = promoted.strip()
     if not promoted:
@@ -3561,6 +3611,7 @@ async def generate_lore_entry_statblock(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> dict:
     """Return a stat block for an NPC/creature as markdown + structured rows.
 
@@ -3590,6 +3641,7 @@ async def generate_lore_entry_statblock(
         json_mode=True,
         max_tokens=None,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
     )
 
     # Defensive parse — extract_json_object raises ValueError on unparseable
@@ -3720,6 +3772,7 @@ async def generate_lore_entry_statblock_targeted(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> dict:
     """Schema-targeted stat-block generation (#142).
 
@@ -3760,6 +3813,7 @@ async def generate_lore_entry_statblock_targeted(
             api_key,
             model,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
         )
 
     base_lines = [
@@ -3799,6 +3853,7 @@ async def generate_lore_entry_statblock_targeted(
                 json_mode=True,
                 max_tokens=None,
                 context_tokens=context_tokens,
+                llm_provider=llm_provider,
             )
             data = extract_json_object(raw)
             candidate = data.get("values")
@@ -3836,6 +3891,7 @@ async def generate_lore_entry_statblock_targeted(
             api_key,
             model,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
         )
 
     return {
@@ -3898,6 +3954,7 @@ async def convert_lore_entry_stats(
     model: str = "",
     *,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> dict:
     """MAP an entry's existing free-form data into schema-valid stat ``values`` (#145).
 
@@ -3964,6 +4021,7 @@ async def convert_lore_entry_stats(
             json_mode=True,
             max_tokens=None,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
         )
         try:
             data = extract_json_object(raw)
@@ -4007,6 +4065,7 @@ async def generate_name_options(
     count: int = 6,
     system_key: str | None = None,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> list[dict]:
     """Generate candidate names with descriptions for a session-scoped concept.
 
@@ -4048,6 +4107,7 @@ async def generate_name_options(
         system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
         max_tokens=None,
         context_tokens=context_tokens,
+        llm_provider=llm_provider,
     )
     payload = extract_json_object(raw)
     raw_options = payload.get("options")
@@ -4111,6 +4171,7 @@ async def generate_session_titles(
     *,
     count: int = 3,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
 ) -> list[dict]:
     """Generate candidate next-session titles with descriptions from *context*.
 
@@ -4147,6 +4208,7 @@ async def generate_session_titles(
             system_prompt=_SESSION_TITLE_SYSTEM_PROMPT,
             json_mode=True,
             context_tokens=context_tokens,
+            llm_provider=llm_provider,
         )
     except Exception as exc:
         log.warning("generate_session_titles: LLM call failed: %s", type(exc).__name__)
@@ -4200,6 +4262,7 @@ async def _summarise_ollama(
     base_url: str,
     model: str,
     context_tokens: int | None = None,
+    llm_provider: str | None = None,
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,

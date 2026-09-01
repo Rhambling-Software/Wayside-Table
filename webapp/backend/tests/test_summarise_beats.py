@@ -82,6 +82,7 @@ def wired(monkeypatch):
         model,
         system_prompt,
         context_tokens=None,
+        llm_provider=None,
         record=None,
     ):
         state["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
@@ -216,6 +217,7 @@ async def test_a_dropped_event_is_re_requested_and_the_better_draft_kept(
         model,
         system_prompt,
         context_tokens=None,
+        llm_provider=None,
         record=None,
     ):
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
@@ -242,6 +244,7 @@ async def test_a_retry_that_recovers_nothing_keeps_the_first_draft(wired, monkey
         model,
         system_prompt,
         context_tokens=None,
+        llm_provider=None,
         record=None,
     ):
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})

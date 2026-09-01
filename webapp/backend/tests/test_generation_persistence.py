@@ -33,6 +33,7 @@ _LLM_CFG = SimpleNamespace(
     api_key="test-key",
     model="gpt-4o-mini",
     context_tokens=128_000,
+    provider="",
 )
 # The `names` tool has a custom runner that delegates to
 # audio_service.generate_name_options, so that — not generate_structured_text —

@@ -364,6 +364,7 @@ async def test_generate_name_options_for_session(
         api_key="test-key",
         model="gpt-4o-mini",
         context_tokens=128_000,
+        provider="",
     )
     mock_generate.return_value = [
         {"name": "Blackwake", "description": ""},
@@ -406,6 +407,7 @@ async def test_select_canonical_name_leaves_the_summary_alone(
         api_key="test-key",
         model="gpt-4o-mini",
         context_tokens=128_000,
+        provider="",
     )
     mock_summarise.return_value = "A regeneration that must never happen here."
     original_summary = ready_audio_session.summary

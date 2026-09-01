@@ -242,6 +242,7 @@ async def test_summary_generation_requests_prose_not_json(
                     api_key="",
                     model="m",
                     context_tokens=128_000,
+                    provider="",
                 )
             ),
         ),
