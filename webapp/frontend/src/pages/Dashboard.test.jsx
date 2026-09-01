@@ -15,6 +15,10 @@ vi.mock("../api/campaigns.js", () => ({
   fetchCampaigns: vi.fn(),
   fetchNextSession: vi.fn(),
   joinCampaign: vi.fn(),
+  // Called on mount (#405), so unlike the action-only exports these must be
+  // present here or every test in this file fails at render.
+  listCampaignTrash: vi.fn(),
+  undeleteCampaign: vi.fn(),
 }));
 
 vi.mock("../api/gameSystems.js", () => ({
@@ -33,6 +37,7 @@ describe("Dashboard", () => {
   beforeEach(() => {
     clearApiCache();
     campaignsApi.fetchNextSession.mockResolvedValue(null);
+    campaignsApi.listCampaignTrash.mockResolvedValue([]);
     gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
   });
 
@@ -242,5 +247,115 @@ describe("Dashboard - game system selector (#135)", () => {
 
     expect(await screen.findByText("Linked Campaign")).toBeInTheDocument();
     expect(screen.getByText("Linked")).toBeInTheDocument();
+  });
+});
+
+// ── Deleted campaigns, still recoverable (#405) ─────────────────────────────
+
+describe("Dashboard - campaign trash (#405)", () => {
+  beforeEach(() => {
+    clearApiCache();
+    campaignsApi.fetchNextSession.mockResolvedValue(null);
+    campaignsApi.listCampaignTrash.mockResolvedValue([]);
+    gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("hides the deleted section when the trash is empty", async () => {
+    campaignsApi.fetchCampaigns.mockResolvedValue([
+      { id: "c-1", name: "Live One", my_role: "gm", is_archived: false, game_system: null },
+    ]);
+
+    renderDashboard();
+
+    expect(await screen.findByText("Live One")).toBeInTheDocument();
+    expect(screen.queryByText("Deleted Campaigns")).not.toBeInTheDocument();
+  });
+
+  it("lists a deleted campaign with its countdown to permanent deletion", async () => {
+    campaignsApi.fetchCampaigns.mockResolvedValue([]);
+    campaignsApi.listCampaignTrash.mockResolvedValue([
+      {
+        id: "gone-1",
+        name: "Deleted By Mistake",
+        deleted_at: new Date().toISOString(),
+        purge_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+      },
+    ]);
+
+    renderDashboard();
+
+    expect(await screen.findByText("Deleted Campaigns")).toBeInTheDocument();
+    expect(screen.getByText("Deleted By Mistake")).toBeInTheDocument();
+    expect(screen.getByText(/Permanently deleted in/)).toBeInTheDocument();
+  });
+
+  it("does not render an empty countdown once the purge date has passed", async () => {
+    // The purge is a daily sweep, so a campaign can sit past its date for
+    // hours. formatCountdown returns null there, which must not render as a
+    // dangling "Permanently deleted in ".
+    campaignsApi.fetchCampaigns.mockResolvedValue([]);
+    campaignsApi.listCampaignTrash.mockResolvedValue([
+      {
+        id: "gone-2",
+        name: "Overdue",
+        deleted_at: new Date(Date.now() - 40 * 86400000).toISOString(),
+        purge_at: new Date(Date.now() - 86400000).toISOString(),
+      },
+    ]);
+
+    renderDashboard();
+
+    expect(await screen.findByText("Awaiting the next purge")).toBeInTheDocument();
+    expect(screen.queryByText(/Permanently deleted in/)).not.toBeInTheDocument();
+  });
+
+  it("restores a deleted campaign and takes it out of the trash list", async () => {
+    campaignsApi.fetchCampaigns.mockResolvedValue([]);
+    campaignsApi.listCampaignTrash.mockResolvedValue([
+      {
+        id: "gone-3",
+        name: "Bring It Back",
+        deleted_at: new Date().toISOString(),
+        purge_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+      },
+    ]);
+    campaignsApi.undeleteCampaign.mockResolvedValue({ id: "gone-3", name: "Bring It Back" });
+
+    renderDashboard();
+
+    const button = await screen.findByRole("button", { name: "Restore" });
+    await userEvent.click(button);
+
+    await waitFor(() => {
+      expect(campaignsApi.undeleteCampaign).toHaveBeenCalledWith("gone-3");
+    });
+    await waitFor(() => {
+      expect(screen.queryByText("Deleted Campaigns")).not.toBeInTheDocument();
+    });
+  });
+
+  it("surfaces a failed restore instead of silently dropping the row", async () => {
+    campaignsApi.fetchCampaigns.mockResolvedValue([]);
+    campaignsApi.listCampaignTrash.mockResolvedValue([
+      {
+        id: "gone-4",
+        name: "Stubborn",
+        deleted_at: new Date().toISOString(),
+        purge_at: new Date(Date.now() + 30 * 86400000).toISOString(),
+      },
+    ]);
+    campaignsApi.undeleteCampaign.mockRejectedValue(new Error("Campaign not found"));
+
+    renderDashboard();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
+
+    expect(await screen.findByText("Campaign not found")).toBeInTheDocument();
+    // Still listed — a failed restore must not look like a successful one.
+    expect(screen.getByText("Stubborn")).toBeInTheDocument();
   });
 });

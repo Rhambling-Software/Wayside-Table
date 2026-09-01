@@ -118,6 +118,30 @@ class Campaign(Base):
     archived_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # Soft delete (#405). Deleting a campaign used to be `db.delete(campaign)`,
+    # and 17 child tables are ON DELETE CASCADE — so every session, transcript,
+    # summary, wiki entry, note and ledger row the group had built went in one
+    # statement, behind a single browser confirm().
+    #
+    # NOT the same thing as `is_archived` above, and the two must not be
+    # conflated. Archiving is a lifecycle state a GM chooses and can see: an
+    # archived campaign is still fully readable, exportable, and joinable-ish.
+    # `deleted_at` means *gone* — invisible to every API surface, silent on
+    # Discord, and destined for permanent deletion once the grace elapses.
+    #
+    # NULL means live. Reads do not filter this column one-by-one the way the
+    # wiki trash does (#408); campaigns have children reachable without ever
+    # selecting a Campaign, so the gate is at the authorisation dependencies
+    # instead — see `app/auth/dependencies.py`. Read that before adding a new
+    # campaign read path.
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     # Pre-generated next-session title suggestions (#23). Regenerated in the
     # background after a transcript is approved so the session-create form can
     # show them instantly with no LLM wait. Most recent generated set only —

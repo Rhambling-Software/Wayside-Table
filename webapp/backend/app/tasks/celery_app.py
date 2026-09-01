@@ -153,6 +153,14 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.purge_trashed_lore_entries",
             "schedule": 86400.0,  # every 24 hours
         },
+        "purge-trashed-campaigns": {
+            # The campaign equivalent (#405), and by far the most destructive
+            # task in this schedule — it runs the cascade across 17 child
+            # tables that deleting a campaign used to do inline. Same daily
+            # cadence and the same reasoning: the grace is measured in weeks.
+            "task": "app.tasks.reminder_tasks.purge_trashed_campaigns",
+            "schedule": 86400.0,  # every 24 hours
+        },
         "run-scheduled-backup": {
             "task": "app.tasks.reminder_tasks.run_scheduled_backup",
             "schedule": 86400.0,  # every 24 hours (no-ops if disabled in settings)

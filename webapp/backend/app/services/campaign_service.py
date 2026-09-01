@@ -120,17 +120,27 @@ async def create_campaign(
 async def get_campaign(
     db: AsyncSession,
     campaign_id: uuid.UUID,
+    *,
+    include_deleted: bool = False,
 ) -> Campaign | None:
     """Return a Campaign by its primary key, or None if not found.
 
     Eager-loads `game_system_ref` so callers can safely resolve the effective
     game-system display name without triggering a lazy load in async context.
+
+    A trashed campaign (#405) reads as not found. `include_deleted=True` is the
+    deliberate opt-in for the two callers that must see the trash — the restore
+    endpoint and the purge — and should not be used to "fix" a 404 anywhere
+    else: that 404 is the feature.
     """
-    result = await db.execute(
+    stmt = (
         select(Campaign)
         .options(selectinload(Campaign.game_system_ref))
         .where(Campaign.id == campaign_id)
     )
+    if not include_deleted:
+        stmt = stmt.where(Campaign.deleted_at.is_(None))
+    result = await db.execute(stmt)
     return result.scalar_one_or_none()
 
 
@@ -143,7 +153,12 @@ async def list_user_campaigns(
         select(Campaign, CampaignMember.role)
         .options(selectinload(Campaign.game_system_ref))
         .join(CampaignMember, Campaign.id == CampaignMember.campaign_id)
-        .where(CampaignMember.user_id == user_id)
+        .where(
+            CampaignMember.user_id == user_id,
+            # Trashed campaigns leave the dashboard immediately (#405). A GM
+            # who deleted one gets it back from the trash view, not from here.
+            Campaign.deleted_at.is_(None),
+        )
         .order_by(Campaign.created_at.desc())
     )
     return [
@@ -187,10 +202,104 @@ async def update_campaign(
     return await _reload_with_game_system(db, campaign)
 
 
-async def delete_campaign(db: AsyncSession, campaign: Campaign) -> None:
-    """Delete a campaign and all its children (sessions, members) via CASCADE."""
-    await db.delete(campaign)
+async def delete_campaign(
+    db: AsyncSession,
+    campaign: Campaign,
+    *,
+    deleted_by: uuid.UUID | None = None,
+) -> None:
+    """Move a campaign to the trash (#405).
+
+    This used to be `db.delete(campaign)` and a commit — an unconditional
+    cascade across 17 child tables, taking every session, transcript, wiki
+    entry and ledger row with it, with no way back. It is now reversible for
+    the grace period; `purge_campaign` does the cascade that used to happen
+    here, once `purge_trashed_campaigns` decides the window has closed.
+
+    Idempotent: trashing an already-trashed campaign leaves the original
+    `deleted_at` alone, so a double-submitted delete cannot silently restart
+    the countdown and buy the row another full grace period.
+    """
+    if campaign.deleted_at is None:
+        campaign.deleted_at = datetime.now(timezone.utc)
+        campaign.deleted_by_id = deleted_by
+        await db.commit()
+
+
+async def restore_deleted_campaign(
+    db: AsyncSession,
+    campaign: Campaign,
+) -> Campaign:
+    """Take a campaign back out of the trash (#405).
+
+    Deliberately *not* named `restore_campaign` — that already exists above and
+    means un-archive. Two different states, two different verbs; a shared name
+    is how someone ends up calling one meaning the other.
+
+    Archive state is untouched: a campaign that was archived before it was
+    deleted comes back archived, which is the state its GM last chose.
+    """
+    if campaign.deleted_at is None:
+        raise ValueError("Campaign is not in the trash")
+    campaign.deleted_at = None
+    campaign.deleted_by_id = None
     await db.commit()
+    await db.refresh(campaign)
+    return await _reload_with_game_system(db, campaign)
+
+
+async def purge_campaign(db: AsyncSession, campaign: Campaign) -> None:
+    """Permanently delete a campaign and everything cascading from it.
+
+    The old `delete_campaign`, kept intact but moved behind the grace period.
+    The caller commits — the purge task batches several of these into one
+    transaction alongside the audit record of what went.
+    """
+    await db.delete(campaign)
+
+
+async def get_live_campaign(
+    db: AsyncSession,
+    campaign_id: uuid.UUID,
+) -> Campaign | None:
+    """`db.get(Campaign, ...)` that treats a trashed campaign as absent (#405).
+
+    The scheduled tasks fan out over *sessions* and resolve each session's
+    campaign to decide where to post and under what settings. They already
+    skip a session whose campaign has gone (`if not campaign: continue`), so
+    routing that resolution through here makes a trashed campaign fall into
+    the path that already exists rather than needing a new branch at every
+    call site — and a missed one is a Discord ping for a campaign its GM
+    deleted, which is exactly the noise the trash is supposed to prevent.
+    """
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None or campaign.deleted_at is not None:
+        return None
+    return campaign
+
+
+async def list_trashed_campaigns(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+) -> list[Campaign]:
+    """Trashed campaigns this user is a GM of, newest deletion first.
+
+    Scoped by GM membership rather than listing the whole trash: the rows are
+    still there, so an unscoped query would hand any authenticated user the
+    name of every campaign anyone had ever deleted.
+    """
+    result = await db.execute(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .join(CampaignMember, Campaign.id == CampaignMember.campaign_id)
+        .where(
+            CampaignMember.user_id == user_id,
+            CampaignMember.role == MemberRole.gm,
+            Campaign.deleted_at.is_not(None),
+        )
+        .order_by(Campaign.deleted_at.desc())
+    )
+    return list(result.scalars().all())
 
 
 async def archive_campaign(
@@ -228,7 +337,13 @@ async def join_campaign(
 ) -> Campaign:
     """Add user to a campaign as a player.  Raises ValueError for invalid states."""
     result = await db.execute(
-        select(Campaign).where(Campaign.invite_code == invite_code)
+        select(Campaign).where(
+            Campaign.invite_code == invite_code,
+            # A trashed campaign's invite code stops working, and says the same
+            # thing an unknown code says (#405) — "this campaign was deleted"
+            # would tell a stranger holding an old link that it once existed.
+            Campaign.deleted_at.is_(None),
+        )
     )
     campaign = result.scalar_one_or_none()
     if campaign is None:

@@ -684,3 +684,134 @@ async def test_campaign_response_roundtrip_new_fields(db):
     assert resp.audio_retention_days == 10
     assert resp.transcript_retention_mode == TRANSCRIPT_RETENTION_RETAIN_MONTHS
     assert resp.transcript_retention_months == 12
+
+
+# ── Trashed campaigns are exempt from the sweep (#405) ────────────────────────
+
+
+async def test_retention_does_not_expire_a_trashed_campaigns_transcript(engine):
+    """A campaign in the trash must be restorable *intact*.
+
+    The sweep and the campaign trash are two independent clocks, and the
+    campaign's is the longer one. Without this exemption a campaign deleted on
+    Monday could be restored on Friday with its transcripts already NULLed by a
+    retention window that expired in between — a restore that returns a hollow
+    campaign and reports success.
+
+    Note this is deliberately not done by dropping trashed campaigns from the
+    policy map: `get_effective_retention(db, None)` falls back to the *instance
+    defaults*, which can be shorter than the campaign's own override, so
+    excluding them there would delete sooner rather than not at all.
+    """
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(
+                db,
+                transcript_retention_mode=TRANSCRIPT_RETENTION_RETAIN_MONTHS,
+                transcript_retention_months=6,
+            )
+            # In the trash, and well past the transcript window.
+            campaign.deleted_at = datetime.now(timezone.utc) - timedelta(days=2)
+            session = Session(
+                campaign_id=campaign.id,
+                title="Deleted Campaign's Transcript",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                transcript="Everything the party said, still recoverable.",
+                transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=400),
+            )
+            db.add(session)
+            await db.commit()
+            session_id = session.id
+
+        await _enforce_retention_async()
+
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.transcript == (
+                "Everything the party said, still recoverable."
+            )
+    finally:
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+async def test_retention_does_not_trash_a_trashed_campaigns_audio(engine):
+    """Same clock argument for the audio half of the sweep."""
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(
+                db,
+                audio_retention_mode=AUDIO_RETENTION_RETAIN_DAYS,
+                audio_retention_days=1,
+            )
+            campaign.deleted_at = datetime.now(timezone.utc) - timedelta(days=2)
+            audio_dir = _make_audio_dir()
+            session = Session(
+                campaign_id=campaign.id,
+                title="Deleted Campaign's Audio",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                audio_file_path=str(audio_dir),
+                audio_processing_status=AudioProcessingStatus.ready,
+                transcript_updated_at=datetime.now(timezone.utc) - timedelta(days=30),
+            )
+            db.add(session)
+            await db.commit()
+            session_id = session.id
+
+        await _enforce_retention_async()
+
+        async with AsyncSessionLocal() as db:
+            refreshed = await db.get(Session, session_id)
+            assert refreshed.audio_processing_status != AudioProcessingStatus.trashed
+            assert refreshed.audio_file_path is not None
+    finally:
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)
+
+
+async def test_retention_does_not_delete_a_trashed_campaigns_trashed_audio(engine):
+    """Pass 1 exemption: audio already in the *audio* trash, campaign in the
+    *campaign* trash.
+
+    Two independent graces, and the campaign's is the one that must win. A GM
+    who trashed a recording and then deleted the campaign has a single undo to
+    perform — restoring the campaign — and it has to bring the recording back
+    with it. Without this the audio grace expires first and the bytes go while
+    the campaign is still sitting restorable in the trash.
+    """
+    session_dir = _make_audio_dir()
+    user = campaign = None
+    try:
+        async with AsyncSessionLocal() as db:
+            user, campaign = await _seed_campaign(db)
+            campaign.deleted_at = datetime.now(timezone.utc) - timedelta(days=1)
+            session = Session(
+                campaign_id=campaign.id,
+                title="Trashed Audio In A Trashed Campaign",
+                scheduling_mode=SchedulingMode.direct,
+                status=SessionStatus.completed,
+                created_by=user.id,
+                audio_file_path=str(session_dir),
+                audio_processing_status=AudioProcessingStatus.trashed,
+                # Well past the audio trash grace, so pass 1 would sweep it.
+                audio_trashed_at=datetime.now(timezone.utc) - timedelta(days=90),
+            )
+            db.add(session)
+            await db.commit()
+
+        await _enforce_retention_async()
+
+        assert session_dir.exists()
+        assert list(session_dir.glob("*.wav"))
+    finally:
+        import shutil
+
+        shutil.rmtree(session_dir, ignore_errors=True)
+        if campaign is not None:
+            await _cleanup(campaign.id, user.id)

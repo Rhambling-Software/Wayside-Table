@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.session import get_session
 from app.database import get_db
 from app.logging_config import user_id_ctx
-from app.models.campaign import CampaignMember, MemberRole
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.user import User
 from app.services import session_service
@@ -59,12 +59,50 @@ async def get_current_user(
 # ── Authorisation ─────────────────────────────────────────────────────────────
 
 
+async def _reject_if_trashed(db: AsyncSession, campaign_id: uuid.UUID) -> None:
+    """404 if the campaign is in the trash (#405).
+
+    This is the whole soft-delete gate for the authenticated HTTP surface, and
+    it lives here rather than being repeated as a `deleted_at IS NULL` filter
+    at each read — the approach the wiki trash uses (#408) — because campaigns
+    are shaped differently. A wiki entry is only ever reached by selecting one;
+    a campaign has 17 child tables whose rows are routinely selected without
+    the query ever mentioning `Campaign`, so "filter every read" would mean
+    auditing every session, note, ledger and lore query in the codebase and
+    would silently fail to cover the next one anyone writes.
+
+    Every campaign-scoped and session-scoped route already funnels through the
+    four dependencies below, so gating here covers all of them at once — and a
+    new route added tomorrow is covered by construction, because it cannot
+    authorise itself without passing through here.
+
+    What this does *not* cover, and what therefore filters explicitly instead:
+    the unauthenticated public analytics link, the bot's guild lookup, the
+    invite-code join, and the scheduled tasks (which go through
+    `campaign_service.get_live_campaign`). Those are the four doors that do not
+    open with a session cookie.
+
+    404 rather than 403: to everything outside the trash view, a deleted
+    campaign does not exist. A missing campaign is left alone — that path
+    already 403s below and changing it here would alter behaviour unrelated to
+    deletion.
+    """
+    deleted_at = await db.scalar(
+        select(Campaign.deleted_at).where(Campaign.id == campaign_id)
+    )
+    if deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+
+
 async def require_campaign_member(
     campaign_id: uuid.UUID,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """Require the current user to be a member (any role) of the campaign."""
+    await _reject_if_trashed(db, campaign_id)
     result = await db.execute(
         select(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -85,6 +123,7 @@ async def require_gm(
     db: AsyncSession = Depends(get_db),
 ) -> User:
     """Require the current user to be the GM of the campaign."""
+    await _reject_if_trashed(db, campaign_id)
     result = await db.execute(
         select(CampaignMember).where(
             CampaignMember.campaign_id == campaign_id,
@@ -131,6 +170,7 @@ async def get_session_for_member(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
+    await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(
         select(CampaignMember).where(
             CampaignMember.campaign_id == session.campaign_id,
@@ -172,6 +212,7 @@ async def get_session_for_gm(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
         )
+    await _reject_if_trashed(db, session.campaign_id)
     member = await db.scalar(
         select(CampaignMember).where(
             CampaignMember.campaign_id == session.campaign_id,
