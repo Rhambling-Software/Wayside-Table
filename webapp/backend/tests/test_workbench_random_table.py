@@ -24,6 +24,7 @@ _LLM_CFG = SimpleNamespace(
     api_key="test-key",
     model="gpt-4o-mini",
     context_tokens=128_000,
+    provider="",
 )
 
 _D6_TABLE = (

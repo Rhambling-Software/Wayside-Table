@@ -10,7 +10,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-_Nothing yet._
+**Added**
+
+- **[webapp] Admin → Bot Settings can now name the AI provider explicitly**
+  instead of letting it be detected from the endpoint URL (#351). Detection
+  matches on the URL — `anthropic.com`, `openai.com`, `:11434` — and falls back
+  to llama.cpp for everything else, so **if you run a gateway or reverse proxy
+  on your own domain, your endpoint has been treated as llama.cpp regardless of
+  what is behind it.** The provider decides the JSON-schema format, how
+  truncation is detected, and the default context window, so a wrong guess
+  degrades summaries quietly rather than failing. Leave it on "Detect from the
+  URL" if that guess is already right for you — nothing changes on upgrade.
+
+**Fixed**
+
+- **[webapp] A silently truncated prompt is now reported on every LLM provider,
+  not just Ollama** (#351). The check that warns when a provider consumed far
+  fewer prompt tokens than were sent existed, but was wired to a single code
+  path. llama.cpp, Anthropic and OpenAI deployments got no warning at all, so a
+  transcript that overflowed the context window could be summarised from its
+  tail with nothing in the logs to say so. If you self-host llama.cpp and see
+  this warning appear after upgrading, your configured context window is too
+  large — see the note under "Context window (tokens)" in Bot Settings.
+  The check stays quiet on Anthropic and OpenAI, where prefix caching makes a
+  low count ambiguous rather than alarming.
 
 ## [4.1.0] — 2026-09-01
 

@@ -356,6 +356,7 @@ async def run_tool(
         system_prompt=system_prompt,
         json_mode=tool.json_mode,
         context_tokens=llm_cfg.context_tokens,
+        llm_provider=llm_cfg.provider,
     )
     output = (
         tool.parse_output(raw)
@@ -436,6 +437,7 @@ async def _run_names(
         count=params.get("count", 6),
         system_key=_campaign_system_key(campaign),
         context_tokens=llm_cfg.context_tokens,
+        llm_provider=llm_cfg.provider,
     )
     return ToolResult(output={"options": options})
 

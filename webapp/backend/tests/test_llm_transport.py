@@ -994,7 +994,7 @@ async def test_an_explicitly_configured_provider_overrides_the_url(caplog):
             "https://ai.mycompany.example/v1",
             model="m",
             json_mode=True,
-            provider="ollama",
+            llm_provider="ollama",
         )
 
     assert captured["url"].endswith("/api/generate")

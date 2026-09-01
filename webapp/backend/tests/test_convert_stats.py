@@ -31,6 +31,7 @@ _FAKE_LLM_CFG = type(
         "api_key": "",
         "model": "",
         "context_tokens": 128_000,
+        "provider": "",
     },
 )()
 

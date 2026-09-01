@@ -317,6 +317,10 @@ function BotSettings() {
     llm_api_key: "",
     llm_model: "",
     llm_context_tokens: 0,
+    // "" posts as "leave unchanged"; the "auto" sentinel clears a pinned
+    // provider back to detecting it from the URL (#351).
+    llm_provider: "",
+    whisper_provider: "",
     vad_trim_enabled: false,
     vad_min_silence_ms: 2000,
     vad_noise_floor_db: -30,
@@ -359,6 +363,11 @@ function BotSettings() {
           llm_endpoint_url: s.llm_endpoint_url || "",
           llm_model: s.llm_model || "",
           llm_context_tokens: s.llm_context_tokens ?? 0,
+          // A pinned provider round-trips; an unpinned one shows as "auto" so
+          // the select has a value and re-saving does not silently pin the
+          // current guess.
+          llm_provider: s.llm_provider || "auto",
+          whisper_provider: s.whisper_provider || "auto",
           vad_trim_enabled: s.vad_trim_enabled ?? false,
           vad_min_silence_ms: s.vad_min_silence_ms ?? 2000,
           vad_noise_floor_db: s.vad_noise_floor_db ?? -30,
@@ -710,6 +719,41 @@ function BotSettings() {
               autoComplete="new-password"
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+          </div>
+          <div className="col-span-2">
+            <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+              Provider
+            </label>
+            <select
+              value={form.llm_provider}
+              onChange={(e) => setForm((f) => ({ ...f, llm_provider: e.target.value }))}
+              className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="auto">
+                Detect from the URL
+                {settings?.llm_provider_resolved && !settings?.llm_provider
+                  ? ` — currently ${settings.llm_provider_resolved}`
+                  : ""}
+              </option>
+              {(settings?.llm_provider_choices ?? []).map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+              Which API dialect the endpoint speaks. Detection matches on the URL
+              — <code>anthropic.com</code>, <code>openai.com</code>,{" "}
+              <code>:11434</code> — and falls back to llama.cpp for everything
+              else, so{" "}
+              <strong>
+                set this explicitly if you run a gateway or reverse proxy on your
+                own domain
+              </strong>
+              . The provider decides the JSON-schema format, how truncation is
+              detected, and the default context window; a wrong guess degrades
+              summaries quietly rather than failing.
+            </p>
           </div>
           <div className="col-span-2">
             <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Model</label>

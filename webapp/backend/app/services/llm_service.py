@@ -469,7 +469,7 @@ async def generate_structured_text(
     timeout: float = _LLM_TIMEOUT,
     context_tokens: int | None = None,
     json_schema: dict | None = None,
-    provider: str | None = None,
+    llm_provider: str | None = None,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -482,6 +482,15 @@ async def generate_structured_text(
     producing visible output (e.g. local reasoning models). Anthropic still
     requires a value, so a high fallback is used there; OpenAI / llama.cpp
     omit the field when None.
+
+    Pass *llm_provider* to name the provider explicitly instead of letting it be
+    guessed from *endpoint_url*. It is threaded alongside *context_tokens*
+    everywhere for a reason: partial adoption is worse than none. A self-hoster
+    behind a proxy is misread on *every* path, so a deployment where some
+    generation routes correctly and some does not is a harder failure to
+    diagnose than one where none does. Omitting it falls back to the sniff,
+    which is today's behaviour and safe — unlike omitting *context_tokens*,
+    which used to mean no budgeting at all (#337).
 
     Pass *json_schema* to constrain the response to a shape rather than merely
     asking for "some JSON". Every provider here supports it, and each spells it
@@ -504,7 +513,7 @@ async def generate_structured_text(
     # local paths are unchanged.
     llm = resolve_llm_provider(
         endpoint_url,
-        provider=provider,
+        provider=llm_provider,
         model=model,
         context_tokens=context_tokens,
     )

@@ -15,6 +15,11 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models.platform_link import PlatformType
 from app.models.user import User
+from app.providers.registry import (
+    ASR_PROVIDERS,
+    LLM_PROVIDERS,
+    sniff_llm_provider,
+)
 from app.schemas.calendar import CalendarFeedResponse
 from app.schemas.user import UserResponse, UserUpdate
 from app.services.url_policy_service import (
@@ -129,6 +134,12 @@ class BotSettingsRequest(BaseModel):
     # llama.cpp, whose usable window is --ctx-size divided by --parallel and
     # cannot be inferred from outside the server (#331, #336).
     llm_context_tokens: int | None = None
+    # Explicit provider selection (#351). "" keeps whatever is stored; the
+    # sentinel "auto" clears it back to guessing from the URL. Without the
+    # sentinel there would be no way to undo a selection, because blank already
+    # means "preserve" throughout this endpoint.
+    llm_provider: str = ""
+    whisper_provider: str = ""
     # VAD silence trimming (None = leave existing value untouched).
     vad_trim_enabled: bool | None = None
     vad_min_silence_ms: int | None = None
@@ -144,6 +155,15 @@ class BotSettingsResponse(BaseModel):
     llm_model: str
     llm_context_tokens: int
     llm_configured: bool
+    # "" means the provider is being guessed from the URL. The *_resolved and
+    # *_choices fields let the admin UI show what the guess landed on and offer
+    # the alternatives without hardcoding a provider list in the front end —
+    # the registry is the single source of truth for what exists (#351).
+    llm_provider: str
+    llm_provider_resolved: str
+    llm_provider_choices: list[str]
+    whisper_provider: str
+    whisper_provider_choices: list[str]
     api_key_configured: bool
     vad_trim_enabled: bool
     vad_min_silence_ms: int
@@ -673,6 +693,43 @@ async def admin_set_notification_settings(
 # ── Admin: bot settings ────────────────────────────────────────────────────────
 
 
+#: Clears a provider selection back to guessing from the URL. A sentinel is
+#: needed because blank means "preserve existing" everywhere on this endpoint,
+#: so without one a selection could be changed but never undone.
+_PROVIDER_AUTO = "auto"
+
+
+def _resolve_provider_choice(
+    submitted: str,
+    existing: str,
+    known: dict,
+    label: str,
+) -> str:
+    """Validate a submitted provider name against the registry.
+
+    Blank preserves what is stored; ``"auto"`` clears it. Anything else must
+    name a real adapter — an unknown name is rejected here rather than stored,
+    because ``resolve_llm_provider`` raises on it at generation time, which
+    would turn a typo in a settings form into every summary failing hours later
+    with no obvious cause.
+    """
+    choice = (submitted or "").strip().lower()
+    if not choice:
+        return existing or ""
+    if choice == _PROVIDER_AUTO:
+        return ""
+    if choice not in known:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Unknown {label} provider '{choice}'. "
+                f"Choose one of: {', '.join(sorted(known))}, "
+                f"or '{_PROVIDER_AUTO}' to detect from the endpoint URL."
+            ),
+        )
+    return choice
+
+
 def _build_bot_settings_response(
     bot_raw: dict | None,
     whisper_raw: dict | None,
@@ -696,6 +753,17 @@ def _build_bot_settings_response(
             (llm_raw or {}).get("model", ""),
         ),
         llm_configured=bool(llm_raw and llm_raw.get("endpoint_url")),
+        llm_provider=(llm_raw or {}).get("provider", "") or "",
+        # What the pipeline will actually use, so an admin who has configured
+        # nothing can see the guess rather than having to infer it.
+        llm_provider_resolved=sniff_llm_provider(
+            (llm_raw or {}).get("endpoint_url", "")
+        )
+        if not (llm_raw or {}).get("provider")
+        else (llm_raw or {}).get("provider", ""),
+        llm_provider_choices=sorted(LLM_PROVIDERS),
+        whisper_provider=(whisper_raw or {}).get("provider", "") or "",
+        whisper_provider_choices=sorted(ASR_PROVIDERS),
         api_key_configured=bool(api_key_raw and api_key_raw.get("key")),
         vad_trim_enabled=bool(vad.get("enabled", settings_service.VAD_DEFAULT_ENABLED)),
         vad_min_silence_ms=int(
@@ -791,6 +859,12 @@ async def admin_set_bot_settings(
             "api_key": data.whisper_api_key
             if data.whisper_api_key
             else (existing_whisper or {}).get("api_key", ""),
+            "provider": _resolve_provider_choice(
+                data.whisper_provider,
+                (existing_whisper or {}).get("provider", ""),
+                ASR_PROVIDERS,
+                "ASR",
+            ),
         },
     )
 
@@ -820,6 +894,12 @@ async def admin_set_bot_settings(
                 max(0, int(data.llm_context_tokens))
                 if data.llm_context_tokens is not None
                 else (existing_llm or {}).get("context_tokens", 0)
+            ),
+            "provider": _resolve_provider_choice(
+                data.llm_provider,
+                (existing_llm or {}).get("provider", ""),
+                LLM_PROVIDERS,
+                "LLM",
             ),
         },
     )

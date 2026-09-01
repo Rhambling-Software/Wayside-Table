@@ -48,6 +48,7 @@ _LLM_CFG = SimpleNamespace(
     api_key="test-key",
     model="test-model",
     context_tokens=128_000,
+    provider="",
 )
 
 

@@ -542,3 +542,118 @@ async def test_an_unknown_summarisation_mode_is_rejected(admin_client):
     )
 
     assert resp.status_code == 400
+
+
+# ── Explicit provider selection (#351) ────────────────────────────────────────
+#
+# Provider used to be guessed from the endpoint URL, which is right for the
+# three obvious hosted URLs and wrong for a self-hoster running a gateway on
+# their own domain. These cover the field that lets them say so.
+
+
+async def test_provider_defaults_to_unset_and_reports_the_guess(
+    admin_client: AsyncClient,
+):
+    """An admin who has configured nothing should still see what will be used."""
+    await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"llm_endpoint_url": "https://api.anthropic.com/v1/messages"},
+    )
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+
+    assert data["llm_provider"] == ""
+    assert data["llm_provider_resolved"] == "anthropic"
+
+
+async def test_an_explicit_provider_is_stored_and_reported(admin_client: AsyncClient):
+    """The case the field exists for: a gateway on a custom domain, which the
+    URL guess reads as llama.cpp no matter what is behind it."""
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "llm_endpoint_url": "https://ai.mycompany.example/v1",
+            "llm_provider": "anthropic",
+        },
+    )
+    assert resp.status_code == 200
+    assert resp.json()["llm_provider"] == "anthropic"
+    assert resp.json()["llm_provider_resolved"] == "anthropic"
+
+
+async def test_a_blank_provider_preserves_the_stored_one(admin_client: AsyncClient):
+    """Blank means "preserve" everywhere on this endpoint, and must here too —
+    otherwise saving any other field silently clears the provider."""
+    await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "llm_endpoint_url": "https://ai.mycompany.example/v1",
+            "llm_provider": "openai",
+        },
+    )
+    await admin_client.put("/api/admin/settings/bot", json={"llm_model": "gpt-4o-mini"})
+
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+    assert data["llm_provider"] == "openai"
+    assert data["llm_model"] == "gpt-4o-mini"
+
+
+async def test_auto_clears_the_selection_back_to_guessing(admin_client: AsyncClient):
+    """Without a sentinel a selection could be set but never undone, because
+    blank already means preserve."""
+    await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "llm_endpoint_url": "https://api.openai.com/v1/chat/completions",
+            "llm_provider": "anthropic",
+        },
+    )
+    await admin_client.put("/api/admin/settings/bot", json={"llm_provider": "auto"})
+
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+    assert data["llm_provider"] == ""
+    # Back to the URL guess, which for this endpoint is openai — not the
+    # anthropic that was previously pinned.
+    assert data["llm_provider_resolved"] == "openai"
+
+
+async def test_an_unknown_provider_is_rejected_at_the_form(admin_client: AsyncClient):
+    """Rejected here rather than stored: resolve_llm_provider raises on an
+    unknown name at generation time, so a typo would otherwise surface hours
+    later as every summary failing, with no obvious cause."""
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "llm_endpoint_url": "https://api.openai.com/v1/chat/completions",
+            "llm_provider": "anthropc",
+        },
+    )
+    assert resp.status_code == 400
+    assert "anthropc" in resp.json()["detail"]
+    # The message has to name the way out, not just the mistake.
+    assert "auto" in resp.json()["detail"]
+
+
+async def test_provider_choices_come_from_the_registry(admin_client: AsyncClient):
+    """The front end must not hardcode a provider list — adding an adapter
+    should not require a matching change in the UI."""
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+
+    assert data["llm_provider_choices"] == [
+        "anthropic",
+        "llamacpp",
+        "ollama",
+        "openai",
+    ]
+    assert data["whisper_provider_choices"] == ["local_whisper"]
+
+
+async def test_an_unknown_asr_provider_is_rejected_too(admin_client: AsyncClient):
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "whisper_endpoint_url": "https://whisper.example/v1",
+            "whisper_provider": "assemblyai",
+        },
+    )
+    assert resp.status_code == 400
+    assert "assemblyai" in resp.json()["detail"]

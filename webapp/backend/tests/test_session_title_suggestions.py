@@ -239,6 +239,7 @@ async def test_task_stores_suggestions_on_campaign(
             "api_key": "",
             "model": "m",
             "context_tokens": 128_000,
+            "provider": "",
         },
     )()
 
@@ -310,6 +311,7 @@ async def test_confirmed_session_with_summary_is_included_in_context(
             "api_key": "",
             "model": "m",
             "context_tokens": 128_000,
+            "provider": "",
         },
     )()
 
@@ -350,7 +352,12 @@ async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
     fake_llm_cfg = type(
         "FakeLLMConfig",
         (),
-        {"endpoint_url": "http://llm.local", "api_key": "", "model": "m"},
+        {
+            "endpoint_url": "http://llm.local",
+            "api_key": "",
+            "model": "m",
+            "provider": "",
+        },
     )()
 
     with (

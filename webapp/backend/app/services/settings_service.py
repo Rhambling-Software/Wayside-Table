@@ -507,6 +507,13 @@ async def get_smtp_config(db: AsyncSession) -> SmtpConfig | None:
 class WhisperConfig:
     endpoint_url: str
     api_key: str
+    provider: str = ""
+    """Which ASR adapter to use, or "" to take the bundled server (#350).
+
+    There is only one implementation today, so this is forward plumbing: it
+    exists now so that adding a managed adapter is a registry entry and a
+    settings value rather than a schema change on every deployment.
+    """
 
 
 @dataclass
@@ -521,6 +528,20 @@ class LLMConfig:
     in hope. A transcript that overflowed produced a silent front-truncation on
     some backends — losing the system prompt and the speaker legend with it, and
     summarising the tail of a session as though it were the whole thing.
+    """
+
+    provider: str = ""
+    """Which LLM adapter to use, or "" to guess from the endpoint URL (#351).
+
+    The guess is a URL substring match — ``anthropic.com``, ``openai.com``,
+    ``:11434``/``ollama``, else llama.cpp — which is right for the three obvious
+    hosted URLs and wrong for everything else. A self-hoster running a gateway
+    or reverse proxy on their own domain is read as llama.cpp regardless of what
+    is behind it, and gets that provider's schema spelling, truncation
+    semantics and window defaults.
+
+    Empty stays the default so no existing deployment changes behaviour on
+    upgrade; ``registry.resolve_llm_provider`` logs whenever it has to guess.
     """
 
 
@@ -550,6 +571,7 @@ async def get_whisper_config(db: AsyncSession) -> WhisperConfig | None:
     return WhisperConfig(
         endpoint_url=endpoint_url,
         api_key=value.get("api_key", ""),
+        provider=str(value.get("provider", "") or ""),
     )
 
 
@@ -596,6 +618,7 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
         api_key=value.get("api_key", ""),
         model=model,
         context_tokens=resolve_context_tokens(value.get("context_tokens"), model),
+        provider=str(value.get("provider", "") or ""),
     )
 
 
