@@ -2845,6 +2845,69 @@ async def update_lore_entry(
     return _lore_response(entry, current_user_id=current_user.id, is_gm=is_gm)
 
 
+@router.post(
+    "/{campaign_id}/lore/{entry_id}/versions/{version_id}/restore",
+    status_code=status.HTTP_200_OK,
+)
+async def restore_lore_version(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    version_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+):
+    """Roll a lore entry back to one of its earlier versions (#408).
+
+    The version history has always been visible and never actionable, so
+    recovering from a bad edit meant copying an old body out of the history
+    view and pasting it back field by field — with the sidebar and timeline
+    JSON left to reconstruct by hand, or simply lost.
+
+    Restoring snapshots the current state first, so the restore is itself a
+    version and is itself undoable. GM-only, matching every other write to an
+    entry.
+    """
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+
+    # Scoped to this entry, so a version id belonging to another entry — or
+    # another campaign — cannot be written over this one.
+    version = await lore_service.get_lore_version(db, version_id, entry_id)
+    if version is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Version not found"
+        )
+
+    entry = await lore_service.restore_lore_version(
+        db, entry, version, editor_id=current_user.id
+    )
+
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="lore.version_restored",
+        description=f"Lore entry '{entry.title}' restored to an earlier version",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="lore_entry",
+        target_id=str(entry_id),
+        context={"version_id": str(version_id)},
+    )
+    await db.commit()
+
+    # Re-fetch rather than refresh: the commit expires the instance, and
+    # _lore_response reads relationships (aliases, owners, appearances) that a
+    # refresh does not reload — touching one then raises MissingGreenlet from
+    # a lazy load with no greenlet to run in. get_lore_entry eager-loads them.
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
+
+    return _lore_response(entry, current_user_id=current_user.id, is_gm=True)
+
+
 @router.delete(
     "/{campaign_id}/lore/{entry_id}",
     status_code=status.HTTP_204_NO_CONTENT,

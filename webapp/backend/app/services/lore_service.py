@@ -20,6 +20,7 @@ from app.models.lore_entry import (
     LoreSessionAppearance,
     LoreType,
 )
+from app.models.lore_entry_version import LoreEntryVersion
 from app.models.session import Session
 from app.models.transcript_segment import TranscriptSegment
 from app.services import audio_service
@@ -1199,6 +1200,64 @@ async def update_lore_entry(
         .where(LoreEntry.id == entry.id)
     )
     return refreshed or entry
+
+
+async def get_lore_version(
+    db: AsyncSession,
+    version_id: uuid.UUID,
+    entry_id: uuid.UUID,
+) -> LoreEntryVersion | None:
+    """One version snapshot, scoped to the entry it belongs to.
+
+    Scoped rather than fetched by id alone so a version id from another entry —
+    or another campaign — cannot be restored onto this one.
+    """
+    return await db.scalar(
+        select(LoreEntryVersion).where(
+            LoreEntryVersion.id == version_id,
+            LoreEntryVersion.lore_entry_id == entry_id,
+        )
+    )
+
+
+async def restore_lore_version(
+    db: AsyncSession,
+    entry: LoreEntry,
+    version: LoreEntryVersion,
+    *,
+    editor_id: uuid.UUID | None = None,
+) -> LoreEntry:
+    """Roll *entry* back to *version* (#408).
+
+    The version table has always existed and always been read-only: recovering
+    an earlier body meant copying it out of the history view and pasting it back
+    into the editor, field by field, with the sidebar and timeline JSON left to
+    reconstruct by hand.
+
+    Deliberately routed through :func:`update_lore_entry` rather than assigning
+    the fields here. That function is what snapshots the current state before
+    changing anything, so a restore is itself recorded as a version and is
+    itself undoable — which is the difference between an undo and a second way
+    to lose the text you had. It also means restore inherits the rest of that
+    path's behaviour (search vector, summary regeneration, alias handling)
+    instead of quietly diverging from it.
+    """
+    return await update_lore_entry(
+        db,
+        entry,
+        {
+            "entry_type": version.entry_type,
+            "title": version.title,
+            "pronouns": version.pronouns,
+            "body": version.body,
+            "gm_notes": version.gm_notes,
+            "player_private_notes": version.player_private_notes,
+            "sidebar_fields": version.sidebar_fields or [],
+            "timeline_events": version.timeline_events or [],
+            "stats": version.stats,
+        },
+        editor_id=editor_id,
+    )
 
 
 async def delete_lore_entry(db: AsyncSession, entry: LoreEntry) -> None:
