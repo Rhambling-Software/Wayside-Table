@@ -42,11 +42,19 @@ node_modules/
 *.local
 
 # ── Audio (never commit) ───────────────────────────────────────────────────────
+#
+# One deliberate exception, scoped below: the synthetic TTS fixtures for the
+# transcription eval harness (#433). See CLAUDE.md → "Synthetic audio fixtures".
+# `*.opus` is deliberately absent from this list rather than negated, because a
+# negation cannot resurrect a file whose parent directory is ignored and the
+# next person to add `*.opus` here would break the harness silently. The
+# un-ignore below exists to make that intent explicit if they do.
 /tmp/questboard-audio/
 *.mp3
 *.wav
 *.pcm
 *.ogg
+!webapp/backend/evals/fixtures/**/*.opus
 
 # ── Transcripts, summaries & logs — may contain PII or session content ─────────
 *.transcript
