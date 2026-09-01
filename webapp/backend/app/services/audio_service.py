@@ -40,11 +40,13 @@ from pathlib import Path
 import httpx
 
 from app.providers.asr import transcribe_to_completion
-from app.providers.registry import resolve_asr_provider
+from app.providers.llm import LlmProvider
+from app.providers.registry import resolve_asr_provider, resolve_llm_provider
 from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     DEFAULT_CONTEXT_TOKENS,
+    _check_usage,
     _is_ollama_url,
     _reject_if_truncated,
     _warn_if_prompt_truncated,
@@ -4475,6 +4477,18 @@ _ASK_MAX_LORE_ENTRIES = 40
 _ASK_LORE_BODY_CHARS = 400
 
 
+@dataclass(frozen=True)
+class QaAnswer:
+    """One ``/ask`` answer, and whether the model ran out of room saying it.
+
+    A tuple would do, but the flag is the whole point of #426 and a bare
+    ``[1]`` at the call site is exactly how it would get dropped again.
+    """
+
+    text: str
+    truncated: bool = False
+
+
 async def answer_question(
     question: str,
     session_summaries: list[dict],
@@ -4483,7 +4497,9 @@ async def answer_question(
     api_key: str = "",
     model: str = "",
     lore_entries: list[dict] | None = None,
-) -> str:
+    context_tokens: int | None = None,
+    llm_provider: str | None = None,
+) -> QaAnswer:
     """Answer *question* using session summaries and optionally lore entries as context.
 
     Each item in session_summaries must have "title" and "summary" keys.
@@ -4492,6 +4508,21 @@ async def answer_question(
     The context is bounded (#340) — see the budget constants above. Callers may
     pass everything they have; what does not fit is dropped here, and the count
     of what was dropped is logged.
+
+    ## Why this returns a flag (#426)
+
+    #340 bounded what goes *into* the prompt. Nothing checked what came back:
+    every ``_qa_*`` path skipped ``_reject_if_truncated``, so an answer cut off
+    at the output cap was indistinguishable from a complete one — it is prose,
+    so it simply stops. On Ollama it was worse, because no ``options`` dict was
+    sent at all and the *prompt* was silently cut to a 2-4k default, so the
+    model answered a question it had only been shown part of.
+
+    Truncation **flags rather than raises**, per Ryan's call on #338: half an
+    answer a GM can read beats none at all. That leniency is only defensible
+    while the truncation is visible, which is what this return value is for —
+    unlike the summary path there is no ``SummarisationRun`` to hang it on, so
+    it travels in the response body and the bot renders it.
 
     Raises RuntimeError on LLM failure.
     """
@@ -4526,34 +4557,105 @@ async def answer_question(
         len(prompt),
     )
 
-    if "anthropic.com" in endpoint_url:
-        answer = await _qa_anthropic(prompt, endpoint_url, api_key, model)
-    elif "openai.com" in endpoint_url:
-        answer = await _qa_openai(prompt, endpoint_url, api_key, model)
-    elif _is_ollama_url(endpoint_url):
-        answer = await _qa_ollama(prompt, endpoint_url, model)
+    # Registry rather than the URL sniff these four paths each used to repeat
+    # (#351). The provider is what supplies the window below and the truncation
+    # semantics inside each transport.
+    provider = resolve_llm_provider(
+        endpoint_url,
+        provider=llm_provider,
+        model=model,
+        context_tokens=context_tokens,
+    )
+    window = provider.capabilities.context_tokens
+
+    # /ask was one of the fifteen call sites #336 never reached. The prompt is
+    # bounded by the constants above, but "bounded" and "fits" are different
+    # claims — a 40-entry wiki slice against a 4k local window does not.
+    preflight_prompt(
+        prompt=prompt,
+        context_tokens=window,
+        provider=provider.capabilities.name,
+        system_prompt=_QA_SYSTEM_PROMPT,
+    )
+
+    name = provider.capabilities.name
+    if name == "anthropic":
+        answer, truncated = await _qa_anthropic(
+            prompt, endpoint_url, api_key, model, provider=provider
+        )
+    elif name == "openai":
+        answer, truncated = await _qa_openai(
+            prompt, endpoint_url, api_key, model, provider=provider
+        )
+    elif name == "ollama":
+        answer, truncated = await _qa_ollama(
+            prompt, endpoint_url, model, provider=provider, context_tokens=window
+        )
     else:
-        answer = await _qa_llamacpp(prompt, endpoint_url, api_key, model)
+        answer, truncated = await _qa_llamacpp(
+            prompt, endpoint_url, api_key, model, provider=provider
+        )
 
-    return answer
+    return QaAnswer(text=answer, truncated=truncated)
 
 
-async def _qa_ollama(prompt: str, base_url: str, model: str) -> str:
+# Every ``_qa_*`` below returns ``(text, truncated)`` and runs its response
+# through ``_check_usage``, which is the same helper the structured paths use.
+# That is the point: these four transports are near-duplicates, and the way this
+# bug happened was one of them getting a fix the other three did not. Sharing
+# the *checks* means they cannot drift apart again even while the transports
+# stay separate. Folding the transports together too is #484.
+
+
+async def _qa_ollama(
+    prompt: str,
+    base_url: str,
+    model: str,
+    *,
+    provider: LlmProvider,
+    context_tokens: int | None = None,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+) -> tuple[str, bool]:
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
         "model": model or "llama3",
         "system": _QA_SYSTEM_PROMPT,
         "prompt": prompt,
         "stream": False,
+        # This function sent no ``options`` dict whatsoever (#426), so Ollama
+        # applied its own defaults: the prompt was cut to a 2-4k window and the
+        # answer to whatever num_predict the operator's build ships. A GM asking
+        # about ten sessions got an answer to a fraction of the question, with
+        # no error and nothing in the logs.
+        #
+        # Merged in one literal rather than assigned twice — the structured path
+        # has a test (test_ollama_greedy_decoding_does_not_clobber_num_ctx)
+        # because a plain reassignment silently dropped one of these once.
+        "options": {
+            "num_ctx": resolve_window(context_tokens),
+            "num_predict": int(max_tokens),
+        },
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
-    return resp.json().get("response", "").strip()
+    data = resp.json()
+    usage = _check_usage(
+        provider=provider, payload=data, prompt=prompt, json_mode=False
+    )
+    return data.get("response", "").strip(), usage.truncated
 
 
-async def _qa_llamacpp(prompt: str, base_url: str, api_key: str, model: str) -> str:
+async def _qa_llamacpp(
+    prompt: str,
+    base_url: str,
+    api_key: str,
+    model: str,
+    *,
+    provider: LlmProvider,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+) -> tuple[str, bool]:
     if not model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
@@ -4566,20 +4668,33 @@ async def _qa_llamacpp(prompt: str, base_url: str, api_key: str, model: str) -> 
             {"role": "system", "content": _QA_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
+        # Was absent entirely, so the cap was the server's — unknowable from
+        # here and not the same on two deployments.
+        "max_tokens": max_tokens,
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("llama.cpp returned no choices")
-    return choices[0]["message"]["content"].strip()
+    usage = _check_usage(
+        provider=provider, payload=data, prompt=prompt, json_mode=False
+    )
+    return choices[0]["message"]["content"].strip(), usage.truncated
 
 
 async def _qa_anthropic(
-    prompt: str, endpoint_url: str, api_key: str, model: str
-) -> str:
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    provider: LlmProvider,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+) -> tuple[str, bool]:
     headers = {
         "x-api-key": api_key,
         "anthropic-version": "2023-06-01",
@@ -4587,7 +4702,11 @@ async def _qa_anthropic(
     }
     body = {
         "model": model or "claude-haiku-4-5-20251001",
-        "max_tokens": 1024,
+        # Was a flat 1024, which is small for a prose answer drawn from ten
+        # sessions and a wiki slice — and with no truncation check below, the
+        # cut was invisible. #338 named this function in scope and did not
+        # reach it.
+        "max_tokens": max_tokens,
         "system": _QA_SYSTEM_PROMPT,
         "messages": [{"role": "user", "content": prompt}],
     }
@@ -4597,13 +4716,26 @@ async def _qa_anthropic(
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
         )
-    content = resp.json().get("content", [])
-    return "".join(
+    data = resp.json()
+    usage = _check_usage(
+        provider=provider, payload=data, prompt=prompt, json_mode=False
+    )
+    content = data.get("content", [])
+    text = "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
+    return text, usage.truncated
 
 
-async def _qa_openai(prompt: str, endpoint_url: str, api_key: str, model: str) -> str:
+async def _qa_openai(
+    prompt: str,
+    endpoint_url: str,
+    api_key: str,
+    model: str,
+    *,
+    provider: LlmProvider,
+    max_tokens: int = _PROSE_MAX_TOKENS,
+) -> tuple[str, bool]:
     headers = {"Authorization": f"Bearer {api_key}"}
     body = {
         "model": model or "gpt-4o-mini",
@@ -4611,16 +4743,22 @@ async def _qa_openai(prompt: str, endpoint_url: str, api_key: str, model: str) -
             {"role": "system", "content": _QA_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
         ],
-        "max_tokens": 1024,
+        # Was a flat 1024, as on the Anthropic path, and unchecked for the same
+        # reason.
+        "max_tokens": max_tokens,
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
-    choices = resp.json().get("choices", [])
+    data = resp.json()
+    choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
-    return choices[0]["message"]["content"].strip()
+    usage = _check_usage(
+        provider=provider, payload=data, prompt=prompt, json_mode=False
+    )
+    return choices[0]["message"]["content"].strip(), usage.truncated
 
 
 # ── Connection tests ───────────────────────────────────────────────────────────

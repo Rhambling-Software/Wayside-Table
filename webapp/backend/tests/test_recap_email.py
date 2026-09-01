@@ -215,9 +215,13 @@ async def test_ask_returns_generic_error_and_logs_the_exception(
     secret = "http://internal-llm.lan:11434/v1/chat/completions"
     with patch(
         "app.services.settings_service.get_llm_config",
-        return_value=type(
-            "Cfg", (), {"endpoint_url": secret, "api_key": "k", "model": "m"}
-        )(),
+        # The real dataclass, not an ad-hoc stand-in: the previous `type("Cfg",
+        # ...)` shim silently lacked `context_tokens`, so adding a field to
+        # LLMConfig made this test fail on an AttributeError raised *before* the
+        # code under test, which is not what it is asserting about.
+        return_value=settings_service.LLMConfig(
+            endpoint_url=secret, api_key="k", model="m"
+        ),
     ), patch(
         "app.services.audio_service.answer_question",
         side_effect=RuntimeError(f"connection refused to {secret}"),

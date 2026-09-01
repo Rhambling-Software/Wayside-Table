@@ -375,7 +375,11 @@ class QuestBoardClient:
     async def ask_question(self, guild_id: str, question: str) -> dict:
         """Ask a Q&A question answered by the backend using session summaries.
 
-        Returns {"answer": str, "sessions_searched": int}.
+        Returns {"answer": str, "sessions_searched": int,
+        "lore_entries_searched": int, "truncated": bool}.
+
+        ``truncated`` is absent on a backend older than #426; treat a missing
+        value as False rather than indexing it.
         """
         resp = await self._http.post(
             f"/api/bot/guilds/{guild_id}/sessions/ask",

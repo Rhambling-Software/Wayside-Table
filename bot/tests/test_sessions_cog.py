@@ -203,3 +203,71 @@ async def test_ask_defers_before_api_call(cog, bot, interaction):
     bot.api.ask_question.return_value = {"answer": "answer", "sessions_searched": 1}
     await cog.ask(interaction, "question?")
     interaction.response.defer.assert_called_once()
+
+
+# ── /ask truncation notice (#426) ─────────────────────────────────────────────
+#
+# A truncated answer is prose that simply stops, so nothing about it looks
+# incomplete. The backend now says so and the embed has to show it — otherwise
+# "return the half-answer rather than raising" (#338) quietly becomes "present a
+# half-answer as whole", which is the bug rather than the policy.
+
+
+async def test_ask_marks_a_truncated_answer(cog, bot, interaction):
+    bot.api.ask_question.return_value = {
+        "answer": "The party defeated Tiamat and then",
+        "sessions_searched": 5,
+        "truncated": True,
+    }
+    await cog.ask(interaction, "What happened last session?")
+
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert "The party defeated Tiamat and then" in embed.description
+    assert "cut off" in embed.description
+    # In the description, not the footer — footer text is small grey print and
+    # this is a correctness warning the GM may act on.
+    assert "cut off" not in (embed.footer.text or "")
+
+
+async def test_ask_does_not_mark_a_complete_answer(cog, bot, interaction):
+    """The notice has to mean "cut off", not "we checked"."""
+    bot.api.ask_question.return_value = {
+        "answer": "The party defeated Tiamat.",
+        "sessions_searched": 5,
+        "truncated": False,
+    }
+    await cog.ask(interaction, "What happened?")
+
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert "cut off" not in embed.description
+
+
+async def test_ask_tolerates_a_backend_without_the_field(cog, bot, interaction):
+    """`truncated` is additive and carries no contract bump, so an older backend
+    omits it entirely — that must read as "not truncated", not blow up."""
+    bot.api.ask_question.return_value = {
+        "answer": "The party defeated Tiamat.",
+        "sessions_searched": 5,
+    }
+    await cog.ask(interaction, "What happened?")
+
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert "cut off" not in embed.description
+
+
+async def test_a_truncated_answer_stays_inside_discords_embed_limit(
+    cog, bot, interaction
+):
+    """The notice is appended, so the answer budget has to shrink to make room —
+    4000 + the notice would exceed Discord's 4096-character description cap and
+    the send would fail outright, turning a degraded answer into no answer."""
+    bot.api.ask_question.return_value = {
+        "answer": "x" * 8000,
+        "sessions_searched": 5,
+        "truncated": True,
+    }
+    await cog.ask(interaction, "What happened?")
+
+    embed = interaction.followup.send.call_args.kwargs.get("embed")
+    assert len(embed.description) <= 4096
+    assert "cut off" in embed.description

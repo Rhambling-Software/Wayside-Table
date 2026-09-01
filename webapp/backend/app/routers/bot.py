@@ -1183,6 +1183,12 @@ class AskResponse(BaseModel):
     answer: str
     sessions_searched: int
     lore_entries_searched: int = 0
+    #: True when the model ran out of output budget mid-answer (#426). Prose is
+    #: returned rather than raised — half an answer beats none — but that is
+    #: only defensible while the reader can *see* it was cut, and unlike the
+    #: summary path there is no SummarisationRun to record it on. Additive with
+    #: a default, so an older bot ignores it and no contract bump is needed.
+    truncated: bool = False
 
 
 @router.post(
@@ -1260,7 +1266,7 @@ async def bot_ask_question(
     ]
 
     try:
-        answer = await answer_question(
+        result = await answer_question(
             data.question,
             summaries,
             campaign_name,
@@ -1268,6 +1274,8 @@ async def bot_ask_question(
             llm_cfg.api_key,
             llm_cfg.model,
             lore_entries=lore_entries or None,
+            context_tokens=llm_cfg.context_tokens,
+            llm_provider=llm_cfg.provider,
         )
     except Exception:
         # The exception text can carry internal endpoint URLs and config.
@@ -1278,7 +1286,8 @@ async def bot_ask_question(
         )
 
     return AskResponse(
-        answer=answer,
+        answer=result.text,
         sessions_searched=len(summaries),
         lore_entries_searched=len(lore_entries),
+        truncated=result.truncated,
     )
