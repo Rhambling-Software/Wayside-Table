@@ -12,6 +12,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] The container restart policy can now be set per host.** A new
+  optional `RESTART_POLICY` in `.env`. Left unset it behaves exactly as before
+  — the stack comes back on its own after a reboot — so no existing install
+  needs to change anything.
+
+  Set it to `on-failure` only if something else on your host is responsible for
+  starting stacks in order, such as a boot sequencer pacing many Compose stacks
+  across shared disks. It still restarts containers that crash; it only stops
+  Docker bringing the stack up by itself when the daemon starts.
+
 - **[webapp] Deleting a campaign can now be undone, and is much harder to do by
   accident.** Deleting a campaign removed everything in it — every session,
   transcript, summary, wiki entry, note and ledger entry — immediately and
