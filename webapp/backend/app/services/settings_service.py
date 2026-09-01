@@ -83,6 +83,10 @@ KEY_LLM = "llm_config"
 KEY_BOT_API_KEY = "bot_api_key"
 KEY_BOT_URL = "bot_url"
 KEY_AUDIO_TRASH_RETENTION_DAYS = "audio_trash_retention_days"
+# Grace before soft-deleted records (wiki entries, and campaigns in #405) are
+# purged. Separate from the audio trash: they answer different questions and a
+# self-hoster short of disk should be able to shorten one without the other.
+KEY_TRASH_RETENTION_DAYS = "trash_retention_days"
 KEY_BACKUP_CONFIG = "backup_config"
 KEY_LORE_PIPELINE_MODE = "lore_pipeline_mode"
 KEY_SUMMARISATION_MODE = "summarisation_mode"
@@ -176,6 +180,13 @@ _DEFAULT_AUDIO_TRASH_RETENTION_DAYS = 7
 # Hard floor on the trash grace, enforced rather than defaulted (#427). See
 # get_audio_trash_retention_days.
 _MIN_AUDIO_TRASH_RETENTION_DAYS = 7
+
+# Same treatment for soft-deleted records (#408). 30 days by default because
+# realising you deleted the wrong wiki entry usually happens the next time
+# someone looks for it, which can be a session or two later — a week is the
+# right floor for audio you know you just recorded, and too short here.
+_MIN_TRASH_RETENTION_DAYS = 7
+_DEFAULT_TRASH_RETENTION_DAYS = 30
 _DEFAULT_BACKUP_DESTINATION = "/app/backups"
 _DEFAULT_BACKUP_RETENTION_COUNT = 5
 
@@ -664,6 +675,22 @@ async def get_audio_trash_retention_days(db: AsyncSession) -> int:
     if value and isinstance(value.get("days"), int):
         return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, value["days"])
     return max(_MIN_AUDIO_TRASH_RETENTION_DAYS, _DEFAULT_AUDIO_TRASH_RETENTION_DAYS)
+
+
+async def get_trash_retention_days(db: AsyncSession) -> int:
+    """Grace period (days) before soft-deleted records are purged (#408).
+
+    Floored the same way as the audio trash, and for a related reason: a wiki
+    entry carries its whole edit history, which the old hard delete destroyed
+    in the same statement. Regenerating that is not merely expensive, it is
+    impossible — nobody can reconstruct months of edits. So the window is a
+    floor in code rather than a preference, and a stored value below it is
+    clamped up instead of honoured.
+    """
+    value = await get_setting(db, KEY_TRASH_RETENTION_DAYS)
+    if value and isinstance(value.get("days"), int):
+        return max(_MIN_TRASH_RETENTION_DAYS, value["days"])
+    return max(_MIN_TRASH_RETENTION_DAYS, _DEFAULT_TRASH_RETENTION_DAYS)
 
 
 async def get_audit_log_retention_years(db: AsyncSession) -> int:

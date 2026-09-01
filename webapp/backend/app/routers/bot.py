@@ -1237,6 +1237,8 @@ async def bot_ask_question(
             LoreEntry.campaign_id == campaign.id,
             LoreEntry.proposed_by_bot == False,  # noqa: E712
             LoreEntry.body.isnot(None),
+            # A trashed entry must not answer a player's question (#408).
+            LoreEntry.deleted_at.is_(None),
         )
         .order_by(LoreEntry.entry_type, LoreEntry.title)
         .limit(_ASK_LORE_FETCH_LIMIT)

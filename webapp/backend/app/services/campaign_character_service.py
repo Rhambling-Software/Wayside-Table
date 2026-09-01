@@ -367,6 +367,8 @@ async def _ensure_lore_link(
                 LoreEntry.campaign_id == character.campaign_id,
                 LoreEntry.entry_type == LoreType.player_character,
                 func.lower(LoreEntry.title) == name.lower(),
+                # Matching a trashed page would re-link and resurrect it (#408).
+                LoreEntry.deleted_at.is_(None),
             )
         )
         if entry is None:

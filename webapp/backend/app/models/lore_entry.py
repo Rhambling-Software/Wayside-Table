@@ -247,7 +247,30 @@ class LoreEntry(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # ── Soft delete (#408) ─────────────────────────────────────────────────────
+    # Deleting an entry used to be a hard delete, and lore_entry_versions is
+    # ON DELETE CASCADE, so the edit history went with it in the same statement.
+    # A GM who deleted the wrong entry had nothing to recover from — not the
+    # entry, and not the version list they could have rebuilt it from.
+    #
+    # NULL means live. Every read filters on it; see `live_lore_entries` in
+    # lore_service for the one helper they all go through.
+    deleted_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    deleted_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+
     # ── Relationships ──────────────────────────────────────────────────────────
+    # NB the reverse side, `Campaign.lore_entries`, is declared but never read —
+    # every access goes through an explicit query instead. That is why it has no
+    # `deleted_at` filter on it: adding one would suggest it is a read path that
+    # had been audited, when in fact it is simply unused. Anyone who starts
+    # reading it must filter trashed entries themselves, or filter it there and
+    # delete this note.
     campaign: Mapped["Campaign"] = relationship(back_populates="lore_entries")  # noqa: F821
     session_appearances: Mapped[list["LoreSessionAppearance"]] = relationship(
         back_populates="lore_entry", cascade="all, delete-orphan"

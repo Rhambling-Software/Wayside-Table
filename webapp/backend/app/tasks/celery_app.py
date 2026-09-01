@@ -145,6 +145,14 @@ celery_app.conf.update(
             "task": "app.tasks.reminder_tasks.enforce_retention",
             "schedule": 86400.0,  # every 24 hours
         },
+        "purge-trashed-records": {
+            # Permanently removes soft-deleted records past their grace (#408).
+            # Daily rather than hourly on purpose: the grace is measured in
+            # weeks, so a sweep that runs a few hours late costs nothing, while
+            # a frequent one is more chances for a bug to delete something.
+            "task": "app.tasks.reminder_tasks.purge_trashed_lore_entries",
+            "schedule": 86400.0,  # every 24 hours
+        },
         "run-scheduled-backup": {
             "task": "app.tasks.reminder_tasks.run_scheduled_backup",
             "schedule": 86400.0,  # every 24 hours (no-ops if disabled in settings)

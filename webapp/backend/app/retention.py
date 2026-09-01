@@ -18,6 +18,23 @@ from datetime import datetime, timedelta
 from app.models.session import AudioProcessingStatus, Session
 
 
+def trash_purge_at(deleted_at: datetime | None, retention_days: int) -> datetime | None:
+    """When a soft-deleted record becomes eligible for permanent deletion (#408).
+
+    The same shape as :func:`permanent_deletion_at` and here for the same
+    reason: the countdown a GM is shown and the moment the purge actually fires
+    must come from one piece of arithmetic, or the number they are told drifts
+    from the thing it describes — which is worse than showing no number,
+    because it is believed.
+
+    ``None`` for a record that is not deleted: no countdown, and nothing for the
+    purge to consider. Never "delete it now".
+    """
+    if deleted_at is None:
+        return None
+    return deleted_at + timedelta(days=retention_days)
+
+
 def permanent_deletion_at(
     session: Session, trash_retention_days: int
 ) -> datetime | None:

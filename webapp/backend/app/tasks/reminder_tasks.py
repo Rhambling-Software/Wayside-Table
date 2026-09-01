@@ -2648,6 +2648,97 @@ async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.purge_trashed_lore_entries",
+)
+def purge_trashed_lore_entries() -> None:
+    """Permanently delete wiki entries whose grace period has elapsed (#408).
+
+    Runs daily via Celery Beat. This is the only place a lore entry is actually
+    removed, and the only place its version history goes with it.
+    """
+    import asyncio
+
+    asyncio.run(_purge_trashed_lore_entries_async())
+
+
+async def _purge_trashed_lore_entries_async() -> dict[str, int]:
+    import logging
+    from datetime import datetime as _dt2, timezone as _tz2
+
+    from sqlalchemy import select as _select
+
+    from app.database import task_session
+    from app.models.lore_entry import LoreEntry
+    from app.retention import trash_purge_at
+    from app.services import audit_service
+    from app.services.settings_service import get_trash_retention_days
+
+    logger = logging.getLogger(__name__)
+    counts = {"considered": 0, "purged": 0}
+
+    async with task_session() as db:
+        retention_days = await get_trash_retention_days(db)
+        now = _dt2.now(_tz2.utc)
+
+        trashed = list(
+            (
+                await db.execute(
+                    _select(LoreEntry).where(LoreEntry.deleted_at.is_not(None))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        counts["considered"] = len(trashed)
+        if not trashed:
+            return counts
+
+        # The boundary comes from retention.trash_purge_at, the same function
+        # the UI counts down with, so what a GM is told and what actually
+        # happens cannot drift apart.
+        due = [
+            entry
+            for entry in trashed
+            if (at := trash_purge_at(entry.deleted_at, retention_days)) is not None
+            and at <= now
+        ]
+        if not due:
+            return counts
+
+        for entry in due:
+            # Hard delete: the FK cascade takes the version history with it,
+            # which is the whole point of having waited.
+            await db.delete(entry)
+        counts["purged"] = len(due)
+
+        await audit_service.log_event(
+            db,
+            event="lore.trash_purged",
+            description=(
+                f"Permanently deleted {len(due)} wiki entr"
+                f"{'y' if len(due) == 1 else 'ies'} past the {retention_days}-day "
+                "grace period"
+            ),
+            actor_id=None,
+            context={
+                "purged": len(due),
+                "retention_days": retention_days,
+                # Titles, so the audit entry says what went. After this commit
+                # they are the only record those entries ever existed.
+                "titles": sorted(e.title for e in due)[:50],
+            },
+        )
+        await db.commit()
+        logger.info(
+            "purge_trashed_lore_entries: purged=%d considered=%d retention_days=%d",
+            counts["purged"],
+            counts["considered"],
+            retention_days,
+        )
+    return counts
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.cleanup_trashed_audio",
 )
 def cleanup_trashed_audio() -> None:
@@ -4379,10 +4470,19 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             # persisted body as context (not the possibly-mutated draft body) so
             # iteration regenerates cleanly instead of compounding appends.
             entry = await db.scalar(
-                select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id)
+                select(LoreEntry).where(
+                    LoreEntry.id == draft.lore_entry_id,
+                    LoreEntry.deleted_at.is_(None),
+                )
             )
             if entry is None:
-                raise RuntimeError("Draft references a missing lore entry")
+                # Covers both "never existed" and "trashed while this draft was
+                # generating" (#408) — the GM's next step is the same either
+                # way, and naming only the first would be wrong half the time.
+                raise RuntimeError(
+                    "Draft references a lore entry that no longer exists "
+                    "(it may have been deleted)"
+                )
             from app.models.campaign import Campaign
             from app.services import game_system_service
             from sqlalchemy.orm import selectinload
@@ -4524,10 +4624,19 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             # entry type — this mode maps INTO a schema, so with no schema there
             # is nothing to map to; fail the draft with a clear error.
             entry = await db.scalar(
-                select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id)
+                select(LoreEntry).where(
+                    LoreEntry.id == draft.lore_entry_id,
+                    LoreEntry.deleted_at.is_(None),
+                )
             )
             if entry is None:
-                raise RuntimeError("Draft references a missing lore entry")
+                # Covers both "never existed" and "trashed while this draft was
+                # generating" (#408) — the GM's next step is the same either
+                # way, and naming only the first would be wrong half the time.
+                raise RuntimeError(
+                    "Draft references a lore entry that no longer exists "
+                    "(it may have been deleted)"
+                )
             from app.models.campaign import Campaign
             from app.services import game_system_service
             from sqlalchemy.orm import selectinload
@@ -4594,10 +4703,19 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             # freshly created stub). Reads the entry's persisted body as the base
             # (like the flesh-out flows) so iteration regenerates cleanly.
             entry = await db.scalar(
-                select(LoreEntry).where(LoreEntry.id == draft.lore_entry_id)
+                select(LoreEntry).where(
+                    LoreEntry.id == draft.lore_entry_id,
+                    LoreEntry.deleted_at.is_(None),
+                )
             )
             if entry is None:
-                raise RuntimeError("Draft references a missing lore entry")
+                # Covers both "never existed" and "trashed while this draft was
+                # generating" (#408) — the GM's next step is the same either
+                # way, and naming only the first would be wrong half the time.
+                raise RuntimeError(
+                    "Draft references a lore entry that no longer exists "
+                    "(it may have been deleted)"
+                )
             from app.models.campaign import Campaign
             from app.services import game_system_service
             from sqlalchemy.orm import selectinload
@@ -4635,7 +4753,10 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             # (source_proposal_id fallback keeps pre-#130 in-flight merge drafts
             # working even though their `mode` defaulted to 'rephrase'.)
             proposal = await db.scalar(
-                select(LoreEntry).where(LoreEntry.id == draft.source_proposal_id)
+                select(LoreEntry).where(
+                    LoreEntry.id == draft.source_proposal_id,
+                    LoreEntry.deleted_at.is_(None),
+                )
             )
             if proposal is None:
                 raise RuntimeError("Source proposal no longer exists")
@@ -4816,6 +4937,7 @@ async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
                 select(LoreEntry).where(
                     LoreEntry.campaign_id == campaign_id,
                     LoreEntry.proposed_by_bot == False,  # noqa: E712
+                    LoreEntry.deleted_at.is_(None),
                 )
             )
         )
