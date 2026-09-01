@@ -875,6 +875,41 @@ Useful targets:
 
 ## Troubleshooting
 
+### I restored production onto dev and lost my admin access
+
+You have not lost it — it is on a different row.
+
+Users are keyed on **`(oidc_sub, oidc_issuer)`**, not on email. Dev
+authenticates against its own OIDC application, so your dev identity has a
+different issuer from your production one and is a separate user record.
+Restoring production onto dev brings production's rows across, admin flag
+intact, while the identity you actually log in to dev with was never granted
+admin.
+
+Because both rows carry the same email, `make set-admin EMAIL=…` cannot resolve
+it. It will list the candidates and refuse rather than guess (#436):
+
+```
+ERROR: 2 users share the email 'you@example.com'. Email does not identify a
+user — the unique key is (oidc_sub, oidc_issuer).
+
+  Your Name — admin
+    --oidc-sub    abc123
+    --oidc-issuer https://auth.example.com/application/o/quest-board/
+  Your Name — not admin
+    --oidc-sub    abc123
+    --oidc-issuer https://auth.example.com/application/o/quest-board-dev/
+```
+
+Pick the issuer matching the environment you are logging in to — the `-dev`
+one, here — and re-run against it directly:
+
+```bash
+docker compose exec backend python -m app.cli set_admin \
+  --oidc-sub abc123 \
+  --oidc-issuer https://auth.example.com/application/o/quest-board-dev/
+```
+
 ### Bot is online but notifications do not appear
 
 - confirm `Admin -> Bot Settings -> Bot URL` points to `http://bot:8080`

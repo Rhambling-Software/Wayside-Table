@@ -88,6 +88,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Granting admin by email no longer crashes when you have two
+  accounts.** Accounts are identified by which login provider you came from,
+  not by your email address, so the same person can hold more than one — most
+  commonly after copying a production database onto a test machine, where your
+  test login is a separate account that was never made an admin.
+
+  `make set-admin EMAIL=…` used to fail with a raw database error in exactly
+  that situation. It now lists the matching accounts, shows which one already
+  has admin, and tells you how to pick the right one. Nothing is changed until
+  you do. The operations guide has a section on this, since it looks like lost
+  access when it is not.
+
 - **[docs] The operations guide told you to leave recordings out of your
   backups.** It described the audio volume as scratch space that "does not need
   to survive a restore". That stopped being true some time ago — recordings
