@@ -87,9 +87,12 @@ No stack traces in responses. 4xx for client errors, 5xx for server errors.
 
 The bot records **per-speaker** audio rather than mixing to a single track:
 
-1. The bot joins voice and captures each Discord user's audio into a separate
-   48 kHz stereo PCM buffer for the session.
-2. On stop, each user's buffer is written to a WAV file and resampled to a
+1. The bot joins voice and streams each Discord user's audio **straight to
+   disk** as it arrives — one headerless 48 kHz stereo `.s16le` track per
+   speaker, in the `audio_temp` root. Nothing is buffered in memory for the
+   length of the session (#82), and the tracks are headerless because a
+   gap-filled 6-hour capture overflows WAV's 4 GB size field (#321).
+2. On stop, each raw track is resampled to a
    16 kHz mono WAV at `{audio_temp_dir}/{session_id}/{discord_user_id}.wav`.
 3. A `speakers.json` mapping `discord_user_id → display_name` is written
    alongside the WAVs in the same per-session directory, for backend speaker
