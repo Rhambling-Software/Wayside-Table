@@ -39,6 +39,8 @@ from pathlib import Path
 
 import httpx
 
+from app.providers.asr import transcribe_to_completion
+from app.providers.registry import resolve_asr_provider
 from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
@@ -506,6 +508,8 @@ async def transcribe_track(
     *,
     language: str | None = None,
     return_language: bool = False,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> list[dict] | tuple[list[dict], str | None]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
 
@@ -520,56 +524,72 @@ async def transcribe_track(
     With *return_language* the server's detected language is returned alongside
     the segments, so a caller can detect once and reuse the answer.
 
+    *vocabulary* is campaign proper nouns to bias the model toward; the adapter
+    maps it to whatever its provider accepts, and truncates to the declared
+    limit. Nothing populates it yet — that is #355.
+
     Raises RuntimeError on Whisper errors or empty audio.
+
+    ## Why this goes through the provider abstraction (#350)
+
+    The wire format is unchanged — the bundled adapter sends the same multipart
+    ``POST /transcribe`` with the same fields — but the transport now lives
+    behind a contract several providers can satisfy, so adding a managed one is
+    a registry entry rather than a branch here.
+
+    The dict shape returned is deliberately the same as before. Words exist on
+    the result and are not read yet: on this provider they are interpolated
+    from segments rather than measured, so nothing downstream would gain
+    precision by consuming them, and pushing a new shape through
+    ``merge_attributed_transcript`` and the segment rows is a change worth
+    making when #352 makes the words real.
+
+    Speaker identity is stamped here from the ``Track`` we submitted. It cannot
+    come from the provider — :class:`TranscriptionResult` has no speaker field
+    at all — which is the structural version of the rule #342 had to enforce by
+    convention.
     """
-    url = f"{endpoint_url.rstrip('/')}/transcribe"
-    headers = {}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
+    provider = resolve_asr_provider(
+        endpoint_url, provider=asr_provider, api_key=api_key
+    )
 
-    log.info("Transcribing track for %r via %s", track.label, endpoint_url)
+    log.info(
+        "Transcribing track for %r via %s (%s)",
+        track.label,
+        endpoint_url,
+        provider.capabilities.name,
+    )
 
-    form = {"speaker": track.label}
-    if language:
-        form["language"] = language
+    result = await transcribe_to_completion(
+        provider,
+        # The label, so the value the server sees and logs is what it always
+        # was. It is write-only from our side: the echo comes back and is
+        # discarded, because ownership is authoritative (#342).
+        track_id=track.label,
+        audio_path=track.path,
+        language=language,
+        vocabulary=vocabulary,
+    )
 
-    async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
-        with track.path.open("rb") as fh:
-            resp = await client.post(
-                url,
-                headers=headers,
-                files={"audio": (track.path.name, fh, "audio/wav")},
-                data=form,
-            )
-
-    if resp.status_code != 200:
-        raise RuntimeError(
-            f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
-        )
-
-    data = resp.json()
     segments = [
         {
-            "start": seg["start"],
-            "end": seg["end"],
-            "text": seg["text"].strip(),
-            # We sent this file; we know whose it is. The server's echo is
-            # deliberately ignored rather than preferred (#342).
+            "start": seg.start,
+            "end": seg.end,
+            "text": seg.text,
             "speaker": track.label,
             "track_owner_id": track.owner_id,
         }
-        for seg in data.get("segments", [])
-        if seg.get("text", "").strip()
+        for seg in result.segments
     ]
 
     log.info(
-        "Track transcription complete: speaker=%r segments=%d",
+        "Track transcription complete: speaker=%r segments=%d%s",
         track.label,
         len(segments),
+        f" (degraded: {', '.join(result.degraded)})" if result.degraded else "",
     )
     if return_language:
-        detected = data.get("language") or data.get("detected_language")
-        return segments, (str(detected) if detected else None)
+        return segments, result.language
     return segments
 
 
