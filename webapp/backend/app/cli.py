@@ -159,16 +159,68 @@ async def _backup_now(destination_subpath: str = "") -> None:
 
 
 async def _set_admin_by_email(email: str) -> None:
+    """Grant admin to the user with this email, if exactly one has it (#436).
+
+    `users` is unique on **(oidc_sub, oidc_issuer)**, not on email, so one
+    person can legitimately own several rows — most obviously after a prod→dev
+    restore, where their dev identity authenticates against a different OIDC
+    application and is therefore a different row.
+
+    That is the case this used to fail on. `scalar_one_or_none()` raises
+    `MultipleResultsFound` for two matches, so the operator got a SQLAlchemy
+    traceback at exactly the moment they were most likely to run this: "I
+    restored prod onto dev and I am not an admin any more". Worse, that reads
+    as *lost* admin when the flag is intact on a different row.
+
+    Ambiguity is now an outcome rather than an exception — the candidates are
+    listed and nothing is modified. Guessing would be worse than failing: the
+    rows differ precisely in which identity they are, and granting to the wrong
+    one leaves the operator still locked out with no sign of why.
+    """
     from sqlalchemy import select
     from app.database import AsyncSessionLocal
     from app.models.user import User
 
     async with AsyncSessionLocal() as db:
-        result = await db.execute(select(User).where(User.email == email))
-        user = result.scalar_one_or_none()
-        if user is None:
+        result = await db.execute(
+            # Ordered so the listing below is stable between runs — an operator
+            # comparing two invocations should not see the rows swap places.
+            select(User).where(User.email == email).order_by(User.oidc_issuer)
+        )
+        users = list(result.scalars().all())
+
+        if not users:
             print(f"ERROR: No user found with email '{email}'", file=sys.stderr)
             sys.exit(1)
+
+        if len(users) > 1:
+            print(
+                f"ERROR: {len(users)} users share the email '{email}'. "
+                "Email does not identify a user — the unique key is "
+                "(oidc_sub, oidc_issuer).",
+                file=sys.stderr,
+            )
+            print("", file=sys.stderr)
+            for candidate in users:
+                # is_admin is shown because it is frequently the answer: the
+                # operator often already has admin on one of these rows and
+                # needs the *other* one, not a grant they already hold.
+                status = "admin" if candidate.is_admin else "not admin"
+                print(
+                    f"  {candidate.effective_display_name} — {status}\n"
+                    f"    --oidc-sub    {candidate.oidc_sub}\n"
+                    f"    --oidc-issuer {candidate.oidc_issuer}",
+                    file=sys.stderr,
+                )
+            print("", file=sys.stderr)
+            print(
+                "Re-run with --oidc-sub and --oidc-issuer to pick one. "
+                "No user was modified.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+        user = users[0]
         user.is_admin = True
         await db.commit()
         print(f"✅ {user.effective_display_name} ({email}) is now an admin.")
