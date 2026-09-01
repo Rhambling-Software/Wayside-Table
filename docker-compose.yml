@@ -6,6 +6,40 @@
 #
 # For local development, use the explicit dev overlay:
 #   docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+#
+# ── RESTART_POLICY (#306) ─────────────────────────────────────────────────────
+# Long-running services take their restart policy from `RESTART_POLICY`,
+# defaulting to `unless-stopped`. Most operators should leave it alone: it is
+# the policy that brings the stack back after a host reboot.
+#
+# Set `RESTART_POLICY=on-failure` in `.env` on a host where something *else*
+# owns boot ordering. That is the case on docker-host, and the reason lives
+# outside this repo, so it is written down here:
+#
+#   docker-host is an 8-wide raidz1 of 7200 rpm HDDs shared by ~16 Compose
+#   stacks — roughly single-disk random IOPS between them. Starting them all at
+#   once at boot saturates the pool and stalls the ext4 journal; that is what
+#   took docker-host and Forgejo down on 2026-07-06. The fix is
+#   `staggered-stacks`, a systemd unit that starts each stack one at a time,
+#   paced to disk I/O. It only works if dockerd starts nothing by itself — and
+#   a container on `unless-stopped` or `always` is restored by dockerd the
+#   moment the daemon comes up, before the paced sequence reaches it, so the
+#   stack opts itself out of the very mechanism protecting it.
+#
+# `on-failure` still restarts a container that crashes. The only thing given up
+# is "come back automatically when the Docker daemon starts" — which is exactly
+# what such a host is removing on purpose.
+#
+# This is a variable rather than a hardcoded `on-failure` because that policy is
+# correct for docker-host and wrong for a plain single-stack install, where it
+# would silently stop the stack coming back after a reboot. The host that needs
+# it opts in; nobody else inherits it.
+#
+# `migrate` stays on `"no"` regardless — it is a one-shot migration container
+# and should not restart at all.
+#
+# Refs Rhoving/iac-repo#279, #84, #296 (the playbook check that catches drift
+# on the running containers, whichever way the value got there).
 
 services:
   db:
@@ -23,7 +57,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-unless-stopped}
 
   redis:
     image: redis:7-alpine
@@ -42,7 +76,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-unless-stopped}
 
   # One-shot: bring the schema to head before any app service starts, in the
   # correct order. Idempotent — on a fresh DB it creates everything; on an
@@ -109,7 +143,7 @@ services:
       retries: 3
       start_period: 20s
     mem_limit: 512m
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-unless-stopped}
 
   worker:
     build:
@@ -144,7 +178,7 @@ services:
       retries: 3
       start_period: 30s
     mem_limit: 1g
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-unless-stopped}
 
   beat:
     build:
@@ -175,7 +209,7 @@ services:
       retries: 3
       start_period: 30s
     mem_limit: 256m
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-unless-stopped}
 
   frontend:
     build:
@@ -199,7 +233,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-unless-stopped}
 
   bot:
     build:
@@ -227,7 +261,7 @@ services:
       retries: 3
       start_period: 15s
     mem_limit: 512m
-    restart: unless-stopped
+    restart: ${RESTART_POLICY:-unless-stopped}
 
 volumes:
   postgres_data:
