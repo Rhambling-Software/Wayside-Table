@@ -507,6 +507,17 @@ def test_resolve_passes_the_configured_window_through():
     assert provider.capabilities.context_tokens == 16384
 
 
+@pytest.mark.parametrize("bad", [0, -1, None, "", "not-a-number"])
+def test_a_junk_window_falls_back_instead_of_raising(bad):
+    """Mirrors test_llm_transport's guard, now that the registry owns coercion.
+
+    Raising here would trade #337's silent hole for a dead pipeline: a typo in
+    one settings field would fail every generation in the product.
+    """
+    provider = resolve_llm_provider("http://x", provider="ollama", context_tokens=bad)
+    assert provider.capabilities.context_tokens == 32_768
+
+
 def test_asr_resolves_to_the_bundled_server_by_default():
     provider = resolve_asr_provider("http://whisper.lan:9000")
     assert provider.capabilities.name == "local_whisper"

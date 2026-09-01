@@ -84,6 +84,23 @@ def sniff_llm_provider(endpoint_url: str) -> str:
     return DEFAULT_LLM_PROVIDER
 
 
+def _coerce_window(context_tokens: int | None) -> int:
+    """Return a usable window, or 0 meaning "use the provider's own default".
+
+    Mirrors ``llm_service.resolve_window``'s tolerance deliberately — it cannot
+    be imported here, because ``llm_service`` imports this module. A junk value
+    (``0``, ``-1``, ``None``, ``""``, ``"not-a-number"``) must fall back rather
+    than raise: ``if context_tokens:`` used to read all of those as "send no
+    ``num_ctx`` at all", silently restoring Ollama's 2k default, and raising
+    instead would merely trade a silent hole for a dead pipeline.
+    """
+    try:
+        window = int(context_tokens or 0)
+    except (TypeError, ValueError):
+        return 0
+    return window if window > 0 else 0
+
+
 def resolve_llm_provider(
     endpoint_url: str,
     *,
@@ -121,8 +138,9 @@ def resolve_llm_provider(
 
     cls = LLM_PROVIDERS[name]
     kwargs: dict = {"model": model}
-    if context_tokens:
-        kwargs["context_tokens"] = int(context_tokens)
+    window = _coerce_window(context_tokens)
+    if window:
+        kwargs["context_tokens"] = window
     return cls(**kwargs)
 
 

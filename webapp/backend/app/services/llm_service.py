@@ -7,12 +7,18 @@ import generate_structured_text``) keep working; domain functions that build
 lore proposals, name options, stat blocks, etc. still live in
 ``audio_service`` and call back into this module through that re-export.
 
-generate_structured_text() is the single entry point. Provider is detected
-from endpoint_url:
-    contains "anthropic.com" → Anthropic Messages API
-    contains "openai.com"    → OpenAI Chat Completions API
-    contains ":11434" or "ollama" → Ollama /api/generate
-    anything else            → llama.cpp (OpenAI-compatible /v1/chat/completions)
+generate_structured_text() is the single entry point. Provider selection is
+``app.providers.registry`` (#351): a configured provider name wins, and an
+unset one falls back to the old URL-substring guess with a log line naming the
+field to set. This module keeps the transports; the provider object owns what
+genuinely differs between them — declared capabilities, the JSON-schema
+spelling, and how usage is reported.
+
+That last one closed a real gap. ``_warn_if_prompt_truncated`` used to be
+called from exactly one site — the Ollama path — so a front-truncated prompt on
+llama.cpp, Anthropic or OpenAI produced no signal at all. Usage reading is now
+normalised through the provider, so one check covers all four, and it is
+suppressed only where a low count is genuinely ambiguous (prefix caching).
 
 extract_json_object() tolerantly parses a JSON object out of a raw model
 response (handles markdown code fences, leading/trailing prose, and structural
@@ -33,6 +39,9 @@ import logging
 import re
 
 import httpx
+
+from app.providers.llm import LlmProvider, Usage
+from app.providers.registry import resolve_llm_provider
 
 log = logging.getLogger(__name__)
 
@@ -355,6 +364,7 @@ def _warn_if_prompt_truncated(
     prompt: str,
     consumed_tokens,
     provider: str,
+    prompt_caching: bool = False,
 ) -> None:
     """Log when a provider reports consuming far fewer prompt tokens than sent.
 
@@ -363,11 +373,17 @@ def _warn_if_prompt_truncated(
     count is ambiguous — it means either "your prompt was truncated" or "most of
     it was already cached", and from here those look identical.
 
-    A hard check needs the provider abstraction to declare whether a given
-    backend caches prefixes (#351). Until then this is the signal that would
-    have made silent truncation visible, without risking a false failure on a
-    perfectly good request.
+    *prompt_caching* is that declaration, arriving with the provider abstraction
+    (#351): on a caching provider the check is skipped outright rather than
+    firing a warning nobody can act on. It stays a warning and not a raise on
+    the others because ``estimate_tokens`` is deliberately pessimistic — see
+    :func:`preflight_prompt`, which made the same call for the same reason.
     """
+    if prompt_caching:
+        # A low count here means "cache hit" at least as often as "truncated",
+        # and a warning that cries wolf on every second request trains an
+        # operator to ignore the one that matters.
+        return
     try:
         consumed = int(consumed_tokens)
     except (TypeError, ValueError):
@@ -386,6 +402,44 @@ def _warn_if_prompt_truncated(
             consumed,
             estimated,
         )
+
+
+def _check_usage(
+    *,
+    provider: LlmProvider,
+    payload: dict,
+    prompt: str,
+    json_mode: bool,
+) -> Usage:
+    """Run both truncation checks against one provider's response.
+
+    The single place either check happens, so a new transport cannot forget one
+    — which is exactly how three of the four paths ended up with no input-side
+    check at all. Returns the normalised :class:`Usage` so callers can record
+    it (``SummarisationRun.truncated`` today, per-session cost telemetry in
+    #357).
+
+    Output-side raises for structured output and returns for prose; that
+    asymmetry is settled and load-bearing, see :func:`_reject_if_truncated`.
+    """
+    usage = provider.read_usage(payload)
+    truncated = _reject_if_truncated(
+        truncated=usage.truncated,
+        json_mode=json_mode,
+        provider=provider.capabilities.name,
+        completion_tokens=usage.completion_tokens,
+    )
+    _warn_if_prompt_truncated(
+        prompt=prompt,
+        consumed_tokens=usage.prompt_tokens,
+        provider=provider.capabilities.name,
+        prompt_caching=provider.capabilities.prompt_caching,
+    )
+    return Usage(
+        prompt_tokens=usage.prompt_tokens,
+        completion_tokens=usage.completion_tokens,
+        truncated=truncated,
+    )
 
 
 _LORE_PROPOSAL_SYSTEM_PROMPT = (
@@ -415,6 +469,7 @@ async def generate_structured_text(
     timeout: float = _LLM_TIMEOUT,
     context_tokens: int | None = None,
     json_schema: dict | None = None,
+    provider: str | None = None,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -438,16 +493,32 @@ async def generate_structured_text(
     """
     # Resolved once, here, rather than in each provider function: every path
     # below budgets against the same number, and a caller that declared nothing
-    # gets the conservative window instead of no budgeting at all (#336, #337).
-    window = resolve_window(context_tokens)
+    # gets a real window instead of no budgeting at all (#336, #337).
+    #
+    # An explicit *context_tokens* still wins — an operator who has measured
+    # their endpoint knows better than a class default. Only when the caller
+    # declares nothing does the provider's own declared window apply, which for
+    # Anthropic and OpenAI is the model's documented window and therefore more
+    # accurate than the universal conservative default this used to fall back
+    # to. Ollama and llama.cpp declare that same conservative number, so the
+    # local paths are unchanged.
+    llm = resolve_llm_provider(
+        endpoint_url,
+        provider=provider,
+        model=model,
+        context_tokens=context_tokens,
+    )
+    window = llm.capabilities.context_tokens
+    name = llm.capabilities.name
 
-    if "anthropic.com" in endpoint_url:
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="Anthropic",
-            system_prompt=system_prompt,
-        )
+    preflight_prompt(
+        prompt=prompt,
+        context_tokens=window,
+        provider=name,
+        system_prompt=system_prompt,
+    )
+
+    if name == "anthropic":
         return await _structured_anthropic(
             prompt,
             endpoint_url,
@@ -458,14 +529,9 @@ async def generate_structured_text(
             json_mode=json_mode,
             timeout=timeout,
             json_schema=json_schema,
+            provider=llm,
         )
-    if "openai.com" in endpoint_url:
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="OpenAI",
-            system_prompt=system_prompt,
-        )
+    if name == "openai":
         return await _structured_openai(
             prompt,
             endpoint_url,
@@ -476,14 +542,9 @@ async def generate_structured_text(
             json_mode=json_mode,
             timeout=timeout,
             json_schema=json_schema,
+            provider=llm,
         )
-    if _is_ollama_url(endpoint_url):
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="Ollama",
-            system_prompt=system_prompt,
-        )
+    if name == "ollama":
         return await _structured_ollama(
             prompt,
             endpoint_url,
@@ -493,13 +554,8 @@ async def generate_structured_text(
             timeout=timeout,
             context_tokens=window,
             json_schema=json_schema,
+            provider=llm,
         )
-    preflight_prompt(
-        prompt=prompt,
-        context_tokens=window,
-        provider="llama.cpp",
-        system_prompt=system_prompt,
-    )
     return await _structured_llamacpp(
         prompt,
         endpoint_url,
@@ -510,6 +566,7 @@ async def generate_structured_text(
         json_mode=json_mode,
         timeout=timeout,
         json_schema=json_schema,
+        provider=llm,
     )
 
 
@@ -586,7 +643,11 @@ async def _structured_ollama(
     timeout: float = _LLM_TIMEOUT,
     context_tokens: int | None = None,
     json_schema: dict | None = None,
+    provider: LlmProvider | None = None,
 ) -> str:
+    provider = provider or resolve_llm_provider(
+        base_url, provider="ollama", model=model
+    )
     url = f"{base_url.rstrip('/')}/api/generate"
     body = {
         "model": model or "llama3",
@@ -633,23 +694,13 @@ async def _structured_ollama(
         # above, so it is a proven envelope, not a guess at one. Worth probing
         # on a real Ollama alongside the ``format: <schema>`` question.
         body["options"] = {**body.get("options", {}), "temperature": 0}
-        _apply_json_schema(body, "ollama", json_schema)
+        provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
-    _reject_if_truncated(
-        truncated=data.get("done_reason") == "length",
-        json_mode=json_mode,
-        provider="Ollama",
-        completion_tokens=data.get("eval_count"),
-    )
-    _warn_if_prompt_truncated(
-        prompt=prompt,
-        consumed_tokens=data.get("prompt_eval_count"),
-        provider="Ollama",
-    )
+    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
     return data.get("response", "").strip()
 
 
@@ -664,7 +715,11 @@ async def _structured_llamacpp(
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
     json_schema: dict | None = None,
+    provider: LlmProvider | None = None,
 ) -> str:
+    provider = provider or resolve_llm_provider(
+        base_url, provider="llamacpp", model=model
+    )
     if not model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
@@ -717,7 +772,7 @@ async def _structured_llamacpp(
         # Replaces the json_object mode above: llama.cpp compiles the schema
         # into a GBNF grammar, so a malformed response becomes impossible
         # rather than merely discouraged.
-        _apply_json_schema(body, "llamacpp", json_schema)
+        provider.apply_schema(body, json_schema)
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
     async with httpx.AsyncClient(timeout=timeout) as client:
@@ -756,12 +811,7 @@ async def _structured_llamacpp(
             f"LLM returned an empty response (finish_reason={finish_reason!r}). "
             "The prompt may be too long or the model may not support json_object mode."
         )
-    _reject_if_truncated(
-        truncated=choice.get("finish_reason") == "length",
-        json_mode=json_mode,
-        provider="llama.cpp",
-        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
-    )
+    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
     return content.strip()
 
 
@@ -776,7 +826,11 @@ async def _structured_anthropic(
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
     json_schema: dict | None = None,
+    provider: LlmProvider | None = None,
 ) -> str:
+    provider = provider or resolve_llm_provider(
+        endpoint_url, provider="anthropic", model=model
+    )
     headers = {
         "x-api-key": api_key,
         "anthropic-version": "2023-06-01",
@@ -804,7 +858,7 @@ async def _structured_anthropic(
         # latent. Callers that declare a shape get it enforced; the rest fall
         # back to the system prompt plus the tolerant parser, same as any other
         # provider without a schema.
-        _apply_json_schema(body, "anthropic", json_schema)
+        provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
@@ -816,12 +870,7 @@ async def _structured_anthropic(
     text = "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
-    _reject_if_truncated(
-        truncated=data.get("stop_reason") == "max_tokens",
-        json_mode=json_mode,
-        provider="Anthropic",
-        completion_tokens=(data.get("usage") or {}).get("output_tokens"),
-    )
+    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
     # No longer re-attaches a leading "{" — nothing is prefilled any more, so the
     # model's own response is already the complete object.
     return text
@@ -838,7 +887,11 @@ async def _structured_openai(
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
     json_schema: dict | None = None,
+    provider: LlmProvider | None = None,
 ) -> str:
+    provider = provider or resolve_llm_provider(
+        endpoint_url, provider="openai", model=model
+    )
     headers = {"Authorization": f"Bearer {api_key}"}
     body: dict = {
         "model": model or "gpt-4o-mini",
@@ -860,7 +913,7 @@ async def _structured_openai(
         # real endpoint, and there is no OpenAI key here to check with.
         # Belongs with v4.2.0's capability flags, which is where "can this
         # provider take a temperature" is supposed to be answerable.
-        _apply_json_schema(body, "openai", json_schema)
+        provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
@@ -869,12 +922,7 @@ async def _structured_openai(
     choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
-    _reject_if_truncated(
-        truncated=choices[0].get("finish_reason") == "length",
-        json_mode=json_mode,
-        provider="OpenAI",
-        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
-    )
+    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
     return choices[0]["message"]["content"].strip()
 
 
