@@ -10,6 +10,32 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [4.1.0] — 2026-09-01
+
+_Data Durability & Recovery. Nothing you have made can be destroyed by a single
+click, a crashed worker, or a background job you never saw run._
+
+⚠️ **Two migrations** — `e3f4a5b6c7d9` (wiki entry soft delete) and
+`f4a5b6c7d8ea` (campaign soft delete). Both add nullable columns and partial
+indexes only; no data is rewritten, and both were verified to apply, roll back
+and re-apply cleanly. For a major upgrade take a snapshot first — `make
+migrate-safe` does the preflight, backup and migrate in one step.
+
+**The bot contract is unchanged (still v1)**, so you can upgrade the backend and
+bot images independently if you need to. Everything added to `/api/bot/*` this
+release is optional on both sides.
+
+⚠️ **Deleted things now occupy disk for 30 days.** Campaigns and wiki entries go
+to a trash rather than being removed immediately, and are purged by a daily job
+once the grace period elapses. The window is enforced with a 7-day floor in
+code — configuring a shorter one is clamped up, deliberately, because these are
+artefacts nobody can reconstruct.
+
+**New optional setting:** `RESTART_POLICY` in `.env`. Leave it unset unless
+something else on your host owns boot ordering; see `.env.example`.
+
 **Added**
 
 - **[webapp] The container restart policy can now be set per host.** A new
@@ -446,6 +472,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   **Still not covered:** the media and audio volumes, and any off-host copy. A
   backup on the same disk survives a bad migration, not a dead machine. Point
   your own tooling at `./backups` in the meantime.
+
 ## [4.0.1] — 2026-08-29
 
 _Raw audio is never destroyed without a recovery window, and the secrets at
