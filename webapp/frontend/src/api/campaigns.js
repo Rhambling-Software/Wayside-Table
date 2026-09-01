@@ -38,8 +38,18 @@ export const archiveCampaign = (id) =>
 export const restoreCampaign = (id) =>
   request(`${BASE}/${id}/restore`, { method: "POST" });
 
-export const deleteCampaign = (id) =>
-  request(`${BASE}/${id}`, { method: "DELETE" });
+// The backend requires the campaign's exact name as `confirm_name` (#405) — the
+// modal is the ergonomics, that check is the guarantee.
+export const deleteCampaign = (id, confirmName) =>
+  request(`${BASE}/${id}?confirm_name=${encodeURIComponent(confirmName)}`, {
+    method: "DELETE",
+  });
+
+export const listCampaignTrash = () => request(`${BASE}/trash/mine`);
+
+// `/undelete`, not `/restore` — the latter already means un-archive.
+export const undeleteCampaign = (id) =>
+  request(`${BASE}/${id}/undelete`, { method: "POST" });
 
 export const joinCampaign = (inviteCode) =>
   request(`${BASE}/join`, {

@@ -57,7 +57,14 @@ async def get_public_analytics(
     or has been revoked, so as not to leak which tokens exist.
     """
     result = await db.execute(
-        select(Campaign).where(Campaign.analytics_share_token == share_token)
+        select(Campaign).where(
+            Campaign.analytics_share_token == share_token,
+            # Unauthenticated, so the dependency gate in app/auth/dependencies
+            # never runs for this route — a trashed campaign has to be excluded
+            # here or its analytics stay world-readable through an old link for
+            # the whole grace period (#405).
+            Campaign.deleted_at.is_(None),
+        )
     )
     campaign = result.scalar_one_or_none()
     if campaign is None:

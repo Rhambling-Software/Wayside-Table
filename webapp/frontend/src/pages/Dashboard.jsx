@@ -17,6 +17,8 @@ import {
   fetchNextSession,
   importCampaign,
   joinCampaign,
+  listCampaignTrash,
+  undeleteCampaign,
 } from "../api/campaigns.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 
@@ -142,6 +144,14 @@ export default function Dashboard() {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
 
+  // ── Deleted campaigns awaiting purge (#405) ────────────────────────────────
+  // The undo half of the trash. Without somewhere to see it, the grace period
+  // exists only in the database and a GM who deletes the wrong campaign has no
+  // way to act on it before the purge does.
+  const [trash, setTrash] = useState([]);
+  const [restoringId, setRestoringId] = useState(null);
+  const [trashError, setTrashError] = useState(null);
+
   useEffect(() => {
     const controller = new AbortController();
     fetchCampaigns({ signal: controller.signal })
@@ -163,6 +173,39 @@ export default function Dashboard() {
       .finally(() => setGameSystemsLoading(false));
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    // An empty trash is the normal case, so a failure here must not take the
+    // dashboard down with it — the section simply stays hidden.
+    let cancelled = false;
+    listCampaignTrash()
+      .then((rows) => {
+        if (!cancelled) setTrash(rows ?? []);
+      })
+      .catch(() => {
+        if (!cancelled) setTrash([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleUndelete = async (campaignId) => {
+    setRestoringId(campaignId);
+    setTrashError(null);
+    try {
+      const restored = await undeleteCampaign(campaignId);
+      setTrash((prev) => prev.filter((c) => c.id !== campaignId));
+      // Re-fetch rather than splicing the restored row in: the dashboard card
+      // carries a role badge and next-session data this response does not.
+      setCampaigns(await fetchCampaigns());
+      return restored;
+    } catch (e) {
+      setTrashError(e.message);
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -438,6 +481,50 @@ export default function Dashboard() {
               {archivedCampaigns.map((campaign) => (
                 <li key={campaign.id}>
                   <CampaignCard campaign={campaign} archived />
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {/* ── Deleted campaigns, still recoverable (#405) ───────────────────── */}
+        {trash.length > 0 && (
+          <section className="mt-8 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold uppercase tracking-wide text-red-400">
+                Deleted Campaigns
+              </h3>
+              <span className="text-xs text-gray-500 dark:text-gray-500">
+                Restorable until they are purged
+              </span>
+            </div>
+            {trashError && <p className="text-sm text-red-400">{trashError}</p>}
+            <ul className="space-y-3">
+              {trash.map((c) => (
+                <li
+                  key={c.id}
+                  className="flex items-center justify-between gap-4 rounded-xl border border-red-900/50 bg-white dark:bg-gray-900 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{c.name}</p>
+                    <p className="text-xs text-gray-500 dark:text-gray-500">
+                      {/* formatCountdown returns null once the date has
+                          passed — that window is real, since the purge is a
+                          daily sweep, and it must not render as an empty
+                          "deleted in ". */}
+                      {c.purge_at && formatCountdown(c.purge_at)
+                        ? `Permanently deleted in ${formatCountdown(c.purge_at)}`
+                        : "Awaiting the next purge"}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleUndelete(c.id)}
+                    disabled={restoringId === c.id}
+                    className="shrink-0 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition disabled:opacity-50"
+                  >
+                    {restoringId === c.id ? "Restoring…" : "Restore"}
+                  </button>
                 </li>
               ))}
             </ul>

@@ -13,6 +13,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
+from app.services import campaign_service
 from app.services.bot_pubsub import publish_bot_event, stamp_event_id
 from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
@@ -79,7 +80,7 @@ def _send_calendar_invites_impl(session_id: str, method: str) -> None:
     from sqlalchemy import select as _select
 
     from app.database import task_session
-    from app.models.campaign import Campaign, CampaignMember
+    from app.models.campaign import CampaignMember
     from app.models.session import Session as _Session
     from app.models.user import User
     from app.services import calendar_service, settings_service
@@ -90,7 +91,7 @@ def _send_calendar_invites_impl(session_id: str, method: str) -> None:
             session = await db.get(_Session, session_uuid)
             if session is None or session.confirmed_time is None:
                 return []
-            campaign = await db.get(Campaign, session.campaign_id)
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             if campaign is None:
                 return []
 
@@ -318,7 +319,6 @@ def send_recap_email(self, session_id: str) -> None:
 
     try:
         from app.database import task_session
-        from app.models.campaign import Campaign
         from app.models.session import Session
         from app.models.session_attendance import SessionAttendance
         from app.models.user import User
@@ -333,7 +333,9 @@ def send_recap_email(self, session_id: str) -> None:
                     session = await db.get(Session, session_id)
                     if session is None:
                         return None
-                    campaign = await db.get(Campaign, session.campaign_id)
+                    campaign = await campaign_service.get_live_campaign(
+                        db, session.campaign_id
+                    )
                     if campaign is None or not campaign.recap_email_enabled:
                         return None
                     smtp_cfg = await get_smtp_config(db)
@@ -1419,7 +1421,6 @@ async def _poll_session_reminders_async() -> None:
     from sqlalchemy.exc import IntegrityError
 
     from app.database import task_session
-    from app.models.campaign import Campaign
     from app.models.session import Session, SessionStatus
     from app.models.session_reminder_sent import SessionReminderSent
     from app.services.session_service import _effective_webhook
@@ -1449,7 +1450,7 @@ async def _poll_session_reminders_async() -> None:
             return
 
         for session in sessions:
-            campaign = await db.get(Campaign, session.campaign_id)
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             if not campaign:
                 continue
 
@@ -1604,7 +1605,6 @@ async def _poll_session_at_risk_async() -> None:
     from sqlalchemy.exc import IntegrityError
 
     from app.database import task_session
-    from app.models.campaign import Campaign
     from app.models.session import Session, SessionStatus
     from app.models.session_at_risk_notified import SessionAtRiskNotified
     from app.services.availability_service import evaluate_session_at_risk
@@ -1628,7 +1628,7 @@ async def _poll_session_at_risk_async() -> None:
             return
 
         for session in sessions:
-            campaign = await db.get(Campaign, session.campaign_id)
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             # Only bot-connected campaigns with a quorum configured can be at risk.
             if (
                 not campaign
@@ -1727,7 +1727,6 @@ async def _auto_complete_sessions_async() -> None:
     from sqlalchemy import or_, select
 
     from app.database import task_session
-    from app.models.campaign import Campaign
     from app.models.session import Session, SessionStatus
     from app.models.session_attendance import SessionAttendance
     from app.models.user import User
@@ -1787,7 +1786,7 @@ async def _auto_complete_sessions_async() -> None:
 
         # Notify the bot for each newly completed session (if bot-connected)
         for session in finishing:
-            campaign = await db.get(Campaign, session.campaign_id)
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             if campaign and campaign.guild_id:
                 att_rows = (
                     await db.execute(
@@ -1888,7 +1887,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
 
     from app.config import settings
     from app.database import task_session
-    from app.models.campaign import Campaign, CampaignMember, MemberRole
+    from app.models.campaign import CampaignMember, MemberRole
     from app.models.platform_link import PlatformLink, PlatformType
     from app.models.session import SchedulingMode, Session, SessionStatus
     from app.models.timeslot import TimeSlot
@@ -1917,7 +1916,7 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
         if created_at > now - _VOTE_NONRESPONDER_DELAY:
             return False
 
-        campaign = await db.get(Campaign, session.campaign_id)
+        campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
         if campaign is None:
             return False
 
@@ -2105,7 +2104,6 @@ def process_audio(
         from app.database import task_session
         from sqlalchemy import delete as _delete
 
-        from app.models.campaign import Campaign
         from app.models.session import AudioProcessingStatus, Session
         from app.models.transcript_segment import TranscriptSegment
         from app.services.audio_path_service import validate_audio_path
@@ -2205,7 +2203,7 @@ def process_audio(
                 )
                 return
 
-            campaign = await db.get(Campaign, session.campaign_id)
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             campaign_name = campaign.name if campaign else "Quest Board"
             game_system = (
                 await resolve_system_prompt_context(db, campaign) if campaign else None
@@ -2739,6 +2737,96 @@ async def _purge_trashed_lore_entries_async() -> dict[str, int]:
 
 
 @celery_app.task(
+    name="app.tasks.reminder_tasks.purge_trashed_campaigns",
+)
+def purge_trashed_campaigns() -> None:
+    """Permanently delete campaigns whose grace period has elapsed (#405).
+
+    Runs daily via Celery Beat. This is the only place the cascade that used
+    to sit behind a browser `confirm()` actually happens.
+    """
+    import asyncio
+
+    asyncio.run(_purge_trashed_campaigns_async())
+
+
+async def _purge_trashed_campaigns_async() -> dict[str, int]:
+    import logging
+    from datetime import datetime as _dt3, timezone as _tz3
+
+    from sqlalchemy import select as _select
+
+    from app.database import task_session
+    from app.models.campaign import Campaign as _Campaign
+    from app.retention import trash_purge_at
+    from app.services import audit_service, campaign_service
+    from app.services.settings_service import get_trash_retention_days
+
+    logger = logging.getLogger(__name__)
+    counts = {"considered": 0, "purged": 0}
+
+    async with task_session() as db:
+        retention_days = await get_trash_retention_days(db)
+        now = _dt3.now(_tz3.utc)
+
+        trashed = list(
+            (
+                await db.execute(
+                    _select(_Campaign).where(_Campaign.deleted_at.is_not(None))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        counts["considered"] = len(trashed)
+        if not trashed:
+            return counts
+
+        # Same boundary function the trash view counts down with, so what a GM
+        # is told and what actually happens cannot drift apart.
+        due = [
+            campaign
+            for campaign in trashed
+            if (at := trash_purge_at(campaign.deleted_at, retention_days)) is not None
+            and at <= now
+        ]
+        if not due:
+            return counts
+
+        # Names first: after the commit below this audit row is the only record
+        # these campaigns — and every session, transcript and wiki entry under
+        # them — ever existed.
+        names = sorted(c.name for c in due)
+        for campaign in due:
+            await campaign_service.purge_campaign(db, campaign)
+        counts["purged"] = len(due)
+
+        await audit_service.log_event(
+            db,
+            event="campaign.trash_purged",
+            description=(
+                f"Permanently deleted {len(due)} campaign"
+                f"{'' if len(due) == 1 else 's'} past the {retention_days}-day "
+                "grace period"
+            ),
+            actor_id=None,
+            context={
+                "purged": len(due),
+                "retention_days": retention_days,
+                "campaign_names": names[:50],
+            },
+        )
+        await db.commit()
+        logger.info(
+            "purge_trashed_campaigns: purged=%d considered=%d retention_days=%d",
+            counts["purged"],
+            counts["considered"],
+            retention_days,
+        )
+    return counts
+
+
+@celery_app.task(
     name="app.tasks.reminder_tasks.cleanup_trashed_audio",
 )
 def cleanup_trashed_audio() -> None:
@@ -3186,7 +3274,6 @@ async def _warn_before_audio_deletion_async(
     from sqlalchemy import select
 
     from app.database import task_session
-    from app.models.campaign import Campaign
     from app.models.session import AudioProcessingStatus, Session
     from app.retention import permanent_deletion_at
     from app.services import audit_service, settings_service
@@ -3221,7 +3308,7 @@ async def _warn_before_audio_deletion_async(
             if deletion_at is None or deletion_at > horizon:
                 continue
 
-            campaign = await db.get(Campaign, session.campaign_id)
+            campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             # Mark before publishing, not after. A publish that fails is
             # retried by the stream; a publish that succeeds while the marker
             # write fails would re-announce tomorrow, and the whole point of
@@ -3324,9 +3411,21 @@ async def _enforce_retention_async() -> None:
     cache_rows = 0
 
     async with task_session() as db:
-        # Per-campaign effective policy, resolved once and cached.
+        # Per-campaign effective policy, resolved once and cached. This map
+        # deliberately still includes trashed campaigns (#405) — dropping them
+        # would make `campaigns.get(id)` return None, and a None campaign means
+        # "apply the instance defaults", which can be *shorter* than the
+        # campaign's own override. Excluding them here would delete their audio
+        # sooner, which is the exact opposite of what the trash is for.
+        # Suppression happens per-session below, against `trashed_campaign_ids`.
         campaigns = {
             c.id: c for c in (await db.execute(select(Campaign))).scalars().all()
+        }
+        # A campaign in the trash can still be restored whole, so nothing may
+        # delete its audio while it waits. The purge takes the campaign and
+        # everything under it in one go, or the GM restores it intact.
+        trashed_campaign_ids = {
+            c_id for c_id, c in campaigns.items() if c.deleted_at is not None
         }
         _policy_cache: dict = {}
 
@@ -3355,6 +3454,8 @@ async def _enforce_retention_async() -> None:
             .all()
         )
         for session in trashed:
+            if session.campaign_id in trashed_campaign_ids:
+                continue
             if _delete_session_audio_dir(session, logger):
                 audio_dirs += 1
 
@@ -3375,6 +3476,11 @@ async def _enforce_retention_async() -> None:
         )
         for session in on_disk:
             if not session.audio_file_path:  # already handled in pass 1
+                continue
+
+            # Belongs to a campaign in the trash (#405) — leave it alone until
+            # the campaign is either restored or purged whole.
+            if session.campaign_id in trashed_campaign_ids:
                 continue
 
             # Trashed audio belongs to pass 1 and its grace, not to the policy
@@ -3444,6 +3550,10 @@ async def _enforce_retention_async() -> None:
             .all()
         )
         for session in with_transcript:
+            # As above (#405): a restored campaign must come back whole, and a
+            # NULLed transcript is not recoverable by restoring the campaign.
+            if session.campaign_id in trashed_campaign_ids:
+                continue
             policy = await effective_for(session.campaign_id)
             if policy["transcript_mode"] != TRANSCRIPT_RETENTION_RETAIN_MONTHS:
                 continue
@@ -3776,7 +3886,7 @@ async def run_member_erasure(
 
     from sqlalchemy import delete as _delete, func, select as _select
 
-    from app.models.campaign import Campaign, CampaignMember
+    from app.models.campaign import CampaignMember
     from app.models.lore_extract_cache import LoreExtractCache
     from app.models.platform_link import PlatformLink, PlatformType
     from app.models.session import Session
@@ -3965,7 +4075,7 @@ async def run_member_erasure(
 
     # ── 6. Optional summary regeneration (best-effort) ────────────────────────
     if regenerate_summaries and scrubbed_ids:
-        campaign = await db.get(Campaign, campaign_id)
+        campaign = await campaign_service.get_live_campaign(db, campaign_id)
         guild_id = (campaign.guild_id or "") if campaign else ""
         channel_id = (campaign.notification_channel_id or "") if campaign else ""
         for session in sessions:
@@ -5258,7 +5368,7 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
     # narrative extra, gated separately by campaign.journal_entry_enabled.
     llm_cfg = await llm()
 
-    campaign = await db.get(Campaign, session.campaign_id)
+    campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
     if campaign is None or not campaign.journal_entry_enabled:
         logger.info(
             "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
@@ -5569,7 +5679,7 @@ async def _materialize_session_series_async() -> None:
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     from app.database import task_session
-    from app.models.campaign import Campaign, CampaignMember, MemberRole
+    from app.models.campaign import CampaignMember, MemberRole
     from app.models.session import SchedulingMode, Session, SessionStatus
     from app.models.session_series import SessionSeries
     from app.services.series_service import (
@@ -5616,7 +5726,7 @@ async def _materialize_session_series_async() -> None:
                         series.id,
                     )
                     continue
-            campaign = await db.get(Campaign, series.campaign_id)
+            campaign = await campaign_service.get_live_campaign(db, series.campaign_id)
             tz_name = campaign.timezone if campaign else None
             # Rolling window: never materialize before today or the series start.
             window_start = max(series.start_date, today)

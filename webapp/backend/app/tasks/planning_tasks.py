@@ -69,7 +69,13 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                     campaign_result = await db.execute(
                         select(Campaign)
                         .options(selectinload(Campaign.game_system_ref))
-                        .where(Campaign.id == uuid.UUID(campaign_id))
+                        .where(
+                            Campaign.id == uuid.UUID(campaign_id),
+                            # A trashed campaign resolves as absent (#405); the
+                            # `if campaign` fallback below then applies, so no
+                            # generated planning output carries its name.
+                            Campaign.deleted_at.is_(None),
+                        )
                     )
                     campaign = campaign_result.scalar_one_or_none()
                     llm_cfg = await settings_service.get_llm_config(db)

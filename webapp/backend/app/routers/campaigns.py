@@ -966,20 +966,46 @@ async def update_campaign(
 @router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_campaign(
     campaign_id: uuid.UUID,
+    confirm_name: str = Query(
+        ...,
+        description="The campaign's exact name, typed by the GM to confirm.",
+    ),
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    """Move a campaign to the trash (#405).
+
+    Two deliberate pieces of friction, because this is the most destructive
+    action in the app and used to be one reflexive `confirm()` click:
+
+    `confirm_name` must match the campaign's name exactly. It is checked here
+    and not only in the browser — the frontend dialog is the ergonomics, the
+    server-side check is the guarantee, and a typed name cannot be dismissed
+    by muscle memory the way a native confirm can.
+
+    And it is a trash, not a delete: recoverable until
+    `purge_trashed_campaigns` decides the grace has elapsed. Still a 204 —
+    from the caller's side the campaign is gone.
+    """
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
+    # Exact match, only outer whitespace forgiven — a name differing by case or
+    # inner spacing means the GM is looking at a different campaign than the one
+    # this request would delete, which is the mistake being guarded against.
+    if confirm_name.strip() != campaign.name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Type the campaign's name exactly to confirm deletion",
+        )
     campaign_name = campaign.name
-    await campaign_service.delete_campaign(db, campaign)
+    await campaign_service.delete_campaign(db, campaign, deleted_by=current_user.id)
     await audit_service.log_event(
         db,
-        event="campaign.deleted",
-        description=f"Campaign {campaign_name!r} ({campaign_id}) permanently deleted",
+        event="campaign.trashed",
+        description=f"Campaign {campaign_name!r} ({campaign_id}) moved to the trash",
         actor_id=current_user.id,
         campaign_id=campaign_id,
         target_type="campaign",
@@ -987,6 +1013,95 @@ async def delete_campaign(
         context={"campaign_name": campaign_name},
     )
     await db.commit()
+
+
+@router.get("/trash/mine")
+async def list_campaign_trash(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Campaigns this GM has deleted, with when each stops being recoverable.
+
+    Not under `/{campaign_id}` on purpose: every path in that shape resolves
+    through `require_gm`, which 404s a trashed campaign by design (#405). The
+    trash has to live outside the gate it exists to see behind.
+
+    The countdown comes from `retention.trash_purge_at`, the same function the
+    purge itself uses, so what a GM is shown and what actually happens cannot
+    drift apart.
+    """
+    from app.retention import trash_purge_at
+    from app.services.settings_service import get_trash_retention_days
+
+    retention_days = await get_trash_retention_days(db)
+    campaigns = await campaign_service.list_trashed_campaigns(db, current_user.id)
+    return [
+        {
+            "id": str(c.id),
+            "name": c.name,
+            "game_system": game_system_service.resolve_effective_system_name(c),
+            "deleted_at": c.deleted_at.isoformat() if c.deleted_at else None,
+            "purge_at": (
+                at.isoformat()
+                if (at := trash_purge_at(c.deleted_at, retention_days))
+                else None
+            ),
+        }
+        for c in campaigns
+    ]
+
+
+@router.post("/{campaign_id}/undelete", response_model=CampaignResponse)
+async def undelete_campaign(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CampaignResponse:
+    """Take a campaign back out of the trash (#405).
+
+    `/undelete` rather than `/restore` because `/restore` already means
+    un-archive, and it cannot use `require_gm` because that dependency 404s
+    trashed campaigns — so GM membership is checked here, directly, against
+    the trashed row.
+    """
+    campaign = await campaign_service.get_campaign(
+        db, campaign_id, include_deleted=True
+    )
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+    membership = await db.scalar(
+        sel(CampaignMember).where(
+            CampaignMember.campaign_id == campaign_id,
+            CampaignMember.user_id == current_user.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+    )
+    if membership is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="GM role required for this campaign",
+        )
+    if campaign.deleted_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That campaign is not in the trash",
+        )
+
+    restored = await campaign_service.restore_deleted_campaign(db, campaign)
+    await audit_service.log_event(
+        db,
+        event="campaign.untrashed",
+        description=f"Campaign {restored.name!r} ({campaign_id}) restored from trash",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="campaign",
+        target_id=str(campaign_id),
+        context={"campaign_name": restored.name},
+    )
+    await db.commit()
+    return campaign_service.to_campaign_response(restored)
 
 
 @router.post("/{campaign_id}/archive", response_model=CampaignResponse)

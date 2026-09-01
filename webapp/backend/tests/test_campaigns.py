@@ -365,9 +365,19 @@ async def test_admin_can_restore_archived_campaign(
 # ── Delete campaign ────────────────────────────────────────────────────────────
 
 
-async def test_delete_campaign(gm_client: AsyncClient, campaign: Campaign):
-    resp = await gm_client.delete(f"/api/campaigns/{campaign.id}")
+async def test_delete_campaign(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
+):
+    """Still a 204, but a trash rather than a cascade now (#405)."""
+    resp = await gm_client.delete(
+        f"/api/campaigns/{campaign.id}", params={"confirm_name": campaign.name}
+    )
     assert resp.status_code == 204
+
+    # The row survives — this is the whole point of the change. It used to be
+    # gone, along with every session and wiki entry under it.
+    await db.refresh(campaign)
+    assert campaign.deleted_at is not None
 
 
 async def test_delete_campaign_player_forbidden(

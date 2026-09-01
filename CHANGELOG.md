@@ -12,6 +12,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Deleting a campaign can now be undone, and is much harder to do by
+  accident.** Deleting a campaign removed everything in it — every session,
+  transcript, summary, wiki entry, note and ledger entry — immediately and
+  permanently, and the only thing standing in the way was a browser dialog
+  that any GM on the campaign could dismiss on reflex. There was no undo, no
+  pause, and nothing suggesting you take a copy first.
+
+  Deleting now asks you to type the campaign's name, offers to export the
+  campaign before you go ahead, and puts it in a trash for 30 days rather than
+  destroying it. **Deleted campaigns** appear at the bottom of your dashboard
+  with a countdown, and restoring one brings back everything exactly as it was.
+  Nothing is deleted for real until the 30 days are up.
+
+  Archiving is unchanged and still means what it always did — a campaign moved
+  out of the active list that you can still read, browse and export.
+
 - **[webapp] Deleting a wiki entry can now be undone.** Deleting an entry used
   to remove it permanently and immediately — along with its entire edit
   history, which went in the same instant. A GM who deleted what looked like a

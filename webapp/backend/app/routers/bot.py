@@ -609,7 +609,18 @@ async def bot_guild_gms(
     right message either way.
     """
     campaign_ids = (
-        (await db.execute(select(Campaign.id).where(Campaign.guild_id == guild_id)))
+        (
+            await db.execute(
+                select(Campaign.id).where(
+                    Campaign.guild_id == guild_id,
+                    # The bot authenticates with X-Bot-Key, not a session
+                    # cookie, so it never passes the dependency gate. Without
+                    # this a GM could still start a recording in Discord for a
+                    # campaign they had deleted (#405).
+                    Campaign.deleted_at.is_(None),
+                )
+            )
+        )
         .scalars()
         .all()
     )

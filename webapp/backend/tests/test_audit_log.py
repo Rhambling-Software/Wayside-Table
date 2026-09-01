@@ -215,15 +215,23 @@ async def test_admin_audit_log_filters_pagination_total_count(
 # ── Coverage: newly-wired sites ─────────────────────────────────────────────
 
 
-async def test_campaign_hard_delete_logs_exactly_one_entry(
+async def test_campaign_delete_logs_exactly_one_entry(
     gm_client: AsyncClient, campaign: Campaign, db: AsyncSession
 ):
+    """Deleting a campaign is now a trash, and audits as `campaign.trashed` (#405).
+
+    Renamed from ...hard_delete... deliberately: the event name is the audit
+    log's answer to "did we still have this the next day", and calling a
+    recoverable trash a hard delete is exactly the conflation #405 removed.
+    """
     campaign_id = campaign.id
-    resp = await gm_client.delete(f"/api/campaigns/{campaign_id}")
+    resp = await gm_client.delete(
+        f"/api/campaigns/{campaign_id}", params={"confirm_name": campaign.name}
+    )
     assert resp.status_code == 204
 
     rows = (
-        (await db.execute(select(AuditLog).where(AuditLog.event == "campaign.deleted")))
+        (await db.execute(select(AuditLog).where(AuditLog.event == "campaign.trashed")))
         .scalars()
         .all()
     )
