@@ -188,7 +188,14 @@ async def list_shelf(db: AsyncSession, session: Session) -> list[dict]:
     }
     entries: dict[uuid.UUID, LoreEntry] = {}
     if lore_ids:
-        rows = await db.execute(select(LoreEntry).where(LoreEntry.id.in_(lore_ids)))
+        rows = await db.execute(
+            select(LoreEntry).where(
+                LoreEntry.id.in_(lore_ids),
+                # The card keeps its own snapshot (#239), so a trashed entry
+                # still renders from that — this is the live entry behind it.
+                LoreEntry.deleted_at.is_(None),
+            )
+        )
         entries = {e.id: e for e in rows.scalars()}
 
     revealed = await _live_reveal_card_ids(db, session.id)

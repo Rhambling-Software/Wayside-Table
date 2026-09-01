@@ -2915,16 +2915,113 @@ async def restore_lore_version(
 async def delete_lore_entry(
     campaign_id: uuid.UUID,
     entry_id: uuid.UUID,
-    _: User = Depends(require_gm),
+    current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete a lore entry (GM only)."""
+    """Move a lore entry to the trash (GM only).
+
+    Recoverable for the grace period (#408); `purge_trashed_lore_entries` does
+    the permanent deletion afterwards. Still a 204 — from the caller's side the
+    entry is gone, and the frontend does not need to care which kind of gone.
+    """
     entry = await lore_service.get_lore_entry(db, entry_id, campaign_id)
     if entry is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
         )
-    await lore_service.delete_lore_entry(db, entry)
+    await lore_service.delete_lore_entry(db, entry, deleted_by=current_user.id)
+
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="lore.entry_trashed",
+        description=f"Lore entry '{entry.title}' moved to the trash",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="lore_entry",
+        target_id=str(entry_id),
+    )
+    await db.commit()
+
+
+@router.get("/{campaign_id}/lore-trash")
+async def list_lore_trash(
+    campaign_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Entries waiting to be purged, with when each stops being recoverable.
+
+    The countdown comes from ``retention.trash_purge_at``, the same function
+    the purge itself uses, so what a GM is shown and what actually happens
+    cannot drift apart.
+    """
+    from app.retention import trash_purge_at
+    from app.services.settings_service import get_trash_retention_days
+
+    retention_days = await get_trash_retention_days(db)
+    entries = await lore_service.list_trashed_lore_entries(db, campaign_id)
+    return [
+        {
+            "id": str(e.id),
+            "title": e.title,
+            "entry_type": (
+                e.entry_type.value if hasattr(e.entry_type, "value") else e.entry_type
+            ),
+            "deleted_at": e.deleted_at.isoformat() if e.deleted_at else None,
+            "purge_at": (
+                at.isoformat()
+                if (at := trash_purge_at(e.deleted_at, retention_days))
+                else None
+            ),
+        }
+        for e in entries
+    ]
+
+
+@router.post("/{campaign_id}/lore/{entry_id}/restore", status_code=status.HTTP_200_OK)
+async def restore_lore_entry(
+    campaign_id: uuid.UUID,
+    entry_id: uuid.UUID,
+    current_user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+):
+    """Take a lore entry back out of the trash (#408).
+
+    One of only two callers that may look at a trashed entry — this and the
+    purge. Everything else gets the live set.
+    """
+    entry = await lore_service.get_lore_entry(
+        db, entry_id, campaign_id, include_deleted=True
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Lore entry not found"
+        )
+    if entry.deleted_at is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="That entry is not in the trash",
+        )
+
+    entry = await lore_service.restore_lore_entry(db, entry)
+
+    from app.services import audit_service
+
+    await audit_service.log_event(
+        db,
+        event="lore.entry_restored",
+        description=f"Lore entry '{entry.title}' restored from the trash",
+        actor_id=current_user.id,
+        campaign_id=campaign_id,
+        target_type="lore_entry",
+        target_id=str(entry_id),
+    )
+    await db.commit()
+
+    entry = await lore_service.get_lore_entry(db, entry_id, campaign_id) or entry
+    return _lore_response(entry, current_user_id=current_user.id, is_gm=True)
 
 
 @router.post(

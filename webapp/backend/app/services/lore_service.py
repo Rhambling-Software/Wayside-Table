@@ -619,6 +619,8 @@ async def list_lore_entries(
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == False,  # noqa: E712
+            # Trashed entries are invisible everywhere but the trash (#408).
+            LoreEntry.deleted_at.is_(None),
         )
     )
     if entry_type:
@@ -680,6 +682,7 @@ async def list_bot_proposals(
         .where(
             LoreEntry.campaign_id == campaign_id,
             LoreEntry.proposed_by_bot == True,  # noqa: E712
+            LoreEntry.deleted_at.is_(None),
         )
         .order_by(LoreEntry.bot_proposed_at, LoreEntry.title, LoreEntry.id)
     )
@@ -890,12 +893,22 @@ async def create_lore_entry(
 
 
 async def get_lore_entry(
-    db: AsyncSession, entry_id: uuid.UUID, campaign_id: uuid.UUID
+    db: AsyncSession,
+    entry_id: uuid.UUID,
+    campaign_id: uuid.UUID,
+    *,
+    include_deleted: bool = False,
 ) -> LoreEntry | None:
-    """Fetch a single lore entry with session appearances eagerly loaded."""
+    """Fetch a single lore entry with session appearances eagerly loaded.
+
+    Trashed entries are excluded unless *include_deleted* is set (#408). This
+    is the getter almost every endpoint funnels through, so the default is what
+    decides whether a deleted entry is reachable at all — the opt-in exists for
+    the two callers that legitimately need one: restoring it, and purging it.
+    """
     from sqlalchemy.orm import selectinload
 
-    return await db.scalar(
+    query = (
         select(LoreEntry)
         .options(
             selectinload(LoreEntry.session_appearances),
@@ -904,6 +917,9 @@ async def get_lore_entry(
         )
         .where(LoreEntry.id == entry_id, LoreEntry.campaign_id == campaign_id)
     )
+    if not include_deleted:
+        query = query.where(LoreEntry.deleted_at.is_(None))
+    return await db.scalar(query)
 
 
 async def list_session_appearances(
@@ -1260,9 +1276,52 @@ async def restore_lore_version(
     )
 
 
-async def delete_lore_entry(db: AsyncSession, entry: LoreEntry) -> None:
-    await db.delete(entry)
+async def delete_lore_entry(
+    db: AsyncSession, entry: LoreEntry, *, deleted_by: uuid.UUID | None = None
+) -> None:
+    """Move a lore entry to the trash (#408).
+
+    This used to be ``db.delete(entry)``, and because
+    ``lore_entry_versions.lore_entry_id`` is ON DELETE CASCADE, the entry's
+    entire edit history went with it in the same statement — so a GM who
+    deleted the wrong entry had nothing to recover from, not even the version
+    list they could have rebuilt it from by hand.
+
+    Nothing is removed here now. The row stays, its versions stay, reads
+    exclude it, and ``purge_trashed_lore_entries`` does the real deletion once
+    the grace period has elapsed.
+    """
+    entry.deleted_at = datetime.now(timezone.utc)
+    entry.deleted_by_id = deleted_by
     await db.commit()
+
+
+async def restore_lore_entry(db: AsyncSession, entry: LoreEntry) -> LoreEntry:
+    """Take a lore entry back out of the trash (#408)."""
+    entry.deleted_at = None
+    entry.deleted_by_id = None
+    await db.commit()
+    await db.refresh(entry)
+    return entry
+
+
+async def list_trashed_lore_entries(
+    db: AsyncSession, campaign_id: uuid.UUID
+) -> list[LoreEntry]:
+    """Entries in this campaign's trash, most recently deleted first.
+
+    The one query that deliberately looks *for* ``deleted_at``; everything else
+    filters it out.
+    """
+    result = await db.execute(
+        select(LoreEntry)
+        .where(
+            LoreEntry.campaign_id == campaign_id,
+            LoreEntry.deleted_at.is_not(None),
+        )
+        .order_by(LoreEntry.deleted_at.desc())
+    )
+    return list(result.scalars().all())
 
 
 async def list_lore_owners(

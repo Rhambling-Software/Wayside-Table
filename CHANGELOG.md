@@ -10,6 +10,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Deleting a wiki entry can now be undone.** Deleting an entry used
+  to remove it permanently and immediately — along with its entire edit
+  history, which went in the same instant. A GM who deleted what looked like a
+  duplicate, and realised afterwards it was the real entry with months of lore
+  in it, had nothing at all to go back to.
+
+  Deleted entries now sit in a trash for 30 days, where a GM can put them back
+  with everything intact. **Admin → your campaign's wiki trash** lists what is
+  in there and when each one stops being recoverable.
+
+- **[webapp] A wiki entry can be rolled back to an earlier version.** The edit
+  history has always been visible and never usable: recovering an older draft
+  meant copying it out of the history view and pasting it back in by hand, and
+  the sidebar and timeline fields could not realistically be restored at all.
+  There is now a restore button on each version.
+
+  Restoring saves the current state first, so if you restore the wrong version
+  you can simply restore your way back.
+
 **Changed**
 
 - **[bot] Recordings now take a sixth of the disk space they used to.** The bot
