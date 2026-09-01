@@ -10,6 +10,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Changed**
+
+- **[bot] Recordings now take a sixth of the disk space they used to.** The bot
+  was storing audio in Discord's format and converting it after the session
+  ended. It now converts as it records, so a six-hour session occupies about
+  0.7 GB per speaker instead of 4.2 GB, and there is no conversion step to wait
+  through when you stop recording.
+
+  Audio quality is unchanged — the conversion filters the audio properly on the
+  way down, the same as the old post-processing step did. Recordings made by an
+  older version are still readable, and are converted the way they always were.
+
 **Added**
 
 - **[webapp] Backups can now leave the machine they are protecting.** Until now

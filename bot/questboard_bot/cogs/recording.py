@@ -47,7 +47,8 @@ from questboard_bot.services.recording_status import (
     unknown_speaker_label,
 )
 from questboard_bot.services.redis_bus import publish_recording_status
-from questboard_bot.utils.audio import convert_to_whisper_wav
+from questboard_bot.utils.audio import convert_to_whisper_wav, wrap_raw_as_wav
+from questboard_bot.utils.resample import Downsampler
 
 log = logging.getLogger(__name__)
 
@@ -120,6 +121,78 @@ def update_recording_manifest(session_dir: Path, **fields) -> None:
         log.warning("Could not update recording manifest in %s: %s", session_dir, exc)
 
 
+# Every raw-capture suffix this build can read, and what it means. Headerless
+# files carry no format of their own, so this table *is* the format (#176).
+#
+# Newest first: the suffixes share a ".s16le" tail, so a legacy track would also
+# match the shorter pattern if it were tried first.
+RAW_TRACK_FORMATS: dict[str, tuple[int, int]] = {
+    # (sample_rate, channels)
+    ".16k-mono.s16le": (16_000, 1),
+    # Written by builds before #176, when the sink streamed Discord's native
+    # format and FFmpeg resampled after the fact. Still read, because crash
+    # recovery can find one on a volume that survived the upgrade — and reading
+    # it with today's constants would report six times its real duration.
+    ".s16le": (48_000, 2),
+}
+
+
+def raw_track_format(path: Path) -> tuple[int, int] | None:
+    """(sample_rate, channels) for a raw track, or None if unrecognised."""
+    for suffix, fmt in RAW_TRACK_FORMATS.items():
+        if path.name.endswith(suffix):
+            return fmt
+    return None
+
+
+def raw_bytes_per_second(path: Path) -> int | None:
+    """Wall-clock byte rate of a raw track, or None if its format is unknown."""
+    fmt = raw_track_format(path)
+    if fmt is None:
+        return None
+    rate, channels = fmt
+    return rate * channels * 2
+
+
+def min_speech_bytes(path: Path) -> int:
+    """Half a second of audio, in *this* track's format (#176).
+
+    A fixed byte count stopped meaning a fixed duration the moment two capture
+    formats could coexist on one volume: 16 000 bytes is half a second of
+    16 kHz mono but a twelfth of a second of 48 kHz stereo, so a legacy track
+    holding a cough would clear a threshold meant to exclude one.
+    """
+    bps = raw_bytes_per_second(path)
+    if bps is None:
+        return RecordingCog.MIN_SPEECH_BYTES
+    return bps // 2
+
+
+async def finalise_raw_track(raw_track: Path, out_wav: Path) -> None:
+    """Turn a headerless raw track into the 16 kHz mono WAV the backend reads.
+
+    Dispatches on the track's own format. Since #176 the sink already emits
+    Whisper's format, so the common path only needs a WAV header written around
+    it — no subprocess, and no re-reading a large file to re-encode it into the
+    format it is already in. A track from before that change still goes through
+    FFmpeg, declared at *its* rate rather than today's.
+    """
+    fmt = raw_track_format(raw_track)
+    if fmt is None:
+        raise RuntimeError(f"Unknown raw capture format: {raw_track.name}")
+    rate, channels = fmt
+    if (rate, channels) == (PerUserPCMSink.SAMPLE_RATE, PerUserPCMSink.CHANNELS):
+        await wrap_raw_as_wav(raw_track, out_wav, rate=rate, channels=channels)
+    else:
+        await convert_to_whisper_wav(
+            raw_track,
+            out_wav,
+            raw_s16le=True,
+            input_rate=rate,
+            input_channels=channels,
+        )
+
+
 def group_raw_tracks(audio_temp_dir: Path) -> dict[str, list[tuple[str, Path]]]:
     """Group leftover raw capture files by session id (#399).
 
@@ -130,27 +203,45 @@ def group_raw_tracks(audio_temp_dir: Path) -> dict[str, list[tuple[str, Path]]]:
     No marker or manifest is needed to know it, which matters because a crash
     during recording happens before either exists.
 
+    Every format in :data:`RAW_TRACK_FORMATS` is collected, not just the one
+    this build writes: a volume that survived an upgrade can hold tracks from
+    the previous capture format, and those are somebody's session too.
+
     Returns ``{session_id: [(user_id, path), ...]}``. Files whose name does not
     parse are skipped rather than guessed at.
     """
     grouped: dict[str, list[tuple[str, Path]]] = {}
-    for f in sorted(audio_temp_dir.glob(f"*_raw{PerUserPCMSink.RAW_SUFFIX}")):
-        stem = f.name[: -len(f"_raw{PerUserPCMSink.RAW_SUFFIX}")]
-        session_id, _, user_id = stem.rpartition("_")
-        if not session_id or not user_id:
-            log.warning("Ignoring unparseable raw track name: %s", f.name)
-            continue
-        try:
-            # The session id becomes a directory name and a request path, so it
-            # is checked rather than trusted. These are the bot's own files, but
-            # "no guessing" should be literal: a name that does not parse is
-            # skipped, never turned into a path.
-            uuid.UUID(session_id)
-        except ValueError:
-            log.warning("Ignoring raw track with a non-UUID session id: %s", f.name)
-            continue
-        grouped.setdefault(session_id, []).append((user_id, f))
+    seen: set[Path] = set()
+    for suffix in RAW_TRACK_FORMATS:
+        for f in sorted(audio_temp_dir.glob(f"*_raw{suffix}")):
+            # The suffixes share a ".s16le" tail, so the legacy pattern also
+            # matches a current-format track. First match wins, and the table
+            # is ordered newest-first for exactly that reason.
+            if f in seen:
+                continue
+            seen.add(f)
+            _collect_raw_track(grouped, f, suffix)
     return grouped
+
+
+def _collect_raw_track(
+    grouped: dict[str, list[tuple[str, Path]]], f: Path, suffix: str
+) -> None:
+    stem = f.name[: -len(f"_raw{suffix}")]
+    session_id, _, user_id = stem.rpartition("_")
+    if not session_id or not user_id:
+        log.warning("Ignoring unparseable raw track name: %s", f.name)
+        return
+    try:
+        # The session id becomes a directory name and a request path, so it
+        # is checked rather than trusted. These are the bot's own files, but
+        # "no guessing" should be literal: a name that does not parse is
+        # skipped, never turned into a path.
+        uuid.UUID(session_id)
+    except ValueError:
+        log.warning("Ignoring raw track with a non-UUID session id: %s", f.name)
+        return
+    grouped.setdefault(session_id, []).append((user_id, f))
 
 
 def raw_duration_seconds(tracks: list[tuple[str, Path]]) -> int:
@@ -167,14 +258,26 @@ def raw_duration_seconds(tracks: list[tuple[str, Path]]) -> int:
     Without that property a recovered recording could not be merged at all:
     per-speaker timelines on their own private clocks scramble the session,
     which is the whole of #320.
+
+    Each track is measured against **its own** byte rate rather than a shared
+    constant (#176). A bot upgraded mid-session leaves 48 kHz stereo tracks on
+    the same volume the new build writes 16 kHz mono ones to, and the two are
+    6× apart: dividing both by today's rate would report an hour of audio as
+    six, which the backend's duration invariant (#324) would then reject on a
+    recording that is perfectly fine. A track whose format cannot be
+    established contributes nothing rather than a guess.
     """
-    longest = 0
+    longest = 0.0
     for _, path in tracks:
+        bps = raw_bytes_per_second(path)
+        if bps is None:
+            log.warning("Ignoring raw track of unknown format: %s", path.name)
+            continue
         try:
-            longest = max(longest, path.stat().st_size)
+            longest = max(longest, path.stat().st_size / bps)
         except OSError:
             continue
-    return longest // PerUserPCMSink.BYTES_PER_SECOND
+    return int(longest)
 
 
 def has_captured_audio(path: Path) -> bool:
@@ -239,26 +342,51 @@ class PerUserPCMSink(voice_recv.AudioSink):
     rejoins, reconnects, region changes and packet loss all become silence for
     free, because the clock does not care why packets stopped.
 
-    Files are **headerless** ``.s16le`` (``{session_id}_{user_id}_raw.s16le`` in
-    the audio_temp base dir), not WAV: gap-filled 48 kHz stereo is 192 KB/s of
-    wall clock, which reaches 4.15 GB at the 6-hour cap and overflows WAV's 4 GB
-    RIFF size field (#321).  ``_process`` hands them to FFmpeg with an explicit
-    input format and resamples to 16 kHz mono.
+    Discord delivers 48 kHz stereo, and the sink converts each frame to
+    Whisper's 16 kHz mono as it arrives (#176), so that is what reaches disk —
+    32 KB/s of wall clock rather than 192, and no post-stop resampling pass.
+    The conversion filters before decimating; see ``utils/resample.py`` for why
+    that is not optional.
 
-    Discord voice audio is always 48 kHz, 2-channel, signed 16-bit LE PCM.
+    Files are **headerless** (``{session_id}_{user_id}_raw.16k-mono.s16le`` in
+    the audio_temp base dir), not WAV. That was originally forced by size —
+    gap-filled 48 kHz stereo reached 4.15 GB at the 6-hour cap and overflowed
+    WAV's 4 GB RIFF field (#321) — and 16 kHz mono lands at 0.69 GB, comfortably
+    inside it. They stay headerless anyway: a header written at open time is a
+    header with the wrong length in it if the bot dies, and crash recovery
+    (#399) would rather have bytes it can measure than a file it must repair.
+    ``_process`` wraps the finished track in a WAV header without re-encoding.
+
+    The suffix names the format because these files carry no header to name it
+    themselves — see ``RAW_TRACK_FORMATS``.
     """
 
-    SAMPLE_RATE = 48_000
-    CHANNELS = 2
+    # What lands on disk (#176). Discord delivers 48 kHz stereo; the sink
+    # converts to Whisper's format during capture, so these describe the
+    # *output*. 32 kB/s against the old 192 kB/s — a six-hour session is 0.69 GB
+    # where it used to be 4.15 GB, which is what pushed these files past WAV's
+    # 4 GB size field and made them headerless in #321.
+    SAMPLE_RATE = 16_000
+    CHANNELS = 1
     SAMPLE_WIDTH = 2  # bytes per sample (s16)
-    BYTES_PER_SECOND = SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH  # 192_000
+    BYTES_PER_SECOND = SAMPLE_RATE * CHANNELS * SAMPLE_WIDTH  # 32_000
     # One sample frame across all channels. Every write offset and pad length
     # must be a multiple of this or the channels swap and every subsequent
     # sample is garbage.
-    FRAME_ALIGN = CHANNELS * SAMPLE_WIDTH  # 4
+    FRAME_ALIGN = CHANNELS * SAMPLE_WIDTH  # 2
 
-    # Suffix for the headerless raw capture files.
-    RAW_SUFFIX = ".s16le"
+    # Suffix for the headerless raw capture files. It names the format, and
+    # that is the point: these files carry no header, so their sample rate and
+    # channel count are knowable only from the code that wrote them. When the
+    # format changed here, every track already on disk became unreadable by the
+    # constants above — and #399 now *automatically* recovers leftover tracks
+    # at startup, so an upgrade mid-session would have read 48 kHz stereo bytes
+    # as 16 kHz mono and reported six times the real duration, silently.
+    #
+    # See RAW_TRACK_FORMATS for how a track's format is resolved on the way
+    # back in. Any future format change adds an entry there and a new suffix
+    # here; it must never redefine an existing one.
+    RAW_SUFFIX = ".16k-mono.s16le"
 
     # Gaps shorter than this are absorbed rather than padded. Without it,
     # ordinary arrival jitter would insert 1-2 frame pads *inside* continuous
@@ -269,11 +397,11 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
     # Discord sends this exact 3-byte payload as a DTX (silence/comfort-noise) packet.
     _OPUS_DTX = b'\xf8\xff\xfe'
-    # One 20 ms frame of silence (960 samples × 2 ch × 2 bytes).
-    _SILENCE_FRAME = bytes(960 * 2 * 2)
+    # One 20 ms frame of silence, at the *output* rate (320 samples × 1 × 2).
+    _SILENCE_FRAME = bytes(320 * 1 * 2)
     # One second of silence, reused to pad gaps in bounded chunks instead of
     # allocating a single multi-GB zero buffer.
-    _SILENCE_CHUNK = bytes(48_000 * 2 * 2)
+    _SILENCE_CHUNK = bytes(16_000 * 1 * 2)
 
     def __init__(
         self,
@@ -298,6 +426,11 @@ class PerUserPCMSink(voice_recv.AudioSink):
         self._writers: dict[int, object] = {}
         self._paths: dict[int, Path] = {}
         self._decoders: dict[int, discord.opus.Decoder] = {}
+        # user_id → 48 kHz stereo → 16 kHz mono converter (#176). One per
+        # speaker because the anti-aliasing filter is stateful: it needs the
+        # tail of the previous frame, and sharing one across speakers would mix
+        # them into each other's output.
+        self._resamplers: dict[int, Downsampler] = {}
         # user_id → last SSRC seen. Opus is stateful, so a rejoin (which gets a
         # fresh SSRC) must not be decoded through the previous stream's decoder.
         self._ssrc: dict[int, int] = {}
@@ -367,6 +500,14 @@ class PerUserPCMSink(voice_recv.AudioSink):
         gap = self._elapsed_bytes() - self._written_bytes[uid]
         if gap >= self.GAP_THRESHOLD_BYTES:
             self._write_silence(uid, gap - (gap % self.FRAME_ALIGN))
+            # The silence is written straight to disk rather than pushed
+            # through the filter, so the filter's history still holds audio
+            # from before the gap. Clearing it stops that bleeding a few
+            # milliseconds of minutes-old speech into the first frame after
+            # the gap (#176).
+            resampler = self._resamplers.get(uid)
+            if resampler is not None:
+                resampler.reset()
 
     def write(
         self,
@@ -388,6 +529,7 @@ class PerUserPCMSink(voice_recv.AudioSink):
 
         if uid not in self._writers:
             self._decoders[uid] = discord.opus.Decoder()
+            self._resamplers[uid] = Downsampler()
             self._open_writer(uid)
             self._stats[uid] = [0, 0, False]  # total, errors, first_logged
             if ssrc is not None:
@@ -402,6 +544,9 @@ class PerUserPCMSink(voice_recv.AudioSink):
             )
             self._ssrc[uid] = ssrc
             self._decoders[uid] = discord.opus.Decoder()
+            # A new stream is a discontinuity for the filter too, not just for
+            # the Opus decoder.
+            self._resamplers[uid].reset()
 
         stats = self._stats[uid]
         stats[0] += 1
@@ -429,7 +574,14 @@ class PerUserPCMSink(voice_recv.AudioSink):
             )
 
         try:
-            pcm = self._decoders[uid].decode(opus_bytes, fec=False)
+            # Opus always decodes to Discord's native 48 kHz stereo; the sink
+            # stores Whisper's 16 kHz mono, so the conversion happens here
+            # rather than in a pass over the whole file after the recording
+            # ends (#176). Everything downstream — gap arithmetic, the duration
+            # invariant, MIN_SPEECH_BYTES — is denominated in the stored format.
+            pcm = self._resamplers[uid].process(
+                self._decoders[uid].decode(opus_bytes, fec=False)
+            )
             self._write_frames(uid, pcm)
             self._speech_bytes[uid] += len(pcm)
         except discord.opus.OpusError:
@@ -1071,7 +1223,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 # track to a Whisper-compatible 16 kHz mono WAV. The input has
                 # no header, so its format must be declared explicitly.
                 out_wav = session_dir / f"{user_id_str}.wav"
-                await convert_to_whisper_wav(raw_track, out_wav, raw_s16le=True)
+                await finalise_raw_track(raw_track, out_wav)
                 total_size += out_wav.stat().st_size
 
                 # Delete the raw track immediately after conversion.
@@ -1409,7 +1561,7 @@ async def _recover_one_recording(
             raw_bytes = raw_track.stat().st_size
         except OSError:
             continue
-        if raw_bytes < RecordingCog.MIN_SPEECH_BYTES:
+        if raw_bytes < min_speech_bytes(raw_track):
             silent_user_ids.append(user_id_str)
         else:
             audible.append((user_id_str, raw_track))
@@ -1454,7 +1606,7 @@ async def _recover_one_recording(
     converted: list[Path] = []
     for user_id_str, raw_track in audible:
         out_wav = session_dir / f"{user_id_str}.wav"
-        await convert_to_whisper_wav(raw_track, out_wav, raw_s16le=True)
+        await finalise_raw_track(raw_track, out_wav)
         converted.append(raw_track)
         speakers[user_id_str] = _resolve_speaker_name(bot, guild_id, user_id_str)
 

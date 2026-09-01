@@ -746,11 +746,19 @@ async def test_auto_stop_sends_message_and_stops(cog, channel, mock_voice_client
 # yields the same 3840-byte / 960-sample-frame payload, letting us assert exact
 # on-disk frame counts and byte content without a native Opus codec.
 
-# One 20 ms frame of 48 kHz stereo s16 PCM = 960 samples × 2 ch × 2 bytes.
+# What the *decoder* hands back: one 20 ms frame of Discord's native 48 kHz
+# stereo s16 PCM = 960 samples × 2 ch × 2 bytes. Unchanged by #176 — Opus still
+# decodes to 48 kHz stereo; the conversion happens after.
 _FRAME_BYTES = 960 * 2 * 2                 # 3840
-_FRAMES_PER_PACKET = 960                   # WAV sample-frames per 20 ms packet
+_FRAMES_PER_PACKET = 960                   # sample-frames per 20 ms packet
 _SPEECH_FRAME = b"\x11\x22" * (960 * 2)    # non-zero, distinguishable from silence
 _SILENCE_FRAME = bytes(_FRAME_BYTES)
+
+# What actually lands on *disk* for that same 20 ms, after the sink resamples
+# to 16 kHz mono (#176). These were one number until the sink started
+# converting during capture; conflating them again would make the byte
+# assertions below silently meaningless.
+_ON_DISK_FRAME_BYTES = int(0.020 * PerUserPCMSink.BYTES_PER_SECOND)  # 640
 # Any non-empty, non-DTX payload; content is irrelevant because decode is faked.
 _REAL_PACKET = b"\xfc\x01\x02\x03"
 
@@ -817,10 +825,16 @@ async def test_sink_first_packet_writes_headerless_track(tmp_path):
 
     path = sink.audio_files[111]
     assert isinstance(path, Path) and path.exists()
-    assert path.suffix == PerUserPCMSink.RAW_SUFFIX
-    # Headerless — the file is exactly the PCM, no RIFF container. That is what
-    # keeps a gap-filled six-hour track under WAV's 4 GB size field (#321).
-    assert _read_raw(path) == _SPEECH_FRAME
+    # endswith, not .suffix: the suffix names the capture format and has two
+    # dotted parts (".16k-mono.s16le"), because a headerless file cannot say
+    # what rate it is any other way (#176).
+    assert path.name.endswith(PerUserPCMSink.RAW_SUFFIX)
+    # Headerless — the file is exactly the PCM, no RIFF container.
+    written = _read_raw(path)
+    assert len(written) == _ON_DISK_FRAME_BYTES
+    # Resampled, so it is no longer byte-identical to what the decoder returned;
+    # what matters is that real audio got through rather than silence.
+    assert written != bytes(len(written))
 
 
 async def test_track_duration_equals_wall_clock(tmp_path):
@@ -921,7 +935,10 @@ async def test_sink_small_jitter_does_not_pad_inside_speech(tmp_path):
     sink.close(pad_to=0.16)
 
     a = _read_raw(sink.audio_files[111])
-    assert a[: _FRAME_BYTES * 2] == _SPEECH_FRAME * 2   # back to back, no pad
+    # Back to back, no pad: two 20 ms frames of audio and nothing between them.
+    two_frames = a[: _ON_DISK_FRAME_BYTES * 2]
+    assert len(two_frames) == _ON_DISK_FRAME_BYTES * 2
+    assert two_frames != bytes(len(two_frames))
 
 
 async def test_sink_dtx_packet_writes_one_silence_frame(tmp_path):
@@ -934,9 +951,10 @@ async def test_sink_dtx_packet_writes_one_silence_frame(tmp_path):
     sink.close(pad_to=0.04)
 
     data = _read_raw(sink.audio_files[111])
-    assert len(data) == _FRAME_BYTES * 2
-    assert data[:_FRAME_BYTES] == _SPEECH_FRAME
-    assert data[_FRAME_BYTES:] == _SILENCE_FRAME
+    assert len(data) == _ON_DISK_FRAME_BYTES * 2
+    # The speech frame is resampled; the DTX frame is written as literal zeros.
+    assert data[:_ON_DISK_FRAME_BYTES] != bytes(_ON_DISK_FRAME_BYTES)
+    assert data[_ON_DISK_FRAME_BYTES:] == bytes(_ON_DISK_FRAME_BYTES)
 
 
 async def test_sink_pads_are_frame_aligned(tmp_path):
@@ -963,8 +981,8 @@ async def test_sink_tracks_speech_separately_from_track_position(tmp_path):
 
         # Track position follows the wall clock; speech counts only decoded
         # audio, so the live dashboard can still answer "is their mic working?".
-        assert sink.bytes_written()[111] == _sec(60) + _FRAME_BYTES
-        assert sink.speech_bytes_written()[111] == _FRAME_BYTES * 2
+        assert sink.bytes_written()[111] == _sec(60) + _ON_DISK_FRAME_BYTES
+        assert sink.speech_bytes_written()[111] == _ON_DISK_FRAME_BYTES * 2
 
     # No whole-session in-memory PCM buffer, and no first-speaker byte counter.
     assert not hasattr(sink, "_buffers")

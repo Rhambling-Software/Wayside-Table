@@ -88,12 +88,16 @@ No stack traces in responses. 4xx for client errors, 5xx for server errors.
 The bot records **per-speaker** audio rather than mixing to a single track:
 
 1. The bot joins voice and streams each Discord user's audio **straight to
-   disk** as it arrives — one headerless 48 kHz stereo `.s16le` track per
-   speaker, in the `audio_temp` root. Nothing is buffered in memory for the
-   length of the session (#82), and the tracks are headerless because a
-   gap-filled 6-hour capture overflows WAV's 4 GB size field (#321).
-2. On stop, each raw track is resampled to a
-   16 kHz mono WAV at `{audio_temp_dir}/{session_id}/{discord_user_id}.wav`.
+   disk** as it arrives, converting it from Discord's 48 kHz stereo to
+   Whisper's 16 kHz mono in the capture path (#176) — one headerless
+   `.16k-mono.s16le` track per speaker, in the `audio_temp` root. Nothing is
+   buffered in memory for the length of the session (#82). The conversion
+   low-pass filters before decimating; a naive resample folds everything above
+   8 kHz back into the speech band, so `utils/resample.py` is not replaceable
+   with two lines of `audioop`.
+2. On stop, each raw track gets a WAV header written around it — it is already
+   16 kHz mono, so there is no re-encode — at
+   `{audio_temp_dir}/{session_id}/{discord_user_id}.wav`.
 3. A `speakers.json` mapping `discord_user_id → display_name` is written
    alongside the WAVs in the same per-session directory, for backend speaker
    attribution.
@@ -115,7 +119,7 @@ until a GM approves it, so it can be re-processed if transcription fails.
 
 **Crash recovery (#399).** Steps 2–4 all happen at stop, so a bot that dies
 mid-session leaves only the raw per-speaker capture tracks
-(`{audio_temp}/{session_id}_{user_id}_raw.s16le`) — no session directory, no
+(`{audio_temp}/{session_id}_{user_id}_raw.16k-mono.s16le`) — no session dir, no
 manifest, no handoff marker. Their presence at startup is therefore a reliable
 signal on its own that a recording never finished, since the normal stop path
 deletes each raw track the moment it converts.
