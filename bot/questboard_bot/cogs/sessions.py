@@ -427,6 +427,9 @@ class SessionsCog(commands.Cog, name="Sessions"):
         answer: str = result.get("answer", "")
         sessions_searched: int = result.get("sessions_searched", 0)
         lore_entries_searched: int = result.get("lore_entries_searched", 0)
+        # Absent on a backend older than #426, which is why this defaults rather
+        # than indexing — the field is additive and carries no contract bump.
+        truncated: bool = bool(result.get("truncated", False))
 
         if not answer.strip():
             await interaction.followup.send(
@@ -437,9 +440,22 @@ class SessionsCog(commands.Cog, name="Sessions"):
 
         title_question = question if len(question) <= 100 else question[:97] + "…"
 
+        # In the description, not the footer: a truncated answer is a
+        # correctness problem — the GM may act on a partial answer — and footer
+        # text is small grey print that is easy to read past. The budget is cut
+        # to 3900 so the notice cannot itself push the embed over Discord's
+        # 4096-character description limit.
+        if truncated:
+            description = answer[:3900].rstrip() + (
+                "\n\n⚠️ *This answer was cut off at the model's output limit. "
+                "Ask something narrower to see the rest.*"
+            )
+        else:
+            description = answer[:4000]
+
         embed = discord.Embed(
             title=f"❓ {title_question}",
-            description=answer[:4000],
+            description=description,
             color=_COLOR_QA,
         )
         session_part = (

@@ -43,8 +43,10 @@ def _summaries(n):
 
 
 async def _captured_ask_prompt(question, summaries, lore):
+    # (text, truncated) — the double has to match the real signature, or it
+    # passes while the caller unpacks a bare string into two characters (#426).
     with patch.object(
-        audio_service, "_qa_llamacpp", new=AsyncMock(return_value="ok")
+        audio_service, "_qa_llamacpp", new=AsyncMock(return_value=("ok", False))
     ) as qa:
         await audio_service.answer_question(
             question,
