@@ -24,6 +24,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **`/ask` no longer presents a cut-off answer as a complete one** (#426). The
+  question-answering path never checked whether the model ran out of room, and
+  a truncated answer is prose that simply stops — there was nothing to notice.
+  It is now marked in the Discord embed. Two related fixes on the same path:
+  the output limit was 1024 tokens on Anthropic and OpenAI (small for an answer
+  drawn from ten sessions plus the wiki) and unset on llama.cpp, and is now
+  4096 everywhere; and **on Ollama the *question* was being silently cut** to
+  that provider's 2–4k default, so the model answered from a fraction of the
+  context it was supposed to have. If your `/ask` answers have felt oddly
+  narrow on a self-hosted Ollama, that is why.
 - **[webapp] A silently truncated prompt is now reported on every LLM provider,
   not just Ollama** (#351). The check that warns when a provider consumed far
   fewer prompt tokens than were sent existed, but was wired to a single code
