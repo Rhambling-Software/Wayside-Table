@@ -47,6 +47,8 @@ from app.providers.llm import (
     Usage,
 )
 from app.providers.registry import llm_provider_for, resolve_llm_provider
+from app.services import provider_slots
+from app.services.provider_slots import raise_for_rate_limit
 from app.services.usage_meter import record_llm_call
 
 log = logging.getLogger(__name__)
@@ -479,6 +481,7 @@ async def generate_structured_text(
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
     json_schema: dict | None = None,
+    wait_for_slot: bool = True,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -507,6 +510,11 @@ async def generate_structured_text(
     grammar, so a small local model *cannot* emit malformed JSON, which is the
     difference between a 3B model being usable for this and not. Callers
     without a fixed shape omit it and rely on the tolerant parser as before.
+
+    The request holds one of the provider's concurrency slots for its duration
+    (#356), waiting in place if they are all busy. ``wait_for_slot=False`` turns
+    that wait off for a caller with a person watching a spinner: a user-facing
+    request would rather be told the queue is full than hang on it.
     """
     # Resolved once, here, rather than in each provider function: every path
     # below budgets against the same number, and a caller that declared nothing
@@ -529,8 +537,40 @@ async def generate_structured_text(
         system_prompt=system_prompt,
     )
 
-    if name == "anthropic":
-        return await _structured_anthropic(
+    async def _send() -> str:
+        if name == "anthropic":
+            return await _structured_anthropic(
+                prompt,
+                target,
+                system_prompt=system_prompt,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+                timeout=timeout,
+                json_schema=json_schema,
+                provider=llm,
+            )
+        if name == "openai":
+            return await _structured_openai(
+                prompt,
+                target,
+                system_prompt=system_prompt,
+                max_tokens=max_tokens,
+                json_mode=json_mode,
+                timeout=timeout,
+                json_schema=json_schema,
+                provider=llm,
+            )
+        if name == "ollama":
+            return await _structured_ollama(
+                prompt,
+                target,
+                system_prompt=system_prompt,
+                json_mode=json_mode,
+                timeout=timeout,
+                json_schema=json_schema,
+                provider=llm,
+            )
+        return await _structured_llamacpp(
             prompt,
             target,
             system_prompt=system_prompt,
@@ -540,36 +580,23 @@ async def generate_structured_text(
             json_schema=json_schema,
             provider=llm,
         )
-    if name == "openai":
-        return await _structured_openai(
-            prompt,
-            target,
-            system_prompt=system_prompt,
-            max_tokens=max_tokens,
-            json_mode=json_mode,
-            timeout=timeout,
-            json_schema=json_schema,
-            provider=llm,
-        )
-    if name == "ollama":
-        return await _structured_ollama(
-            prompt,
-            target,
-            system_prompt=system_prompt,
-            json_mode=json_mode,
-            timeout=timeout,
-            json_schema=json_schema,
-            provider=llm,
-        )
-    return await _structured_llamacpp(
-        prompt,
-        target,
-        system_prompt=system_prompt,
-        max_tokens=max_tokens,
-        json_mode=json_mode,
-        timeout=timeout,
-        json_schema=json_schema,
-        provider=llm,
+
+    # One place, covering every structured path (#356). The alternative — a cap
+    # at each of the eighteen call sites — is the shape of bug this module was
+    # extracted to stop: seventeen of them would be right and the eighteenth,
+    # written next month, would not, with no test able to notice.
+    return await provider_slots.run_with_slot(
+        _send,
+        kind=provider_slots.KIND_LLM,
+        provider=name,
+        host=provider_slots.endpoint_host(target.endpoint_url),
+        limit=provider_slots.resolve_limit(
+            provider_slots.KIND_LLM, llm.capabilities.concurrency_limit
+        ),
+        ttl=provider_slots.call_lease_ttl(timeout),
+        wait_seconds=(
+            provider_slots.LLM_WAIT_CEILING_SECONDS if wait_for_slot else 0.0
+        ),
     )
 
 
@@ -701,6 +728,7 @@ async def _structured_ollama(
         provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, json=body)
+    raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -788,6 +816,7 @@ async def _structured_llamacpp(
         body["max_tokens"] = max_tokens
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -879,6 +908,7 @@ async def _structured_anthropic(
         provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -941,6 +971,7 @@ async def _structured_openai(
         provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()

@@ -237,6 +237,17 @@ def endpoint_host(url: str) -> str:
     return urlparse(raw).netloc.lower() or "unspecified"
 
 
+def call_lease_ttl(timeout: float) -> float:
+    """The lease TTL for a single request bounded by *timeout*.
+
+    A lease must outlive the request it covers, or a slow-but-alive call has its
+    slot reclaimed underneath it and the endpoint ends up with one more request
+    in flight than it declared. The slack also covers the gap between the
+    transport timing out and the caller getting round to releasing.
+    """
+    return float(timeout) + _LEASE_SLACK_SECONDS
+
+
 def slot_key(kind: str, provider: str, host: str) -> str:
     return f"{_SLOT_PREFIX}{kind}:{provider}:{host}"
 

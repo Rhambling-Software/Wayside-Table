@@ -2091,6 +2091,16 @@ def send_vote_nonresponders_reminder(self, session_id: str) -> None:
         )
 
 
+class _AsrSlotBusy(Exception):
+    """Every transcription slot on the configured endpoint is taken (#356).
+
+    Not an error and never surfaced as one. It exists so that "wait your turn"
+    can travel out of the async body and become a Celery retry in the sync one,
+    without passing through the ``except Exception`` that turns a genuine
+    failure into a red banner on the GM's session page.
+    """
+
+
 @celery_app.task(
     bind=True,
     # Retry the transient ones only (#398).
@@ -2141,6 +2151,11 @@ def process_audio(
     import asyncio
     import json as _json
     import logging
+    import random
+
+    from celery.exceptions import Retry as _CeleryRetry
+
+    from app.services import provider_slots
 
     logger = logging.getLogger(__name__)
 
@@ -2152,6 +2167,7 @@ def process_audio(
 
         from app.models.session import AudioProcessingStatus, Session
         from app.models.transcript_segment import TranscriptSegment
+        from app.providers.registry import resolve_asr_provider
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
             Track,
@@ -2367,6 +2383,65 @@ def process_audio(
             llm_cfg = await get_llm_config(db)
             vad_cfg = await get_vad_config(db)
 
+            # ── Wait for a turn on the transcriber (#356) ─────────────────────
+            #
+            # Sessions arrive in bursts — most groups play Friday or Saturday
+            # evening — and the transcriber is the narrowest thing in the
+            # pipeline: one model on one GPU for the bundled server, and a CPU
+            # deployment is more serial still. Two workers against it do not go
+            # twice as fast; they interleave, both get slower, and on a hosted
+            # provider they collect 429s.
+            #
+            # So this is a queue, not a failure. With no slot free the worker
+            # gives itself back to the pool on a short jittered countdown and
+            # Celery gets on with other work meanwhile. Nobody needs their
+            # recap inside thirty seconds; what they need is for it to arrive,
+            # and for the wait to be visible while it has not — which is what
+            # the qb:session_wait record the session page reads is for.
+            #
+            # Placed here rather than at the top of the task deliberately: which
+            # slot to take is not knowable until the endpoint is read, and
+            # everything above this line is local work. No provider request has
+            # been made yet, so a re-queue costs a re-read of some WAV headers
+            # and nothing at all on the wire.
+            provider_slots.current_session_id.set(session_id_str)
+            asr_lease = None
+            asr_caps = None
+            if whisper_cfg is not None:
+                try:
+                    asr_caps = resolve_asr_provider(
+                        whisper_cfg.endpoint_url,
+                        provider=whisper_cfg.provider,
+                        api_key=whisper_cfg.api_key,
+                    ).capabilities
+                except Exception as exc:  # noqa: BLE001
+                    # A provider name that does not resolve is a real
+                    # misconfiguration, and the block below already reports it
+                    # properly. Failing here instead would raise it outside the
+                    # handler that marks the session failed, so the GM would get
+                    # a spinner rather than the message.
+                    logger.warning(
+                        "process_audio: could not resolve the ASR provider for "
+                        "session=%s (%s); running this one without a "
+                        "concurrency cap",
+                        session_id_str,
+                        exc,
+                    )
+            if asr_caps is not None:
+                asr_lease = await provider_slots.acquire_now(
+                    provider_slots.KIND_ASR,
+                    asr_caps.name,
+                    provider_slots.endpoint_host(whisper_cfg.endpoint_url),
+                    limit=provider_slots.resolve_limit(
+                        provider_slots.KIND_ASR, asr_caps.concurrency_limit
+                    ),
+                    ttl=provider_slots.ASR_LEASE_TTL_SECONDS,
+                    renew_every=provider_slots.ASR_RENEW_SECONDS,
+                    session_id=session_id_str,
+                )
+                if asr_lease is None:
+                    raise _AsrSlotBusy(session_id_str)
+
             try:
                 if whisper_cfg is None:
                     raise RuntimeError(
@@ -2414,15 +2489,29 @@ def process_audio(
 
                 # ── Usage telemetry: the ASR phase (#357) ────────────────────
                 _usage_asr_started = _usage_time.monotonic()
-                all_segments, original_s, kept_s = await transcribe_with_optional_vad(
-                    tracks,
-                    whisper_cfg.endpoint_url,
-                    whisper_cfg.api_key,
-                    vad_cfg,
-                    language=configured_language,
-                    asr_provider=whisper_cfg.provider,
-                    vocabulary=vocabulary,
-                )
+                try:
+                    (
+                        all_segments,
+                        original_s,
+                        kept_s,
+                    ) = await transcribe_with_optional_vad(
+                        tracks,
+                        whisper_cfg.endpoint_url,
+                        whisper_cfg.api_key,
+                        vad_cfg,
+                        language=configured_language,
+                        asr_provider=whisper_cfg.provider,
+                        vocabulary=vocabulary,
+                    )
+                finally:
+                    # Handed back here, before summarisation, rather than at the
+                    # end of the task (#356). What follows is a different
+                    # provider with a different limit, and holding the
+                    # transcriber through it would idle a GPU for the length of
+                    # a summary — turning a cap meant to protect throughput into
+                    # the thing that destroys it.
+                    await provider_slots.release(asr_lease)
+                    asr_lease = None
                 usage_asr_seconds = _usage_time.monotonic() - _usage_asr_started
                 if original_s is not None:
                     usage_audio_submitted = float(original_s)
@@ -2784,8 +2873,110 @@ def process_audio(
                     extra={"error": error_msg},
                 )
                 raise
+            finally:
+                # A no-op on the ordinary path — the ASR phase released it
+                # already — and the safety net for anything that failed between
+                # taking the slot and reaching the transcriber. The lease would
+                # expire on its own within five minutes, but five minutes of a
+                # one-slot GPU is a whole session's delay for the next GM in
+                # the queue.
+                await provider_slots.release(asr_lease)
 
-    asyncio.run(_run())
+    try:
+        asyncio.run(_run())
+    except _AsrSlotBusy:
+        # Not a failure, and deliberately not reported as one: the session stays
+        # `processing`, and the GM's page shows the queue position rather than
+        # an error they could not act on anyway.
+        countdown = random.randint(
+            provider_slots.ASR_RETRY_MIN_SECONDS,
+            provider_slots.ASR_RETRY_MAX_SECONDS,
+        )
+        logger.info(
+            "process_audio: no transcriber slot free for session=%s; re-queuing "
+            "in %ds (retry %s)",
+            session_id_str,
+            countdown,
+            self.request.retries + 1,
+        )
+        # Flat and jittered, never exponential. Exponential backoff is the right
+        # shape for a dependency that is failing and the wrong one for a
+        # dependency that is merely busy: it reorders the burst so whoever
+        # waited longest waits longest again, and it idles the transcriber while
+        # every waiter sleeps. The jitter is what stops six workers re-checking
+        # in lockstep forever.
+        #
+        # max_retries is raised for this call only, and shares Celery's retry
+        # counter with the transport retries above — so a session that queued a
+        # hundred times has spent that budget, and a genuine network error after
+        # that fails outright rather than retrying twice more. That is a visible
+        # failure with a re-run button, traded against the alternative: a burst
+        # that gives up on its sixth session because the first five were still
+        # running.
+        try:
+            raise self.retry(
+                countdown=countdown,
+                max_retries=provider_slots.ASR_QUEUE_MAX_RETRIES,
+            )
+        except _CeleryRetry:
+            raise
+        except Exception:
+            # Out of retries. Roughly two hours of a permanently full queue,
+            # which is not a busy Saturday — it is a transcriber that is not
+            # coming back. Say so: leaving the session on `processing` forever
+            # is the stuck state v4.1.0 spent a release closing.
+            logger.error(
+                "process_audio: gave up waiting for a transcriber slot "
+                "(session=%s) after %s retries",
+                session_id_str,
+                self.request.retries,
+            )
+            asyncio.run(
+                _record_audio_queue_timeout(session_id_str, guild_id, channel_id)
+            )
+            raise
+
+
+async def _record_audio_queue_timeout(
+    session_id_str: str, guild_id: str, channel_id: str
+) -> None:
+    """Mark a session failed after it never got a transcriber slot (#356).
+
+    Deliberately worded as a capacity problem rather than a transcription one:
+    nothing was wrong with the recording, and the operator — not the GM — is
+    the one who can fix it.
+    """
+    import logging
+    import uuid as _uuid
+
+    from app.database import task_session
+    from app.models.session import AudioProcessingStatus, Session
+    from app.services import provider_slots
+
+    message = (
+        "Waited for a free transcription slot and never got one. The "
+        "transcription service is either down or permanently saturated — ask "
+        "your admin to check it, then run this again. Nothing was lost; the "
+        "recording is still here."
+    )
+    try:
+        async with task_session() as db:
+            session = await db.get(Session, _uuid.UUID(session_id_str))
+            if session is None:
+                return
+            session.audio_processing_status = AudioProcessingStatus.failed
+            session.audio_processing_error = message
+            await db.commit()
+            await _notify_bot_summarised(
+                db, session_id_str, guild_id, channel_id, extra={"error": message}
+            )
+        await provider_slots.clear_session_wait(session_id_str)
+    except Exception as exc:  # noqa: BLE001
+        logging.getLogger(__name__).error(
+            "process_audio: could not record the queue timeout for session=%s: %s",
+            session_id_str,
+            exc,
+        )
 
 
 async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra):
