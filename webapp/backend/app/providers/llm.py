@@ -156,6 +156,20 @@ class Usage:
     completion_tokens: int | None = None
     truncated: bool = False
 
+    cached_tokens: int | None = None
+    """Prompt tokens the provider served from a cached prefix (#357).
+
+    Billed at a fraction of the input rate on both providers that report it, so
+    a cost estimate that ignores it can be several times too high. ``None``
+    means the provider said nothing, which is not the same as zero.
+
+    The two reporters disagree about what ``prompt_tokens`` then *means*:
+    OpenAI's includes these tokens, Anthropic's ``input_tokens`` excludes them.
+    Both are passed on as reported rather than normalised here — this dataclass
+    describes what a provider said — and ``app.services.ai_pricing`` holds the
+    per-provider knowledge of which arithmetic to do.
+    """
+
 
 @dataclass(frozen=True)
 class LlmCapabilities:
@@ -209,10 +223,15 @@ def _openai_usage(payload: dict) -> Usage:
     gateways in front of either)."""
     usage = payload.get("usage") or {}
     choices = payload.get("choices") or [{}]
+    # OpenAI reports the cached portion *inside* prompt_tokens, under
+    # prompt_tokens_details. llama.cpp and most gateways omit the block
+    # entirely, which stays None rather than becoming a zero they never claimed.
+    details = usage.get("prompt_tokens_details") or {}
     return Usage(
         prompt_tokens=usage.get("prompt_tokens"),
         completion_tokens=usage.get("completion_tokens"),
         truncated=(choices[0] or {}).get("finish_reason") == "length",
+        cached_tokens=details.get("cached_tokens"),
     )
 
 
@@ -244,10 +263,28 @@ class AnthropicProvider:
 
     def read_usage(self, payload: dict) -> Usage:
         usage = payload.get("usage") or {}
+        # Anthropic's input_tokens *excludes* the cached prefix, so these are
+        # additional tokens rather than a subset — the opposite of OpenAI's
+        # arrangement, which ai_pricing has to know about to avoid billing the
+        # same tokens twice on one provider and not at all on the other.
+        #
+        # Read and creation are summed. They bill differently (roughly 0.1x and
+        # 1.25x of input), but this pipeline sends no cache_control blocks, so
+        # creation is zero on every request it makes today; treating the sum as
+        # cache reads is exact now and slightly under-counts only if explicit
+        # caching is ever added, at which point they want separate columns.
+        cached = usage.get("cache_read_input_tokens")
+        created = usage.get("cache_creation_input_tokens")
+        cached_total = (
+            None
+            if cached is None and created is None
+            else (cached or 0) + (created or 0)
+        )
         return Usage(
             prompt_tokens=usage.get("input_tokens"),
             completion_tokens=usage.get("output_tokens"),
             truncated=payload.get("stop_reason") == "max_tokens",
+            cached_tokens=cached_total,
         )
 
 

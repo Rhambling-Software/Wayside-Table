@@ -47,6 +47,7 @@ from app.providers.llm import (
     Usage,
 )
 from app.providers.registry import llm_provider_for, resolve_llm_provider
+from app.services.usage_meter import record_llm_call
 
 log = logging.getLogger(__name__)
 
@@ -402,14 +403,27 @@ def _check_usage(
     payload: dict,
     prompt: str,
     json_mode: bool,
+    target: LLMConfig | None = None,
 ) -> Usage:
-    """Run both truncation checks against one provider's response.
+    """Run both truncation checks against one provider's response, and count it.
 
     The single place either check happens, so a new transport cannot forget one
     — which is exactly how three of the four paths ended up with no input-side
     check at all. Returns the normalised :class:`Usage` so callers can record
-    it (``SummarisationRun.truncated`` today, per-session cost telemetry in
-    #357).
+    it (``SummarisationRun.truncated``).
+
+    It is also where per-session cost telemetry is taken (#357). Every transport
+    already comes through here with a parsed response in hand, so metering here
+    counts each of them — and each one written later — without a line at any
+    call site and without threading an accumulator down through the pipeline;
+    see :mod:`app.services.usage_meter` for why that inversion matters. The
+    meter is inert unless a scope is open, so a GM's ad-hoc generation is not
+    billed to whatever session ran last.
+
+    *target* is what the call was aimed at. Needed only to name the model in the
+    telemetry — the provider object knows which adapter it is but not, reliably,
+    which model id the operator configured. Optional so a transport that does
+    not have one still gets both checks.
 
     Output-side raises for structured output and returns for prose; that
     asymmetry is settled and load-bearing, see :func:`_reject_if_truncated`.
@@ -427,11 +441,18 @@ def _check_usage(
         provider=provider.capabilities.name,
         prompt_caching=provider.capabilities.prompt_caching,
     )
-    return Usage(
+    checked = Usage(
         prompt_tokens=usage.prompt_tokens,
         completion_tokens=usage.completion_tokens,
         truncated=truncated,
+        cached_tokens=usage.cached_tokens,
     )
+    record_llm_call(
+        checked,
+        provider=provider.capabilities.name,
+        model=(target.model if target is not None else "") or "",
+    )
+    return checked
 
 
 _LORE_PROPOSAL_SYSTEM_PROMPT = (
@@ -683,7 +704,13 @@ async def _structured_ollama(
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
-    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
+    _check_usage(
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=json_mode,
+        target=target,
+    )
     return data.get("response", "").strip()
 
 
@@ -795,7 +822,13 @@ async def _structured_llamacpp(
             f"LLM returned an empty response (finish_reason={finish_reason!r}). "
             "The prompt may be too long or the model may not support json_object mode."
         )
-    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
+    _check_usage(
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=json_mode,
+        target=target,
+    )
     return content.strip()
 
 
@@ -855,7 +888,13 @@ async def _structured_anthropic(
     text = "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
     ).strip()
-    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
+    _check_usage(
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=json_mode,
+        target=target,
+    )
     # No longer re-attaches a leading "{" — nothing is prefilled any more, so the
     # model's own response is already the complete object.
     return text
@@ -908,7 +947,13 @@ async def _structured_openai(
     choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
-    _check_usage(provider=provider, payload=data, prompt=prompt, json_mode=json_mode)
+    _check_usage(
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=json_mode,
+        target=target,
+    )
     return choices[0]["message"]["content"].strip()
 
 

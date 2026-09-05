@@ -39,7 +39,11 @@ import httpx
 
 from app.providers.asr import transcribe_to_completion
 from app.providers.llm import LLMConfig, LlmProvider
-from app.providers.registry import llm_provider_for, resolve_asr_provider
+from app.providers.registry import (
+    llm_provider_for,
+    resolve_asr_provider,
+    resolve_llm_provider,
+)
 from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
@@ -698,6 +702,36 @@ def _wav_duration_seconds(wav_path: Path) -> float:
     if rate <= 0:
         return 0.0
     return frames / float(rate)
+
+
+def total_track_seconds(tracks: list["Track"]) -> float:
+    """Total audio across every track, in seconds (#357).
+
+    The quantity a managed ASR provider bills and a local one spends GPU time
+    on, which is **not** the length of the session: five players recorded for
+    three hours is fifteen track-hours, because each speaker is a separate file
+    and each file is transcribed on its own (#342).
+
+    Needed because the VAD path already returns before/after seconds and the
+    untrimmed path returns ``(segments, None, None)`` — so without this, the
+    deployments that do not run VAD would be the ones with no audio figure at
+    all. Reads WAV headers, not audio: a few bytes per track.
+
+    A track whose header cannot be read contributes 0 rather than raising. This
+    is telemetry being gathered beside a completed transcription; failing the
+    session over it would be the wrong trade.
+    """
+    total = 0.0
+    for track in tracks:
+        try:
+            total += _wav_duration_seconds(track.path)
+        except Exception as exc:  # noqa: BLE001 — telemetry must not fail a run
+            log.warning(
+                "Could not read the duration of %s for usage telemetry: %s",
+                track.label,
+                exc,
+            )
+    return total
 
 
 def parse_silencedetect(
@@ -4198,6 +4232,52 @@ def _mark_truncated(record: "SummarisationRecord | None") -> None:
         record.truncated = True
 
 
+def _prose_usage(
+    *,
+    provider_name: str,
+    target: LLMConfig,
+    payload: dict,
+    prompt: str,
+    record: "SummarisationRecord | None",
+) -> None:
+    """Run the shared response checks for one ``_summarise_*`` transport.
+
+    These four functions each open-coded ``_reject_if_truncated`` plus (on two
+    of them) ``_warn_if_prompt_truncated``, with the provider spelled as a
+    display string. That is the arrangement #338 and #351 both had to repair,
+    once per provider, because a fix applied to one near-duplicate transport is
+    not applied to the other three — and it left the *largest* LLM calls in the
+    product, the session summaries themselves, outside the one funnel every
+    other transport goes through.
+
+    So they come through ``_check_usage`` like everything else. Behaviour is
+    unchanged for truncation: the same two checks run, in the same order, on the
+    same fields — the provider parses them now instead of a hand-written
+    ``payload.get`` per transport. What it adds is that a summarisation call is
+    finally *counted* for cost telemetry (#357), which is the one LLM call every
+    session makes and by far the largest.
+
+    The adapter is pinned to the transport rather than resolved from the config:
+    ``_summarise_ollama`` speaks Ollama whatever the endpoint URL looks like, so
+    its response must be read with Ollama's usage spelling. Mirrors the fallback
+    in the matching ``_structured_*`` function.
+    """
+    usage = _check_usage(
+        provider=resolve_llm_provider(
+            target.endpoint_url,
+            provider=provider_name,
+            model=target.model,
+            context_tokens=target.context_tokens,
+        ),
+        payload=payload,
+        prompt=prompt,
+        json_mode=False,
+        target=target,
+    )
+    if usage.truncated:
+        _mark_truncated(record)
+
+
 async def _summarise_ollama(
     prompt: str,
     target: LLMConfig,
@@ -4242,17 +4322,12 @@ async def _summarise_ollama(
     # providers rejected/flagged a response cut off at the output cap and Ollama
     # simply returned it. On a self-hosted-first product that was the provider
     # most likely to be doing it.
-    if _reject_if_truncated(
-        truncated=data.get("done_reason") == "length",
-        json_mode=False,
-        provider="Ollama",
-        completion_tokens=data.get("eval_count"),
-    ):
-        _mark_truncated(record)
-    _warn_if_prompt_truncated(
+    _prose_usage(
+        provider_name="ollama",
+        target=target,
+        payload=data,
         prompt=prompt,
-        consumed_tokens=data.get("prompt_eval_count"),
-        provider="Ollama",
+        record=record,
     )
     return data.get("response", "").strip()
 
@@ -4301,17 +4376,12 @@ async def _summarise_llamacpp(
         finish_reason,
         len(content),
     )
-    if _reject_if_truncated(
-        truncated=finish_reason == "length",
-        json_mode=False,
-        provider="llama.cpp",
-        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
-    ):
-        _mark_truncated(record)
-    _warn_if_prompt_truncated(
+    _prose_usage(
+        provider_name="llamacpp",
+        target=target,
+        payload=data,
         prompt=prompt,
-        consumed_tokens=(data.get("usage") or {}).get("prompt_tokens"),
-        provider="llama.cpp",
+        record=record,
     )
     return content.strip()
 
@@ -4344,13 +4414,13 @@ async def _summarise_anthropic(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
         )
     data = resp.json()
-    if _reject_if_truncated(
-        truncated=data.get("stop_reason") == "max_tokens",
-        json_mode=False,
-        provider="Anthropic",
-        completion_tokens=(data.get("usage") or {}).get("output_tokens"),
-    ):
-        _mark_truncated(record)
+    _prose_usage(
+        provider_name="anthropic",
+        target=target,
+        payload=data,
+        prompt=prompt,
+        record=record,
+    )
     content = data.get("content", [])
     return "".join(
         block.get("text", "") for block in content if block.get("type") == "text"
@@ -4383,13 +4453,13 @@ async def _summarise_openai(
     choices = data.get("choices", [])
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
-    if _reject_if_truncated(
-        truncated=choices[0].get("finish_reason") == "length",
-        json_mode=False,
-        provider="OpenAI",
-        completion_tokens=(data.get("usage") or {}).get("completion_tokens"),
-    ):
-        _mark_truncated(record)
+    _prose_usage(
+        provider_name="openai",
+        target=target,
+        payload=data,
+        prompt=prompt,
+        record=record,
+    )
     return choices[0]["message"]["content"].strip()
 
 
@@ -4560,7 +4630,11 @@ async def _qa_ollama(
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
     usage = _check_usage(
-        provider=provider, payload=data, prompt=prompt, json_mode=False
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=False,
+        target=target,
     )
     return data.get("response", "").strip(), usage.truncated
 
@@ -4597,7 +4671,11 @@ async def _qa_llamacpp(
     if not choices:
         raise RuntimeError("llama.cpp returned no choices")
     usage = _check_usage(
-        provider=provider, payload=data, prompt=prompt, json_mode=False
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=False,
+        target=target,
     )
     return choices[0]["message"]["content"].strip(), usage.truncated
 
@@ -4632,7 +4710,11 @@ async def _qa_anthropic(
         )
     data = resp.json()
     usage = _check_usage(
-        provider=provider, payload=data, prompt=prompt, json_mode=False
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=False,
+        target=target,
     )
     content = data.get("content", [])
     text = "".join(
@@ -4668,7 +4750,11 @@ async def _qa_openai(
     if not choices:
         raise RuntimeError("OpenAI returned no choices")
     usage = _check_usage(
-        provider=provider, payload=data, prompt=prompt, json_mode=False
+        provider=provider,
+        payload=data,
+        prompt=prompt,
+        json_mode=False,
+        target=target,
     )
     return choices[0]["message"]["content"].strip(), usage.truncated
 
