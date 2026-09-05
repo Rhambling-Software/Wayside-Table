@@ -103,6 +103,15 @@ export default function AdminHardwareProfile() {
   const rtf = result?.asr?.realtime_factor;
   const health = result?.asr?.health;
   const gaps = result?.gaps ?? [];
+  const probe = result?.llm?.probe;
+  // A rate measured from a generation that ran out of room before it answered
+  // is still a rate (#507) — but only worth explaining when there *is* one.
+  // Without the second clause this would reassure an operator about a probe
+  // that genuinely measured nothing, which the "probe failed" figure reports.
+  const rateWithoutAnAnswer =
+    probe?.visible_text === false &&
+    probe?.tokens_per_second !== null &&
+    probe?.tokens_per_second !== undefined;
 
   return (
     <div
@@ -205,7 +214,7 @@ export default function AdminHardwareProfile() {
             />
           </div>
 
-          {result.llm?.probe?.retried_with_reasoning_budget && (
+          {probe?.retried_with_reasoning_budget && (
             <p
               data-testid="reasoning-retry-note"
               className="text-[11px] text-gray-500 dark:text-gray-500"
@@ -214,6 +223,19 @@ export default function AdminHardwareProfile() {
               anything, so the probe was measured again with a larger one — which is why
               it took longer than usual. The rate counts those reasoning tokens, because
               a real summarisation pays for them too.
+            </p>
+          )}
+
+          {rateWithoutAnAnswer && (
+            <p
+              data-testid="no-answer-note"
+              className="text-[11px] text-gray-500 dark:text-gray-500"
+            >
+              The model was still thinking when it reached the probe&rsquo;s output
+              limit, so it never wrote a visible answer. The rate above is measured from
+              the tokens it did produce — the same decoding a real summarisation pays
+              for — so it is a fair figure for this deployment&rsquo;s throughput, not a
+              failed measurement.
             </p>
           )}
 

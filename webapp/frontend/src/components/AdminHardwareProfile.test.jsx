@@ -181,7 +181,7 @@ test("an ordinary probe is not explained away", async () => {
         configured: true,
         provider: "llamacpp",
         model: "qwen3.5",
-        probe: { ok: true, retried_with_reasoning_budget: false },
+        probe: { ok: true, visible_text: true, retried_with_reasoning_budget: false },
       },
     }),
   );
@@ -190,6 +190,69 @@ test("an ordinary probe is not explained away", async () => {
 
   await screen.findByTestId("profile-label");
   expect(screen.queryByTestId("reasoning-retry-note")).not.toBeInTheDocument();
+  expect(screen.queryByTestId("no-answer-note")).not.toBeInTheDocument();
+});
+
+// The bundled llama.cpp stack thinks for as many tokens as it is given, so on a
+// self-hosted deployment this is the *normal* successful probe — a real rate
+// from a generation that never got as far as a sentence (#507). The panel has
+// to say where the number came from, or an operator reads a full-price wait
+// with no visible answer as a half-broken endpoint.
+test("a rate measured without a finished answer is explained, not hidden", async () => {
+  usersApi.fetchAiPreflight.mockResolvedValue(
+    buildResult({
+      llm: {
+        configured: true,
+        provider: "llamacpp",
+        model: "qwen3.5",
+        probe: {
+          ok: true,
+          visible_text: false,
+          tokens_per_second: 33.6,
+          completion_tokens: 512,
+          retried_with_reasoning_budget: false,
+          error: "",
+        },
+      },
+    }),
+  );
+
+  render(<AdminHardwareProfile />);
+
+  expect(await screen.findByTestId("no-answer-note")).toHaveTextContent(
+    /measured from the tokens it did produce/i,
+  );
+  // And the band is still shown: the measurement succeeded.
+  expect(screen.getByTestId("profile-label")).toHaveTextContent(
+    "Workstation-class GPU",
+  );
+});
+
+// The reassurance is about a rate that exists. A probe that measured nothing at
+// all must not be dressed up as one that measured something awkwardly.
+test("a probe that measured nothing is not reassured about", async () => {
+  usersApi.fetchAiPreflight.mockResolvedValue(
+    buildResult({
+      tokens_per_second: null,
+      llm: {
+        configured: true,
+        provider: "llamacpp",
+        model: "qwen3.5",
+        probe: {
+          ok: false,
+          visible_text: false,
+          tokens_per_second: null,
+          error: "LLM hit its output token limit (max_tokens)",
+        },
+      },
+    }),
+  );
+
+  render(<AdminHardwareProfile />);
+
+  await screen.findByTestId("profile-label");
+  expect(screen.queryByTestId("no-answer-note")).not.toBeInTheDocument();
+  expect(screen.getByText("probe failed")).toBeInTheDocument();
 });
 
 test("a failed preflight surfaces the error instead of a blank panel", async () => {
