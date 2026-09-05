@@ -90,6 +90,7 @@ import httpx
 import redis.asyncio as aioredis
 
 from app.config import settings
+from app.providers.errors import ProviderRateLimitError
 
 log = logging.getLogger(__name__)
 
@@ -190,26 +191,19 @@ class ProviderBusy(RuntimeError):
     """
 
 
-class ProviderRateLimited(RuntimeError):
-    """A provider answered 429.
-
-    Carries ``retry_after`` in seconds when the response said so.
-
-    Defined here rather than in ``app.providers`` deliberately: #359 was in
-    flight against that package at the same time as this, and two builds
-    inventing the same class in the same file is a merge conflict for no gain.
-    Its ``ProviderRateLimitError`` is the same idea with the same
-    ``retry_after``, and these two should become one — see :func:`as_rate_limit`,
-    which is what makes that unification a rename rather than a behaviour
-    change.
-    """
-
-    def __init__(
-        self, message: str, *, provider: str = "", retry_after: float | None = None
-    ) -> None:
-        super().__init__(message)
-        self.provider = provider
-        self.retry_after = retry_after
+#: The provider package's own 429, under the name this module grew up with.
+#:
+#: There were briefly two of these — #356 and #359 were built in parallel and
+#: each needed a typed 429 — and one is obviously right. The adapters raise
+#: :class:`~app.providers.errors.ProviderRateLimitError`, it already carries the
+#: ``retry_after`` this module acts on, and ``app.providers`` is the lower layer,
+#: so that is the one that survives. The alias stays because it reads better at
+#: the call sites here, where the subject is the queue rather than the adapter.
+#:
+#: This is a strict alias, not a subclass: ``except ProviderRateLimited`` and
+#: ``except ProviderRateLimitError`` catch exactly the same thing, which is the
+#: only property worth guaranteeing.
+ProviderRateLimited = ProviderRateLimitError
 
 
 @dataclass
@@ -393,13 +387,14 @@ def raise_for_rate_limit(response: httpx.Response, *, provider: str) -> None:
 def as_rate_limit(exc: BaseException) -> ProviderRateLimited | None:
     """Read *exc* as a rate limit, whoever raised it, or None if it is not one.
 
-    Structural rather than by class, and that is the point. Anything carrying
-    ``status_code == 429`` is a provider saying "too often" no matter which
-    layer built the exception — this module's own type, an adapter's typed
-    error (#359's ``ProviderRateLimitError`` is exactly this shape), or a future
-    one. The alternative is a growing tuple of imported classes that a new
-    adapter has to remember to be added to, and forgetting silently converts a
-    "wait 30 seconds" into a failed session.
+    Structural rather than by class, and still worth having now that there is
+    only one class. Anything carrying ``status_code == 429`` is a provider
+    saying "too often" no matter which layer built the exception, so an adapter
+    that raises its own type — a gateway wrapper, a managed provider's SDK
+    error, the next contributor's — is honoured without being added to a tuple
+    somebody has to remember. Forgetting silently converts "wait thirty seconds"
+    into a failed session, which is the failure this whole module exists to
+    remove.
 
     ``retry_after`` and ``provider`` are read the same way, so the provider's
     own advice survives whichever type carried it.
