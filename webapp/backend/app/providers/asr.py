@@ -45,19 +45,32 @@ caller owns cut-and-remap. ``compute_speech_spans`` /
 ``_transcribe_span_resiliently`` in ``audio_service`` already work this way and
 are the model; an adapter that reimplemented chunking internally would produce
 timestamps in its own private frame, which is the #320 failure all over again.
+
+The other half of that bargain is :func:`enforce_input_limits`: an adapter that
+declares a limit must *hold* the caller to it, refusing oversized input before
+any request. A declared limit nobody checks is worse than no limit at all,
+because the caller believes it is being protected. #359's suite asserts it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
+import wave
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 import httpx
+
+from app.providers.errors import (
+    ProviderError,
+    ProviderInputTooLargeError,
+    ProviderRateLimitError,
+)
 
 log = logging.getLogger(__name__)
 
@@ -305,6 +318,85 @@ def segments_to_words(
     return tuple(out_words), tuple(out_segments)
 
 
+def _retry_after_seconds(header_value: str | None) -> float | None:
+    """Parse a ``Retry-After`` header, tolerating anything that is not seconds.
+
+    The HTTP-date form is legal and some providers send it; nothing here acts
+    on the number yet (#356), so parsing dates would be effort spent on a value
+    with no consumer. Unparseable means ``None``, which is honestly "the
+    provider gave no usable advice".
+    """
+    if not header_value:
+        return None
+    try:
+        return float(header_value)
+    except (TypeError, ValueError):
+        return None
+
+
+def audio_duration_seconds(path: Path) -> float | None:
+    """Duration of a WAV file in seconds, or ``None`` when it cannot be read.
+
+    ``None`` means *unknown* and must never be treated as zero. The pipeline
+    writes 16 kHz mono WAVs and nothing else, so an unreadable header is either
+    a corrupt file — which the provider will reject on its own terms — or a
+    format this cannot measure, and in both cases guessing "0 seconds, must
+    fit" is the wrong answer. The byte limit still applies either way, which is
+    why both are checked.
+    """
+    try:
+        with contextlib.closing(wave.open(str(path), "rb")) as wf:
+            rate = wf.getframerate() or 0
+            if rate <= 0:
+                return None
+            return wf.getnframes() / rate
+    except Exception:
+        return None
+
+
+def enforce_input_limits(
+    capabilities: AsrCapabilities,
+    audio_path: Path,
+) -> None:
+    """Refuse input that exceeds a limit *capabilities* declares.
+
+    Called by every adapter at the top of ``submit``, before it opens a socket.
+    Deliberately a free function rather than a base-class method: the contract
+    here is a :class:`~typing.Protocol`, so there is no base class to inherit
+    from and no ceremony to adopt — a new adapter's first line calls this, and
+    the conformance suite fails it if it does not.
+
+    An adapter declaring no limits (``max_audio_seconds`` and ``max_bytes``
+    both ``None``, as the bundled server does) passes everything through. That
+    is a claim about the server, not an absence of one: the bundled Whisper
+    takes whatever it is given and the caller's VAD chunking is what keeps that
+    sane.
+    """
+    if capabilities.max_bytes is not None:
+        try:
+            size = audio_path.stat().st_size
+        except OSError:
+            size = None
+        if size is not None and size > capabilities.max_bytes:
+            raise ProviderInputTooLargeError(
+                f"{capabilities.name} accepts at most {capabilities.max_bytes} "
+                f"bytes per request; this track is {size}. Cut it into spans "
+                "before submitting — the caller owns chunking (#350).",
+                provider=capabilities.name,
+            )
+
+    if capabilities.max_audio_seconds is not None:
+        duration = audio_duration_seconds(audio_path)
+        if duration is not None and duration > capabilities.max_audio_seconds:
+            raise ProviderInputTooLargeError(
+                f"{capabilities.name} accepts at most "
+                f"{capabilities.max_audio_seconds:.0f}s of audio per request; "
+                f"this track is {duration:.0f}s. Cut it into spans before "
+                "submitting — the caller owns chunking (#350).",
+                provider=capabilities.name,
+            )
+
+
 async def transcribe_to_completion(
     provider: AsrProvider,
     *,
@@ -388,6 +480,11 @@ class LocalWhisperProvider:
         language: str | None = None,
         vocabulary: tuple[str, ...] = (),
     ) -> AsrJob:
+        # Before anything is opened or read: a limit this adapter declared is a
+        # promise to the caller that oversized input fails here, cheaply, and
+        # not three minutes into an upload (#359).
+        enforce_input_limits(self.capabilities, audio_path)
+
         url = f"{self.endpoint_url}/transcribe"
         headers = {}
         if self.api_key:
@@ -422,9 +519,22 @@ class LocalWhisperProvider:
                     data=form,
                 )
 
+        if resp.status_code == 429:
+            # Typed separately because it is the one failure whose remedy is to
+            # wait rather than to change something (#359). The bundled server
+            # does not throttle today, but anything a self-hoster puts in front
+            # of it — a gateway, a shared GPU box serving two products — will.
+            raise ProviderRateLimitError(
+                f"{self.capabilities.name} rate-limited the request (429). "
+                "Reduce concurrency or retry after a delay.",
+                provider=self.capabilities.name,
+                retry_after=_retry_after_seconds(resp.headers.get("retry-after")),
+            )
         if resp.status_code != 200:
-            raise RuntimeError(
-                f"Whisper service returned {resp.status_code}: {resp.text[:200]}"
+            raise ProviderError(
+                f"Whisper service returned {resp.status_code}: {resp.text[:200]}",
+                provider=self.capabilities.name,
+                status_code=resp.status_code,
             )
 
         data = resp.json()
