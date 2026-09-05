@@ -51,6 +51,7 @@ import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import NavBar from "../components/NavBar.jsx";
+import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 
@@ -292,6 +293,8 @@ function AudioStatusSection({ session, isGm, onAction }) {
           {actionError}
         </p>
       )}
+
+      <ProcessingQueueNote wait={session.processing_wait} />
 
       {session.lore_generation_status && (() => {
         const loreMeta = LORE_STATUS_LABELS[session.lore_generation_status];
