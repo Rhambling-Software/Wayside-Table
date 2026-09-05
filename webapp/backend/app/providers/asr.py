@@ -25,18 +25,27 @@ representation that serves segment rendering, beat evidence citations, and any
 future interjection-level interleaving without a second round trip. Segments are
 *derived* from words, never trusted alongside them.
 
-## Word timestamps the bundled server cannot produce
+## Word timestamps the bundled server may or may not produce
 
-The bundled server is segment-only, and replacing it is #352 — out of repo, and
-not a prerequisite for this contract. So a provider **declares**
-``word_timestamps``; one that lacks them gets its words interpolated across each
-segment by :func:`segments_to_words`, every word marked ``interpolated=True``,
-and the result marked degraded.
+A provider **declares** ``word_timestamps``; one that lacks them gets its words
+interpolated across each segment by :func:`segments_to_words`, every word marked
+``interpolated=True``, and the result marked degraded.
 
 That keeps the normalisation honest: every consumer reads words and none of them
 branches on provider, but nothing claims a precision that was not measured. #358
-surfaces the gap to the user. When #352 lands, the local adapter flips the flag
-and the interpolation stops being reached.
+surfaces the gap to the user.
+
+The bundled server used to be segment-only, so the declaration was a constant.
+#352 gave it VAD cutting and forced alignment behind an ``api_version: 2``
+``/health``, and a self-hoster upgrades their images when they choose — so the
+same adapter now faces both servers and the declaration has to be **discovered**
+rather than asserted. See :func:`probe_local_whisper_capabilities`.
+
+Discovery is pessimistic when it fails or finds a v1 server: no word timestamps
+*and no vocabulary*. A v1 server accepts ``initial_prompt`` and ignores it, so
+declaring the capability would be a lie that costs a wiki query per session and
+hides the reason the names keep coming back wrong. Declared honestly, #355 skips
+the query and #358 tells the operator to update the server.
 
 ## Chunking belongs to the caller
 
@@ -58,6 +67,7 @@ import asyncio
 import contextlib
 import logging
 import re
+import time
 import wave
 from dataclasses import dataclass, field
 from enum import Enum
@@ -77,6 +87,23 @@ log = logging.getLogger(__name__)
 # 10 minutes — matches ``audio_service._TRANSCRIBE_TIMEOUT``; large tracks take
 # a while and a self-hosted CPU box takes considerably longer.
 _TRANSCRIBE_TIMEOUT = 600.0
+
+# ``GET /health`` answers from memory, so a server that has not replied in five
+# seconds is not a slow server, it is an absent one — and the answer to an
+# absent one is the pessimistic declaration below, not a stalled pipeline.
+_HEALTH_TIMEOUT = 5.0
+
+# How long a probe's answer is trusted. Long enough that a session's hundreds of
+# VAD spans cost one ``/health`` between them; short enough that an operator who
+# upgrades the bundled server mid-evening sees the new capabilities on the next
+# session rather than after a worker restart. A transcription failure also
+# invalidates it, which covers the case that actually matters — the server was
+# replaced and the request that noticed is the one that failed.
+_CAPABILITY_TTL_SECONDS = 600.0
+
+# The API version that carries word timings and honours ``initial_prompt``. A
+# server reporting no ``api_version`` at all is v1 by definition (#352).
+WORD_ALIGNED_API_VERSION = 2
 
 # Degradation codes carried on a result. Strings rather than an enum because
 # they travel to the front end (#358) and into stored provenance, where a new
@@ -416,6 +443,193 @@ def enforce_input_limits(
             )
 
 
+# ── Discovering what the bundled server is (#352) ────────────────────────────
+#
+# One process-wide cache keyed by endpoint URL, not one per provider object:
+# ``resolve_asr_provider`` builds a fresh adapter for every call, so anything
+# held on the instance would probe once per VAD span — hundreds of ``/health``
+# requests per session to learn the same answer.
+#
+# Not keyed by API key. The key decides whether a request is *allowed*, never
+# what the server can do, and keying on it would mean a rotated key silently
+# doubles the cache.
+
+#: Whisper's prompt window is 224 tokens; keep well inside it so a long term
+#: list cannot push the prompt into truncation.
+_LOCAL_MAX_VOCABULARY_TERMS = 100
+
+#: One (#356). The bundled WhisperX server holds the model on a single GPU and
+#: serialises on it: a second concurrent request does not run alongside the
+#: first, it waits behind it while both count against the same request timeout.
+#: A v2 server reports its own figure and that is preferred; this is the value
+#: assumed for a server that does not say. An operator running several ASR
+#: replicas behind one URL sets ``QB_ASR_CONCURRENCY_LIMIT``.
+_LOCAL_DEFAULT_CONCURRENCY = 1
+
+
+@dataclass(frozen=True)
+class _CachedCapabilities:
+    capabilities: AsrCapabilities
+    expires_at: float
+
+
+_capability_cache: dict[str, _CachedCapabilities] = {}
+
+
+def reset_capability_cache() -> None:
+    """Forget every probed endpoint. For tests, and for nothing else.
+
+    A test that constructs an adapter against a scripted server must not inherit
+    another test's answer about a different one, and the cache is module-level
+    precisely so that production does not re-probe. The suite resets it around
+    every test (``tests/conftest.py``).
+    """
+    _capability_cache.clear()
+
+
+def _local_whisper_capabilities(payload: dict | None) -> AsrCapabilities:
+    """Build the bundled server's declaration from its ``/health`` body.
+
+    *payload* is ``None`` when the probe could not be made or could not be read.
+    That is treated exactly like a v1 answer: an endpoint we cannot ask has not
+    told us it can align words, and assuming the better of two servers is how a
+    pipeline ends up presenting invented timings as measured ones.
+    """
+    body = payload or {}
+    try:
+        api_version = int(body.get("api_version") or 1)
+    except (TypeError, ValueError):
+        api_version = 1
+
+    if api_version < WORD_ALIGNED_API_VERSION:
+        return AsrCapabilities(
+            name="local_whisper",
+            word_timestamps=False,
+            # Not INITIAL_PROMPT. A v1 server accepts the field and ignores it,
+            # so declaring it would spend a wiki query per session on a request
+            # that changes nothing — and would hide, behind a capability that
+            # looks present, the reason the campaign's proper nouns keep coming
+            # back spelled phonetically.
+            vocabulary=VocabularyStyle.NONE,
+            max_vocabulary_terms=None,
+            max_audio_seconds=None,
+            max_bytes=None,
+            concurrency_limit=_LOCAL_DEFAULT_CONCURRENCY,
+            async_completion=False,
+        )
+
+    declared = body.get("capabilities")
+    declared = declared if isinstance(declared, dict) else {}
+
+    try:
+        concurrency = int(declared.get("concurrency_limit"))
+    except (TypeError, ValueError):
+        concurrency = _LOCAL_DEFAULT_CONCURRENCY
+    if concurrency < 1:
+        concurrency = _LOCAL_DEFAULT_CONCURRENCY
+
+    prompts = bool(declared.get("initial_prompt", True))
+    return AsrCapabilities(
+        name="local_whisper",
+        # The server's own flag, not the version number. A v2 build compiled
+        # without alignment would return segments with empty ``words``, and the
+        # parser copes — but declaring a capability the server disclaims is the
+        # dishonesty this whole probe exists to remove.
+        word_timestamps=bool(declared.get("word_timestamps", True)),
+        vocabulary=(
+            VocabularyStyle.INITIAL_PROMPT if prompts else VocabularyStyle.NONE
+        ),
+        max_vocabulary_terms=_LOCAL_MAX_VOCABULARY_TERMS if prompts else None,
+        max_audio_seconds=None,
+        max_bytes=None,
+        concurrency_limit=concurrency,
+        async_completion=False,
+    )
+
+
+async def probe_local_whisper_capabilities(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    force: bool = False,
+) -> AsrCapabilities:
+    """``GET /health`` and turn the answer into a declaration, cached per endpoint.
+
+    Returns the cached answer when it is still fresh unless *force*. Never
+    raises: every failure — connection refused, a timeout, an HTML error page
+    from a reverse proxy, a 500 from a server whose model has not loaded — is
+    the pessimistic v1 declaration, and is cached for the same TTL so a
+    genuinely absent server costs one request every ten minutes rather than one
+    per VAD span.
+    """
+    key = endpoint_url.rstrip("/")
+    now = time.monotonic()
+    if not force:
+        cached = _capability_cache.get(key)
+        if cached is not None and cached.expires_at > now:
+            return cached.capabilities
+
+    payload: dict | None = None
+    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    try:
+        async with httpx.AsyncClient(timeout=_HEALTH_TIMEOUT) as client:
+            resp = await client.get(f"{key}/health", headers=headers)
+        if resp.status_code == 200:
+            body = resp.json()
+            payload = body if isinstance(body, dict) else None
+    except Exception as exc:  # noqa: BLE001 — any failure means "assume v1"
+        log.info(
+            "ASR capability probe: %s/health did not answer (%s: %s); assuming "
+            "the pre-#352 server — no word timings and no vocabulary bias",
+            key,
+            type(exc).__name__,
+            exc,
+        )
+
+    capabilities = _local_whisper_capabilities(payload)
+    _capability_cache[key] = _CachedCapabilities(
+        capabilities=capabilities,
+        expires_at=now + _CAPABILITY_TTL_SECONDS,
+    )
+    log.info(
+        "ASR capability probe: %s api_version=%s word_timestamps=%s "
+        "vocabulary=%s concurrency_limit=%s",
+        key,
+        (payload or {}).get("api_version", 1),
+        capabilities.word_timestamps,
+        capabilities.vocabulary.value,
+        capabilities.concurrency_limit,
+    )
+    return capabilities
+
+
+def _invalidate_capabilities(endpoint_url: str) -> None:
+    """Drop the cached probe for *endpoint_url* so the next read re-probes."""
+    _capability_cache.pop(endpoint_url.rstrip("/"), None)
+
+
+async def resolve_capabilities(provider: AsrProvider) -> AsrCapabilities:
+    """*provider*'s capabilities, after any discovery it can perform.
+
+    The one call site an async caller should use when the answer decides
+    something — whether to assemble a vocabulary (#355), which concurrency slot
+    to take (#356), what to show in Admin (#358). ``provider.capabilities``
+    stays a plain read of the last known answer, so the sync paths and the
+    ``AsrProvider`` protocol are unchanged.
+
+    A free function, and duck-typed on ``discover_capabilities``, for the same
+    reason :func:`enforce_input_limits` is: the contract is a
+    :class:`~typing.Protocol`, so there is no base class to hang a default on,
+    and an adapter with nothing to discover — the stub, a managed API whose
+    capabilities are a fact about the vendor — should not have to implement a
+    method to say so.
+    """
+    discover = getattr(provider, "discover_capabilities", None)
+    if discover is None:
+        return provider.capabilities
+    return await discover()
+
+
 async def transcribe_to_completion(
     provider: AsrProvider,
     *,
@@ -463,14 +677,23 @@ class LocalWhisperProvider:
     managed provider from forcing a second code path on callers while costing
     the local path nothing.
 
-    Declares ``word_timestamps=False``. The server returns segments only, so
-    words are interpolated and the result is marked degraded. #352 replaces this
-    server with a VAD-cut forced-alignment build; when it lands, this flag flips
-    and :func:`segments_to_words` stops being reached.
+    Its capabilities are **discovered**, not declared (#352). Two servers wear
+    this name: the pre-#352 build, which returns segments only and ignores
+    ``initial_prompt``, and the VAD-cut forced-alignment build, which reports
+    ``api_version: 2`` from ``/health`` and returns per-word spans. A
+    self-hoster upgrades when they choose, so the adapter asks rather than
+    assuming — see :func:`probe_local_whisper_capabilities`.
+
+    ``capabilities`` is a plain read of the last known answer, pessimistic until
+    something probes. :meth:`submit` probes before every request (cached, so a
+    session's spans share one), and any async caller whose behaviour turns on
+    the answer resolves it through :func:`resolve_capabilities`.
 
     Vocabulary is sent as Whisper's ``initial_prompt`` (#355) — a real bias
-    mechanism on this server, though a much blunter one than a managed
-    provider's keyterms.
+    mechanism on a v2 server, though a much blunter one than a managed
+    provider's keyterms — and is **not sent at all** to a server that has not
+    said it honours it, because a request nothing reads is a request worth not
+    making.
     """
 
     def __init__(self, endpoint_url: str, api_key: str = "", model: str = "") -> None:
@@ -483,24 +706,25 @@ class LocalWhisperProvider:
         #: it is visible in a debugger rather than silently dropped on the
         #: floor. Admin → Bot Settings says which providers read it.
         self.model = model
-        self.capabilities = AsrCapabilities(
-            name="local_whisper",
-            word_timestamps=False,
-            vocabulary=VocabularyStyle.INITIAL_PROMPT,
-            # Whisper's prompt window is 224 tokens; keep well inside it so a
-            # long term list cannot push the prompt into truncation.
-            max_vocabulary_terms=100,
-            max_audio_seconds=None,
-            max_bytes=None,
-            # One (#356). The bundled WhisperX server holds the model on a
-            # single GPU and serialises on it: a second concurrent request does
-            # not run alongside the first, it waits behind it while both count
-            # against the same request timeout. Its v2 (#352) reports
-            # ``concurrency_limit: 1`` for exactly this reason, and a CPU-only
-            # deployment is more serial still. An operator running several ASR
-            # replicas behind one URL sets QB_ASR_CONCURRENCY_LIMIT.
-            concurrency_limit=1,
-            async_completion=False,
+
+    @property
+    def capabilities(self) -> AsrCapabilities:
+        """The last probed answer for this endpoint, or the pessimistic one.
+
+        A read, never a request. A blocking probe here would run inside the
+        event loop of whatever async caller happened to touch the attribute —
+        the admin page, a Celery task — for the length of a connection timeout
+        against a server that may not be there.
+        """
+        cached = _capability_cache.get(self.endpoint_url)
+        if cached is not None:
+            return cached.capabilities
+        return _local_whisper_capabilities(None)
+
+    async def discover_capabilities(self) -> AsrCapabilities:
+        """Probe ``/health`` (cached) and return what this endpoint can do."""
+        return await probe_local_whisper_capabilities(
+            self.endpoint_url, api_key=self.api_key
         )
 
     async def submit(
@@ -513,8 +737,17 @@ class LocalWhisperProvider:
     ) -> AsrJob:
         # Before anything is opened or read: a limit this adapter declared is a
         # promise to the caller that oversized input fails here, cheaply, and
-        # not three minutes into an upload (#359).
+        # not three minutes into an upload (#359). Ahead of the probe on
+        # purpose: neither server version declares a limit, so the check does
+        # not depend on which one is out there, and refusing oversized input
+        # must not wait on a network round trip to an endpoint that may be down.
         enforce_input_limits(self.capabilities, audio_path)
+
+        # Cached per endpoint, so the hundreds of VAD spans in one session cost
+        # one ``/health`` between them. Ahead of the request, not after it, so
+        # the shape this adapter is about to parse and the capability it has
+        # declared were decided by the same answer.
+        capabilities = await self.discover_capabilities()
 
         url = f"{self.endpoint_url}/transcribe"
         headers = {}
@@ -528,15 +761,13 @@ class LocalWhisperProvider:
         form = {"speaker": track_id}
         if language:
             form["language"] = language
-        if vocabulary:
-            terms = vocabulary[
-                : self.capabilities.max_vocabulary_terms or len(vocabulary)
-            ]
+        if vocabulary and capabilities.vocabulary is VocabularyStyle.INITIAL_PROMPT:
+            terms = vocabulary[: capabilities.max_vocabulary_terms or len(vocabulary)]
             form["initial_prompt"] = ", ".join(terms)
 
         log.info(
             "ASR submit: provider=%s track_id=%r vocabulary_terms=%d",
-            self.capabilities.name,
+            capabilities.name,
             track_id,
             len(vocabulary),
         )
@@ -555,16 +786,26 @@ class LocalWhisperProvider:
             # wait rather than to change something (#359). The bundled server
             # does not throttle today, but anything a self-hoster puts in front
             # of it — a gateway, a shared GPU box serving two products — will.
+            #
+            # The cached probe is left alone: a 429 says the server is busy, not
+            # that it is a different server, and throwing away the answer would
+            # make an overloaded endpoint re-probed on every retry.
             raise ProviderRateLimitError(
-                f"{self.capabilities.name} rate-limited the request (429). "
+                f"{capabilities.name} rate-limited the request (429). "
                 "Reduce concurrency or retry after a delay.",
-                provider=self.capabilities.name,
+                provider=capabilities.name,
                 retry_after=retry_after_seconds(resp.headers.get("retry-after")),
             )
         if resp.status_code != 200:
+            # Forget what this endpoint said it was. A transcription failure is
+            # the most common way a *replaced* server announces itself — the
+            # container was rebuilt, the URL now points somewhere else — and the
+            # next attempt should learn what is really there rather than parse
+            # its answer against a ten-minute-old belief.
+            _invalidate_capabilities(self.endpoint_url)
             raise ProviderError(
                 f"Whisper service returned {resp.status_code}: {resp.text[:200]}",
-                provider=self.capabilities.name,
+                provider=capabilities.name,
                 status_code=resp.status_code,
             )
 
@@ -584,14 +825,14 @@ class LocalWhisperProvider:
         )
         log.info(
             "ASR complete: provider=%s track_id=%r segments=%d words=%d",
-            self.capabilities.name,
+            capabilities.name,
             track_id,
             len(segments),
             len(words),
         )
         return AsrJob(
             track_id=track_id,
-            provider=self.capabilities.name,
+            provider=capabilities.name,
             result=result,
         )
 

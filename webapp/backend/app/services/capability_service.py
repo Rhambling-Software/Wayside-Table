@@ -323,6 +323,14 @@ def _asr_gaps(caps: AsrCapabilities) -> list[CapabilityGap]:
         )
 
     if caps.vocabulary is VocabularyStyle.NONE:
+        # The remedy differs, and only one of the two is something the operator
+        # can act on this evening. A managed API that has no keyterms mechanism
+        # is simply a fact about the vendor; the bundled server declaring this
+        # means the *older* image is deployed, and updating it turns the
+        # capability on. Branching on the provider name is the only way to tell
+        # them apart — capabilities describe what a provider can do, not which
+        # build of it answered — and naming the fix is the whole point of #358.
+        bundled = caps.name == "local_whisper"
         gaps.append(
             CapabilityGap(
                 code=GAP_NO_VOCABULARY,
@@ -333,6 +341,15 @@ def _asr_gaps(caps: AsrCapabilities) -> list[CapabilityGap]:
                     "nouns — your NPCs, places and items — are transcribed "
                     "phonetically and differently each time. Expect to correct "
                     "the same names in every transcript."
+                    + (
+                        " The bundled transcription server gained vocabulary "
+                        "bias in v4.2.0: update it to the current image and "
+                        "this goes away, along with estimated quote timings. "
+                        "Existing transcripts are not reprocessed — the "
+                        "improvement applies to sessions recorded afterwards."
+                        if bundled
+                        else ""
+                    )
                 ),
             )
         )
@@ -424,6 +441,7 @@ async def describe_asr(db) -> dict:
     way, with the reason, rather than 500ing the page an operator opened to
     find out what is wrong.
     """
+    from app.providers.asr import resolve_capabilities
     from app.providers.registry import UnknownProvider, resolve_asr_provider
     from app.services import settings_service
 
@@ -438,11 +456,18 @@ async def describe_asr(db) -> dict:
             "gaps": [],
         }
     try:
-        caps = resolve_asr_provider(
-            config.endpoint_url,
-            provider=config.provider,
-            api_key=config.api_key,
-        ).capabilities
+        # Resolved, not read (#352). The bundled server's declaration depends on
+        # which build is behind the URL, and this endpoint exists to answer
+        # "what can my setup do" — reading a stale or never-probed value would
+        # make the panel that explains the gaps the last thing to learn about
+        # them. Cached per endpoint, so opening Admin is not a probe per view.
+        caps = await resolve_capabilities(
+            resolve_asr_provider(
+                config.endpoint_url,
+                provider=config.provider,
+                api_key=config.api_key,
+            )
+        )
     except UnknownProvider as exc:
         return {"configured": False, "detail": str(exc), "gaps": []}
 
