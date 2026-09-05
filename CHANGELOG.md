@@ -10,7 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
+**Fixed**
 
 - **[webapp] The hardware preflight now measures deployments running a
   reasoning model, instead of reporting "Not measured"** (#507). Admin → AI →
