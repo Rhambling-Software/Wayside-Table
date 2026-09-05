@@ -294,3 +294,101 @@ jobs:
 
       - name: Build bot-prod image
         run: docker build --target bot-prod -t questboard-bot:ci .
+
+  # Synthetic-session end-to-end harness (#433). Its own job, and not a step in
+  # the backend one, for two reasons that are both about honesty:
+  #
+  #  1. **It needs ffmpeg.** Everything here decodes Opus and runs the bot's own
+  #     resample command over a 30-minute six-track session. Adding an apt
+  #     install to the backend job would slow every backend run for tests that
+  #     are not the backend job's subject.
+  #  2. **It must not be able to skip silently.** The audio tests carry a
+  #     `skipif` on ffmpeg so they behave sensibly on a developer machine
+  #     without it. In *this* job a skip would be a green run that proved
+  #     nothing — precisely the failure this harness exists to stop — so
+  #     QB_SYNTHETIC_REQUIRE_AUDIO=1 turns the skip into a strict xfail.
+  #
+  # Nothing here touches the live Whisper server or an LLM. Those legs are the
+  # `asr-leg` command and the eval harness's `--provider live`, run by hand
+  # against the dev stack: there is no GPU on a CI runner, and pinning accuracy
+  # numbers to a model that can be swapped underneath us would be a flaky gate
+  # measuring the wrong thing.
+  synthetic-session:
+    name: Synthetic session harness (no GPU, no LLM)
+    runs-on: ubuntu-latest
+
+    env:
+      # app.config's Settings() validation runs on import even though nothing
+      # here opens a connection — the same dummy values the evals job uses.
+      SECRET_KEY: ci-dummy-secret-key-0000000000000000000000000000000000
+      DATABASE_URL: postgresql+asyncpg://questboard:testpass@localhost:5432/questboard_test
+      DATABASE_MIGRATE_URL: postgresql+asyncpg://questboard:testpass@localhost:5432/questboard_test
+      OIDC_DISCOVERY_URL: https://oidc.example.test/.well-known/openid-configuration
+      OIDC_CLIENT_ID: ci-client-id
+      OIDC_CLIENT_SECRET: ci-client-secret
+      OIDC_REDIRECT_URI: http://localhost:8000/auth/callback
+      QB_SYNTHETIC_REQUIRE_AUDIO: "1"
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v4
+
+      # The harness runs inside the backend image so it decodes and resamples
+      # with the same Debian ffmpeg and libopus production does, rather than
+      # with whatever the runner happens to have.
+      #
+      # It is *not* what makes the audio reproducible. This job first ran with
+      # a runner-installed ffmpeg (Ubuntu 24.04's 6.1) and moving it into the
+      # image changed nothing: both produced identical samples to each other
+      # and different ones from the committed reference, because the machine
+      # that recorded the reference has AVX-512 and the runner does not. See
+      # webapp/backend/evals/synthetic_session/README.md → "What is exact, and
+      # what is banded"; the assertion is a tolerance-based fingerprint now.
+      #
+      # The image carries no source (dev bind-mounts it), and docker-in-docker
+      # cannot map a workspace bind mount reliably, so the checkout is copied
+      # into a throwaway image.
+      - name: Build the harness image
+        run: |
+          docker build --target backend-dev -t questboard-backend-dev:ci .
+          docker build -t questboard-harness:ci -f - . <<'DOCKERFILE'
+          FROM questboard-backend-dev:ci
+          COPY . /repo
+          WORKDIR /repo/webapp/backend
+          DOCKERFILE
+
+      - name: Write the harness environment
+        run: >-
+          printenv | grep -E '^(SECRET_KEY|DATABASE_URL|DATABASE_MIGRATE_URL|OIDC_DISCOVERY_URL|OIDC_CLIENT_ID|OIDC_CLIENT_SECRET|OIDC_REDIRECT_URI|QB_SYNTHETIC_REQUIRE_AUDIO)='
+          > .harness.env
+
+      - name: Manifest, scene and scorers
+        run: >-
+          docker run --rm --env-file .harness.env questboard-harness:ci pytest -q --tb=short tests/test_synthetic_session_manifest.py tests/test_synthetic_session_scorers.py
+
+      # Both assemblies built from the committed clips and compared against the
+      # manifest's per-track fingerprint, `full` built a third time to prove the
+      # assembler is deterministic, and both golden transcripts re-derived
+      # through the production renderer and byte-compared.
+      - name: Assembly, track fingerprints and golden transcripts
+        run: docker run --rm --env-file .harness.env questboard-harness:ci pytest -q --tb=short tests/test_synthetic_session_assembly.py
+
+      # The guards, each watched firing on real audio, with the Whisper wire
+      # format faked in process.
+      - name: Guards and negative fixtures
+        run: docker run --rm --env-file .harness.env questboard-harness:ci pytest -q --tb=short tests/test_synthetic_session_guards.py
+
+      # The same structural checks the harness's own CLI makes, so a broken
+      # entry point is caught rather than only a broken library.
+      - name: Harness self-check
+        run: docker run --rm --env-file .harness.env questboard-harness:ci python -m evals.synthetic_session verify
+
+      # The stub leg: the scene as an ordinary eval fixture, scored by the
+      # deterministic stub provider. Free, and it keeps the scorers exercised
+      # forever. Thresholds are loose on purpose — this catches a broken
+      # harness, not a model regression.
+      - name: Stub eval leg over the synthetic session
+        run: >-
+          docker run --rm --env-file .harness.env questboard-harness:ci python -m evals --fixtures evals/fixtures/synthetic_session/eval --provider stub
+          --fail-under-coverage 0.5
+          --fail-under-beat-validation 0.5

@@ -1,0 +1,744 @@
+{
+  "endpoint": "http://10.3.0.28:8091",
+  "carriers": [
+    "We should head back toward {marker} before the tide turns.",
+    "Nobody has been to {marker} since the mill stopped."
+  ],
+  "trials_per_candidate": 2,
+  "candidates": [
+    {
+      "speaker": "nix",
+      "marker": "Fenwarden",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Fenwooden before the tide turns.",
+        "Nobody has been to Fenwarden since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Greyfallow",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Greyfellow before the tide turns.",
+        "Nobody has been to Greyfellow since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Halloway",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Halloway before the tide turns.",
+        "Nobody has been to Halloway since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Marlgate",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Marlgate before the tide turns.",
+        "Nobody has been to Marlgate since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Oxenmere",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Oxamere before the tide turns.",
+        "Nobody has been to Ox and Mir since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Quillfeather",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Quilfeather before the tide turns.",
+        "Nobody has been to Quillfeather since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Saltmarrow",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back towards Saltmoreau before the tide turns.",
+        "Nobody has been to Saltmoreau since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Stillbrook",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "\"'We should head back towards Stillbrook before the tide turns.'",
+        "Nobody has been to Stillbrook since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Thistledown",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Thistledown before the tide turns.",
+        "Nobody has been to Thistledown since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Thornhallow",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Thornhello before the tide turns.",
+        "Nobody has been to Thornhello since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "nix",
+      "marker": "Tidewrack",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Tidrak before the tide turns.",
+        "Nobody has been to Tydrak since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Ashenmoor",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Ashenmore before the tide turns.",
+        "Nobody has been to Ash and Moore since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Cobbleforth",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Cobbleforth before the tide turns.",
+        "Nobody has been to cobble forth since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Farrowgate",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Farrowgate before the tide turns.",
+        "Nobody has been to Farrowgate since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Highmarsh",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Highmarsh before the tide turns.",
+        "Nobody has been to Highmarsh since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Hollowmere",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Hollowmere before the tide turns.",
+        "Nobody has been to Holomere since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Larkspur",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Larkspur before the tide turns.",
+        "Nobody has been to Larkspur since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Pennywhistle",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Pennywhistle before the tide turns.",
+        "Nobody has been to Penny Whistle since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Silverbeck",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Silverbeck before the tide turns.",
+        "Nobody has been to Silverbeck since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Thistlewaite",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Thistleweight before the tide turns.",
+        "Nobody has been to Thistle Wait since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Wildergarth",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Wildergarth before the tide turns.",
+        "Nobody has been to Wildergarth since the mill stopped,"
+      ]
+    },
+    {
+      "speaker": "astrid",
+      "marker": "Willowbank",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Willowbank before the tide turns.",
+        "Nobody has been to Willow Bank since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Aldenwick",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Aldenwick before the tide turns.",
+        "Nobody has been to Aldenwick since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Brindlestone",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Brindle Stone before the tide turns.",
+        "Nobody has been to Brindlestone since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Cobblewick",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Kovalevick before the tide turns.",
+        "Nobody has been to Cobblewick since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Duskwater",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Duskwater before the tide turns.",
+        "Nobody has been to dust water since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Emberly",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Emberley before the tide turns.",
+        "Nobody has been to Emberley since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Fallowdene",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "we should head back toward Valadine before the tide turns.",
+        "Nobody has been to Fallabene since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Hartsmere",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Hartzmere before the tide turns.",
+        "Nobody has been to Hartsmear since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Kingsmere",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Kingsmere before the tide turns.",
+        "Nobody has been to Kingsmere since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Longmarsh",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Lawn Marsh before the tide turns.",
+        "Nobody has been to Longmarsh since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Nettleford",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Nettleford before the tide turns.",
+        "Nobody has been to Nettleford since the mill stop."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Ravenstoke",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "we should head back toward Ravenstoke before the tide turns.",
+        "Nobody has been to Ravenstoke since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Redhollow",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Redalo before the tide turns.",
+        "Nobody has been to Red Hollow since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "bryn",
+      "marker": "Weatherby",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Weatherby before the tide turns.",
+        "Nobody has been to Weatherby since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Barrowfen",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "we should head back toward Barrow from before the tide turns.",
+        "Nobody has been to Barofan since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Bellhouse",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Bell House before the tide turns.",
+        "Nobody has been to Bell House since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Bracklewood",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "we should head back toward Bracklewood before the tide turns.",
+        "Nobody has been to Bracklewood since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Coldbeck",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Colbeck before the tide turns.",
+        "Nobody has been to Colbeck since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Cragside",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Cragside before the tide turns.",
+        "Nobody has been to Cragside since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Draymoor",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Draymoor before the tide turns.",
+        "Nobody has been to Draymore since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Farrindon",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Farringdon before the tide turns.",
+        "Nobody has been to Farringdon since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Gorsemead",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "we should head back toward Gorsmead before the tide turns.",
+        "Nobody has been to Gorsemead since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Grimswater",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "we should head back toward Grimswater before the tide turns.",
+        "Nobody has been to Grimswater since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Hobcross",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Hobcross before the tide turns.",
+        "Nobody has been to Hopcrest since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Hookline",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "we should head back toward hook line before the tide turns.",
+        "Nobody has been to hook line since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Ironwold",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "we should head back toward Einwald before the tide turns.",
+        "Nobody has been to Ironwall since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Ludworth",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "we should head back toward Ludworth before the tide turns.",
+        "Nobody has been to Lordworth since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Marshgate",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "we should head back toward Marshgate before the tide turns.",
+        "Nobody has been to Marshgate since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Mossbank",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Mosbank before the tide turns.",
+        "Nobody has been to Mozbank since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Netherby",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "we should head back toward Netherby before the tide turns.",
+        "Nobody has been to Nedderby since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Ormesby",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back to Ward Ormersby before the tide turns.",
+        "Nobody has been to Ormus B since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Peatling",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Peetling before the tide turns.",
+        "Nobody has been to Peetling since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Rushmeade",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Rushby before the tide turns.",
+        "Nobody has been to Rushbeat since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Stonecross",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back towards Stonecross before the tide turns.",
+        "Nobody has been to Stonecrust since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Tallowfield",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "we should head back toward Tallowfield before the tide turns.",
+        "Nobody has been to Tallowfield since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Tarnwater",
+      "trials": 2,
+      "survived": 1,
+      "heard": [
+        "We should head back toward Tarnwater before the tide turns.",
+        "Nobody has been to tarn water since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Whinmoor",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "we should head back toward Windmill before the tide turns.",
+        "Nobody has been to win more since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Whitmarch",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Whitmark before the tide turns.",
+        "Nobody has been to Whitmark since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "corvin",
+      "marker": "Winterbourne",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "we should head back toward Winterbourne before the tide turns.",
+        "Nobody has been to Winterbourne since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "wren",
+      "marker": "Applewood",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Applewood before the tide turns.",
+        "Nobody has been to Applewood since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "wren",
+      "marker": "Blackwillow",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Blackwillow before the tide turns.",
+        "Nobody has been to Blackwillow since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "wren",
+      "marker": "Marchbank",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Marchbank before the tide turns.",
+        "Nobody has been to Marchbank since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "wren",
+      "marker": "Pinfold",
+      "trials": 2,
+      "survived": 2,
+      "heard": [
+        "We should head back toward Pinfold before the tide turns.",
+        "Nobody has been to pinfold since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "wren",
+      "marker": "Quillmoor",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back toward Quilmore before the tide turns.",
+        "Nobody has been to Quilmore since the mill stopped."
+      ]
+    },
+    {
+      "speaker": "wren",
+      "marker": "Sedgewick",
+      "trials": 2,
+      "survived": 0,
+      "heard": [
+        "We should head back towards Sedgwick before the tide turns.",
+        "Nobody has been to Sedgwick since the mill stopped."
+      ]
+    }
+  ],
+  "survivors": {
+    "nix": [
+      "Halloway",
+      "Marlgate",
+      "Stillbrook",
+      "Thistledown"
+    ],
+    "astrid": [
+      "Farrowgate",
+      "Highmarsh",
+      "Larkspur",
+      "Silverbeck",
+      "Wildergarth"
+    ],
+    "bryn": [
+      "Aldenwick",
+      "Kingsmere",
+      "Nettleford",
+      "Ravenstoke",
+      "Weatherby"
+    ],
+    "corvin": [
+      "Bracklewood",
+      "Cragside",
+      "Grimswater",
+      "Marshgate",
+      "Tallowfield",
+      "Winterbourne"
+    ],
+    "wren": [
+      "Applewood",
+      "Blackwillow",
+      "Marchbank",
+      "Pinfold"
+    ]
+  },
+  "survival_rate": 0.3636,
+  "vad": {
+    "nix": {
+      "level_db": 0.0,
+      "bitrate_k": 64,
+      "total_seconds": 6.263,
+      "kept_seconds": 6.263,
+      "kept_share": 1.0
+    },
+    "astrid": {
+      "level_db": -3.0,
+      "bitrate_k": 96,
+      "total_seconds": 5.752,
+      "kept_seconds": 5.752,
+      "kept_share": 1.0
+    },
+    "bryn": {
+      "level_db": -6.0,
+      "bitrate_k": 32,
+      "total_seconds": 5.16,
+      "kept_seconds": 5.16,
+      "kept_share": 1.0
+    },
+    "corvin": {
+      "level_db": -20.0,
+      "bitrate_k": 64,
+      "total_seconds": 4.841,
+      "kept_seconds": 4.841,
+      "kept_share": 1.0
+    },
+    "wren": {
+      "level_db": -5.0,
+      "bitrate_k": 32,
+      "total_seconds": 5.88,
+      "kept_seconds": 5.88,
+      "kept_share": 1.0
+    }
+  }
+}
