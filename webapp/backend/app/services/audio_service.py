@@ -37,6 +37,11 @@ from pathlib import Path
 
 import httpx
 
+from app.config import (
+    BASE_ASR_TIMEOUT_SECONDS,
+    BASE_LLM_PROSE_TIMEOUT_SECONDS,
+    ai_timeouts,
+)
 from app.providers.asr import audio_duration_seconds, transcribe_to_completion
 from app.providers.errors import ProviderInputTooLargeError
 from app.providers.llm import LLMConfig, LlmProvider
@@ -69,8 +74,18 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
 
 log = logging.getLogger(__name__)
 
-_TRANSCRIBE_TIMEOUT = 600.0  # 10 minutes — large files take a while
+# The GPU-profile baselines. What is actually used is ``ai_timeouts()``,
+# resolved per call, so the CPU profile can multiply them (#353). Kept as names
+# because they are still the numbers to reason about, and because
+# ``_PROSE_TIMEOUT`` is imported elsewhere.
+_TRANSCRIBE_TIMEOUT = BASE_ASR_TIMEOUT_SECONDS  # 10 minutes on a GPU
 _FFMPEG_TIMEOUT = 600.0  # 10 minutes — silencedetect scans the whole track
+
+# The admin "test connection" button and nothing else. Short on purpose — it is
+# a button someone is watching — but scaled with the profile like everything
+# else, because a 30-second cap on a CPU endpoint could only ever report
+# failure, and a test that always says "broken" tells the operator nothing.
+_TEST_LLM_TIMEOUT = 30.0
 
 # Padding kept on each side of a detected speech span so word onsets/offsets are
 # not clipped when the track is cut for transcription.
@@ -80,7 +95,7 @@ _VAD_PADDING_MS = 300
 # (#348). Roughly -60 dBFS: comfortably under any real utterance, comfortably
 # over the dither and comfort noise a silent Discord client emits.
 _SILENT_TRACK_PEAK = 32
-_PROSE_TIMEOUT = 600.0  # 10 minutes — narrative prose can be much longer than JSON
+_PROSE_TIMEOUT = BASE_LLM_PROSE_TIMEOUT_SECONDS  # 10 minutes on a GPU
 
 # Output cap for prose generations. Well above what a 3-6 paragraph summary
 # needs (400-900 tokens), but bounded — the previous 1024 clipped occasionally
@@ -456,7 +471,7 @@ async def transcribe(wav_path: Path, endpoint_url: str, api_key: str = "") -> st
 
     log.info("Transcribing %s via %s", wav_path.name, endpoint_url)
 
-    async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().asr_seconds) as client:
         with wav_path.open("rb") as fh:
             resp = await client.post(
                 url,
@@ -2574,7 +2589,7 @@ async def _dispatch_prose(
         limit=provider_slots.resolve_limit(
             provider_slots.KIND_LLM, provider.capabilities.concurrency_limit
         ),
-        ttl=provider_slots.call_lease_ttl(_PROSE_TIMEOUT),
+        ttl=provider_slots.call_lease_ttl(ai_timeouts().prose_seconds),
         wait_seconds=provider_slots.LLM_WAIT_CEILING_SECONDS,
     )
 
@@ -4806,7 +4821,7 @@ async def _summarise_ollama(
         **body["options"],
         "num_ctx": resolve_window(target.context_tokens),
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
@@ -4855,7 +4870,7 @@ async def _summarise_llamacpp(
         # ceiling and then return clipped prose as the session summary.
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
@@ -4902,7 +4917,7 @@ async def _summarise_anthropic(
         "system": system_prompt,
         "messages": [{"role": "user", "content": prompt}],
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
@@ -4941,7 +4956,7 @@ async def _summarise_openai(
         # Was a flat 1024 with no finish_reason check (#338).
         "max_tokens": max_tokens,
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().prose_seconds) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
@@ -5095,7 +5110,7 @@ async def answer_question(
         limit=provider_slots.resolve_limit(
             provider_slots.KIND_LLM, provider.capabilities.concurrency_limit
         ),
-        ttl=provider_slots.call_lease_ttl(_LLM_TIMEOUT),
+        ttl=provider_slots.call_lease_ttl(ai_timeouts().llm_seconds),
         wait_seconds=0.0,
     )
 
@@ -5141,7 +5156,7 @@ async def _qa_ollama(
             "num_predict": int(max_tokens),
         },
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
@@ -5180,7 +5195,7 @@ async def _qa_llamacpp(
         # here and not the same on two deployments.
         "max_tokens": max_tokens,
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
@@ -5221,7 +5236,7 @@ async def _qa_anthropic(
         "system": _QA_SYSTEM_PROMPT,
         "messages": [{"role": "user", "content": prompt}],
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
@@ -5261,7 +5276,7 @@ async def _qa_openai(
         # reason.
         "max_tokens": max_tokens,
     }
-    async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
+    async with httpx.AsyncClient(timeout=ai_timeouts().llm_seconds) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
@@ -5340,7 +5355,7 @@ async def test_llm(target: LLMConfig) -> str:
         limit=provider_slots.resolve_limit(
             provider_slots.KIND_LLM, llm.capabilities.concurrency_limit
         ),
-        ttl=provider_slots.call_lease_ttl(30.0),
+        ttl=provider_slots.call_lease_ttl(ai_timeouts().scaled(_TEST_LLM_TIMEOUT)),
         wait_seconds=0.0,
     )
 
@@ -5358,7 +5373,9 @@ async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
         "think": False,
         "options": {"num_predict": _TEST_LLM_MAX_TOKENS},
     }
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    ) as client:
         resp = await client.post(url, json=body)
     raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
@@ -5386,7 +5403,9 @@ async def _test_llm_llamacpp(prompt: str, target: LLMConfig) -> str:
         # reasoning_content before emitting a visible character.
         "chat_template_kwargs": {"enable_thinking": False},
     }
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    ) as client:
         resp = await client.post(url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
@@ -5419,7 +5438,9 @@ async def _test_llm_anthropic(prompt: str, target: LLMConfig) -> str:
         "max_tokens": _TEST_LLM_MAX_TOKENS,
         "messages": [{"role": "user", "content": prompt}],
     }
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
@@ -5439,7 +5460,9 @@ async def _test_llm_openai(prompt: str, target: LLMConfig) -> str:
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": _TEST_LLM_MAX_TOKENS,
     }
-    async with httpx.AsyncClient(timeout=30.0) as client:
+    async with httpx.AsyncClient(
+        timeout=ai_timeouts().scaled(_TEST_LLM_TIMEOUT)
+    ) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
     raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:

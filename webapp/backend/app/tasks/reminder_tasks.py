@@ -5835,7 +5835,8 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
     ]
     prompt = "\n\n".join(prompt_parts)
 
-    from app.services.audio_service import generate_structured_text, _PROSE_TIMEOUT
+    from app.config import ai_timeouts
+    from app.services.audio_service import generate_structured_text
 
     try:
         raw = await generate_structured_text(
@@ -5844,7 +5845,7 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
             system_prompt=_JOURNAL_SYSTEM_PROMPT,
             max_tokens=4096,
             json_mode=False,
-            timeout=_PROSE_TIMEOUT,
+            timeout=ai_timeouts().prose_seconds,
         )
         entry_text = raw.strip()
     except Exception as exc:

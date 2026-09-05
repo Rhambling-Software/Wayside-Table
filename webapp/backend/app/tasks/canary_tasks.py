@@ -39,6 +39,7 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
+from app.config import ai_timeouts
 from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,11 @@ _CANARY_RATE = 16000
 #: A short timeout, unlike the pipeline's. A monthly health check that hangs
 #: for five minutes against a dead endpoint is a worker slot spent learning
 #: nothing it would not have learned in thirty seconds.
+#:
+#: Scaled by the AI profile at call time (#353). A minute is short *for a GPU*;
+#: on a CPU-only deployment the smallest possible generation does not finish in
+#: one, so a fixed minute would have made this canary report a healthy endpoint
+#: dead every month — the exact failure the task exists to distinguish.
 _CANARY_LLM_TIMEOUT = 60.0
 
 _CANARY_SYSTEM_PROMPT = "You are a health check. Reply with the single word OK."
@@ -167,7 +173,7 @@ async def _check_llm(llm_cfg) -> tuple[bool | None, str, str]:
             # returns empty rather than short (#232).
             json_mode=False,
             max_tokens=None,
-            timeout=_CANARY_LLM_TIMEOUT,
+            timeout=ai_timeouts().scaled(_CANARY_LLM_TIMEOUT),
         )
     except Exception as exc:
         return False, name, _truncate(exc)
