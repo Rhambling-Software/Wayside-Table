@@ -19,6 +19,19 @@ Three label paths, one per roster entry, and all three are load-bearing:
   *linked* owner ``resolve_speakers`` recovers the name from the database and
   the broken path is never taken.
 
+## The links are seeded **verified**, and that is load-bearing (#506)
+
+``attendance_service`` resolves Discord ids to members through verified links
+only -- an unclaimed link must never drive attendance -- so a fixture whose
+links have a null ``verified_at`` seeds a roster the attendance path cannot
+see. It did, for a release: a live run produced
+``{'spoke': 0, 'in_channel_silent': 0, 'unmatched': 5}``. All five captured
+speakers came back as strangers, four of them people the database plainly
+knows, and the uncaptured member check (#114) -- one of the things this fixture
+exists to exercise -- was never reached, because a silent member is only
+proposed once their id resolves. ``--verify`` now checks the links as well as
+the labels.
+
 ## Idempotence, and why it is by deletion
 
 Re-running replaces the fixture's rows rather than adding to them, and it does
@@ -66,6 +79,21 @@ CAMPAIGN_NAME = "Halloway Reach (synthetic session fixture #433)"
 SESSION_TITLE = "The tide mill (synthetic session fixture #433)"
 GUILD_ID = "900000000000000900"
 CHANNEL_ID = "900000000000000901"
+
+#: When the fixture's Discord links were "claimed" (#506).
+#:
+#: Fixed rather than ``now()``, in keeping with the seeded ids above: two seeds
+#: of the same fixture should differ in nothing a query can see.
+#:
+#: Non-null is the load-bearing part. ``attendance_service`` resolves Discord
+#: ids to members through **verified** links only -- an unclaimed link must
+#: never drive attendance -- so links seeded without this resolved nobody, and
+#: the attendance autofill path came back
+#: ``{'spoke': 0, 'in_channel_silent': 0, 'unmatched': 5}`` on a live run:
+#: every captured speaker reported as a stranger, and no silent member
+#: proposed at all. The production flow that sets this is ``routers/auth.py``'s
+#: link claim, and every real link the bot acts on has been through it.
+LINK_VERIFIED_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 
 def _uuid5(*parts: str) -> uuid.UUID:
@@ -144,8 +172,11 @@ def render_sql(seed: SeedPlan) -> str:
             f"'https://synthetic.invalid/433', '{name}');"
         )
         lines.append(
-            f"INSERT INTO platform_links (id, user_id, platform, platform_user_id) "
-            f"VALUES ('{_uuid5('link', discord)}', '{uid}', 'discord', '{discord}');"
+            f"INSERT INTO platform_links "
+            f"(id, user_id, platform, platform_user_id, verified_at) VALUES "
+            f"('{_uuid5('link', discord)}', '{uid}', 'discord', '{discord}', "
+            f"'{LINK_VERIFIED_AT.isoformat()}');  "
+            "-- verified: attendance resolves through verified links only"
         )
     lines.append(
         f"INSERT INTO campaigns (id, name, guild_id) VALUES "
@@ -220,6 +251,10 @@ async def seed(database_url: str | None = None) -> SeedPlan:
                         user_id=uid,
                         platform=PlatformType.discord,
                         platform_user_id=discord,
+                        # See LINK_VERIFIED_AT: without this the fixture's
+                        # links exist and resolve nobody, because attendance
+                        # deliberately ignores unclaimed ones.
+                        verified_at=LINK_VERIFIED_AT,
                     )
                 )
             db.add(Campaign(id=CAMPAIGN_ID, name=CAMPAIGN_NAME, guild_id=GUILD_ID))
@@ -331,6 +366,59 @@ async def verify_labels(database_url: str | None = None) -> list[str]:
     return problems
 
 
+async def verify_links(database_url: str | None = None) -> list[str]:
+    """Every seeded Discord link exists and is **verified** (#506).
+
+    Cheap -- one indexed select -- and it catches the failure that made the
+    attendance half of this fixture untestable for a release. An unverified
+    link is not a broken row: it is a row that exists, joins, and is then
+    deliberately ignored by ``attendance_service``, so the symptom is five
+    known players reported as unmatched strangers with nothing raised anywhere.
+    Exactly the shape of defect this harness was built to make loud.
+
+    What ``--verify`` cannot check is the other half -- that Dunmar (the silent
+    track) and Marn (presence only) come back as ``in_channel_silent`` -- which
+    needs a processed session. See README.md -> "The full live run".
+    """
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+
+    from app.models.platform_link import PlatformLink
+
+    seed_plan = plan()
+    expected = {discord for _, _, discord in seed_plan.users}
+    url = database_url or os.environ.get("DATABASE_URL")
+    engine = create_async_engine(url, echo=False)
+    problems: list[str] = []
+    try:
+        async with AsyncSession(engine) as db:
+            rows = (
+                (
+                    await db.execute(
+                        select(PlatformLink).where(
+                            PlatformLink.platform_user_id.in_(sorted(expected))
+                        )
+                    )
+                )
+                .scalars()
+                .all()
+            )
+    finally:
+        await engine.dispose()
+
+    found = {row.platform_user_id: row for row in rows}
+    for discord in sorted(expected):
+        row = found.get(discord)
+        if row is None:
+            problems.append(f"{discord}: no platform link was seeded")
+        elif row.verified_at is None:
+            problems.append(
+                f"{discord}: link is not verified, so attendance will treat "
+                "this member as a stranger"
+            )
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database-url", default=None)
@@ -342,7 +430,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--verify",
         action="store_true",
-        help="After seeding, resolve every speaker and diff against the manifest.",
+        help=(
+            "After seeding, resolve every speaker and diff against the "
+            "manifest, and check every seeded Discord link is verified."
+        ),
     )
     parser.add_argument("--i-know-this-writes", action="store_true")
     args = parser.parse_args(argv)
@@ -368,9 +459,22 @@ def main(argv: list[str] | None = None) -> int:
         problems = asyncio.run(verify_labels(args.database_url))
         for problem in problems:
             print(f"  MISMATCH {problem}")
-        if problems:
+        link_problems = asyncio.run(verify_links(args.database_url))
+        for problem in link_problems:
+            print(f"  LINK {problem}")
+        if problems or link_problems:
             return 1
         print("  every speaker resolved to the label the manifest expects")
+        print(
+            f"  every one of the {len(seeded.users)} seeded Discord links is "
+            "verified, so attendance can resolve them"
+        )
+        print(
+            "  after a live run, expect attendance proposals of 4 spoke "
+            "(GM, Ilsa, Rook, Petra), 2 in_channel_silent (Dunmar's silent "
+            "track, Marn's presence) and 1 unmatched (Corvin, deliberately "
+            "unlinked) -- see README.md, 'The full live run'"
+        )
     return 0
 
 

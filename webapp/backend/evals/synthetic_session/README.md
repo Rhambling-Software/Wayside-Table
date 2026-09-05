@@ -569,7 +569,8 @@ thing asserting the exact hash at all.
 Not automated, and deliberately so: it writes to a database and calls an LLM.
 
 ```sh
-# 1. Seed, and check the three label paths resolve as the manifest says.
+# 1. Seed, and check the three label paths resolve as the manifest says and
+#    that every seeded Discord link is verified.
 DATABASE_URL=$DEV_DB python -m evals.synthetic_session.seed_db \
   --i-know-this-writes --verify
 
@@ -591,6 +592,27 @@ curl -sS -X POST "$BACKEND/api/bot/sessions/<session_id>/audio" \
 
 Then read the transcript, the summary, the beats and the attendance proposals
 back, and score the summary with `scorers.score_table_talk`.
+
+**What the attendance proposals must say.** This is the #114 half of the
+fixture, and until v4.2.1 it could not be reached at all: `seed_db` wrote the
+Discord links with a null `verified_at`, `attendance_service` resolves through
+verified links only, and the whole roster came back as
+`{'spoke': 0, 'in_channel_silent': 0, 'unmatched': 5}` — five players the
+database plainly knows, reported as strangers, with nothing raised (#506). The
+run is only meaningful if it now produces:
+
+| Count | Expected | Who, and why |
+|---|---|---|
+| `spoke` | **4** | GM, Ilsa, Rook, Petra — every speaker with a verified link and a member row |
+| `in_channel_silent` | **2** | **Dunmar**, whose all-zero track the backend drops (`drop_silent_tracks` → `merge_uncaptured_members`), and **Marn**, who has no track at all and arrives in `uncaptured_member_ids` |
+| `unmatched` | **1** | Corvin, deliberately unlinked — the third label path. His display name is listed; he is not proposed |
+| `auto_applied` | **0** | The campaign is seeded on the default `propose` mode |
+
+Dunmar is the one worth checking by hand: he reaches `in_channel_silent` by a
+different route from Marn — dropped here rather than declined by the bot — and
+the pairing of `merge_uncaptured_members` with `narrow_speakers_to_captured` is
+where the #425/#432 defect lived. A run that reports him as `spoke` has that bug
+back.
 
 ---
 
@@ -682,7 +704,11 @@ truth), `clips/` (218 `.opus`), `golden/` (two transcripts), `screening.json`,
 - **`#432` is not pinned as a failing test.** `narrow_speakers_to_captured` is
   exercised directly in `test_synthetic_session_guards.py`, but the end-to-end
   attendance path it feeds is not, so the fixture does not yet fail on the
-  defect the way the plan intended.
+  defect the way the plan intended. It is at least *reachable* now: until
+  v4.2.1 the seeded links were unverified, so a live run resolved nobody and
+  the whole path returned zeros whatever the code did (#506). The expected
+  counts are tabulated under "The full live run"; automating them needs a leg
+  that processes a session and reads the proposals back.
 - **Marker screening is per-carrier, not per-session.** See "What screening does
   not tell you". An in-session screening pass would raise the detection floor
   materially. It is no longer the highest-value follow-on: vocabulary bias

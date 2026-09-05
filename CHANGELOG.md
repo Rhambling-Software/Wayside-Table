@@ -64,6 +64,12 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   excluded occurrences are reported next to the count. `full` is unchanged.
   Committed calibration figures are annotated rather than restated: re-deriving
   them needs a rerun on the GPU box.
+- The same harness seeded its Discord links unverified, and attendance
+  resolution deliberately ignores unclaimed links, so a live run reported all
+  five known players as unmatched strangers and never reached the
+  uncaptured-member check the fixture exists to exercise (#506). The links are
+  seeded verified now, `seed_db --verify` checks that they are, and the
+  expected attendance outcome of a live run is written down.
 
 ## [4.2.0] — 2026-09-05
 
