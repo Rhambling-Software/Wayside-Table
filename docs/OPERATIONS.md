@@ -517,6 +517,72 @@ Celery task limits are read once at worker start, so if you want those to move
 too, pin `QB_AI_PROFILE=cpu` and restart the backend and worker. The panel says
 so when it detects the case.
 
+## Per-campaign AI providers (bring your own)
+
+Whisper and the LLM are instance-wide by default: one endpoint each, set in
+`Admin -> Bot Settings`, used by every campaign on the box. On a host that runs
+several unrelated groups that is one bill for everyone's play, which is fine
+until it isn't. Turning on **Admin -> Bot Settings -> "Let campaigns bring their
+own AI providers"** adds a panel to each campaign's settings where its GM can
+point transcription and summarisation at endpoints of their own.
+
+**The switch is yours, and it is off by default.** An override means a
+non-admin can cause this instance to make outbound requests to a host they
+choose, so it is a decision for whoever runs the box. While it is off the
+campaign panel does not appear and the API refuses with 403.
+
+**What a GM can set,** independently for each of the two sides:
+
+| Side | Fields |
+|---|---|
+| Summarisation (LLM) | endpoint URL, API key, provider, model, context window |
+| Transcription | endpoint URL, API key, provider, model |
+
+Leaving a side's endpoint blank means that side uses the instance default, so
+"our own OpenAI key for summaries, your Whisper box for transcription" is an
+ordinary configuration. Clearing an endpoint returns just that side to the
+default; **Clear all** removes the campaign's row outright, keys included.
+
+Everything a GM enters goes through the same checks an admin's does: the URL
+policy that rejects private-range and link-local addresses (with the same
+allowance for the bundled `whisper` / `ollama` / `llamacpp` compose hostnames,
+plus anything in `TRUSTED_INTERNAL_SERVICE_HOSTS`), and validation of the
+provider name against the adapter registry.
+
+### The four things to know before you enable it
+
+**Campaign keys are encrypted with the same key as your own.** They use
+AES-256-GCM under a key derived from `SECRET_KEY`, exactly like the instance's
+Whisper, LLM and bot credentials. The API never returns a key in any form — only
+whether one is set. The corollary is the usual one: a database restored onto a
+host with a different `SECRET_KEY` cannot read them, and Quest Board will log an
+error naming the campaign and carry on calling that campaign's endpoint *without
+a credential* rather than quietly falling back to yours.
+
+**Audio leaves this server when a campaign points at a managed provider.** That
+is the whole feature, but it is worth stating plainly: a group that configures a
+hosted transcription service is uploading their session recordings to that
+service, under their contract, not yours. The same goes for transcripts sent to
+a hosted LLM. If your instance has a data-handling promise to its groups, this
+switch is the thing that lets them opt out of it — deliberately, and only for
+themselves.
+
+**Turning the switch off disables every override at once, without deleting
+anything.** Every campaign immediately resolves to the instance defaults again.
+Nothing is erased, so switching it back on restores exactly what each GM had
+configured. This is the lever to reach for if you discover your instance is
+fanning out to endpoints you did not expect.
+
+**An override that is in effect never falls back.** If a campaign's endpoint is
+rejected by URL policy, that campaign's summaries fail with a message naming its
+own settings — Quest Board does not silently substitute the instance's endpoint,
+because doing so would send a group's session audio somewhere they did not
+choose. Failures here are visible and the GM can fix them without you.
+
+Per-campaign runs still appear in `Admin -> Bot Settings -> AI usage` with the
+provider and model each one used, so you can see which groups are on their own
+providers and which are on yours.
+
 ## AI usage and cost
 
 Below the capability panel, `Admin -> Bot Settings` shows what the pipeline has

@@ -78,7 +78,14 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                         )
                     )
                     campaign = campaign_result.scalar_one_or_none()
-                    llm_cfg = await settings_service.get_llm_config(db)
+                    # The campaign's own LLM if it has one (#128). Taken from
+                    # the loaded row, so a trashed campaign — which resolves as
+                    # absent just above — falls through to the instance
+                    # default exactly as it did before, rather than reaching
+                    # for the providers of a campaign being deleted.
+                    llm_cfg = await settings_service.get_llm_config(
+                        db, campaign_id=campaign.id if campaign else None
+                    )
 
                     campaign_name = campaign.name if campaign else "Quest Board"
                     game_system = (
@@ -183,7 +190,11 @@ def prefetch_workbench_pool(self, campaign_id: str, tool_id: str) -> dict:
                 return {"skipped": True, "reason": "locked"}
             try:
                 async with task_session() as db:
-                    llm_cfg = await settings_service.get_llm_config(db)
+                    # Warming a pool spends real tokens, so it spends the
+                    # campaign's own where it has them (#128).
+                    llm_cfg = await settings_service.get_llm_config(
+                        db, campaign_id=uuid.UUID(campaign_id)
+                    )
                     if llm_cfg is None:
                         return {"skipped": True, "reason": "llm_not_configured"}
                     campaign = await generation_service.load_campaign(

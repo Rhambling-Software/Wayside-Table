@@ -451,7 +451,13 @@ async def bot_get_settings(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> BotConfigResponse:
-    """Return Whisper and LLM configuration for the bot."""
+    """Return Whisper and LLM configuration for the bot.
+
+    Instance-level by design: this describes the *deployment*, not a campaign.
+    The bot asks once at startup, before any campaign is in scope, and it uses
+    the answer only to report what is configured — every request that actually
+    spends a provider resolves its own campaign's config (#128).
+    """
     from app.services.settings_service import get_llm_config, get_whisper_config
 
     whisper = await get_whisper_config(db)
@@ -1210,13 +1216,6 @@ async def bot_ask_question(
     from app.services.audio_service import answer_question
     from app.services.settings_service import get_llm_config
 
-    llm_cfg = await get_llm_config(db)
-    if llm_cfg is None:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
-        )
-
     # Fetch up to 10 completed sessions with summaries for this guild.
     rows = await db.execute(
         select(Session, Campaign)
@@ -1238,6 +1237,21 @@ async def bot_ask_question(
 
     session_objs, campaign_objs = zip(*results)
     campaign = campaign_objs[0]
+
+    # Resolved *after* the campaign is known, not before, because which LLM
+    # answers a question now depends on whose campaign is asking (#128). The
+    # ordering has one visible consequence: a guild with no summaries and no
+    # LLM configured now gets "no session summaries are available yet" instead
+    # of "LLM endpoint not configured". That is the more accurate of the two —
+    # there is nothing to answer from either way — and the response shape is
+    # unchanged, so no bot contract bump.
+    llm_cfg = await get_llm_config(db, campaign_id=campaign.id)
+    if llm_cfg is None:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM endpoint not configured. Set it in Admin → Bot Settings.",
+        )
+
     campaign_name = campaign.name
     summaries = [
         {"title": s.title or "Untitled Session", "summary": s.summary}

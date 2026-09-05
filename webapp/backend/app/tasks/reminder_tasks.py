@@ -755,12 +755,21 @@ def lore_chunk_extract(
     try:
         from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
-        from app.services import audio_service, settings_service
+        from app.services import audio_service, session_service, settings_service
 
         async def _run():
             async with task_session() as db:
+                import uuid as _campaign_uuid
+
+                # This campaign's own LLM if it has one, the instance's
+                # otherwise (#128).
+                campaign_id = await session_service.get_campaign_id(
+                    db, _campaign_uuid.UUID(session_id)
+                )
                 # Policy 1 (require it) — see settings_service's module docstring.
-                llm_cfg = await settings_service.require_llm_config(db)
+                llm_cfg = await settings_service.require_llm_config(
+                    db, campaign_id=campaign_id
+                )
                 extracts = await audio_service.extract_lore_from_chunk(
                     chunk_text,
                     llm_cfg,
@@ -813,7 +822,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
         from app.database import task_session
         from app.models.lore_extract_cache import LoreExtractCache
         from app.models.session import LoreGenerationStatus, Session
-        from app.services import audio_service, settings_service
+        from app.services import audio_service, session_service, settings_service
 
         async def _run():
             import uuid as _uuid
@@ -843,8 +852,14 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
                         await db.commit()
                     return
 
+                # This campaign's own LLM if it has one (#128).
+                campaign_id = await session_service.get_campaign_id(
+                    db, _uuid.UUID(session_id)
+                )
                 # Policy 1 (require it) — see settings_service's module docstring.
-                llm_cfg = await settings_service.require_llm_config(db)
+                llm_cfg = await settings_service.require_llm_config(
+                    db, campaign_id=campaign_id
+                )
 
                 deduped = await audio_service.deduplicate_extracts(
                     all_extracts,
@@ -969,7 +984,11 @@ def lore_match_category(
                 existing_for_prompt = ranked
 
                 # Policy 1 (require it) — see settings_service's module docstring.
-                llm_cfg = await settings_service.require_llm_config(db)
+                # The session is already loaded, so this campaign's own LLM
+                # costs nothing extra to resolve against (#128).
+                llm_cfg = await settings_service.require_llm_config(
+                    db, campaign_id=session.campaign_id
+                )
 
                 proposals = await audio_service.match_extracts_to_lore(
                     candidates,
@@ -2401,8 +2420,14 @@ def process_audio(
                     "to transcribe. Check that the bot could hear the channel."
                 )
 
-            whisper_cfg = await get_whisper_config(db)
-            llm_cfg = await get_llm_config(db)
+            # Both sides resolved against this session's campaign (#128), so a
+            # group that brought its own transcription and/or its own LLM pays
+            # its own bill for its own recording. Each side falls back to the
+            # instance default independently. Resolved here, before anything
+            # downstream reads them, so provider slots, capability gaps and the
+            # usage row all describe the providers this run actually used.
+            whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
+            llm_cfg = await get_llm_config(db, campaign_id=session.campaign_id)
             vad_cfg = await get_vad_config(db)
 
             # ── Wait for a turn on the transcriber (#356) ─────────────────────
@@ -5012,7 +5037,12 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
         logger.warning("generate_lore_entry_draft: draft %s not found", draft_id)
         return
 
-    llm_cfg = await settings_service.get_llm_config(db)
+    # A draft belongs to a wiki entry, and the entry belongs to a campaign —
+    # which is whose LLM this rewrite runs on (#128).
+    campaign_id = await db.scalar(
+        select(LoreEntry.campaign_id).where(LoreEntry.id == draft.lore_entry_id)
+    )
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         draft.status = LoreDraftStatus.failed
         draft.last_error = (
@@ -5398,7 +5428,8 @@ async def run_workbench_generation_core(db, result_id) -> None:
         )
         return
 
-    llm_cfg = await settings_service.get_llm_config(db)
+    # The result row already knows whose campaign this generation is for (#128).
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=row.campaign_id)
     if llm_cfg is None:
         await generation_result_service.mark_failed(
             db,

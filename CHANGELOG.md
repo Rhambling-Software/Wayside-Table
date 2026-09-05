@@ -12,6 +12,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Each group can now bring its own AI provider, and pay its own
+  bill** (#128). **One additive migration** (`d8e9fa0b1c2d`) adds a new
+  `campaign_ai_settings` table; nothing existing is touched, nothing is
+  backfilled, and every campaign keeps using the instance's providers until
+  someone changes that. Transcription and summarisation have always been one
+  endpoint each for the whole instance, which is right when you host one group
+  and awkward the moment you host several — "whose OpenAI bill is this" is a
+  question those groups need to be able to answer separately. Admins get one new
+  switch in Admin → Bot Settings, off by default: **"Let campaigns bring their
+  own AI providers"**. With it on, each campaign's settings page grows a panel
+  where its GM can point transcription and summarisation at their own endpoints
+  and keys. The two sides are independent, so "our own key for summaries, your
+  Whisper box for transcription" works; leaving either blank keeps using yours.
+  Keys are encrypted at rest with the same key as your own instance secrets and
+  are never shown again, to anyone. Every URL goes through the same checks an
+  admin's does, so a GM cannot aim the instance at an address on your private
+  network. Turning the switch back off makes every override on the instance
+  inert immediately **without deleting any of them** — switch it on again and
+  each group has exactly what it had. Two things worth knowing before you enable
+  it: a group pointing at a hosted service is uploading their session audio to
+  that service under their contract rather than yours, and a campaign whose own
+  endpoint is misconfigured fails visibly rather than quietly borrowing yours.
+  See "Per-campaign AI providers (bring your own)" in `docs/OPERATIONS.md`.
+
 - **[webapp] Quote timestamps now point at the word, not at the sentence — if
   your transcription server is current** (#352). **One additive migration**
   (`c7d8e9fa0b1c`) adds a nullable `words` column to `transcript_segments`;

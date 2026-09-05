@@ -495,6 +495,7 @@ function BotSettings() {
     vad_trim_enabled: false,
     vad_min_silence_ms: 2000,
     vad_noise_floor_db: -30,
+    allow_campaign_ai_overrides: false,
   });
 
   const checkConnection = async () => {
@@ -543,6 +544,7 @@ function BotSettings() {
           vad_trim_enabled: s.vad_trim_enabled ?? false,
           vad_min_silence_ms: s.vad_min_silence_ms ?? 2000,
           vad_noise_floor_db: s.vad_noise_floor_db ?? -30,
+          allow_campaign_ai_overrides: s.allow_campaign_ai_overrides ?? false,
         }));
         if (s.bot_url) {
           // Auto-check on load if a URL is configured
@@ -1097,6 +1099,31 @@ function BotSettings() {
             )}
           </div>
         )}
+      </div>
+
+      {/* Per-campaign AI providers (#128). One switch, and it is the admin's:
+          an override lets a non-admin cause this instance to make outbound
+          requests to a host of their choosing. Turning it off makes every
+          campaign's override inert without deleting any of them. */}
+      <div className="space-y-3 pt-2 border-t border-gray-200 dark:border-gray-700">
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={form.allow_campaign_ai_overrides}
+            onChange={(e) => setForm((f) => ({ ...f, allow_campaign_ai_overrides: e.target.checked }))}
+            className="rounded border-gray-300 dark:border-gray-600 text-indigo-500 focus:ring-indigo-500"
+          />
+          <span>Let campaigns bring their own AI providers</span>
+        </label>
+        <p className="text-xs text-gray-500 dark:text-gray-500 -mt-1">
+          Adds a panel to each campaign&apos;s settings where its GM can point
+          transcription and summarisation at their own endpoints and pay for them
+          with their own key. Their session audio then leaves this server for
+          whatever service they choose. Keys are stored encrypted with the same
+          key as your own. Turning this off disables every campaign&apos;s
+          override at once without deleting anything, so you can switch it back
+          on and each group keeps what it had.
+        </p>
       </div>
 
       <div className="flex justify-end">

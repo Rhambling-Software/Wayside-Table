@@ -37,6 +37,41 @@ What is *not* acceptable is producing a worse result and saying nothing —
 falling back to a cruder algorithm, or skipping silently, so the outcome is
 indistinguishable from success.  That is the failure mode behind #279 and #285.
 If a degraded fallback genuinely beats failing, take it *and log it*.
+
+Whose provider is it — the campaign's or the instance's? (#128)
+---------------------------------------------------------------
+One instance can host several groups who share nothing but a host, and each of
+them may bring their own API key and pay their own transcription and
+summarisation bill. So the three resolvers above all take an optional
+``campaign_id``, and there is **exactly one resolver per side** —
+``get_llm_config`` and ``get_whisper_config`` — because a second place that
+could answer "which endpoint" is how the previous section's problem happens
+again one layer down. ``require_llm_config`` is a thin wrapper over the first.
+
+The precedence, in order, per side and independently for each:
+
+1. ``campaign_id`` is ``None`` → the instance default. Every caller that is
+   genuinely instance-scoped (the admin test buttons, the provider canary)
+   passes nothing and gets today's behaviour exactly.
+2. The campaign has no ``campaign_ai_settings`` row, or its row leaves *this
+   side's* endpoint blank → the instance default. This is the state every
+   existing campaign is in. The two sides are resolved separately, so "my own
+   LLM key, the instance's Whisper" is a legal and ordinary configuration.
+3. The instance-level ``allow_campaign_ai_overrides`` setting is off → the
+   instance default, without deleting anything. One admin switch makes every
+   override on the instance inert, and turning it back on restores what each
+   GM had configured.
+4. Otherwise → the campaign's own config, with the context window resolved by
+   the same ``_KNOWN_CONTEXT_TOKENS`` rule and a blank provider sniffed from
+   the URL exactly as the instance's is.
+
+And one rule that matters more than it looks: **an override that is in effect
+never falls back.** If a campaign's endpoint fails URL policy, or its key
+cannot be decrypted, the answer is "not configured" (or a request with no
+credential) — not the instance's endpoint. Falling back there would take a
+group that deliberately chose their own provider and quietly send their
+session audio to the admin's, which is a privacy decision made silently on
+someone else's behalf. A visible failure is the better half of that trade.
 """
 
 import logging
@@ -95,6 +130,11 @@ KEY_VAD = "vad_config"
 KEY_AUDIT_LOG_RETENTION_YEARS = "audit_log_retention_years"
 KEY_AUDIO_RETENTION_POLICY = "audio_retention_policy"
 KEY_TRANSCRIPT_RETENTION_POLICY = "transcript_retention_policy"
+# Whether a GM may point their campaign at their own AI providers (#128). Off
+# unless an admin turns it on: it lets a non-admin cause the instance to make
+# outbound requests to a host of their choosing, which is a decision that
+# belongs to whoever runs the box, not to whoever runs a game on it.
+KEY_ALLOW_CAMPAIGN_AI_OVERRIDES = "allow_campaign_ai_overrides"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
@@ -549,19 +589,113 @@ async def get_bot_token(db: AsyncSession) -> str | None:
     return value["token"]
 
 
-async def get_whisper_config(db: AsyncSession) -> WhisperConfig | None:
-    """Return Whisper config, or None if endpoint_url is not set."""
-    value = await get_setting(db, KEY_WHISPER)
-    if not value or not value.get("endpoint_url"):
+async def get_allow_campaign_ai_overrides(db: AsyncSession) -> bool:
+    """Is a campaign allowed to bring its own AI providers? (#128)
+
+    Off unless an admin has said otherwise. Read on every resolution that has a
+    campaign override to consider — and only then, so an instance that has never
+    used the feature pays nothing for it.
+    """
+    value = await get_setting(db, KEY_ALLOW_CAMPAIGN_AI_OVERRIDES)
+    return bool((value or {}).get("enabled", False))
+
+
+async def _campaign_override(db: AsyncSession, campaign_id, side: str):
+    """Return the campaign's row when it overrides *side*, else ``None``.
+
+    *side* is ``"llm"`` or ``"asr"``. Encodes steps 1–3 of the precedence in
+    the module docstring, in that order: no campaign in scope, no row (or a
+    blank endpoint on this side), or the instance switch off — each of which
+    means "use the instance default", and none of which is an error.
+
+    The row is looked up before the switch on purpose. The lookup is one
+    primary-key hit and almost always misses, so an instance where nobody uses
+    the feature never reads the settings row at all.
+    """
+    if campaign_id is None:
         return None
+    from app.services import campaign_ai_service
+
+    row = await campaign_ai_service.get_row(db, campaign_id)
+    if row is None:
+        return None
+    endpoint = getattr(row, f"{side}_endpoint_url", None)
+    if not (endpoint or "").strip():
+        return None
+    if not await get_allow_campaign_ai_overrides(db):
+        return None
+    return row
+
+
+def _normalised_ai_url(raw: str, *, what: str, owner: str) -> str:
+    """Normalise an AI endpoint, or return ``""`` with the reason logged.
+
+    Shared by both sides and both scopes so a campaign's URL is held to exactly
+    the same policy as the instance's — the SSRF guard is the reason this
+    feature can be handed to a non-admin at all. The URL itself is never
+    logged: it is user-supplied and may embed credentials. The reason is enough
+    to act on.
+    """
     try:
-        endpoint_url = normalize_service_url(
-            value["endpoint_url"],
+        url = normalize_service_url(
+            raw,
             allowed_internal_hosts=allowed_ai_internal_hosts(),
             allow_private_ip_targets=settings.allow_private_service_urls,
         )
-    except ValueError:
+    except ValueError as exc:
+        log.warning(
+            "%s %s endpoint is configured but rejected by URL policy (%s); "
+            "treating as not configured",
+            owner,
+            what,
+            exc,
+        )
+        return ""
+    if not url:
+        log.warning(
+            "%s %s endpoint is configured but normalised to an empty URL; "
+            "treating as not configured",
+            owner,
+            what,
+        )
+    return url
+
+
+async def get_whisper_config(
+    db: AsyncSession, campaign_id=None
+) -> WhisperConfig | None:
+    """Resolve the transcription config, or None if it is unset or unusable.
+
+    The ASR half of the one-resolver-per-side rule (#128). Pass the campaign
+    whose audio is being transcribed and it gets that campaign's provider when
+    one is in effect; pass nothing and it is the instance default, unchanged.
+    See the module docstring for the full precedence and for why an override
+    that *is* in effect never falls back to the instance.
+    """
+    row = await _campaign_override(db, campaign_id, "asr")
+    if row is not None:
+        from app.services import campaign_ai_service
+
+        campaign_url = _normalised_ai_url(
+            row.asr_endpoint_url or "",
+            what="transcription",
+            owner=f"Campaign {campaign_id}'s",
+        )
+        if not campaign_url:
+            return None
+        return WhisperConfig(
+            endpoint_url=campaign_url,
+            api_key=campaign_ai_service.decode_api_key(row, "asr_api_key"),
+            provider=str(row.asr_provider or ""),
+            model=str(row.asr_model or ""),
+        )
+
+    value = await get_setting(db, KEY_WHISPER)
+    if not value or not value.get("endpoint_url"):
         return None
+    endpoint_url = _normalised_ai_url(
+        value["endpoint_url"], what="transcription", owner="The instance's"
+    )
     if not endpoint_url:
         return None
     return WhisperConfig(
@@ -572,8 +706,13 @@ async def get_whisper_config(db: AsyncSession) -> WhisperConfig | None:
     )
 
 
-async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
-    """Return LLM config, or None if it is unset or unusable.
+async def get_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig | None:
+    """Resolve the LLM config, or None if it is unset or unusable.
+
+    The LLM half of the one-resolver-per-side rule (#128): pass the campaign the
+    work belongs to and it gets that campaign's provider when one is in effect,
+    pass nothing and it is the instance default. The precedence — and the rule
+    that an override in effect never falls back — is in the module docstring.
 
     ``None`` means two different things and the caller cannot tell them apart:
     nothing has been configured, or an endpoint *was* configured but fails URL
@@ -585,29 +724,35 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
     Prefer ``require_llm_config`` unless you are deliberately treating "not
     configured" as data — see the policy list in the module docstring.
     """
+    row = await _campaign_override(db, campaign_id, "llm")
+    if row is not None:
+        from app.services import campaign_ai_service
+
+        campaign_url = _normalised_ai_url(
+            row.llm_endpoint_url or "",
+            what="LLM",
+            owner=f"Campaign {campaign_id}'s",
+        )
+        if not campaign_url:
+            return None
+        campaign_model = str(row.llm_model or "")
+        return LLMConfig(
+            endpoint_url=campaign_url,
+            api_key=campaign_ai_service.decode_api_key(row, "llm_api_key"),
+            model=campaign_model,
+            context_tokens=resolve_context_tokens(
+                row.llm_context_tokens, campaign_model
+            ),
+            provider=str(row.llm_provider or ""),
+        )
+
     value = await get_setting(db, KEY_LLM)
     if not value or not value.get("endpoint_url"):
         return None
-    try:
-        endpoint_url = normalize_service_url(
-            value["endpoint_url"],
-            allowed_internal_hosts=allowed_ai_internal_hosts(),
-            allow_private_ip_targets=settings.allow_private_service_urls,
-        )
-    except ValueError as exc:
-        # The URL itself is never logged — it is admin-supplied and may embed
-        # credentials. The reason is enough to act on.
-        log.warning(
-            "LLM endpoint is configured but rejected by URL policy (%s); "
-            "treating as not configured",
-            exc,
-        )
-        return None
+    endpoint_url = _normalised_ai_url(
+        value["endpoint_url"], what="LLM", owner="The instance's"
+    )
     if not endpoint_url:
-        log.warning(
-            "LLM endpoint is configured but normalised to an empty URL; "
-            "treating as not configured"
-        )
         return None
     model = value.get("model", "")
     return LLMConfig(
@@ -619,7 +764,7 @@ async def get_llm_config(db: AsyncSession) -> LLMConfig | None:
     )
 
 
-async def require_llm_config(db: AsyncSession) -> LLMConfig:
+async def require_llm_config(db: AsyncSession, campaign_id=None) -> LLMConfig:
     """Return the LLM config, or raise ``LlmNotConfiguredError``.
 
     The default way to resolve an LLM for a feature that cannot work without
@@ -631,9 +776,19 @@ async def require_llm_config(db: AsyncSession) -> LLMConfig:
     503 where the distinction matters to the client); Celery tasks get
     fail-fast-without-retry for free, because the retry handler special-cases
     this type.
+
+    *campaign_id* is forwarded to ``get_llm_config``. When the campaign's own
+    endpoint is the thing that was rejected, the message says so: "set it in
+    Admin" is advice a GM cannot act on, and it would send them to an admin who
+    has nothing to fix.
     """
-    cfg = await get_llm_config(db)
+    cfg = await get_llm_config(db, campaign_id=campaign_id)
     if cfg is None:
+        if campaign_id is not None and await _campaign_override(db, campaign_id, "llm"):
+            raise LlmNotConfiguredError(
+                "This campaign's own LLM endpoint was rejected. Check it in the "
+                "campaign's AI settings."
+            )
         raise LlmNotConfiguredError(
             "LLM endpoint not configured. Set it in Admin → Bot Settings."
         )

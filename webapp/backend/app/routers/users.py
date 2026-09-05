@@ -154,6 +154,11 @@ class BotSettingsRequest(BaseModel):
     vad_trim_enabled: bool | None = None
     vad_min_silence_ms: int | None = None
     vad_noise_floor_db: int | None = None
+    # May a GM point their campaign at their own AI providers? (#128) None
+    # leaves it alone, like the VAD fields. Off unless an admin says otherwise:
+    # it lets a non-admin cause this instance to make outbound requests to a
+    # host of their choosing, which is the operator's decision to make.
+    allow_campaign_ai_overrides: bool | None = None
 
 
 class BotSettingsResponse(BaseModel):
@@ -180,6 +185,7 @@ class BotSettingsResponse(BaseModel):
     vad_trim_enabled: bool
     vad_min_silence_ms: int
     vad_noise_floor_db: int
+    allow_campaign_ai_overrides: bool
 
 
 router = APIRouter()
@@ -702,6 +708,41 @@ async def admin_set_notification_settings(
     return NotificationSettingsResponse(smtp=smtp_resp, discord_webhook_url=webhook)
 
 
+# ── Instance capabilities visible to ordinary users ───────────────────────────
+
+
+class InstanceSettingsResponse(BaseModel):
+    """The instance-level switches a non-admin needs to render the right UI.
+
+    Deliberately tiny, and deliberately not the admin settings endpoint with a
+    looser guard: everything here is a *capability* — "may this instance do X"
+    — and nothing here is a secret, an endpoint URL, or a value only an
+    operator should see. New fields belong here only if they pass that test.
+    """
+
+    allow_campaign_ai_overrides: bool
+
+
+@router.get("/settings/instance", response_model=InstanceSettingsResponse)
+async def get_instance_settings(
+    _: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> InstanceSettingsResponse:
+    """Return instance switches any signed-in user may know about (#128).
+
+    A GM's campaign settings page has to know whether bringing your own AI
+    providers is allowed here, and the endpoints that manage those overrides
+    answer 403 when it is not — which is the correct answer to a request and
+    the wrong thing to build a UI out of. This is where the front end asks
+    instead of guessing from an error code.
+    """
+    return InstanceSettingsResponse(
+        allow_campaign_ai_overrides=(
+            await settings_service.get_allow_campaign_ai_overrides(db)
+        ),
+    )
+
+
 # ── Admin: bot settings ────────────────────────────────────────────────────────
 
 
@@ -786,6 +827,7 @@ def _build_bot_settings_response(
     api_key_raw: dict | None,
     bot_url: str = "",
     vad_raw: dict | None = None,
+    campaign_ai_raw: dict | None = None,
 ) -> BotSettingsResponse:
     vad = vad_raw or {}
     return BotSettingsResponse(
@@ -827,6 +869,7 @@ def _build_bot_settings_response(
         vad_noise_floor_db=int(
             vad.get("noise_floor_db", settings_service.VAD_DEFAULT_NOISE_FLOOR_DB)
         ),
+        allow_campaign_ai_overrides=bool((campaign_ai_raw or {}).get("enabled", False)),
     )
 
 
@@ -844,8 +887,11 @@ async def admin_get_bot_settings(
     )
     bot_url = await settings_service.get_bot_url(db)
     vad_raw = await settings_service.get_setting(db, settings_service.KEY_VAD)
+    campaign_ai_raw = await settings_service.get_setting(
+        db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
+    )
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw
+        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
     )
 
 
@@ -992,6 +1038,17 @@ async def admin_set_bot_settings(
         },
     )
 
+    if data.allow_campaign_ai_overrides is not None:
+        # Written only when the field is present, like the VAD trio: an older
+        # client that does not know about the switch must not turn it off by
+        # omission. Turning it off leaves every campaign's stored override in
+        # place and makes all of them inert at once (#128).
+        await settings_service.set_setting(
+            db,
+            settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES,
+            {"enabled": bool(data.allow_campaign_ai_overrides)},
+        )
+
     await audit_service.log_event(
         db,
         event="admin.settings.bot.updated",
@@ -1008,8 +1065,11 @@ async def admin_set_bot_settings(
     )
     bot_url = await settings_service.get_bot_url(db)
     vad_raw = await settings_service.get_setting(db, settings_service.KEY_VAD)
+    campaign_ai_raw = await settings_service.get_setting(
+        db, settings_service.KEY_ALLOW_CAMPAIGN_AI_OVERRIDES
+    )
     return _build_bot_settings_response(
-        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw
+        bot_raw, whisper_raw, llm_raw, api_key_raw, bot_url, vad_raw, campaign_ai_raw
     )
 
 
@@ -1137,6 +1197,10 @@ async def admin_test_llm(
     from app.services.audio_service import test_llm
     from app.services.capability_service import describe_llm
 
+    # Instance-scoped by design (#128): this button belongs to Admin and probes
+    # the instance's own endpoint. A campaign that brought its own provider
+    # tests it from its own settings page, against its own config — testing it
+    # from here would report on an endpoint the admin cannot fix.
     llm = await settings_service.get_llm_config(db)
     if not llm:
         return {"ok": False, "error": "LLM endpoint not configured"}
@@ -1189,23 +1253,14 @@ async def admin_test_whisper(
     same mistake #488 fixed on the LLM side: a Test button is worth having only
     if it makes the call the product makes.
 
-    The WAV is now written to a temporary file, because the contract takes a
-    path — an adapter has to be able to stat it to enforce a declared byte
-    limit before uploading. It is one second of silence, it is deleted when the
-    block exits, and no session audio is involved.
+    The probe itself lives in ``ai_probe_service`` because a campaign testing
+    its own provider has to make exactly the same call (#128), and a Test
+    button that drifts from the path it claims to test is the whole bug above.
     """
-    import asyncio
-    import struct
-    import tempfile
-    import time
-    import wave
-    from pathlib import Path
-
-    import httpx
-
-    from app.providers.asr import transcribe_to_completion
+    from app.services.ai_probe_service import probe_asr
     from app.services.capability_service import describe_asr
 
+    # Instance-scoped by design (#128) — see the LLM test above.
     whisper = await settings_service.get_whisper_config(db)
     if not whisper:
         return {"ok": False, "error": "Whisper endpoint not configured"}
@@ -1217,59 +1272,4 @@ async def admin_test_whisper(
         "provider": declared.get("provider"),
         "gaps": declared.get("gaps", []),
     }
-
-    try:
-        provider = resolve_asr_provider(
-            whisper.endpoint_url,
-            provider=whisper.provider,
-            api_key=whisper.api_key,
-            model=whisper.model,
-        )
-    except Exception as exc:
-        return {"ok": False, "error": str(exc), **capabilities}
-
-    start = time.monotonic()
-    try:
-        with tempfile.TemporaryDirectory(prefix="qb-asr-test-") as tmpdir:
-            wav_path = Path(tmpdir) / "test.wav"
-            with wave.open(str(wav_path), "wb") as wf:
-                wf.setnchannels(1)
-                wf.setsampwidth(2)
-                wf.setframerate(16000)
-                wf.writeframes(struct.pack("<" + "h" * 16000, *([0] * 16000)))
-
-            # Bounded here rather than by the adapter: an adapter's timeout is
-            # sized for a real track (ten minutes, because a self-hosted CPU
-            # box takes that), and an admin who clicked a button and is
-            # watching for an answer should not wait it out.
-            result = await asyncio.wait_for(
-                transcribe_to_completion(
-                    provider,
-                    track_id="connection-test",
-                    audio_path=wav_path,
-                    poll_interval=0.5,
-                    max_polls=60,
-                ),
-                timeout=30.0,
-            )
-        elapsed_ms = int((time.monotonic() - start) * 1000)
-        return {
-            "ok": True,
-            "transcript": result.text,
-            "elapsed_ms": elapsed_ms,
-            **capabilities,
-        }
-    except httpx.ConnectError:
-        return {
-            "ok": False,
-            "error": "Could not reach Whisper — check Endpoint URL",
-            **capabilities,
-        }
-    except (httpx.TimeoutException, TimeoutError):
-        return {
-            "ok": False,
-            "error": "Whisper did not respond within 30 s",
-            **capabilities,
-        }
-    except Exception as exc:
-        return {"ok": False, "error": str(exc), **capabilities}
+    return {**await probe_asr(whisper), **capabilities}

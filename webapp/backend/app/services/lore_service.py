@@ -1365,7 +1365,11 @@ async def generate_session_lore_proposals(
 
     # Policy 1 (require it) — see settings_service's module docstring. Typed so
     # a task that retries transport errors does not also retry this (#287).
-    llm_cfg = await settings_service.require_llm_config(db)
+    # Scoped to the session's campaign, so the group's own LLM extracts the
+    # group's own lore (#128).
+    llm_cfg = await settings_service.require_llm_config(
+        db, campaign_id=session.campaign_id
+    )
 
     campaign = await db.get(Campaign, session.campaign_id)
     if campaign is None:

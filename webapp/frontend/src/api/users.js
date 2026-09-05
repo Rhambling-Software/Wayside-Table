@@ -21,6 +21,15 @@ export const addPlatformLink = (platform, platformUserId) =>
 export const removePlatformLink = (platform) =>
   request(`/api/me/platform-links/${platform}`, { method: "DELETE" });
 
+// ── Instance switches any signed-in user may read (#128) ───────────────────────
+//
+// Not the admin settings endpoint with a looser guard: everything here is a
+// capability ("may this instance do X"), never a secret, an endpoint URL, or a
+// value only an operator should see.
+
+export const fetchInstanceSettings = (options = {}) =>
+  request("/api/settings/instance", options);
+
 // ── Admin: bot settings ────────────────────────────────────────────────────────
 
 export const fetchBotSettings = () =>
