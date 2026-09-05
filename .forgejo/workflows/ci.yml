@@ -294,3 +294,101 @@ jobs:
 
       - name: Build bot-prod image
         run: docker build --target bot-prod -t questboard-bot:ci .
+
+  # Synthetic-session end-to-end harness (#433). Its own job, and not a step in
+  # the backend one, for two reasons that are both about honesty:
+  #
+  #  1. **It needs ffmpeg.** Everything here decodes Opus and runs the bot's own
+  #     resample command over a 30-minute six-track session. Adding an apt
+  #     install to the backend job would slow every backend run for tests that
+  #     are not the backend job's subject.
+  #  2. **It must not be able to skip silently.** The audio tests carry a
+  #     `skipif` on ffmpeg so they behave sensibly on a developer machine
+  #     without it. In *this* job a skip would be a green run that proved
+  #     nothing — precisely the failure this harness exists to stop — so
+  #     QB_SYNTHETIC_REQUIRE_AUDIO=1 turns the skip into a strict xfail.
+  #
+  # Nothing here touches the live Whisper server or an LLM. Those legs are the
+  # `asr-leg` command and the eval harness's `--provider live`, run by hand
+  # against the dev stack: there is no GPU on a CI runner, and pinning accuracy
+  # numbers to a model that can be swapped underneath us would be a flaky gate
+  # measuring the wrong thing.
+  synthetic-session:
+    name: Synthetic session harness (no GPU, no LLM)
+    runs-on: ubuntu-latest
+
+    env:
+      # app.config's Settings() validation runs on import even though nothing
+      # here opens a connection — the same dummy values the evals job uses.
+      SECRET_KEY: ci-dummy-secret-key-0000000000000000000000000000000000
+      DATABASE_URL: postgresql+asyncpg://questboard:testpass@localhost:5432/questboard_test
+      DATABASE_MIGRATE_URL: postgresql+asyncpg://questboard:testpass@localhost:5432/questboard_test
+      OIDC_DISCOVERY_URL: https://oidc.example.test/.well-known/openid-configuration
+      OIDC_CLIENT_ID: ci-client-id
+      OIDC_CLIENT_SECRET: ci-client-secret
+      OIDC_REDIRECT_URI: http://localhost:8000/auth/callback
+      QB_SYNTHETIC_REQUIRE_AUDIO: "1"
+
+    steps:
+      - name: Checkout
+        uses: https://data.forgejo.org/actions/checkout@v4
+
+      - name: Set up Python
+        uses: https://data.forgejo.org/actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: webapp/backend/requirements-dev.txt
+
+      # libopus specifically: Opus decode being bit-exact (RFC 6716) is the
+      # property every committed track hash rests on, so an ffmpeg without the
+      # decoder would fail later and less clearly.
+      - name: Install ffmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -decoders 2>/dev/null | grep -q opus
+
+      - name: Install dependencies
+        working-directory: webapp/backend
+        run: pip install -r requirements-dev.txt
+
+      # Manifest schema, clip hashes, the scene's structural invariants, and
+      # every scorer against inputs broken in specific ways. No audio decoded.
+      - name: Manifest, scene and scorers
+        working-directory: webapp/backend
+        run: >-
+          pytest -q --tb=short
+          tests/test_synthetic_session_manifest.py
+          tests/test_synthetic_session_scorers.py
+
+      # Both assemblies built from the committed clips, every track_sha256
+      # compared against the manifest, and both golden transcripts re-derived
+      # through the production renderer and byte-compared.
+      - name: Assembly, track hashes and golden transcripts
+        working-directory: webapp/backend
+        run: pytest -q --tb=short tests/test_synthetic_session_assembly.py
+
+      # The guards, each watched firing on real audio, with the Whisper wire
+      # format faked in process.
+      - name: Guards and negative fixtures
+        working-directory: webapp/backend
+        run: pytest -q --tb=short tests/test_synthetic_session_guards.py
+
+      # The same structural checks the harness's own CLI makes, so a broken
+      # entry point is caught rather than only a broken library.
+      - name: Harness self-check
+        working-directory: webapp/backend
+        run: python -m evals.synthetic_session verify
+
+      # The stub leg: the scene as an ordinary eval fixture, scored by the
+      # deterministic stub provider. Free, and it keeps the scorers exercised
+      # forever. Thresholds are loose on purpose — this catches a broken
+      # harness, not a model regression.
+      - name: Stub eval leg over the synthetic session
+        working-directory: webapp/backend
+        run: >-
+          python -m evals --fixtures evals/fixtures/synthetic_session
+          --provider stub
+          --fail-under-coverage 0.5
+          --fail-under-beat-validation 0.5
