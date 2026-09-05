@@ -13,5 +13,5 @@ The bot compares this value against its own ``BOT_CONTRACT_VERSION`` at startup
 and refuses to run on a mismatch.
 """
 
-APP_VERSION = "4.1.2"
+APP_VERSION = "4.2.0"
 BOT_CONTRACT_VERSION = 1
