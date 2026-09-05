@@ -31,7 +31,7 @@ been bitten before by ``op.create_table`` with ``sa.Enum`` emitting a spurious
 ``CREATE TYPE`` (#feedback_alembic_enum).
 
 Revision ID: d8e9fa0b1c2d
-Revises: b6c7d8e9fa0b
+Revises: c7d8e9fa0b1c
 Create Date: 2026-09-04
 
 """
@@ -42,7 +42,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 # revision identifiers, used by Alembic.
 revision = "d8e9fa0b1c2d"
-down_revision = "b6c7d8e9fa0b"
+down_revision = "c7d8e9fa0b1c"
 branch_labels = None
 depends_on = None
 
