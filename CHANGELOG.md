@@ -10,6 +10,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **[webapp] The hardware preflight now measures deployments running a
+  reasoning model, instead of reporting "Not measured"** (#507). Admin → AI →
+  "Run preflight" asked for at most 128 tokens of prose, which is not a *short*
+  answer for a thinking model — it is no answer at all, because the hidden
+  reasoning spends the whole budget before the first visible word. On the
+  bundled llama.cpp stack serving qwen3.5, which is the default self-hosted
+  configuration, the probe failed every time: no generation rate, no expected
+  session time, and a "Not measured" label beside an endpoint that summarises
+  whole sessions perfectly well. A provider that declares reasoning is now
+  probed with a budget it can answer in, and one that turns out to need it
+  anyway — an OpenAI o-series model, or Ollama serving qwen3 — is retried once
+  with the larger budget, with the panel saying why that measurement took
+  longer. The reported rate still counts the reasoning tokens, because a real
+  summarisation run pays for them too.
+
 ## [4.2.0] — 2026-09-05
 
 _AI Provider Abstraction & BYO-AI. No commitment to any single transcription or
