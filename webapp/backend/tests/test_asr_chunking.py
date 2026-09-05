@@ -437,3 +437,128 @@ async def test_a_window_the_provider_still_refuses_fails_loudly_not_partially(
     # (it is best-effort), then each of the three windows is offered once.
     window_calls = [name for name in calls if "_lang" not in name]
     assert len(window_calls) == 3
+
+
+# ── The configured model, from the settings row to the multipart field ───────
+
+
+async def _model_on_the_wire(monkeypatch, tmp_path, vad_cfg, **kwargs):
+    """Run a real track through ``transcribe_with_optional_vad`` to a fake wire.
+
+    Nothing is stubbed between the argument and the request: the real registry
+    resolves the real adapter, which builds the real multipart body, and an
+    ``httpx.MockTransport`` is the only thing that is not production code.
+    """
+    from tests.conformance.stubs import (
+        OpenAiTranscriptionFake,
+        install_transport,
+        write_silence_wav,
+    )
+
+    fake = OpenAiTranscriptionFake()
+    install_transport(monkeypatch, fake.handler)
+    track = Track(
+        path=write_silence_wav(tmp_path / "alice.wav", seconds=1.0),
+        label="Alice",
+        owner_id="111",
+    )
+
+    await transcribe_with_optional_vad(
+        [track],
+        "https://asr.mydomain.test/v1",
+        "key",
+        vad_cfg,
+        asr_provider="openai",
+        **kwargs,
+    )
+    return fake
+
+
+async def test_the_configured_model_reaches_the_request(monkeypatch, tmp_path):
+    """The end of the wire #128 exists to reach.
+
+    A self-hosted OpenAI-compatible server has no per-host default, so a
+    configured model is the only thing that makes it work at all — and every
+    hop between the settings row and the multipart field is a place it could be
+    dropped without anything failing until a session is recorded.
+    """
+    fake = await _model_on_the_wire(
+        monkeypatch,
+        tmp_path,
+        VADConfig(enabled=False, min_silence_ms=2000, noise_floor_db=-30),
+        asr_model="whisper-large-v3",
+    )
+
+    assert fake.last_request.fields["model"] == "whisper-large-v3"
+
+
+async def test_the_configured_model_reaches_every_span_on_the_trimmed_path(
+    monkeypatch, tmp_path
+):
+    """Both branches, because a track is dozens of separate requests on one of
+    them and the provider holds no state between them."""
+    monkeypatch.setattr(audio_service, "_wav_duration_seconds", lambda p: 12.0)
+    monkeypatch.setattr(
+        audio_service,
+        "_run_silencedetect",
+        lambda p, n, m: "silence_start: 4\nsilence_end: 8 | silence_duration: 4\n",
+    )
+    # The cut is a copy: the adapter has to open and send a real WAV.
+    monkeypatch.setattr(
+        audio_service,
+        "_cut_segment",
+        lambda src, start, end, dst: dst.write_bytes(src.read_bytes()),
+    )
+
+    fake = await _model_on_the_wire(
+        monkeypatch,
+        tmp_path,
+        VADConfig(enabled=True, min_silence_ms=2000, noise_floor_db=-30),
+        asr_model="whisper-large-v3",
+    )
+
+    assert len(fake.requests) > 1
+    assert {request.fields["model"] for request in fake.requests} == {
+        "whisper-large-v3"
+    }
+
+
+def test_process_audio_forwards_the_configured_provider_and_model():
+    """Read off the task's own source, because nothing else can read it.
+
+    ``process_audio`` is a Celery task with a database session, a session
+    directory of WAVs and a notify callback in its body; every test in this
+    repository mocks it rather than running it, so there is no harness in which
+    this one call site can be exercised. The argument it forwards is also
+    exactly the kind that goes missing silently — a blank model still works on
+    OpenAI and Groq via their per-host defaults, so dropping it would break
+    only self-hosted OpenAI-compatible servers, and only once a session had
+    already been recorded.
+
+    So this asserts the call's *shape* from the AST rather than its behaviour:
+    resilient to reformatting and to arguments being added (which #356 is doing
+    to this function), and it fails if either provider or model stops being
+    passed. It is a stopgap for the missing harness, not a substitute for one.
+    """
+    import ast
+    import inspect
+
+    from app.tasks import reminder_tasks
+
+    tree = ast.parse(inspect.getsource(reminder_tasks.process_audio))
+    calls = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "transcribe_with_optional_vad"
+    ]
+    assert len(calls) == 1, "expected exactly one transcription call in process_audio"
+
+    passed = {
+        keyword.arg: ast.unparse(keyword.value)
+        for keyword in calls[0].keywords
+        if keyword.arg
+    }
+    assert passed.get("asr_provider") == "whisper_cfg.provider"
+    assert passed.get("asr_model") == "whisper_cfg.model"

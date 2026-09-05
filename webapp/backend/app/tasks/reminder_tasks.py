@@ -2519,6 +2519,7 @@ def process_audio(
                         vad_cfg,
                         language=configured_language,
                         asr_provider=whisper_cfg.provider,
+                        asr_model=whisper_cfg.model,
                         vocabulary=vocabulary,
                     )
                 except ProviderRateLimitError as exc:
