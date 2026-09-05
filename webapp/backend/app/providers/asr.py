@@ -364,6 +364,214 @@ def segments_to_words(
     return tuple(out_words), tuple(out_segments)
 
 
+def _word_timing(raw: dict) -> tuple[float, float, float | None] | None:
+    """``(start, end, confidence)`` for one v2 word, or ``None`` if unaligned.
+
+    WhisperX writes ``null`` into a word's ``start``, ``end`` and ``score`` when
+    forced alignment could not place it — a number spoken over laughter, a token
+    the alignment model has no phonemes for. ``None`` here means exactly that
+    and nothing else; a word with a start and no end is treated the same way,
+    because half a span is not a measurement.
+    """
+    try:
+        start = raw["start"]
+        end = raw["end"]
+    except (KeyError, TypeError):
+        return None
+    if start is None or end is None:
+        return None
+    try:
+        start = float(start)
+        end = float(end)
+    except (TypeError, ValueError):
+        return None
+    score = raw.get("score")
+    try:
+        confidence = float(score) if score is not None else None
+    except (TypeError, ValueError):
+        confidence = None
+    return start, max(end, start), confidence
+
+
+def _interpolate_span(
+    tokens: list[str],
+    start: float,
+    end: float,
+    floor: float,
+) -> list[Word]:
+    """Spread *tokens* across ``[start, end]`` by character length.
+
+    The same allocation :func:`segments_to_words` uses, factored out because
+    #352 needs it at two scales: a whole segment whose alignment failed, and the
+    run of unaligned words *between* two aligned neighbours.
+
+    *floor* is the end of the last word emitted anywhere so far. Invented spans
+    are clamped to it so that filling a gap can never place a word before a word
+    that was actually measured — the one ordering guarantee every consumer
+    indexes on.
+    """
+    lo = max(float(start), float(floor))
+    hi = max(float(end), lo)
+    span = hi - lo
+
+    weights = [max(len(token), 1) for token in tokens]
+    total = sum(weights) or len(tokens) or 1
+
+    out: list[Word] = []
+    cursor = lo
+    for token, weight in zip(tokens, weights):
+        word_end = min(cursor + span * (weight / total), hi)
+        out.append(
+            Word(
+                text=token,
+                start=cursor,
+                end=word_end,
+                confidence=None,
+                interpolated=True,
+            )
+        )
+        cursor = word_end
+
+    # Float division leaves the last word fractionally short of the span end;
+    # pin it so it meets its neighbour — or the segment end — exactly.
+    if out:
+        last = out[-1]
+        out[-1] = Word(
+            text=last.text,
+            start=last.start,
+            end=hi,
+            confidence=None,
+            interpolated=True,
+        )
+    return out
+
+
+def parse_aligned_segments(
+    segments: list[dict],
+) -> tuple[tuple[Word, ...], tuple[Segment, ...]]:
+    """Read the #352 server's per-word spans, interpolating only what it could not.
+
+    The v2 body carries ``words`` on each segment. Three shapes arrive and each
+    gets a different, honest answer:
+
+    * **an aligned word** — ``start``, ``end`` and ``score`` are numbers — is
+      taken as measured: ``interpolated=False``, confidence carried through.
+    * **a word alignment failed on** has ``null`` timings. It is placed
+      proportionally within the gap between its aligned neighbours (or the
+      segment bounds, at either end of the segment) and marked
+      ``interpolated=True``. Its neighbours are *not* touched: one word nobody
+      could place must not downgrade the twenty around it.
+    * **a segment whose alignment failed entirely** carries ``"words": []``, and
+      falls back to the whole-segment interpolation the pre-#352 server always
+      got.
+
+    Segment bounds are the server's, widened if a measured word falls outside
+    them. Widening rather than clamping because the words are the measurement
+    and the segment is a summary of them — trimming a word to fit its own
+    segment would discard the more precise of the two numbers.
+
+    Segments are *not* re-derived from the words here, unlike
+    :func:`words_to_segments`. The server's segmentation is what the transcript
+    renders as lines and what beat evidence cites; regrouping it on a silence
+    threshold would reshape every transcript for a gain nothing asked for.
+    """
+    out_words: list[Word] = []
+    out_segments: list[Segment] = []
+    last_end = 0.0
+
+    for seg in segments:
+        text = (seg.get("text") or "").strip()
+        if not text:
+            continue
+        seg_start = float(seg["start"])
+        seg_end = float(seg["end"])
+
+        raw_words = seg.get("words")
+        entries: list[tuple[str, dict]] = []
+        if isinstance(raw_words, list):
+            for raw in raw_words:
+                if not isinstance(raw, dict):
+                    continue
+                token = str(raw.get("word") or "").strip()
+                if token:
+                    entries.append((token, raw))
+
+        timings = [_word_timing(raw) for _, raw in entries]
+        seg_words: list[Word] = []
+
+        if not entries or not any(t is not None for t in timings):
+            # Nothing measured in this segment. Use the server's own tokens when
+            # it sent any — its tokenisation is better than re-splitting the
+            # rendered text — and the text itself when it sent none.
+            tokens = [token for token, _ in entries] or _WORD_SPLIT_RE.findall(text)
+            seg_words = _interpolate_span(tokens, seg_start, seg_end, last_end)
+        else:
+            pending: list[str] = []
+            for (token, _), timing in zip(entries, timings):
+                if timing is None:
+                    pending.append(token)
+                    continue
+                start, end, confidence = timing
+                if pending:
+                    lo = seg_words[-1].end if seg_words else seg_start
+                    filled = _interpolate_span(pending, lo, start, last_end)
+                    seg_words.extend(filled)
+                    if filled:
+                        last_end = filled[-1].end
+                    pending = []
+                seg_words.append(
+                    Word(
+                        text=token,
+                        start=start,
+                        end=end,
+                        confidence=confidence,
+                        interpolated=False,
+                    )
+                )
+                last_end = max(last_end, end)
+            if pending:
+                lo = seg_words[-1].end if seg_words else seg_start
+                seg_words.extend(_interpolate_span(pending, lo, seg_end, last_end))
+
+        if not seg_words:
+            continue
+        last_end = max(last_end, seg_words[-1].end)
+
+        out_words.extend(seg_words)
+        out_segments.append(
+            Segment(
+                start=min(seg_start, seg_words[0].start),
+                end=max(seg_end, seg_words[-1].end),
+                text=text,
+                words=tuple(seg_words),
+            )
+        )
+
+    return tuple(out_words), tuple(out_segments)
+
+
+def degradation_codes(words: tuple[Word, ...] | list[Word]) -> tuple[str, ...]:
+    """What a result has to admit about *words*, read off the words themselves.
+
+    Not off the provider's declaration. ``word_timestamps=True`` is a forecast
+    about an endpoint; this is a fact about one track, and on a forced-alignment
+    server the two genuinely differ — most sessions have a handful of words no
+    aligner could place, and the result should say so without the *endpoint*
+    being reported as incapable (#358 draws exactly that line).
+    """
+    if not words:
+        # Silence. There is no timing to have got wrong, and claiming a
+        # degradation over an empty transcript would put a badge on the one
+        # result that is unambiguously fine.
+        return ()
+    codes: list[str] = []
+    if any(word.interpolated for word in words):
+        codes.append(DEGRADED_INTERPOLATED_WORDS)
+    if not any(word.confidence is not None for word in words):
+        codes.append(DEGRADED_NO_CONFIDENCE)
+    return tuple(codes)
+
+
 def retry_after_seconds(header_value: str | None) -> float | None:
     """Parse a ``Retry-After`` header, tolerating anything that is not seconds.
 
@@ -813,7 +1021,31 @@ class LocalWhisperProvider:
         raw = [
             seg for seg in data.get("segments", []) if (seg.get("text") or "").strip()
         ]
-        words, segments = segments_to_words(raw)
+
+        if capabilities.word_timestamps:
+            words, segments = parse_aligned_segments(raw)
+            degraded = degradation_codes(words)
+        else:
+            # Byte for byte what a pre-#352 deployment has always produced: no
+            # words on the wire, so every span is spread across its segment and
+            # the whole result is marked degraded.
+            words, segments = segments_to_words(raw)
+            degraded = (DEGRADED_INTERPOLATED_WORDS, DEGRADED_NO_CONFIDENCE)
+            if any(seg.get("words") for seg in raw):
+                # The declaration is what decides how the body is read, so that
+                # what this adapter *says* and what it *returns* can never
+                # disagree — and it came from ``/health``. A body with words
+                # behind a declaration without them means ``/transcribe`` is
+                # reachable and ``/health`` is not, which is one reverse proxy
+                # rule away from measured word timings.
+                log.warning(
+                    "%s returned per-word timings but its /health did not "
+                    "answer, so they were not used. Expose /health on %s to "
+                    "get measured quote timings and vocabulary bias (#352).",
+                    capabilities.name,
+                    self.endpoint_url,
+                )
+
         detected = data.get("language") or data.get("detected_language")
 
         result = TranscriptionResult(
@@ -821,7 +1053,7 @@ class LocalWhisperProvider:
             words=words,
             segments=segments,
             language=str(detected) if detected else None,
-            degraded=(DEGRADED_INTERPOLATED_WORDS, DEGRADED_NO_CONFIDENCE),
+            degraded=degraded,
         )
         log.info(
             "ASR complete: provider=%s track_id=%r segments=%d words=%d",
