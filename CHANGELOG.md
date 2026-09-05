@@ -10,6 +10,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.2.2] — 2026-09-05
+
+_v4.2.1's headline fix did not hold on the bundled stack, so this patch follows within the hour. The hardware preflight now measures a reasoning model's throughput from the tokens it actually produced, whether or not it finished its answer, and reports a profile band on the default self-hosted configuration._
+
+**No migration.** The database schema is unchanged since v4.2.0 (`e9fa0b1c2d3e` remains the head).
+
+**Bot API contract v1, unchanged.** `BOT_EXPECTED_APP_VERSION` is bumped so the bot's startup log matches.
+
+**No new settings.** If you deployed v4.2.1 and the preflight panel still said "Not measured" for the LLM, upgrade and re-run the preflight; that is the whole of the change. If you skipped v4.2.1, its notes still apply.
+
 **Fixed**
 
 - **[webapp] The hardware preflight now measures a reasoning model whether or
