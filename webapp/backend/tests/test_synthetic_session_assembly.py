@@ -1,10 +1,26 @@
-"""The assembler produces the bot's directory contract, byte for byte (#433).
+"""The assembler produces the bot's directory contract (#433).
 
-These need ffmpeg, and they build two 30-minute six-track sessions, so they are
-the slow half of the harness's CI story. What they buy is the thing every
-downstream number rests on: if the assembled audio is not exactly what it was
-last time, every WER, drift and marker figure moves for a reason that has
-nothing to do with the pipeline.
+These need ffmpeg, and they build 30-minute six-track sessions, so they are the
+slow half of the harness's CI story. What they buy is the thing every downstream
+number rests on: if the assembled audio is not what it was last time, every WER,
+drift and marker figure moves for a reason that has nothing to do with the
+pipeline.
+
+## Why the reference is a fingerprint and not a hash
+
+It used to be a hash, and the hash was not portable. libopus's float decoder and
+ffmpeg's resampler both pick their kernels from the CPU's SIMD features at run
+time, and the kernels disagree in the last bit. Measured on this fixture: an
+AVX-512 workstation and a QEMU VM with SSE4.2 only, running the *same* backend
+image with the same ffmpeg 7.1.5 and libopus 1.5.2, produced different PCM for
+all five speech tracks -- and per-window RMS vectors that differ by at most one
+int16 LSB in one window out of 7 200, with the peak identical on every track.
+
+So the contract is: sample count exactly, silence exactly, the all-zero track's
+hash exactly, and per-window RMS inside a band that a last-bit difference cannot
+reach but a real change cannot hide in. The exact hash is still asserted --
+against a second assembly in the same environment, which is what "the assembler
+is deterministic" actually means.
 """
 
 from __future__ import annotations
@@ -38,22 +54,107 @@ def sessions(manifest, tmp_path_factory) -> dict:
 
 
 @requires_ffmpeg
-def test_track_sha256_matches_the_manifest_for_every_assembly(sessions, manifest):
+def test_the_track_fingerprint_matches_the_manifest_for_every_assembly(
+    sessions, manifest
+):
     """The quiet workhorse.
 
-    Opus decode is normatively bit-exact, so the only thing in the chain that
-    can move is the resampler. Asserting the hash every run turns a toolchain
+    Sample count, peak, silence and per-window RMS against the manifest, for
+    every track of every assembly. Asserting it every run turns a toolchain
     change from a silent shift in every downstream number into a loud error --
     which is why it is worth the minute it costs.
-
-    The hash covers the PCM frames and the rate/channels/width triple, *not* the
-    file bytes: ffmpeg writes its own version string into a ``LIST`` chunk, so a
-    file hash would break on an ffmpeg upgrade for a reason that has nothing to
-    do with the audio, and an alarm that cries wolf gets muted.
     """
     for name, result in sessions.items():
         problems = assemble.check_against_manifest(result, manifest)
         assert problems == [], f"{name}: " + "; ".join(problems)
+
+
+@requires_ffmpeg
+def test_the_measured_deviation_from_the_manifest_is_a_last_bit_deviation(
+    sessions, manifest
+):
+    """Not just inside the band -- *far* inside it.
+
+    A band nobody measures against is a band that has quietly widened to fit
+    whatever is happening. This pins the actual distance: on the reference
+    machine it is zero, and on the no-AVX CPU the fixture was cross-checked on
+    it was one LSB in one window. Anything approaching the band itself means
+    something real moved and the band is about to stop being an alarm.
+    """
+    from evals.synthetic_session import audio_chain
+
+    for name, result in sessions.items():
+        reference = manifest["assemblies"][name]["track_fingerprint"]
+        for track in result.tracks:
+            stats = audio_chain.fingerprint_deviation(
+                reference[track.discord_user_id], track.fingerprint
+            )
+            assert stats["max_abs"] <= 2, (
+                f"{name}/{track.discord_user_id}: worst window is "
+                f"{stats['max_abs']} LSB from the manifest, which is more than "
+                "two CPUs rounding differently. The band would still pass; that "
+                "is the point of measuring instead of only banding."
+            )
+            assert stats["peak_abs"] <= 2, (
+                f"{name}/{track.discord_user_id}: peak {stats['peak_measured']} "
+                f"vs {stats['peak_expected']}"
+            )
+
+
+@requires_ffmpeg
+def test_assembling_the_same_session_twice_is_bit_identical(
+    sessions, manifest, tmp_path_factory
+):
+    """The exact hash, asserted where it is actually a property: one machine.
+
+    This is what the manifest's ``track_sha256`` cannot promise and what the
+    fingerprint deliberately does not test. If the assembler ever acquires a
+    dependence on a temporary path, a dict ordering or a clock, every downstream
+    number becomes unreproducible even on the machine that produced it -- and no
+    tolerance-based check would notice, because the drift would be tiny and
+    everywhere.
+    """
+    again = build_session(
+        manifest, "full", tmp_path_factory.mktemp("determinism") / "full"
+    )
+    assert again.track_sha256 == sessions["full"].track_sha256
+    assert again.track_fingerprint == sessions["full"].track_fingerprint
+
+
+@requires_ffmpeg
+def test_the_silent_tracks_hash_is_asserted_exactly(sessions, manifest):
+    """The one place the exact hash is portable, and it is not portable by luck.
+
+    An FIR filter over an all-zero support emits zeros on every code path, so a
+    track with no signal on it reproduces bit-for-bit on any CPU. That makes the
+    silent track the control in the experiment: it matching while the five
+    speech tracks do not is what says "the pipeline is fine, the CPU rounds
+    differently" rather than "the audio changed".
+    """
+    import dataclasses
+
+    silent = next(s["discord_user_id"] for s in manifest["speakers"] if s["silent"])
+    for name, result in sessions.items():
+        track = next(t for t in result.tracks if t.discord_user_id == silent)
+        assert track.fingerprint["peak"] == 0
+        assert (
+            track.track_sha256 == manifest["assemblies"][name]["track_sha256"][silent]
+        ), name
+
+        # And the check fires when it drifts. Without this the exactness above
+        # is an assertion the test makes, not one the harness makes -- and the
+        # harness's is the one CI runs.
+        drifted = dataclasses.replace(
+            result,
+            tracks=tuple(
+                dataclasses.replace(t, track_sha256="0" * 64)
+                if t.discord_user_id == silent
+                else t
+                for t in result.tracks
+            ),
+        )
+        problems = assemble.check_against_manifest(drifted, manifest)
+        assert any("digital silence" in problem for problem in problems), problems
 
 
 @requires_ffmpeg
@@ -210,6 +311,80 @@ def test_a_clip_that_does_not_match_its_hash_stops_the_assembly(manifest, tmp_pa
 def test_an_unknown_assembly_is_a_loud_error(manifest, tmp_path):
     with pytest.raises(KeyError):
         assemble.assemble("does_not_exist", tmp_path / "x", manifest=manifest)
+
+
+# -- The band itself, exercised on synthetic vectors ---------------------------
+#
+# No audio: these say what the comparison accepts and what it refuses, which is
+# the part a reader has to trust and the part that is easiest to get wrong in a
+# direction nobody notices (a band that accepts everything).
+
+
+def _fingerprint(values: list[int], *, peak: int | None = None) -> dict:
+    import struct
+
+    return {
+        "window_ms": 250,
+        "samples": len(values) * 4000,
+        "peak": max(values) if peak is None else peak,
+        "rms": struct.pack(f">{len(values)}H", *values).hex(),
+    }
+
+
+def test_a_last_bit_difference_passes_the_band():
+    from evals.synthetic_session import audio_chain
+
+    reference = _fingerprint([0, 0, 41, 900, 4000, 12000, 0])
+    rounded = _fingerprint([0, 0, 42, 901, 3999, 12001, 0], peak=12000)
+    assert audio_chain.fingerprint_differences(reference, rounded) == []
+
+
+def test_a_real_change_in_one_window_fails_the_band():
+    """Half a window's level is nothing like a rounding difference."""
+    from evals.synthetic_session import audio_chain
+
+    reference = _fingerprint([0, 900, 4000, 12000, 0])
+    drifted = _fingerprint([0, 900, 2000, 12000, 0], peak=12000)
+    problems = audio_chain.fingerprint_differences(reference, drifted)
+    assert any("outside the RMS band" in problem for problem in problems), problems
+
+
+def test_silence_is_exact_rather_than_banded():
+    """A window the reference calls digital silence may not acquire signal.
+
+    This is the assertion that survives the move away from an exact hash: gaps,
+    the tail padding and everything before the late joiner's first word are
+    literal zeros through the resampler on any CPU, so nothing about them needs
+    a tolerance.
+    """
+    from evals.synthetic_session import audio_chain
+
+    reference = _fingerprint([0, 0, 4000, 0, 0])
+    leaked = _fingerprint([0, 1, 4000, 0, 0], peak=4000)
+    problems = audio_chain.fingerprint_differences(reference, leaked)
+    assert any("digital silence" in problem for problem in problems), problems
+
+
+def test_a_shorter_track_fails_on_the_sample_count():
+    from evals.synthetic_session import audio_chain
+
+    reference = _fingerprint([0, 4000, 4000, 0])
+    short = _fingerprint([0, 4000, 4000])
+    problems = audio_chain.fingerprint_differences(reference, short)
+    assert any("sample count" in problem for problem in problems), problems
+
+
+def test_the_peak_is_banded_and_not_free():
+    from evals.synthetic_session import audio_chain
+
+    reference = _fingerprint([0, 4000], peak=20000)
+    nudged = _fingerprint([0, 4000], peak=20002)
+    louder = _fingerprint([0, 4000], peak=22000)
+    assert audio_chain.fingerprint_differences(reference, nudged) == []
+    assert any(
+        "peak" in problem
+        for problem in audio_chain.fingerprint_differences(reference, louder)
+    )
 
 
 def test_the_golden_transcripts_are_what_the_renderer_produces(manifest):

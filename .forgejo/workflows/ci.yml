@@ -333,16 +333,21 @@ jobs:
       - name: Checkout
         uses: https://data.forgejo.org/actions/checkout@v4
 
-      # The committed track hashes pin the audio toolchain the backend ships
-      # with: the Debian ffmpeg and libopus in the backend image are what
-      # production decodes and resamples with. A runner-installed ffmpeg
-      # (Ubuntu 24.04's 6.1) produced different samples for every speech
-      # track on the first run of this job — Opus decode is only normatively
-      # bit-exact for the fixed-point reference decoder, and swresample output
-      # moves between releases — so the harness runs inside the backend-dev
-      # image rather than on the runner. The image carries no source (dev
-      # bind-mounts it), and docker-in-docker cannot map a workspace bind
-      # mount reliably, so the checkout is copied into a throwaway image.
+      # The harness runs inside the backend image so it decodes and resamples
+      # with the same Debian ffmpeg and libopus production does, rather than
+      # with whatever the runner happens to have.
+      #
+      # It is *not* what makes the audio reproducible. This job first ran with
+      # a runner-installed ffmpeg (Ubuntu 24.04's 6.1) and moving it into the
+      # image changed nothing: both produced identical samples to each other
+      # and different ones from the committed reference, because the machine
+      # that recorded the reference has AVX-512 and the runner does not. See
+      # webapp/backend/evals/synthetic_session/README.md → "What is exact, and
+      # what is banded"; the assertion is a tolerance-based fingerprint now.
+      #
+      # The image carries no source (dev bind-mounts it), and docker-in-docker
+      # cannot map a workspace bind mount reliably, so the checkout is copied
+      # into a throwaway image.
       - name: Build the harness image
         run: |
           docker build --target backend-dev -t questboard-backend-dev:ci .
@@ -361,10 +366,11 @@ jobs:
         run: >-
           docker run --rm --env-file .harness.env questboard-harness:ci pytest -q --tb=short tests/test_synthetic_session_manifest.py tests/test_synthetic_session_scorers.py
 
-      # Both assemblies built from the committed clips, every track_sha256
-      # compared against the manifest, and both golden transcripts re-derived
+      # Both assemblies built from the committed clips and compared against the
+      # manifest's per-track fingerprint, `full` built a third time to prove the
+      # assembler is deterministic, and both golden transcripts re-derived
       # through the production renderer and byte-compared.
-      - name: Assembly, track hashes and golden transcripts
+      - name: Assembly, track fingerprints and golden transcripts
         run: docker run --rm --env-file .harness.env questboard-harness:ci pytest -q --tb=short tests/test_synthetic_session_assembly.py
 
       # The guards, each watched firing on real audio, with the Whisper wire

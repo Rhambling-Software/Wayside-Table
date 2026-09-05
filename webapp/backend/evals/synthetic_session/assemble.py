@@ -31,6 +31,13 @@ crossfading or noise-filling anything. The only thing between an utterance and
 digital silence is the clip's own -55 dB tone bed, which is part of the clip
 (see ``audio_chain``), not something added here.
 
+That is load-bearing, not decorative. Silence is the one part of an assembled
+track that reproduces bit-for-bit on any CPU -- an FIR filter over an all-zero
+support emits zeros on every code path -- so it is the one part the manifest
+asserts exactly. Everything with signal in it is compared against a banded
+fingerprint instead; see ``check_against_manifest`` and
+``audio_chain.track_fingerprint``.
+
 ## Packet loss is modelled as a hole, not a glitch
 
 Nothing here simulates concealment artifacts, and that is not an omission. The
@@ -60,6 +67,12 @@ class TrackResult:
     discord_user_id: str
     path: Path
     track_sha256: str
+    """Exact hash of the PCM frames. Informational: reproducible on one machine,
+    not across CPUs -- see ``audio_chain.track_fingerprint``."""
+
+    fingerprint: dict
+    """The portable reference: sample count, peak, per-window RMS."""
+
     peak_amplitude: int
     utterances: int
     speech_seconds: float
@@ -77,6 +90,10 @@ class AssemblyResult:
     @property
     def track_sha256(self) -> dict[str, str]:
         return {t.discord_user_id: t.track_sha256 for t in self.tracks}
+
+    @property
+    def track_fingerprint(self) -> dict[str, dict]:
+        return {t.discord_user_id: t.fingerprint for t in self.tracks}
 
 
 def load_manifest(path: Path | None = None) -> dict:
@@ -100,21 +117,6 @@ def _frame_offset(seconds: float) -> int:
     """
     frames = round(seconds * audio_chain.CLIP_SAMPLE_RATE)
     return frames * audio_chain.CLIP_CHANNELS * audio_chain.CLIP_SAMPLE_WIDTH
-
-
-def _peak_amplitude(wav_path: Path) -> int:
-    import array
-    import wave
-
-    peak = 0
-    with wave.open(str(wav_path), "rb") as wf:
-        while chunk := wf.readframes(1 << 16):
-            usable = chunk[: len(chunk) - (len(chunk) % 2)]
-            for value in array.array("h", usable):
-                magnitude = -value if value < 0 else value
-                if magnitude > peak:
-                    peak = magnitude
-    return peak
 
 
 def assemble(
@@ -199,12 +201,14 @@ def assemble(
             wav = out_dir / f"{owner}.wav"
             audio_chain.to_whisper_wav(raw, wav)
             raw.unlink(missing_ok=True)
+            fingerprint = audio_chain.track_fingerprint(wav)
             results.append(
                 TrackResult(
                     discord_user_id=owner,
                     path=wav,
                     track_sha256=audio_chain.wav_pcm_sha256(wav),
-                    peak_amplitude=_peak_amplitude(wav),
+                    fingerprint=fingerprint,
+                    peak_amplitude=fingerprint["peak"],
                     utterances=len(mine),
                     speech_seconds=round(speech, 3),
                 )
@@ -229,21 +233,41 @@ def assemble(
 def check_against_manifest(result: AssemblyResult, manifest: dict) -> list[str]:
     """Differences between what was assembled and what the manifest promised.
 
+    The contract is ``audio_chain.track_fingerprint``: sample count exactly,
+    silence exactly, peak and per-window RMS inside a band. The exact PCM hash
+    is asserted for one case only -- a track the manifest records as all-zero,
+    where an FIR filter over an all-zero support emits zeros on every code path,
+    so bit-exactness is a real property rather than a property of the CPU that
+    happened to record the reference.
+
     Returned rather than raised so a caller can report every one; an assertion
     that stops at the first difference tells you the least useful thing about a
     toolchain change.
     """
-    expected = manifest["assemblies"][result.assembly].get("track_sha256") or {}
+    entry = manifest["assemblies"][result.assembly]
+    expected = entry.get("track_fingerprint") or {}
+    hashes = entry.get("track_sha256") or {}
     problems: list[str] = []
     for track in result.tracks:
         want = expected.get(track.discord_user_id)
         if want is None:
-            problems.append(f"{track.discord_user_id}: no track_sha256 in manifest")
-        elif want != track.track_sha256:
             problems.append(
-                f"{track.discord_user_id}: track_sha256 {track.track_sha256[:12]} "
-                f"!= manifest {want[:12]}"
+                f"{track.discord_user_id}: no track_fingerprint in manifest. "
+                "Re-record it with `build_manifest.py --measurements-only`."
             )
+            continue
+        problems.extend(
+            f"{track.discord_user_id}: {problem}"
+            for problem in audio_chain.fingerprint_differences(want, track.fingerprint)
+        )
+        if want["peak"] == 0:
+            want_hash = hashes.get(track.discord_user_id)
+            if want_hash and want_hash != track.track_sha256:
+                problems.append(
+                    f"{track.discord_user_id}: the manifest records this track as "
+                    f"digital silence, so its PCM hash is portable and must match "
+                    f"exactly -- {track.track_sha256[:12]} != {want_hash[:12]}"
+                )
     for owner in expected:
         if owner not in {t.discord_user_id for t in result.tracks}:
             problems.append(f"{owner}: manifest expects a track that was not built")

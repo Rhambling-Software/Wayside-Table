@@ -1,6 +1,9 @@
 """``python -m evals.synthetic_session <command>``.
 
     assemble          manifest + clips -> a session directory in the bot's contract
+    fingerprint       assemble and report how far this machine is from the
+                      manifest's reference — the diagnostic for a red assembly
+                      test, and the way to compare two CPUs
     verify            structural checks that need no network and no GPU
     asr-leg           the live transcription leg (needs the Whisper server)
     asr-leg --record  the same, writing calibration.json — the record the band
@@ -31,12 +34,83 @@ def _cmd_assemble(args: argparse.Namespace) -> int:
         print(
             f"  {track.discord_user_id}  {track.utterances:>3} utterances  "
             f"{track.speech_seconds:>7.1f}s speech  peak {track.peak_amplitude:>5}  "
-            f"{track.track_sha256[:12]}"
+            f"sha {track.track_sha256[:12]}"
         )
     print(f"{result.session_dir}")
+    # Printed, never asserted, and labelled so nobody re-learns why: the exact
+    # hash is reproducible on one machine and not across CPUs.
+    print(
+        "  (`sha` is this machine's exact PCM hash — informational. The asserted "
+        "contract is the per-window fingerprint; see `fingerprint`.)"
+    )
     for problem in problems:
         print(f"  MISMATCH {problem}")
     return 1 if problems else 0
+
+
+def _cmd_fingerprint(args: argparse.Namespace) -> int:
+    """What this machine measures, next to what the manifest recorded.
+
+    Exists because "the assembly test is red" is not an actionable statement.
+    The number that matters is *how far* this machine is from the reference: a
+    few LSB is another CPU's rounding, and anything else is a real change in the
+    audio. Printing the deviation on a passing run too is deliberate -- it is
+    the only way anyone notices the headroom being eaten.
+    """
+    import tempfile
+
+    from evals.synthetic_session import audio_chain
+
+    manifest = assemble.load_manifest()
+    report: dict[str, dict] = {}
+    failures = 0
+    for name in args.assembly:
+        with tempfile.TemporaryDirectory(prefix=f"qb-fingerprint-{name}-") as td:
+            out = args.out_audio / name if args.out_audio else Path(td) / "session"
+            result = assemble.assemble(name, out, manifest=manifest)
+            reference = manifest["assemblies"][name].get("track_fingerprint") or {}
+            recorded_hashes = manifest["assemblies"][name].get("track_sha256") or {}
+            print(f"{name}:")
+            entry: dict[str, dict] = {}
+            for track in result.tracks:
+                owner = track.discord_user_id
+                want = reference.get(owner)
+                row: dict = {
+                    "fingerprint": track.fingerprint,
+                    "track_sha256": track.track_sha256,
+                    "track_sha256_matches_manifest": (
+                        recorded_hashes.get(owner) == track.track_sha256
+                    ),
+                }
+                if want is None:
+                    print(f"  {owner}  no reference in the manifest")
+                else:
+                    stats = audio_chain.fingerprint_deviation(want, track.fingerprint)
+                    problems = audio_chain.fingerprint_differences(
+                        want, track.fingerprint
+                    )
+                    failures += len(problems)
+                    row["deviation"] = {
+                        k: v for k, v in stats.items() if k != "silence_broken"
+                    }
+                    row["deviation"]["silence_broken"] = len(stats["silence_broken"])
+                    row["problems"] = problems
+                    print(
+                        f"  {owner}  peak {stats['peak_measured']:>5} vs "
+                        f"{stats['peak_expected']:>5}  max window "
+                        f"{stats['max_rel']:.4%} / {stats['max_abs']} LSB  "
+                        f"silence broken {len(stats['silence_broken'])}  "
+                        f"sha {'==' if row['track_sha256_matches_manifest'] else '!='}"
+                    )
+                    for problem in problems:
+                        print(f"    FAIL {problem}")
+                entry[owner] = row
+            report[name] = entry
+    if args.out:
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        print(f"wrote {args.out}")
+    return 1 if failures else 0
 
 
 def _cmd_verify(args: argparse.Namespace) -> int:
@@ -55,6 +129,45 @@ def _cmd_verify(args: argparse.Namespace) -> int:
         got = audio_chain.sha256_file(clip)
         if got != utterance["clip_sha256"]:
             failures.append(f"{utterance['clip']}: sha256 {got[:12]} != manifest")
+
+    # No audio is decoded here, on purpose -- this is the cheap check that the
+    # manifest still *carries* a reference to assert against. A manifest
+    # regenerated by a build that predates the fingerprint would otherwise fail
+    # only in the slow assembly test, and only as "no track_fingerprint".
+    expected_owners = {
+        s["discord_user_id"] for s in manifest["speakers"] if s["has_track"]
+    }
+    want_windows = (
+        manifest["duration_seconds"] * 1000 // audio_chain.FINGERPRINT_WINDOW_MS
+    )
+    for name, entry in manifest["assemblies"].items():
+        prints = entry.get("track_fingerprint") or {}
+        if set(prints) != expected_owners:
+            failures.append(
+                f"{name}: track_fingerprint covers {sorted(prints)}, not the "
+                f"{len(expected_owners)} captured speakers"
+            )
+        for owner, fingerprint in sorted(prints.items()):
+            if fingerprint.get("window_ms") != audio_chain.FINGERPRINT_WINDOW_MS:
+                failures.append(
+                    f"{name}/{owner}: fingerprint window is "
+                    f"{fingerprint.get('window_ms')} ms, the code measures "
+                    f"{audio_chain.FINGERPRINT_WINDOW_MS} ms"
+                )
+                continue
+            windows = len(audio_chain.unpack_fingerprint_rms(fingerprint))
+            if windows != want_windows:
+                failures.append(
+                    f"{name}/{owner}: {windows} fingerprint windows for a "
+                    f"{manifest['duration_seconds']}s session, expected "
+                    f"{want_windows}"
+                )
+            samples = manifest["duration_seconds"] * audio_chain.WHISPER_SAMPLE_RATE
+            if fingerprint.get("samples") != samples:
+                failures.append(
+                    f"{name}/{owner}: fingerprint claims "
+                    f"{fingerprint.get('samples')} samples, not {samples}"
+                )
 
     for name in manifest["assemblies"]:
         try:
@@ -76,7 +189,8 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             f"ok: {len(manifest['utterances'])} utterances, "
             f"{len(manifest['speakers'])} speakers, "
             f"{stats['total_speech_seconds']:.0f}s of speech, "
-            f"{sorted(manifest['assemblies'])} assemblies"
+            f"{sorted(manifest['assemblies'])} assemblies, "
+            f"{want_windows} fingerprint windows per track"
         )
     _ = args
     return 1 if failures else 0
@@ -154,6 +268,19 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", type=Path, required=True)
     p.set_defaults(func=_cmd_assemble)
 
+    p = sub.add_parser("fingerprint")
+    p.add_argument(
+        "--assembly", action="append", default=None, choices=sorted(scene.ASSEMBLIES)
+    )
+    p.add_argument("--out", type=Path, default=None, help="write the report as JSON")
+    p.add_argument(
+        "--out-audio",
+        type=Path,
+        default=None,
+        help="keep the assembled WAVs here instead of a temporary directory",
+    )
+    p.set_defaults(func=_cmd_fingerprint)
+
     p = sub.add_parser("verify")
     p.set_defaults(func=_cmd_verify)
 
@@ -167,7 +294,10 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(func=_cmd_asr_leg)
 
     args = parser.parse_args(argv)
-    if getattr(args, "assembly", None) is None and args.command == "asr-leg":
+    if getattr(args, "assembly", None) is None and args.command in (
+        "asr-leg",
+        "fingerprint",
+    ):
         args.assembly = sorted(scene.ASSEMBLIES)
     return args.func(args)
 

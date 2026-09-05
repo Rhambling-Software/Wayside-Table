@@ -47,7 +47,7 @@ from evals.synthetic_session import audio_chain, paths, roster, scene, script
 
 SEED = 4330
 """The fixed seed. Changing it re-lays the whole timeline, which changes every
-``track_sha256`` and the golden transcripts with them -- so it is a deliberate
+track measurement and the golden transcripts with them -- so it is a deliberate
 re-authoring, not a tuning knob."""
 
 SCENE_ID = "halloway_reach"
@@ -361,20 +361,18 @@ def build(clips_dir: Path | None = None) -> dict:
             "tone_dbfs": audio_chain.TONE_DBFS,
             "tone_hz": audio_chain.TONE_HZ,
         },
-        "track_format": {
-            "sample_rate": audio_chain.WHISPER_SAMPLE_RATE,
-            "channels": audio_chain.WHISPER_CHANNELS,
-            "sha256_covers": "pcm frames plus the rate/channels/width triple, "
-            "not the file bytes -- ffmpeg writes its own version string into a "
-            "LIST chunk",
-        },
+        "track_format": track_format(),
         "speakers": speakers,
         "utterances": utterances,
         "presence_uncaptured": [
             s.discord_user_id for s in roster.SPEAKERS if not s.has_track
         ],
         "assemblies": {
-            name: {"registers": list(registers), "track_sha256": {}}
+            name: {
+                "registers": list(registers),
+                "track_sha256": {},
+                "track_fingerprint": {},
+            }
             for name, registers in scene.ASSEMBLIES.items()
         },
         "statistics": realised_statistics(utterances),
@@ -383,10 +381,42 @@ def build(clips_dir: Path | None = None) -> dict:
     return manifest
 
 
-def fill_track_hashes(manifest: dict, clips_dir: Path | None = None) -> dict:
-    """Assemble each variant once and record the hashes it produced."""
+def track_format() -> dict:
+    """What the recorded track measurements mean, written into the manifest.
+
+    A function rather than a literal because ``fill_track_measurements`` rewrites
+    it too: the description of a measurement and the measurement itself must be
+    re-recorded together, or ``--measurements-only`` leaves the manifest
+    describing a contract it no longer carries.
+    """
+    return {
+        "sample_rate": audio_chain.WHISPER_SAMPLE_RATE,
+        "channels": audio_chain.WHISPER_CHANNELS,
+        "sha256_covers": "pcm frames plus the rate/channels/width triple, not "
+        "the file bytes -- ffmpeg writes its own version string into a LIST "
+        "chunk. Informational only: libopus's float decoder and ffmpeg's "
+        "resampler both dispatch on CPU SIMD features, so this hash is "
+        "reproducible on one machine and not across them. The exception is a "
+        "track that is all zeros, which every code path reproduces exactly",
+        "fingerprint_covers": "sample count, peak, and one uint16 RMS per "
+        f"{audio_chain.FINGERPRINT_WINDOW_MS} ms window, big-endian and "
+        "hex-packed. 0 means the window is bit-exact digital silence; a window "
+        "with any nonzero sample stores at least 1. This is what is asserted "
+        "across machines",
+    }
+
+
+def fill_track_measurements(manifest: dict, clips_dir: Path | None = None) -> dict:
+    """Assemble each variant once and record what it measured.
+
+    Both the exact hash and the fingerprint. Only the second is asserted across
+    machines -- see ``assemble.check_against_manifest`` -- but the hash is worth
+    keeping: it is what pins the all-zero track, and on a re-authoring run it is
+    the fastest way to see that nothing moved at all.
+    """
     from evals.synthetic_session import assemble as assembler
 
+    manifest["track_format"] = track_format()
     for name in manifest["assemblies"]:
         with tempfile.TemporaryDirectory(prefix=f"qb-{name}-") as td:
             result = assembler.assemble(
@@ -397,6 +427,7 @@ def fill_track_hashes(manifest: dict, clips_dir: Path | None = None) -> dict:
                 verify_clip_hashes=True,
             )
             manifest["assemblies"][name]["track_sha256"] = result.track_sha256
+            manifest["assemblies"][name]["track_fingerprint"] = result.track_fingerprint
             manifest["assemblies"][name]["tracks"] = {
                 t.discord_user_id: {
                     "utterances": t.utterances,
@@ -426,10 +457,27 @@ def main(argv: list[str] | None = None) -> int:
         help="Do not re-derive the golden transcripts (they need the app "
         "importable, which needs its configuration).",
     )
+    parser.add_argument(
+        "--measurements-only",
+        action="store_true",
+        help="Re-record track_sha256, track_fingerprint and the tracks block in "
+        "the existing manifest and change nothing else. For a deliberate "
+        "toolchain move -- it does not re-lay the timeline and cannot alter "
+        "what anybody says.",
+    )
     args = parser.parse_args(argv)
 
+    if args.measurements_only:
+        manifest = json.loads(
+            (args.out or paths.MANIFEST_PATH).read_text(encoding="utf-8")
+        )
+        manifest = fill_track_measurements(manifest, args.clips)
+        target = write(manifest, args.out)
+        print(f"\nre-recorded the track measurements in {target}")
+        return 0
+
     manifest = build(args.clips)
-    manifest = fill_track_hashes(manifest, args.clips)
+    manifest = fill_track_measurements(manifest, args.clips)
     target = write(manifest, args.out)
 
     if not args.skip_golden:
