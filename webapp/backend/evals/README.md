@@ -132,7 +132,8 @@ Both providers expose the same `get_beats` / `compose` interface, so
   | `QB_EVAL_ENDPOINT` | LLM endpoint URL (required for `--provider live`) |
   | `QB_EVAL_API_KEY` | API key/token, if the endpoint needs one |
   | `QB_EVAL_MODEL` | Model name/identifier |
-  | `QB_EVAL_CONTEXT_TOKENS` | Context window size, for transcript-window sizing |
+  | `QB_EVAL_CONTEXT_TOKENS` | Context window size, for transcript-window sizing and the request itself |
+ | `QB_EVAL_PROVIDER` | LLM provider name (`anthropic`, `openai`, `ollama`, `llamacpp`); unset guesses from the URL |
 
 ## Adding a fixture
 

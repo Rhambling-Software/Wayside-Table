@@ -133,9 +133,15 @@ def main(argv: list[str] | None = None) -> int:
 
     context_tokens = (
         args.context_tokens
-        or (live_provider.context_tokens if live_provider else None)
+        or (live_provider.target.context_tokens if live_provider else None)
         or DEFAULT_CONTEXT_TOKENS
     )
+    if live_provider is not None:
+        # The window the runner sizes transcript excerpts against is also the
+        # window the request declares. They used to be able to disagree —
+        # --context-tokens moved one and not the other — which makes a run
+        # unattributable to either number.
+        live_provider = live_provider.with_window(context_tokens)
 
     repeat = max(1, args.repeat)
     runs: list[list[FixtureRunResult]] = []
