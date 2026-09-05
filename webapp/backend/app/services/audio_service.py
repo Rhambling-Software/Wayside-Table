@@ -4385,7 +4385,8 @@ async def answer_question(
 # That is the point: these four transports are near-duplicates, and the way this
 # bug happened was one of them getting a fix the other three did not. Sharing
 # the *checks* means they cannot drift apart again even while the transports
-# stay separate. Folding the transports together too is #484.
+# stay separate. All four now take the same ``target`` object (#484); folding
+# the four bodies into one is still outstanding.
 
 
 async def _qa_ollama(
