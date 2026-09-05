@@ -236,6 +236,13 @@ export default function AdminAiUsage({ days = 30 }) {
                       <span className="text-gray-500">
                         {" "}· {(s.audio_seconds_submitted / 3600).toFixed(1)}h in
                         {s.vad_reduction_pct > 0 && <>, {s.vad_reduction_pct.toFixed(0)}% trimmed</>}
+                        {/* Which model transcribed it, the same way the LLM
+                            column names its own (#508). Absent on rows written
+                            before the bundled server's reported model was
+                            recorded, and on an endpoint that never answered —
+                            unknown, so nothing is shown rather than a blank
+                            separator. */}
+                        {s.asr_model ? ` · ${s.asr_model}` : ""}
                       </span>
                     </td>
                     <td className="py-1 pr-3 text-gray-600 dark:text-gray-400">

@@ -27,6 +27,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   longer. The reported rate still counts the reasoning tokens, because a real
   summarisation run pays for them too.
 
+- **[webapp] Admin → AI Usage now says which model transcribed a session**
+  (#508). If you run the bundled transcription server, the model column was
+  empty on every run: the server picks its model at startup and takes no model
+  parameter, so there was nothing configured to record — while the
+  summarisation half happily named its model. That left the one question worth
+  asking of a self-hosted box unanswerable, because the model *does* change
+  under you when somebody redeploys it with a smaller one, and nothing in the
+  history said when. Quest Board already asks the server what it is running
+  (that is how it knows whether your server can do word timings); it now
+  records the answer alongside the run and shows it beside the transcription
+  time. A model you have set by hand still wins, an endpoint that never
+  answered is recorded as unknown rather than blank, and a run on your own
+  hardware is still costed in compute seconds rather than dollars. Older rows
+  keep their empty column — the model a session used last month is not
+  recoverable now.
+
 ## [4.2.0] — 2026-09-05
 
 _AI Provider Abstraction & BYO-AI. No commitment to any single transcription or

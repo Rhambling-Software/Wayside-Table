@@ -211,6 +211,17 @@ class AsrCapabilities:
 
     name: str
     word_timestamps: bool
+    #: What the endpoint says it is *serving*, when it says at all (#508).
+    #:
+    #: Not a capability but an identity, and here because this is the only
+    #: object that carries what discovery learned. The bundled server picks its
+    #: model at startup and reports it in ``/health``; nothing else in the
+    #: system can name it, and a usage row that cannot say which model
+    #: transcribed a session cannot answer "did the quality change because the
+    #: box was moved to a smaller model". ``None`` for an adapter whose model
+    #: is a *request* parameter rather than a property of the endpoint — the
+    #: OpenAI-compatible one resolves that through ``resolve_model()``.
+    model: str | None = None
     vocabulary: VocabularyStyle = VocabularyStyle.NONE
     max_vocabulary_terms: int | None = None
     max_audio_seconds: float | None = None
@@ -729,10 +740,19 @@ def _local_whisper_capabilities(payload: dict | None) -> AsrCapabilities:
     except (TypeError, ValueError):
         api_version = 1
 
+    # Both versions report it, and it is the only place the model this server
+    # loaded at startup is ever named (#508). An unreachable server has told us
+    # nothing, so it stays ``None`` rather than becoming ``""``. Type-checked
+    # rather than coerced: this function is reached from a bare
+    # ``provider.capabilities`` read and must not raise on a malformed body.
+    reported = body.get("model")
+    model = reported.strip() or None if isinstance(reported, str) else None
+
     if api_version < WORD_ALIGNED_API_VERSION:
         return AsrCapabilities(
             name="local_whisper",
             word_timestamps=False,
+            model=model,
             # Not INITIAL_PROMPT. A v1 server accepts the field and ignores it,
             # so declaring it would spend a wiki query per session on a request
             # that changes nothing — and would hide, behind a capability that
@@ -764,6 +784,7 @@ def _local_whisper_capabilities(payload: dict | None) -> AsrCapabilities:
         # parser copes — but declaring a capability the server disclaims is the
         # dishonesty this whole probe exists to remove.
         word_timestamps=bool(declared.get("word_timestamps", True)),
+        model=model,
         vocabulary=(
             VocabularyStyle.INITIAL_PROMPT if prompts else VocabularyStyle.NONE
         ),
@@ -820,10 +841,11 @@ async def probe_local_whisper_capabilities(
         expires_at=now + _CAPABILITY_TTL_SECONDS,
     )
     log.info(
-        "ASR capability probe: %s api_version=%s word_timestamps=%s "
+        "ASR capability probe: %s api_version=%s model=%s word_timestamps=%s "
         "vocabulary=%s concurrency_limit=%s",
         key,
         (payload or {}).get("api_version", 1),
+        capabilities.model or "unreported",
         capabilities.word_timestamps,
         capabilities.vocabulary.value,
         capabilities.concurrency_limit,
