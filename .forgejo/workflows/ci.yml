@@ -347,7 +347,10 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends ffmpeg
-          ffmpeg -hide_banner -decoders 2>/dev/null | grep -q opus
+          # grep must read ffmpeg's whole output: `grep -q` exits on the first
+          # match, ffmpeg gets SIGPIPE on the rest, and pipefail fails the step
+          # with exit 141 for an ffmpeg that is perfectly fine.
+          ffmpeg -hide_banner -decoders 2>/dev/null | grep opus >/dev/null
 
       - name: Install dependencies
         working-directory: webapp/backend
