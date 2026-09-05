@@ -13,7 +13,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 **Fixed**
 
 - **[webapp] The AI provider you chose is now used for session summaries and
-  for the Test button, not just for everything else** (#484). The provider
+  for the Test button, not just for everything else** (#488). The provider
   select added in v4.1.1 was honoured when generating structured content and
   answering `/ask`, but two paths went on detecting the provider from the
   endpoint URL and ignoring your choice: writing the session summary itself,
