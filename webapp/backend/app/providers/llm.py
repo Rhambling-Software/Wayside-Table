@@ -196,6 +196,21 @@ class LlmCapabilities:
     #: tokens come out of the same budget, so an output cap that ignores them
     #: yields an empty response rather than a short one.
     reasoning: bool = False
+    #: How many requests this provider will genuinely serve at once (#356).
+    #:
+    #: ``None`` means "no cap of our own" — the provider polices itself and
+    #: publishes a rate limit, so the right behaviour on overload is to back off
+    #: on a 429 rather than to hold a queue here. That is the honest declaration
+    #: for a managed API, whose real limit is per-account, per-model and changes
+    #: without notice; inventing a number for it would only be wrong.
+    #:
+    #: A self-hosted number is a real one: llama.cpp serves ``--parallel`` slots
+    #: and Ollama serialises by default. Those are the deployments where
+    #: exceeding the limit produces a queue collapse rather than a 429, which is
+    #: why they get a declared figure and the hosted ones do not.
+    #:
+    #: An operator overrides any of this with ``QB_LLM_CONCURRENCY_LIMIT``; see
+    #: :func:`app.services.provider_slots.resolve_limit`.
     concurrency_limit: int | None = None
 
     @property
@@ -254,6 +269,11 @@ class AnthropicProvider:
             prompt_caching=True,
             batch_mode=True,
             reasoning=False,
+            # No cap of ours (#356). Anthropic publishes per-account rate
+            # limits that no code here can know, and enforcing a guessed number
+            # would throttle a paying account below what it bought. The 429 is
+            # the signal, and honouring its Retry-After is the response.
+            concurrency_limit=None,
         )
 
     def apply_schema(self, body: dict, schema: dict | None) -> None:
@@ -306,6 +326,9 @@ class OpenAiProvider:
             prompt_caching=True,
             batch_mode=True,
             reasoning=False,
+            # As Anthropic: a published, per-account rate limit we cannot know
+            # (#356). Back off on the 429 instead of guessing a slot count.
+            concurrency_limit=None,
         )
 
     def apply_schema(self, body: dict, schema: dict | None) -> None:
@@ -347,6 +370,13 @@ class OllamaProvider:
             prompt_caching=False,
             batch_mode=False,
             reasoning=False,
+            # One (#356). Ollama's default ``OLLAMA_NUM_PARALLEL`` is 1 for
+            # anything that does not comfortably fit twice in VRAM, and a
+            # second concurrent generation on a single-GPU box does not run
+            # twice as fast — it runs both at half speed and doubles the chance
+            # of an eviction reload between them. An operator who has raised
+            # ``OLLAMA_NUM_PARALLEL`` says so with QB_LLM_CONCURRENCY_LIMIT.
+            concurrency_limit=1,
         )
 
     def apply_schema(self, body: dict, schema: dict | None) -> None:
@@ -396,7 +426,13 @@ class LlamaCppProvider:
             # tokens share the output budget — hence max_tokens=None being a
             # supported choice for prose here.
             reasoning=True,
-            # The current deployment runs --parallel 2 (#356).
+            # Two, matching the documented ``--parallel 2`` this project's own
+            # deployment runs (#356). llama.cpp rejects nothing when it is
+            # oversubscribed — it queues internally and every in-flight request
+            # slows down together, so a burst turns into a pile of requests all
+            # approaching their timeout at once rather than a clean backlog.
+            # A self-hoster running ``--parallel 4`` sets
+            # QB_LLM_CONCURRENCY_LIMIT=4.
             concurrency_limit=2,
         )
 

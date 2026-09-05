@@ -168,6 +168,11 @@ class AsrCapabilities:
     max_vocabulary_terms: int | None = None
     max_audio_seconds: float | None = None
     max_bytes: int | None = None
+    #: How many transcriptions this provider will genuinely serve at once
+    #: (#356). ``None`` means "no cap of our own": a managed provider polices
+    #: itself with a published rate limit, so the right response to overload is
+    #: to back off on a 429 rather than to queue here. A self-hosted number is
+    #: a real one and gets declared. ``QB_ASR_CONCURRENCY_LIMIT`` overrides it.
     concurrency_limit: int | None = None
     #: True when completion is genuinely asynchronous. A synchronous provider
     #: still implements submit/poll — it simply resolves on submit — so no
@@ -466,9 +471,14 @@ class LocalWhisperProvider:
             max_vocabulary_terms=100,
             max_audio_seconds=None,
             max_bytes=None,
-            # llama.cpp-style single-box deployments serve a small fixed number
-            # of slots. Conservative until #356 measures the real figure.
-            concurrency_limit=2,
+            # One (#356). The bundled WhisperX server holds the model on a
+            # single GPU and serialises on it: a second concurrent request does
+            # not run alongside the first, it waits behind it while both count
+            # against the same request timeout. Its v2 (#352) reports
+            # ``concurrency_limit: 1`` for exactly this reason, and a CPU-only
+            # deployment is more serial still. An operator running several ASR
+            # replicas behind one URL sets QB_ASR_CONCURRENCY_LIMIT.
+            concurrency_limit=1,
             async_completion=False,
         )
 
