@@ -488,6 +488,75 @@ def test_the_calibration_record_matches_the_bands_it_justifies(manifest):
     )
 
 
+def test_the_bands_describe_the_control_and_the_record_says_so(manifest):
+    """Every band cites ``legs``; ``legs`` has to be the un-biased run.
+
+    Before #502 the leg could not pass a vocabulary, so this was true by
+    inability. It is now a choice, and a choice nobody wrote down is a choice
+    somebody undoes: re-recording ``--vocabulary markers`` into ``legs`` would
+    move ``session_marker_detection``'s measured figure from 64.8% to 88.9% and
+    silently re-derive a floor meant to catch a *broken* pipeline from a run
+    with the mitigation turned on.
+    """
+    import json
+
+    from evals.synthetic_session import paths
+
+    payload = json.loads(paths.CALIBRATION_PATH.read_text(encoding="utf-8"))
+    for leg in payload["legs"]:
+        assert leg["run"]["vocabulary_mode"] == "none"
+        assert leg["run"]["vocabulary_terms"] == 0
+
+
+def test_the_recorded_vocabulary_runs_show_the_effect_they_are_cited_for(manifest):
+    """The #355 measurement, pinned as a record rather than as a rerun.
+
+    The run itself needs a GPU and 6 minutes, so what is asserted here is that
+    the committed evidence still says what the README and the issue quote it as
+    saying -- the same contract as
+    ``test_the_calibration_record_matches_the_bands_it_justifies``.
+    """
+    import json
+
+    from evals.synthetic_session import paths
+
+    payload = json.loads(paths.CALIBRATION_PATH.read_text(encoding="utf-8"))
+    control = {leg["assembly"]: leg for leg in payload["legs"]}
+    variants = payload["vocabulary_legs"]
+    assert "markers" in variants, "the #355 comparison run is missing"
+
+    for mode, legs in variants.items():
+        assert {leg["assembly"] for leg in legs} == set(manifest["assemblies"])
+        for leg in legs:
+            base = control[leg["assembly"]]
+            assert leg["run"]["vocabulary_mode"] == mode
+            assert leg["run"]["vocabulary_terms"] > 0
+
+            # The headline. Bias raised marker recall in every assembly and
+            # every mode measured; a record that stopped saying so would mean
+            # the vocabulary stopped reaching the model.
+            assert (
+                leg["markers"]["session_detection_rate"]
+                > base["markers"]["session_detection_rate"]
+            ), f"{mode}/{leg['assembly']}: no lift"
+
+            # The finding that licenses ``foreign_markers == 0`` staying exact.
+            # Every speaker's markers were in every speaker's prompt, so the
+            # model was offered the chance to put one on the wrong track.
+            assert leg["markers"]["foreign"] == []
+            assert leg["markers"]["out_of_position"] == 0
+            assert leg["structure"]["label_mismatches"] == []
+
+            # WER is the tripwire for prompt echo: a model that started
+            # reciting its initial_prompt would insert words by the dozen.
+            assert leg["wer"]["session"] <= base["wer"]["session"] + 0.005
+
+            # Vocabulary cannot move VAD -- it is decided by ffmpeg before a
+            # byte is sent. Identical kept seconds is what makes the two runs
+            # a comparison of the same audio rather than of two sessions.
+            assert leg["kept_seconds_by_owner"] == base["kept_seconds_by_owner"]
+
+
 def test_the_quiet_players_calibrated_kept_seconds_are_above_the_threshold():
     """Her survival is the fixture's most important claim, so it is pinned here.
 

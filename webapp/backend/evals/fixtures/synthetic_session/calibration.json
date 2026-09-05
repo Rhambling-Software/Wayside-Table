@@ -73,7 +73,14 @@
       "silent_dropped": [
         "900000000000000006"
       ],
-      "elapsed_s": 86.6
+      "elapsed_s": 104.2,
+      "run": {
+        "vocabulary_mode": "none",
+        "vocabulary_terms": 0,
+        "vocabulary": [],
+        "asr_provider": "(sniffed from the endpoint URL)",
+        "asr_model": "(whatever the server has loaded)"
+      }
     },
     {
       "assembly": "ic_only",
@@ -130,7 +137,533 @@
       "silent_dropped": [
         "900000000000000006"
       ],
-      "elapsed_s": 63.9
+      "elapsed_s": 77.6,
+      "run": {
+        "vocabulary_mode": "none",
+        "vocabulary_terms": 0,
+        "vocabulary": [],
+        "asr_provider": "(sniffed from the endpoint URL)",
+        "asr_model": "(whatever the server has loaded)"
+      }
     }
-  ]
+  ],
+  "recorded_at": {
+    "legs": "2026-09-05T06:18:59.244145+00:00",
+    "vocabulary_legs.markers": "2026-09-05T06:29:08.521408+00:00",
+    "vocabulary_legs.file:vocabulary.realistic.txt": "2026-09-05T06:37:39.857857+00:00"
+  },
+  "vocabulary_legs": {
+    "markers": [
+      {
+        "assembly": "full",
+        "segments": 303,
+        "markers": {
+          "total": 54,
+          "detected": 52,
+          "session_detection_rate": 0.963,
+          "detection_rate_by_owner": {
+            "900000000000000001": 0.875,
+            "900000000000000002": 1.0,
+            "900000000000000003": 1.0,
+            "900000000000000004": 1.0,
+            "900000000000000005": 1.0
+          },
+          "foreign": [],
+          "sequence_ok": {
+            "900000000000000001": true,
+            "900000000000000002": true,
+            "900000000000000004": true,
+            "900000000000000005": true,
+            "900000000000000003": true
+          },
+          "out_of_position": 0
+        },
+        "wer": {
+          "session": 0.037,
+          "by_owner": {
+            "900000000000000001": 0.0193,
+            "900000000000000002": 0.0238,
+            "900000000000000003": 0.0391,
+            "900000000000000004": 0.0559,
+            "900000000000000005": 0.0569
+          }
+        },
+        "onset_drift": {
+          "median": 0.068,
+          "p95_abs": 0.574,
+          "matched": 214,
+          "unmatched": 4
+        },
+        "structure": {
+          "segments_before_late_join": 0,
+          "segments_in_scripted_silence": 0,
+          "label_mismatches": []
+        },
+        "kept_seconds_by_owner": {
+          "900000000000000001": 516.75,
+          "900000000000000002": 253.8,
+          "900000000000000003": 165.64,
+          "900000000000000004": 155.48,
+          "900000000000000005": 70.72
+        },
+        "silent_dropped": [
+          "900000000000000006"
+        ],
+        "elapsed_s": 107.7,
+        "run": {
+          "vocabulary_mode": "markers",
+          "vocabulary_terms": 24,
+          "vocabulary": [
+            "Halloway",
+            "Marlgate",
+            "Stillbrook",
+            "Thistledown",
+            "Farrowgate",
+            "Highmarsh",
+            "Larkspur",
+            "Silverbeck",
+            "Wildergarth",
+            "Aldenwick",
+            "Kingsmere",
+            "Nettleford",
+            "Ravenstoke",
+            "Weatherby",
+            "Bracklewood",
+            "Cragside",
+            "Grimswater",
+            "Marshgate",
+            "Tallowfield",
+            "Winterbourne",
+            "Applewood",
+            "Blackwillow",
+            "Marchbank",
+            "Pinfold"
+          ],
+          "asr_provider": "(sniffed from the endpoint URL)",
+          "asr_model": "(whatever the server has loaded)"
+        }
+      },
+      {
+        "assembly": "ic_only",
+        "segments": 222,
+        "markers": {
+          "total": 54,
+          "detected": 48,
+          "session_detection_rate": 0.8889,
+          "detection_rate_by_owner": {
+            "900000000000000001": 0.875,
+            "900000000000000002": 0.9167,
+            "900000000000000003": 0.8,
+            "900000000000000004": 1.0,
+            "900000000000000005": 0.8333
+          },
+          "foreign": [],
+          "sequence_ok": {
+            "900000000000000001": true,
+            "900000000000000002": true,
+            "900000000000000004": true,
+            "900000000000000005": true,
+            "900000000000000003": true
+          },
+          "out_of_position": 0
+        },
+        "wer": {
+          "session": 0.0256,
+          "by_owner": {
+            "900000000000000001": 0.0132,
+            "900000000000000002": 0.0249,
+            "900000000000000003": 0.0427,
+            "900000000000000004": 0.0431,
+            "900000000000000005": 0.0476
+          }
+        },
+        "onset_drift": {
+          "median": 0.069,
+          "p95_abs": 0.474,
+          "matched": 152,
+          "unmatched": 3
+        },
+        "structure": {
+          "segments_before_late_join": 0,
+          "segments_in_scripted_silence": 0,
+          "label_mismatches": []
+        },
+        "kept_seconds_by_owner": {
+          "900000000000000001": 440.47,
+          "900000000000000002": 210.01,
+          "900000000000000003": 124.26,
+          "900000000000000004": 105.07,
+          "900000000000000005": 41.15
+        },
+        "silent_dropped": [
+          "900000000000000006"
+        ],
+        "elapsed_s": 78.8,
+        "run": {
+          "vocabulary_mode": "markers",
+          "vocabulary_terms": 24,
+          "vocabulary": [
+            "Halloway",
+            "Marlgate",
+            "Stillbrook",
+            "Thistledown",
+            "Farrowgate",
+            "Highmarsh",
+            "Larkspur",
+            "Silverbeck",
+            "Wildergarth",
+            "Aldenwick",
+            "Kingsmere",
+            "Nettleford",
+            "Ravenstoke",
+            "Weatherby",
+            "Bracklewood",
+            "Cragside",
+            "Grimswater",
+            "Marshgate",
+            "Tallowfield",
+            "Winterbourne",
+            "Applewood",
+            "Blackwillow",
+            "Marchbank",
+            "Pinfold"
+          ],
+          "asr_provider": "(sniffed from the endpoint URL)",
+          "asr_model": "(whatever the server has loaded)"
+        }
+      }
+    ],
+    "file:vocabulary.realistic.txt": [
+      {
+        "assembly": "full",
+        "segments": 326,
+        "markers": {
+          "total": 54,
+          "detected": 44,
+          "session_detection_rate": 0.8148,
+          "detection_rate_by_owner": {
+            "900000000000000001": 0.75,
+            "900000000000000002": 0.5833,
+            "900000000000000003": 0.9,
+            "900000000000000004": 1.0,
+            "900000000000000005": 1.0
+          },
+          "foreign": [],
+          "sequence_ok": {
+            "900000000000000001": true,
+            "900000000000000002": true,
+            "900000000000000004": true,
+            "900000000000000005": true,
+            "900000000000000003": true
+          },
+          "out_of_position": 0
+        },
+        "wer": {
+          "session": 0.0342,
+          "by_owner": {
+            "900000000000000001": 0.0193,
+            "900000000000000002": 0.0357,
+            "900000000000000003": 0.0374,
+            "900000000000000004": 0.0615,
+            "900000000000000005": 0.0569
+          }
+        },
+        "onset_drift": {
+          "median": 0.068,
+          "p95_abs": 0.775,
+          "matched": 217,
+          "unmatched": 1
+        },
+        "structure": {
+          "segments_before_late_join": 0,
+          "segments_in_scripted_silence": 0,
+          "label_mismatches": []
+        },
+        "kept_seconds_by_owner": {
+          "900000000000000001": 516.75,
+          "900000000000000002": 253.8,
+          "900000000000000003": 165.64,
+          "900000000000000004": 155.48,
+          "900000000000000005": 70.72
+        },
+        "silent_dropped": [
+          "900000000000000006"
+        ],
+        "elapsed_s": 106.5,
+        "run": {
+          "vocabulary_mode": "file:vocabulary.realistic.txt",
+          "vocabulary_terms": 100,
+          "vocabulary": [
+            "Voskrey",
+            "Ardenmoor",
+            "Sulphar",
+            "Halloway",
+            "Quillon Vane",
+            "The Ember Concord",
+            "Drossgate",
+            "Marlgate",
+            "Yarra Tuun",
+            "Belmoth",
+            "Ixiliath",
+            "Stillbrook",
+            "Grand Sarn",
+            "Ottoline Weft",
+            "The Verdigris Court",
+            "Thistledown",
+            "Kethran",
+            "Mourndeep",
+            "Solvane",
+            "Farrowgate",
+            "Ferric Hollows",
+            "Talamir",
+            "The Pale Assize",
+            "Highmarsh",
+            "Ushgar",
+            "Nemetane",
+            "Corvellis Drake",
+            "Larkspur",
+            "Zephyr Wallow",
+            "Bhastion",
+            "The Silent Tithe",
+            "Silverbeck",
+            "Orrin Kalt",
+            "Vantreave",
+            "Duskmoat",
+            "Wildergarth",
+            "Iolanthe Serr",
+            "The Rust Wardens",
+            "Kaldruun",
+            "Aldenwick",
+            "Sable Assembly",
+            "Threnody Fen",
+            "Ganwich",
+            "Kingsmere",
+            "Vollmark",
+            "Ashteroth",
+            "Peregrine Sallow",
+            "Nettleford",
+            "The Amber Writ",
+            "Hollistane",
+            "Umbercleft",
+            "Ravenstoke",
+            "Nyxwold",
+            "Bartholomew Quist",
+            "The Iron Vigil",
+            "Weatherby",
+            "Sarrowmere",
+            "Elphinstone",
+            "Verrick Thal",
+            "Bracklewood",
+            "Cindermarch",
+            "The Glass Covenant",
+            "Obelin",
+            "Cragside",
+            "Rathgar Sunn",
+            "Vespertine Hall",
+            "Tullimore",
+            "Grimswater",
+            "The Ninefold Choir",
+            "Ysolde Brack",
+            "Callowvane",
+            "Marshgate",
+            "Draymoor",
+            "The Gilded Quorum",
+            "Fenwold Straits",
+            "Tallowfield",
+            "Ombrose",
+            "Isambard Croy",
+            "The Weeping Bastion",
+            "Winterbourne",
+            "Turnkey Vaults",
+            "Hexley Prine",
+            "Saltrend",
+            "Applewood",
+            "The Coventry of Ash",
+            "Malbrecht",
+            "Oswyth Vane",
+            "Blackwillow",
+            "The Undermarch",
+            "Cassivelaun",
+            "Brindlemoor Keep",
+            "Marchbank",
+            "Torvald Nesh",
+            "The Quiet Ledger",
+            "Aureliand",
+            "Pinfold",
+            "Wexbury Flats",
+            "Sirocco Guild",
+            "Pontefract Well",
+            "The Hollow Diet"
+          ],
+          "asr_provider": "(sniffed from the endpoint URL)",
+          "asr_model": "(whatever the server has loaded)"
+        }
+      },
+      {
+        "assembly": "ic_only",
+        "segments": 242,
+        "markers": {
+          "total": 54,
+          "detected": 40,
+          "session_detection_rate": 0.7407,
+          "detection_rate_by_owner": {
+            "900000000000000001": 0.75,
+            "900000000000000002": 0.5,
+            "900000000000000003": 0.7,
+            "900000000000000004": 1.0,
+            "900000000000000005": 0.8333
+          },
+          "foreign": [],
+          "sequence_ok": {
+            "900000000000000001": true,
+            "900000000000000002": true,
+            "900000000000000004": true,
+            "900000000000000005": true,
+            "900000000000000003": true
+          },
+          "out_of_position": 0
+        },
+        "wer": {
+          "session": 0.0274,
+          "by_owner": {
+            "900000000000000001": 0.014,
+            "900000000000000002": 0.0391,
+            "900000000000000003": 0.0355,
+            "900000000000000004": 0.0404,
+            "900000000000000005": 0.0476
+          }
+        },
+        "onset_drift": {
+          "median": 0.069,
+          "p95_abs": 0.496,
+          "matched": 154,
+          "unmatched": 1
+        },
+        "structure": {
+          "segments_before_late_join": 0,
+          "segments_in_scripted_silence": 0,
+          "label_mismatches": []
+        },
+        "kept_seconds_by_owner": {
+          "900000000000000001": 440.47,
+          "900000000000000002": 210.01,
+          "900000000000000003": 124.26,
+          "900000000000000004": 105.07,
+          "900000000000000005": 41.15
+        },
+        "silent_dropped": [
+          "900000000000000006"
+        ],
+        "elapsed_s": 80.7,
+        "run": {
+          "vocabulary_mode": "file:vocabulary.realistic.txt",
+          "vocabulary_terms": 100,
+          "vocabulary": [
+            "Voskrey",
+            "Ardenmoor",
+            "Sulphar",
+            "Halloway",
+            "Quillon Vane",
+            "The Ember Concord",
+            "Drossgate",
+            "Marlgate",
+            "Yarra Tuun",
+            "Belmoth",
+            "Ixiliath",
+            "Stillbrook",
+            "Grand Sarn",
+            "Ottoline Weft",
+            "The Verdigris Court",
+            "Thistledown",
+            "Kethran",
+            "Mourndeep",
+            "Solvane",
+            "Farrowgate",
+            "Ferric Hollows",
+            "Talamir",
+            "The Pale Assize",
+            "Highmarsh",
+            "Ushgar",
+            "Nemetane",
+            "Corvellis Drake",
+            "Larkspur",
+            "Zephyr Wallow",
+            "Bhastion",
+            "The Silent Tithe",
+            "Silverbeck",
+            "Orrin Kalt",
+            "Vantreave",
+            "Duskmoat",
+            "Wildergarth",
+            "Iolanthe Serr",
+            "The Rust Wardens",
+            "Kaldruun",
+            "Aldenwick",
+            "Sable Assembly",
+            "Threnody Fen",
+            "Ganwich",
+            "Kingsmere",
+            "Vollmark",
+            "Ashteroth",
+            "Peregrine Sallow",
+            "Nettleford",
+            "The Amber Writ",
+            "Hollistane",
+            "Umbercleft",
+            "Ravenstoke",
+            "Nyxwold",
+            "Bartholomew Quist",
+            "The Iron Vigil",
+            "Weatherby",
+            "Sarrowmere",
+            "Elphinstone",
+            "Verrick Thal",
+            "Bracklewood",
+            "Cindermarch",
+            "The Glass Covenant",
+            "Obelin",
+            "Cragside",
+            "Rathgar Sunn",
+            "Vespertine Hall",
+            "Tullimore",
+            "Grimswater",
+            "The Ninefold Choir",
+            "Ysolde Brack",
+            "Callowvane",
+            "Marshgate",
+            "Draymoor",
+            "The Gilded Quorum",
+            "Fenwold Straits",
+            "Tallowfield",
+            "Ombrose",
+            "Isambard Croy",
+            "The Weeping Bastion",
+            "Winterbourne",
+            "Turnkey Vaults",
+            "Hexley Prine",
+            "Saltrend",
+            "Applewood",
+            "The Coventry of Ash",
+            "Malbrecht",
+            "Oswyth Vane",
+            "Blackwillow",
+            "The Undermarch",
+            "Cassivelaun",
+            "Brindlemoor Keep",
+            "Marchbank",
+            "Torvald Nesh",
+            "The Quiet Ledger",
+            "Aureliand",
+            "Pinfold",
+            "Wexbury Flats",
+            "Sirocco Guild",
+            "Pontefract Well",
+            "The Hollow Diet"
+          ],
+          "asr_provider": "(sniffed from the endpoint URL)",
+          "asr_model": "(whatever the server has loaded)"
+        }
+      }
+    ]
+  }
 }
