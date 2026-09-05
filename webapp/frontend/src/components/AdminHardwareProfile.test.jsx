@@ -152,6 +152,46 @@ test("a CPU-class box still on GPU timings is told to pin QB_AI_PROFILE", async 
   );
 });
 
+// A probe that had to be re-run took twice as long and measured a model that
+// thinks before it writes. Both are worth saying: otherwise the panel reports an
+// unexplained wait and a rate that looks low for the hardware (#507).
+test("a probe that needed a second, larger attempt says so", async () => {
+  usersApi.fetchAiPreflight.mockResolvedValue(
+    buildResult({
+      llm: {
+        configured: true,
+        provider: "ollama",
+        model: "qwen3",
+        probe: { ok: true, retried_with_reasoning_budget: true },
+      },
+    }),
+  );
+
+  render(<AdminHardwareProfile />);
+
+  expect(await screen.findByTestId("reasoning-retry-note")).toHaveTextContent(
+    /measured again with a larger one/i,
+  );
+});
+
+test("an ordinary probe is not explained away", async () => {
+  usersApi.fetchAiPreflight.mockResolvedValue(
+    buildResult({
+      llm: {
+        configured: true,
+        provider: "llamacpp",
+        model: "qwen3.5",
+        probe: { ok: true, retried_with_reasoning_budget: false },
+      },
+    }),
+  );
+
+  render(<AdminHardwareProfile />);
+
+  await screen.findByTestId("profile-label");
+  expect(screen.queryByTestId("reasoning-retry-note")).not.toBeInTheDocument();
+});
+
 test("a failed preflight surfaces the error instead of a blank panel", async () => {
   usersApi.fetchAiPreflight.mockRejectedValue(new Error("Admin only"));
 
