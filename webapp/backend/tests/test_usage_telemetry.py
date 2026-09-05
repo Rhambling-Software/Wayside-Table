@@ -1,0 +1,569 @@
+"""Per-session cost and usage telemetry (#357).
+
+Four things have to hold for any of the numbers to be worth reading:
+
+1. **Every LLM call inside a scope is counted, and none outside one is.** The
+   meter exists so that a call site added next year is counted without anyone
+   remembering to count it, which only works if the funnel really is a funnel —
+   so these go through the real transports with a mocked HTTP layer rather than
+   through ``record_llm_call`` directly.
+2. **A row records what actually happened**, including the VAD saving, which is
+   the single figure the milestone's cost projection turns on.
+3. **A price is either right or absent.** An unknown model must produce no
+   number rather than a plausible one, and a self-hosted run must produce
+   seconds rather than $0.00.
+4. **The rollups add up**, across a month boundary in particular, because "what
+   does a customer cost per month" is the question the endpoint exists for.
+
+HTTP is faked at the ``httpx.AsyncClient`` *constructor* with a
+``MockTransport``, not by patching ``.post``: the transports build a client,
+enter it as a context manager and post through it, and swapping the transport
+underneath exercises every one of those steps for real.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from app.models.session_usage import (
+    USAGE_STATUS_FAILED,
+    USAGE_STATUS_SUCCEEDED,
+    SessionUsage,
+)
+from app.providers.llm import LLMConfig, Usage
+from app.services import ai_pricing, llm_service
+from app.services.usage_meter import (
+    UsageMeter,
+    current_meter,
+    meter_scope,
+    record_llm_call,
+)
+from app.services.usage_service import record_session_usage
+
+_ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+_OPENAI_URL = "https://api.openai.com/v1/chat/completions"
+
+# The real class, captured before anything patches the name — the fake client
+# factory below has to build a genuine client, and would otherwise recurse into
+# its own patch.
+_REAL_ASYNC_CLIENT = httpx.AsyncClient
+
+
+def _target(url: str, *, model: str, provider: str) -> LLMConfig:
+    """A real LLMConfig. A stand-in that drifts from the dataclass is a test
+    that keeps passing while production breaks (#484)."""
+    return LLMConfig(endpoint_url=url, api_key="k", model=model, provider=provider)
+
+
+# ── Provider-shaped responses, including the cached-token blocks ──────────────
+#
+# The cached fields are the point of these fixtures. Both hosted providers bill
+# a cached prefix at a fraction of the input rate, and they report it in
+# different places *and* with different relationships to the prompt count — see
+# ai_pricing. A payload without them would let a wrong reading pass.
+
+_ANTHROPIC_BODY = {
+    "content": [{"type": "text", "text": '{"ok": true}'}],
+    "stop_reason": "end_turn",
+    "usage": {
+        "input_tokens": 1000,
+        "output_tokens": 50,
+        "cache_read_input_tokens": 400,
+        "cache_creation_input_tokens": 0,
+    },
+}
+
+_OPENAI_BODY = {
+    "choices": [{"message": {"content": '{"ok": true}'}, "finish_reason": "stop"}],
+    "usage": {
+        "prompt_tokens": 2000,
+        "completion_tokens": 80,
+        "prompt_tokens_details": {"cached_tokens": 1500},
+    },
+}
+
+
+def _handler(request: httpx.Request) -> httpx.Response:
+    if "anthropic" in str(request.url):
+        return httpx.Response(200, json=_ANTHROPIC_BODY)
+    return httpx.Response(200, json=_OPENAI_BODY)
+
+
+def _fake_clients():
+    """Patch the AsyncClient constructor so every transport talks to MockTransport."""
+
+    def _factory(*_args, **kwargs):
+        kwargs.pop("transport", None)
+        return _REAL_ASYNC_CLIENT(transport=httpx.MockTransport(_handler), **kwargs)
+
+    return patch("httpx.AsyncClient", _factory)
+
+
+# ── The meter ─────────────────────────────────────────────────────────────────
+
+
+async def test_the_meter_counts_every_call_made_inside_its_scope():
+    """Two different providers, two different usage shapes, one meter — and no
+    parameter passed to either transport to make it happen.
+
+    That is the whole design: `process_audio` opens a scope and everything
+    underneath is counted, so a transport written next year is counted too.
+    """
+    with _fake_clients():
+        with meter_scope() as meter:
+            await llm_service.generate_structured_text(
+                "summarise the session",
+                _target(
+                    _ANTHROPIC_URL,
+                    model="claude-haiku-4-5-20251001",
+                    provider="anthropic",
+                ),
+            )
+            await llm_service.generate_structured_text(
+                "extract the highlights",
+                _target(_OPENAI_URL, model="gpt-4o-mini", provider="openai"),
+            )
+
+    assert meter.calls == 2
+    assert meter.prompt_tokens == 3000
+    assert meter.completion_tokens == 130
+    # Anthropic's cache_read + cache_creation, plus OpenAI's cached_tokens.
+    assert meter.cached_tokens == 1900
+    # First provider seen wins, and the disagreement is flagged rather than
+    # quietly overwritten.
+    assert meter.provider == "anthropic"
+    assert meter.mixed is True
+    assert meter.seconds >= 0.0
+
+
+async def test_the_meter_is_inert_when_nothing_opened_a_scope():
+    """A GM generating an NPC or asking /ask goes through the same transports.
+
+    Those calls belong to no session run, so they must be counted against
+    nothing — not against whatever ran last, which is what a module-level
+    accumulator would do.
+    """
+    assert current_meter() is None
+
+    with _fake_clients():
+        await llm_service.generate_structured_text(
+            "name a tavern",
+            _target(_OPENAI_URL, model="gpt-4o-mini", provider="openai"),
+        )
+
+    # Nothing was retroactively attributed, and the record path outside a scope
+    # is a no-op rather than an error.
+    record_llm_call(Usage(prompt_tokens=99), provider="openai", model="gpt-4o-mini")
+    with meter_scope() as meter:
+        assert meter.calls == 0
+
+
+async def test_two_scopes_accumulate_onto_one_meter():
+    """`process_audio` meters summarisation and highlights separately, because
+    database work sits between them and counting it as LLM time would inflate
+    the figure a self-hoster reads as GPU occupancy."""
+    meter = UsageMeter()
+    with _fake_clients():
+        with meter_scope(meter):
+            await llm_service.generate_structured_text(
+                "one", _target(_OPENAI_URL, model="gpt-4o-mini", provider="openai")
+            )
+        assert current_meter() is None  # restored between phases
+        with meter_scope(meter):
+            await llm_service.generate_structured_text(
+                "two", _target(_OPENAI_URL, model="gpt-4o-mini", provider="openai")
+            )
+
+    assert meter.calls == 2
+    assert meter.prompt_tokens == 4000
+
+
+async def test_a_summary_is_counted_and_not_only_structured_output():
+    """The prose path is the largest LLM call a session makes.
+
+    Its four transports used to run their own truncation checks instead of the
+    shared one, which left the single most expensive call in the product outside
+    the funnel every other call goes through — so the headline number would have
+    been missing the headline.
+    """
+    from app.services import audio_service
+
+    with _fake_clients():
+        with meter_scope() as meter:
+            await audio_service._dispatch_prose(
+                "the party crossed the river",
+                target=_target(
+                    _ANTHROPIC_URL,
+                    model="claude-haiku-4-5-20251001",
+                    provider="anthropic",
+                ),
+                system_prompt="write a summary",
+            )
+
+    assert meter.calls == 1
+    assert meter.prompt_tokens == 1000
+    assert meter.model == "claude-haiku-4-5-20251001"
+
+
+# ── Pricing ───────────────────────────────────────────────────────────────────
+
+
+def _row(**kwargs) -> SimpleNamespace:
+    """A usage row's pricing-relevant columns, without a database."""
+    fields = {
+        "asr_provider": "local_whisper",
+        "audio_seconds_transcribed": 0.0,
+        "llm_provider": None,
+        "llm_model": None,
+        "llm_prompt_tokens": 0,
+        "llm_completion_tokens": 0,
+        "llm_cached_tokens": 0,
+    }
+    fields.update(kwargs)
+    return SimpleNamespace(**fields)
+
+
+def test_a_known_model_is_priced_from_the_dated_rate_table():
+    """Claude Haiku 4.5: $1/1M in, $5/1M out, cache reads at a tenth of input.
+
+    Anthropic's input_tokens *excludes* the cached prefix, so the two add rather
+    than overlapping — 1M uncached + 500k cached + 200k output.
+    """
+    asr, llm, is_estimate, as_of = ai_pricing.estimate_costs(
+        _row(
+            llm_provider="anthropic",
+            llm_model="claude-haiku-4-5-20251001",
+            llm_prompt_tokens=1_000_000,
+            llm_completion_tokens=200_000,
+            llm_cached_tokens=500_000,
+        )
+    )
+
+    # $1.00 uncached input + $0.05 cache reads + $1.00 output.
+    assert llm == Decimal("2.050000")
+    assert asr is None  # the bundled Whisper has no list rate
+    assert is_estimate is True
+    assert as_of == ai_pricing.PRICING_AS_OF
+
+
+def test_openai_cached_tokens_are_not_billed_twice():
+    """OpenAI's prompt_tokens *includes* the cached ones; Anthropic's does not.
+
+    Reading it the wrong way round double-bills on one provider and under-bills
+    on the other, and both produce a number that looks perfectly reasonable.
+    """
+    cost = ai_pricing.estimate_llm_cost(
+        provider="openai",
+        model="gpt-4o-mini",
+        prompt_tokens=1_000_000,
+        completion_tokens=0,
+        cached_tokens=800_000,
+    )
+    # 200k uncached at $0.15/1M + 800k cached at $0.075/1M.
+    assert cost == Decimal("0.090000")
+
+
+def test_an_unknown_model_gets_no_price_rather_than_a_guess():
+    """A guessed price is worse than none: on screen it is indistinguishable
+    from a measured one."""
+    asr, llm, is_estimate, as_of = ai_pricing.estimate_costs(
+        _row(
+            llm_provider="openai",
+            llm_model="gpt-9-omni-2029",
+            llm_prompt_tokens=500_000,
+            llm_completion_tokens=100_000,
+        )
+    )
+
+    assert llm is None
+    assert asr is None
+    assert is_estimate is True
+    # Nothing was priced, so no rate table applied to this row.
+    assert as_of is None
+
+
+def test_a_self_hosted_run_has_no_dollars_and_keeps_its_seconds():
+    """Free and unpriceable are different claims, and only one of them belongs
+    in a monthly total. The seconds are the currency here."""
+    row = SessionUsage(
+        session_id=uuid.uuid4(),
+        campaign_id=uuid.uuid4(),
+        started_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(timezone.utc),
+        status=USAGE_STATUS_SUCCEEDED,
+        asr_provider="local_whisper",
+        asr_seconds=420.0,
+        llm_provider="llamacpp",
+        llm_model="qwen3-30b",
+        llm_prompt_tokens=90_000,
+        llm_completion_tokens=4_000,
+        llm_seconds=180.0,
+        audio_seconds_submitted=3600.0,
+        audio_seconds_transcribed=1000.0,
+    )
+    asr, llm, _is_estimate, as_of = ai_pricing.estimate_costs(row)
+
+    assert (asr, llm, as_of) == (None, None, None)
+    assert row.est_cost_usd is None
+    assert row.compute_seconds == 600.0
+
+
+# ── Writing a row ─────────────────────────────────────────────────────────────
+
+
+async def test_record_session_usage_writes_a_row_with_the_vad_saving(
+    db, campaign, ready_audio_session
+):
+    """The VAD reduction is the number the whole cost projection turns on —
+    roughly 72% of the audio, per the review this issue came from. It is derived
+    from the two stored columns rather than stored a third time."""
+    meter = UsageMeter(
+        calls=6,
+        prompt_tokens=120_000,
+        completion_tokens=8_000,
+        cached_tokens=40_000,
+        seconds=93.5,
+        provider="anthropic",
+        model="claude-haiku-4-5-20251001",
+    )
+    started = datetime.now(timezone.utc) - timedelta(minutes=12)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=started,
+        finished_at=started + timedelta(minutes=12),
+        status=USAGE_STATUS_SUCCEEDED,
+        retry_count=1,
+        audio_seconds_submitted=18_000.0,
+        audio_seconds_transcribed=5_040.0,
+        asr_provider="local_whisper",
+        asr_seconds=610.0,
+        meter=meter,
+    )
+
+    assert row is not None
+    assert row.vad_reduction_pct == pytest.approx(72.0)
+    assert row.wall_clock_seconds == pytest.approx(720.0)
+    assert row.retry_count == 1
+    assert row.llm_calls == 6
+    assert row.llm_cached_tokens == 40_000
+    assert row.compute_seconds == pytest.approx(703.5)
+    # Hosted LLM, self-hosted ASR: one side priced, the other not.
+    assert row.llm_cost_usd is not None
+    assert row.asr_cost_usd is None
+    assert row.cost_is_estimate is True
+    assert row.pricing_as_of == ai_pricing.PRICING_AS_OF
+
+
+async def test_a_failed_run_is_recorded_because_it_still_cost_money(
+    db, campaign, ready_audio_session
+):
+    """ASR is the expensive half and it finishes long before most failures do.
+
+    A run that transcribed three hours and then fell over has been paid for; not
+    recording it would under-report exactly the deployments having trouble.
+    """
+    now = datetime.now(timezone.utc)
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(minutes=5),
+        finished_at=now,
+        status=USAGE_STATUS_FAILED,
+        audio_seconds_submitted=10_800.0,
+        audio_seconds_transcribed=10_800.0,
+        asr_provider="local_whisper",
+        asr_seconds=300.0,
+        # No LLM call was ever made — the configured provider is still worth
+        # recording, and is what the fallback arguments are for.
+        llm_provider="anthropic",
+        llm_model="claude-haiku-4-5-20251001",
+    )
+
+    assert row is not None
+    assert row.status == USAGE_STATUS_FAILED
+    assert row.llm_calls == 0
+    assert row.llm_provider == "anthropic"
+    # VAD off: submitted == transcribed, which reads as "saved nothing" rather
+    # than as missing data.
+    assert row.vad_reduction_pct == 0.0
+
+
+# ── The admin endpoints ───────────────────────────────────────────────────────
+
+
+def _seed(session, campaign, *, started_at, **kwargs) -> SessionUsage:
+    row = SessionUsage(
+        session_id=session.id,
+        campaign_id=campaign.id,
+        started_at=started_at,
+        finished_at=started_at + timedelta(minutes=10),
+        wall_clock_seconds=600.0,
+        status=USAGE_STATUS_SUCCEEDED,
+        audio_seconds_submitted=18_000.0,
+        audio_seconds_transcribed=5_040.0,
+        asr_provider="local_whisper",
+        asr_seconds=600.0,
+        llm_provider="anthropic",
+        llm_model="claude-haiku-4-5-20251001",
+        llm_calls=5,
+        llm_prompt_tokens=100_000,
+        llm_completion_tokens=10_000,
+        llm_cached_tokens=25_000,
+        llm_seconds=120.0,
+        llm_cost_usd=Decimal("0.150000"),
+        pricing_as_of=ai_pricing.PRICING_AS_OF,
+    )
+    for key, value in kwargs.items():
+        setattr(row, key, value)
+    return row
+
+
+async def test_usage_report_rolls_up_by_campaign_and_by_month(
+    db, admin_client, campaign, ready_audio_session
+):
+    """The question this exists for: what does a customer cost per month.
+
+    Two runs a month apart, so the monthly line has to bucket rather than
+    total — subtracting 35 days always crosses a calendar boundary.
+    """
+    now = datetime.now(timezone.utc)
+    db.add(_seed(ready_audio_session, campaign, started_at=now))
+    db.add(_seed(ready_audio_session, campaign, started_at=now - timedelta(days=35)))
+    await db.flush()
+
+    resp = await admin_client.get("/api/admin/ai/usage?days=60")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    # Schema first: assert the shape exists before reading into it.
+    assert {"sessions", "campaigns", "months", "pricing_as_of"} <= set(data)
+    assert len(data["sessions"]) == 2
+    assert data["pricing_as_of"] == ai_pricing.PRICING_AS_OF.isoformat()
+
+    assert len(data["campaigns"]) == 1
+    rollup = data["campaigns"][0]
+    assert {
+        "campaign_id",
+        "name",
+        "sessions",
+        "audio_hours_submitted",
+        "audio_hours_transcribed",
+        "vad_reduction_pct",
+        "llm_prompt_tokens",
+        "llm_completion_tokens",
+        "llm_cached_tokens",
+        "est_cost_usd",
+        "compute_seconds",
+    } <= set(rollup)
+    assert rollup["name"] == campaign.name
+    assert rollup["sessions"] == 2
+    assert rollup["audio_hours_submitted"] == pytest.approx(10.0)
+    assert rollup["audio_hours_transcribed"] == pytest.approx(2.8)
+    assert rollup["vad_reduction_pct"] == pytest.approx(72.0)
+    assert rollup["llm_prompt_tokens"] == 200_000
+    assert rollup["est_cost_usd"] == pytest.approx(0.30)
+    assert rollup["compute_seconds"] == pytest.approx(1440.0)
+
+    # Two calendar months, newest first.
+    assert len(data["months"]) == 2
+    assert {"month", "sessions", "est_cost_usd", "compute_seconds"} <= set(
+        data["months"][0]
+    )
+    assert data["months"][0]["month"] > data["months"][1]["month"]
+    assert [m["sessions"] for m in data["months"]] == [1, 1]
+    assert data["months"][0]["est_cost_usd"] == pytest.approx(0.15)
+
+
+async def test_a_self_hosted_run_is_reported_as_compute_rather_than_dollars(
+    db, admin_client, campaign, ready_audio_session
+):
+    """The front end shows compute time in place of a dollar figure for these,
+    which it can only do if the API distinguishes "no price" from "$0.00"."""
+    db.add(
+        _seed(
+            ready_audio_session,
+            campaign,
+            started_at=datetime.now(timezone.utc),
+            llm_provider="llamacpp",
+            llm_model="qwen3-30b",
+            llm_cost_usd=None,
+            pricing_as_of=None,
+        )
+    )
+    await db.flush()
+
+    resp = await admin_client.get("/api/admin/ai/usage")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert len(data["sessions"]) == 1
+    row = data["sessions"][0]
+    assert {"est_cost_usd", "compute_seconds", "self_hosted"} <= set(row)
+    assert row["est_cost_usd"] is None
+    assert row["self_hosted"] is True
+    assert row["compute_seconds"] == pytest.approx(720.0)
+    # And the rollup does not invent a zero for it either.
+    assert data["campaigns"][0]["est_cost_usd"] is None
+    assert data["campaigns"][0]["compute_seconds"] == pytest.approx(720.0)
+
+
+async def test_the_window_excludes_runs_older_than_the_requested_days(
+    db, admin_client, campaign, ready_audio_session
+):
+    now = datetime.now(timezone.utc)
+    db.add(_seed(ready_audio_session, campaign, started_at=now))
+    db.add(_seed(ready_audio_session, campaign, started_at=now - timedelta(days=90)))
+    await db.flush()
+
+    resp = await admin_client.get("/api/admin/ai/usage?days=30")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert len(data["sessions"]) == 1
+    assert data["campaigns"][0]["sessions"] == 1
+
+
+async def test_one_campaign_can_be_asked_about_on_its_own(
+    db, admin_client, campaign, ready_audio_session
+):
+    """ "What does this group cost" for a single customer, in the same shape."""
+    db.add(_seed(ready_audio_session, campaign, started_at=datetime.now(timezone.utc)))
+    await db.flush()
+
+    resp = await admin_client.get(f"/api/admin/ai/usage/campaigns/{campaign.id}")
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert {"campaign_id", "name", "sessions", "campaigns", "months"} <= set(data)
+    assert data["campaign_id"] == str(campaign.id)
+    assert data["name"] == campaign.name
+    assert len(data["sessions"]) == 1
+    assert data["sessions"][0]["campaign_id"] == str(campaign.id)
+
+
+async def test_an_unknown_campaign_is_a_404_and_an_empty_one_is_not(
+    admin_client, campaign
+):
+    """A group that has recorded nothing is an answer; a group that does not
+    exist is an error."""
+    missing = await admin_client.get(f"/api/admin/ai/usage/campaigns/{uuid.uuid4()}")
+    assert missing.status_code == 404
+
+    empty = await admin_client.get(f"/api/admin/ai/usage/campaigns/{campaign.id}")
+    assert empty.status_code == 200
+    assert empty.json()["sessions"] == []
+
+
+async def test_usage_is_admin_only(gm_client):
+    """A GM has no use for another group's token counts."""
+    resp = await gm_client.get("/api/admin/ai/usage")
+    assert resp.status_code == 403
