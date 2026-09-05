@@ -1,11 +1,6 @@
 # Quest Board — convenience targets for common operations
 
-<<<<<<< HEAD
-.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions conformance conformance-live
-=======
-.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions \
-        synthetic-session
->>>>>>> 6e39afa (docs: what the synthetic session harness proves, and what it does not (#433))
+.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions conformance conformance-live synthetic-session
 
 help:
 	@echo ""
@@ -19,12 +14,9 @@ help:
 	@echo "  make migrate-safe            Preflight DB, take backup, then run migrations"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
 	@echo "  make check-versions          Verify bot/backend version constants agree"
-<<<<<<< HEAD
 	@echo "  make conformance             Run the provider conformance suite (fakes)"
 	@echo "  make conformance-live        Run it against the QB_CONFORMANCE_* providers"
-=======
 	@echo "  make synthetic-session       Run the transcription harness (#433, no GPU)"
->>>>>>> 6e39afa (docs: what the synthetic session harness proves, and what it does not (#433))
 	@echo ""
 
 up:
@@ -42,7 +34,6 @@ migrate:
 check-versions:
 	python3 scripts/check_version_sync.py
 
-<<<<<<< HEAD
 # Provider conformance (#359). The default run is what CI runs: deterministic
 # fakes, no network, no database.
 conformance:
@@ -61,7 +52,7 @@ conformance-live:
 		-e QB_CONFORMANCE_LLM_PROVIDER \
 		-e QB_CONFORMANCE_API_KEY \
 		backend pytest tests/conformance --live -q -rs
-=======
+
 # The synthetic-session transcription harness (#433). Everything here runs
 # without a GPU and without an LLM: it decodes the committed Opus clips,
 # assembles both variants of the session, compares every track hash and both
@@ -83,7 +74,6 @@ synthetic-session:
 	              tests/test_synthetic_session_guards.py && \
 	    python -m evals --fixtures evals/fixtures/synthetic_session/eval \
 	              --provider stub'
->>>>>>> 6e39afa (docs: what the synthetic session harness proves, and what it does not (#433))
 
 backup-now:
 	docker compose exec backend python -m app.cli backup_now
