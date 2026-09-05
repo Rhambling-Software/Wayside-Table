@@ -8,7 +8,7 @@ Covers:
 import uuid
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -653,3 +653,71 @@ async def get_ai_capabilities(
     from app.services.capability_service import describe_ai_configuration
 
     return await describe_ai_configuration(db)
+
+
+# ── What the AI pipeline actually consumed (#357) ────────────────────────────
+#
+# Admin-only, and not because the numbers are secret: they are the operator's
+# own costs, they cover every campaign on the deployment, and a GM has no use
+# for another group's token counts.
+#
+# The window is expressed in days rather than as a date range because every
+# question this answers is "recently" — what did last month cost, is this
+# campaign more expensive than that one — and a range picker is a second thing
+# to get wrong for no extra answer.
+
+#: Two years. Long enough for a year-on-year comparison, short enough that the
+#: query stays a bounded read.
+_MAX_USAGE_DAYS = 730
+
+
+@router.get("/admin/ai/usage", response_model=dict)
+async def get_ai_usage(
+    days: int = Query(30, ge=1, le=_MAX_USAGE_DAYS),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """What the AI pipeline consumed, per session, per campaign and per month.
+
+    The question this exists for is "what does a customer cost per month", which
+    could not be answered at all before #357 — nothing recorded audio hours,
+    tokens or provider time, so a hosted price was a projection and a
+    self-hoster had no idea what an evening of play cost in GPU minutes.
+
+    Every dollar figure is a **list-rate estimate** (``cost_is_estimate``, with
+    the rate table's date in ``pricing_as_of``): no bundled provider reports
+    what it actually charged. Rows from a self-hosted stack carry no cost at
+    all — ``est_cost_usd`` is null and ``compute_seconds`` is the figure that
+    means something, which is why the two travel together rather than the second
+    being derived from the first.
+
+    Returns ``{sessions, campaigns, months, pricing_as_of, days}``. An empty
+    deployment gets empty lists, not a 404: "nothing has been processed yet" is
+    a legitimate answer to this question and the page should render it.
+    """
+    from app.services.usage_service import usage_report
+
+    return await usage_report(db, days=days)
+
+
+@router.get("/admin/ai/usage/campaigns/{campaign_id}", response_model=dict)
+async def get_campaign_ai_usage(
+    campaign_id: uuid.UUID,
+    days: int = Query(30, ge=1, le=_MAX_USAGE_DAYS),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """One campaign's runs and rollup, in the shape of the wider report.
+
+    Deliberately does not 404 on a campaign with no usage rows, only on one that
+    does not exist. "This group has recorded nothing in the last 30 days" is an
+    answer, and an empty table says it more clearly than an error does.
+    """
+    from app.services.usage_service import campaign_usage_report
+
+    campaign = await db.get(Campaign, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+    return await campaign_usage_report(db, campaign_id, days=days)
