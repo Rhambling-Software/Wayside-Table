@@ -10,6 +10,44 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.2.0] — 2026-09-05
+
+_AI Provider Abstraction & BYO-AI. No commitment to any single transcription or
+language-model provider: a normalised contract with swappable adapters, a
+campaign can bring its own providers, self-hosting is a first-class, measured
+target on both GPU and CPU, and the pipeline tells you what your configuration
+cannot do instead of quietly working around it._
+
+⚠️ **Five migrations** — `a5b6c7d8e9fa` (provenance on summary runs),
+`b6c7d8e9fa0b` (per-session usage and cost), `c7d8e9fa0b1c` (per-word timings
+on transcript segments), `d8e9fa0b1c2d` (per-campaign AI settings) and
+`e9fa0b1c2d3e` (resolved provider identity on usage rows). All are additive —
+new tables or nullable columns, nothing rewritten, nothing backfilled — and
+each was verified to apply, roll back and re-apply cleanly. For a minor
+upgrade this size take a snapshot first: `make migrate-safe` does the
+preflight, backup and migrate in one step.
+
+**The bot contract is unchanged (still v1)** and nothing under `/api/bot/*`
+changed shape, so the backend and bot images can be upgraded independently in
+either order.
+
+⚠️ **If you run the bundled transcription server, update it.** The word
+timings and the campaign-vocabulary hint in this release need its API v2;
+against an older server Quest Board keeps working exactly as before and the
+new "What your AI configuration can and cannot do" panel tells you to update.
+The server lives outside this repository; see OPERATIONS → "Upgrading the
+bundled transcription server".
+
+**Six new optional `.env` settings**, all with safe defaults:
+`QB_LLM_CONCURRENCY_LIMIT`, `QB_ASR_CONCURRENCY_LIMIT`, `QB_AI_PROFILE`,
+`QB_LLM_TIMEOUT_SECONDS`, `QB_LLM_PROSE_TIMEOUT_SECONDS`,
+`QB_ASR_TIMEOUT_SECONDS`. Leave them unset unless OPERATIONS tells you
+otherwise; a CPU-only deployment should pin `QB_AI_PROFILE=cpu`.
+
+**The repository now carries ~9 MB of invented audio** — a committed
+synthetic 30-minute session that exercises transcription end to end in CI.
+No real voices, no real content; see `CLAUDE.md` for the carve-out.
+
 **Added**
 
 - **[webapp] Each group can now bring its own AI provider, and pay its own
