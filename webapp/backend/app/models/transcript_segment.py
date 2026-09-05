@@ -26,7 +26,7 @@ a server-side relabelling detectable rather than silently authoritative.
 import uuid
 
 from sqlalchemy import Float, ForeignKey, Index, Integer, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -62,6 +62,21 @@ class TranscriptSegment(Base):
     start_seconds: Mapped[float] = mapped_column(Float, nullable=False)
     end_seconds: Mapped[float] = mapped_column(Float, nullable=False)
     text: Mapped[str] = mapped_column(Text, nullable=False)
+
+    # Per-word timings within this utterance (#352):
+    # ``[{"word", "start", "end", "interpolated"}]``, in seconds on the session
+    # timeline, in spoken order. The same shape for every provider — the
+    # bundled server's forced alignment, a managed API's word list, and the
+    # interpolation used when neither is available.
+    #
+    # ``NULL`` means *this run recorded no words*, not "this utterance had
+    # none": every session transcribed before #352, and nothing is backfilled,
+    # because the words were never measured and inventing them would put an
+    # estimate in the one column whose purpose is to tell measured from
+    # estimated. That is what ``interpolated`` carries per word — a reader
+    # deciding whether a citation can be trusted to the second checks it, and
+    # anything that presents a timestamp to a GM must.
+    words: Mapped[list | None] = mapped_column(JSONB, nullable=True)
 
     session: Mapped["Session"] = relationship(  # noqa: F821
         "Session", back_populates="transcript_segments"

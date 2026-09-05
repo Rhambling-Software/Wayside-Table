@@ -394,3 +394,193 @@ def test_mark_overlapping_does_not_depend_on_the_caller_sorting_first():
         ordered.index(segments[1]),
         ordered.index(segments[2]),
     }
+
+
+# ── Per-word timings on a row (#352) ──────────────────────────────────────────
+
+
+V2_HEALTH = {
+    "status": "ok",
+    "model_loaded": True,
+    "api_version": 2,
+    "capabilities": {
+        "word_timestamps": True,
+        "initial_prompt": True,
+        "vad": True,
+        "alignment": True,
+        "concurrency_limit": 1,
+    },
+}
+
+
+def _install_v2(monkeypatch, body):
+    import httpx
+
+    def handler(request):
+        if request.url.path.endswith("/health"):
+            return httpx.Response(200, json=V2_HEALTH)
+        return httpx.Response(200, json=body)
+
+    class _Mocked(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Mocked)
+
+
+async def test_words_round_trip_through_a_row(
+    db: AsyncSession, recorded_session: Session
+):
+    words = [
+        {"word": "we", "start": 10.0, "end": 10.3, "interpolated": False},
+        {"word": "open", "start": 10.3, "end": 10.9, "interpolated": True},
+    ]
+    db.add(
+        TranscriptSegment(
+            session_id=recorded_session.id,
+            seq=0,
+            track_owner_id="111",
+            speaker_label="Kira",
+            start_seconds=10.0,
+            end_seconds=10.9,
+            text="we open",
+            words=words,
+        )
+    )
+    await db.flush()
+    db.expunge_all()
+
+    row = (
+        await db.execute(
+            select(TranscriptSegment).where(
+                TranscriptSegment.session_id == recorded_session.id
+            )
+        )
+    ).scalar_one()
+
+    assert row.words == words
+    assert row.words[1]["interpolated"] is True
+
+
+async def test_a_row_written_without_words_reads_back_as_not_recorded(
+    db: AsyncSession, recorded_session: Session
+):
+    """Every session transcribed before #352, and nothing is backfilled.
+
+    ``None`` rather than ``[]``: "this run recorded no words" and "this
+    utterance had none" are different claims, and only the first is true of an
+    old session. Inventing spans to fill the column would put an estimate in the
+    one place whose purpose is to tell measured from estimated.
+    """
+    db.add(
+        TranscriptSegment(
+            session_id=recorded_session.id,
+            seq=0,
+            track_owner_id="111",
+            speaker_label="Kira",
+            start_seconds=1.0,
+            end_seconds=2.0,
+            text="from before",
+        )
+    )
+    await db.flush()
+    db.expunge_all()
+
+    row = (
+        await db.execute(
+            select(TranscriptSegment).where(
+                TranscriptSegment.session_id == recorded_session.id
+            )
+        )
+    ).scalar_one()
+
+    assert row.words is None
+    assert render_transcript_from_rows([row]) == "[00:00:01] Kira: from before"
+
+
+async def test_the_persisted_shape_is_the_same_whichever_provider_measured_it(
+    db: AsyncSession, recorded_session: Session, monkeypatch, tmp_path
+):
+    """One code path for both, asserted rather than assumed.
+
+    The managed adapter (#350) and the bundled server (#352) both return real
+    word timings, through two entirely different wire formats and with
+    confidence values on two different scales. If the stored shape differed by
+    provider, every reader would have to know which one ran — the coupling
+    ``app.providers`` exists to remove — and a campaign that changed provider
+    mid-season would have two kinds of transcript in one table.
+
+    So: drive both adapters over the same measured timings and require the
+    persisted rows to come out identical.
+    """
+    from app.providers.asr import LocalWhisperProvider
+    from app.providers.stub import StubAsrProvider
+    from app.services.audio_service import words_as_dicts
+
+    audio = tmp_path / "track.wav"
+    audio.write_bytes(b"RIFF....")
+
+    stub = StubAsrProvider()
+    stub_result = (await stub.submit(track_id="Kira", audio_path=audio)).result
+
+    # A v2 body reporting exactly what the stub measured — plus a confidence on
+    # a different scale, which is precisely what must not reach the row.
+    body = {
+        "api_version": 2,
+        "language": "en",
+        "segments": [
+            {
+                "start": seg.start,
+                "end": seg.end,
+                "text": seg.text,
+                "words": [
+                    {"word": w.text, "start": w.start, "end": w.end, "score": 0.42}
+                    for w in seg.words
+                ],
+            }
+            for seg in stub_result.segments
+        ],
+    }
+    _install_v2(monkeypatch, body)
+    local_result = (
+        await LocalWhisperProvider("http://asr.lan:9000").submit(
+            track_id="Kira", audio_path=audio
+        )
+    ).result
+
+    assert [w.confidence for w in stub_result.words] != [
+        w.confidence for w in local_result.words
+    ]
+
+    for name, result in (("stub", stub_result), ("local", local_result)):
+        for seq, seg in enumerate(result.segments):
+            db.add(
+                TranscriptSegment(
+                    session_id=recorded_session.id,
+                    seq=seq if name == "stub" else seq + 100,
+                    track_owner_id=name,
+                    speaker_label="Kira",
+                    start_seconds=seg.start,
+                    end_seconds=seg.end,
+                    text=seg.text,
+                    words=words_as_dicts(seg.words) or None,
+                )
+            )
+    await db.flush()
+    db.expunge_all()
+
+    stored = (
+        await db.execute(
+            select(TranscriptSegment)
+            .where(TranscriptSegment.session_id == recorded_session.id)
+            .order_by(TranscriptSegment.seq)
+        )
+    ).scalars()
+    rows: dict[str, list] = {}
+    for row in stored:
+        rows.setdefault(row.track_owner_id, []).append(row.words)
+
+    assert rows["stub"] == rows["local"]
+    assert rows["stub"][0][0]["interpolated"] is False
+    assert set(rows["stub"][0][0]) == {"word", "start", "end", "interpolated"}

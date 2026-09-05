@@ -497,6 +497,32 @@ class Track:
     owner_id: str
 
 
+def words_as_dicts(words) -> list[dict]:
+    """One segment's words in the shape the pipeline and the rows carry (#352).
+
+    Four keys, and the same four for every provider: ``word``, ``start``,
+    ``end``, ``interpolated``. That is what makes the persisted form comparable
+    across adapters — the local server's alignment scores and a managed API's
+    per-word confidence are on different scales and neither has a reader, so
+    keeping them here would only guarantee that two runs of the same session on
+    two providers stored visibly different things for no gain.
+
+    ``interpolated`` is the key that has to survive. It is the difference
+    between "this quote starts here" and "this quote starts somewhere around
+    here", and it is what ``anchor_highlights`` checks before tightening a
+    highlight onto a word.
+    """
+    return [
+        {
+            "word": word.text,
+            "start": word.start,
+            "end": word.end,
+            "interpolated": word.interpolated,
+        }
+        for word in words
+    ]
+
+
 async def transcribe_track(
     track: Track,
     endpoint_url: str,
@@ -539,12 +565,18 @@ async def transcribe_track(
     behind a contract several providers can satisfy, so adding a managed one is
     a registry entry rather than a branch here.
 
-    The dict shape returned is deliberately the same as before. Words exist on
-    the result and are not read yet: on this provider they are interpolated
-    from segments rather than measured, so nothing downstream would gain
-    precision by consuming them, and pushing a new shape through
-    ``merge_attributed_transcript`` and the segment rows is a change worth
-    making when #352 makes the words real.
+    Each segment dict also carries ``"words"`` — ``{word, start, end,
+    interpolated}`` in track-relative seconds (#352). It travels rather than
+    branches: ``merge_attributed_transcript`` and the renderer never look at it,
+    ``anchor_highlights`` tightens a quote's anchor when it is there and
+    measured, and the transcript rows persist it. Every provider fills it —
+    interpolated from segments where the provider has nothing better — so
+    nothing downstream has to know which one ran.
+
+    ``confidence`` is deliberately dropped on the way into the dict. Nothing
+    consumes it, and carrying it would make the persisted shape differ between
+    an adapter that reports scores and one that does not, for a value no reader
+    would then be able to compare.
 
     Speaker identity is stamped here from the ``Track`` we submitted. It cannot
     come from the provider — :class:`TranscriptionResult` has no speaker field
@@ -580,6 +612,7 @@ async def transcribe_track(
             "text": seg.text,
             "speaker": track.label,
             "track_owner_id": track.owner_id,
+            "words": words_as_dicts(seg.words),
         }
         for seg in result.segments
     ]
@@ -988,11 +1021,24 @@ def _offset_segments(segments: list[dict], offset: float) -> list[dict]:
     This is the single most correctness-critical step: a span cut from the track
     is transcribed with timestamps starting at 0, so adding the span's own start
     time restores the original session-relative timeline exactly.
+
+    Word spans are shifted with them (#352). They are in the same span-relative
+    frame as the segment that holds them, and a word left behind at its
+    span-relative time would be a *measured* timestamp pointing two hours away
+    from the words it belongs to — worse than the interpolated one it replaced,
+    because nothing marks it as wrong.
     """
-    return [
-        {**seg, "start": seg["start"] + offset, "end": seg["end"] + offset}
-        for seg in segments
-    ]
+    shifted: list[dict] = []
+    for seg in segments:
+        out = {**seg, "start": seg["start"] + offset, "end": seg["end"] + offset}
+        words = seg.get("words")
+        if words:
+            out["words"] = [
+                {**word, "start": word["start"] + offset, "end": word["end"] + offset}
+                for word in words
+            ]
+        shifted.append(out)
+    return shifted
 
 
 def _run_silencedetect(wav_path: Path, noise_floor_db: int, min_silence_ms: int) -> str:
@@ -3550,6 +3596,97 @@ class HighlightAnchoring:
         )
 
 
+def _word_anchor(segment: dict, needle: str) -> float | None:
+    """Where in *segment* the phrase *needle* actually starts, in seconds (#352).
+
+    ``None`` when the segment carries no words, when the phrase cannot be
+    located in them, or when the word it starts on was **interpolated** — an
+    invented position is not a better answer than the segment start, which was
+    at least measured, and presenting one as if it were would be exactly the
+    dishonesty the ``interpolated`` flag exists to prevent.
+
+    Matched against the words joined back together rather than against
+    ``segment["text"]``, so the character offset maps onto a word index without
+    assuming the two agree about whitespace. A provider whose words do not
+    reconstruct its own text simply does not match, and the caller falls back.
+    """
+    words = segment.get("words") or []
+    if not needle or not words:
+        return None
+
+    texts = [_normalize_for_match(str(word.get("word") or "")) for word in words]
+    if not all(texts):
+        return None
+
+    joined = " ".join(texts)
+    offset = 0
+    for index, text in enumerate(texts):
+        # Only at a word boundary: a phrase starting mid-token is a coincidence
+        # of substrings, not the utterance the quote came from.
+        if joined.startswith(needle, offset):
+            word = words[index]
+            if word.get("interpolated"):
+                return None
+            try:
+                return float(word["start"])
+            except (KeyError, TypeError, ValueError):
+                return None
+        offset += len(text) + 1
+    return None
+
+
+def _same_track_runs(ordered: list[dict]) -> list[dict]:
+    """Consecutive segments from one track, joined into synthetic utterances.
+
+    The transcript the model reads is *compacted* (#341): consecutive lines from
+    the same speaker are merged into one, their texts joined with a space. So a
+    quote lifted from it can genuinely span two segments, and dropping it as a
+    cross-speaker stitch would discard a real quote from one identifiable
+    person.
+
+    Only same-track and only consecutive, which is what makes this safe. Two
+    segments with somebody else's line between them are not one utterance, and
+    two segments from different tracks have no single speaker to credit — that
+    case stays dropped, which is #346's rule and the reason it exists.
+
+    Runs are capped at ``_COMPACT_MAX_RUN_SECONDS`` for the same reason
+    ``compact_transcript`` caps them: past that the compacted transcript starts
+    a new line too, so a longer join would match text the model never saw.
+    """
+    runs: list[dict] = []
+    current: list[dict] = []
+
+    def _flush() -> None:
+        if len(current) < 2:
+            return
+        words: list[dict] = []
+        for seg in current:
+            words.extend(seg.get("words") or [])
+        runs.append(
+            {
+                "start": current[0]["start"],
+                "end": current[-1]["end"],
+                "text": " ".join(str(seg.get("text") or "") for seg in current),
+                "speaker": current[0].get("speaker"),
+                "track_owner_id": current[0].get("track_owner_id"),
+                "words": words,
+            }
+        )
+
+    for seg in ordered:
+        if (
+            current
+            and _overlap_owner(seg) == _overlap_owner(current[0])
+            and seg["start"] - current[0]["start"] <= _COMPACT_MAX_RUN_SECONDS
+        ):
+            current.append(seg)
+            continue
+        _flush()
+        current = [seg]
+    _flush()
+    return runs
+
+
 def anchor_highlights(
     highlights: list[dict], segments: list[dict]
 ) -> tuple[list[dict], HighlightAnchoring]:
@@ -3565,9 +3702,25 @@ def anchor_highlights(
     *that*, discarding what the model claimed. Attribution comes from the track
     the audio came from, the same rule the rest of the pipeline follows (#342).
 
-    A quote matching no single segment is dropped: it spans a line break, which
-    means it was stitched together from two people talking and cannot be
-    honestly captioned with either name.
+    ## The timestamp is the first word of the quote, when that was measured
+
+    A segment is an utterance, not a sentence: "and then — hold on, I want to
+    check something first — I cast fireball" is one segment, and captioning the
+    fireball line with the segment's start sends a reader twenty seconds early.
+    Since #352 the segments carry per-word timings, so the anchor is the start
+    of the word the quote begins on.
+
+    Only when that word was *measured*. An interpolated span is a guess at a
+    position within a segment whose bounds were measured, so preferring it to
+    the segment start would trade a real number for an invented one — see
+    :func:`_word_anchor`. Everything without measured words therefore behaves
+    exactly as it did before: the segment start, unchanged.
+
+    A quote matching no single segment is looked for across consecutive
+    segments **from one track**, because the transcript the model reads is
+    compacted and a same-speaker run renders as one line (#341). One spanning
+    two *speakers* is still dropped: there is no single person to credit, and
+    publishing it under either name would be a misattribution by construction.
 
     *segments* is the merged segment list. When it is empty — a session recorded
     before rows existed, or any caller without them — the highlights are
@@ -3578,9 +3731,14 @@ def anchor_highlights(
     if not segments:
         return highlights, HighlightAnchoring()
 
+    ordered = order_segments(segments)
     indexed = [
-        (_normalize_for_match(str(seg.get("text") or "")), seg)
-        for seg in order_segments(segments)
+        (_normalize_for_match(str(seg.get("text") or "")), seg) for seg in ordered
+    ]
+    # Built once, and only consulted when a quote matches no single segment.
+    runs = [
+        (_normalize_for_match(str(run["text"])), run)
+        for run in _same_track_runs(ordered)
     ]
 
     anchored: list[dict] = []
@@ -3596,8 +3754,10 @@ def anchor_highlights(
         matches = [seg for text, seg in indexed if needle and needle in text]
 
         if not matches:
-            dropped += 1
-            continue
+            matches = [run for text, run in runs if needle and needle in text]
+            if not matches:
+                dropped += 1
+                continue
 
         chosen = matches[0]
         if len(matches) > 1:
@@ -3613,7 +3773,10 @@ def anchor_highlights(
                 chosen = preferred[0]
 
         true_speaker = chosen.get("speaker") or None
-        true_stamp = f"[{_format_timestamp(chosen['start'])}]"
+        anchor = _word_anchor(chosen, needle)
+        true_stamp = (
+            f"[{_format_timestamp(chosen['start'] if anchor is None else anchor)}]"
+        )
         if item.get("speaker") != true_speaker:
             speaker_fixed += 1
         if item.get("timestamp_ref") != true_stamp:

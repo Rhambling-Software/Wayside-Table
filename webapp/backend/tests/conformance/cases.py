@@ -63,6 +63,10 @@ ENV_API_KEY = "QB_CONFORMANCE_API_KEY"
 # and a test that forgets to install one fails on a connection error rather
 # than reaching anything real.
 FAKE_WHISPER_URL = "http://whisper.conformance.invalid:9000"
+#: A second host for the v1 case. The adapter caches its capability probe per
+#: endpoint (#352), and giving the two versions the same URL would make each
+#: case's declaration depend on which ran first.
+FAKE_WHISPER_V1_URL = "http://whisper-v1.conformance.invalid:9000"
 FAKE_OPENAI_ASR_URL = "http://asr.conformance.invalid:9100/v1"
 FAKE_LLM_URL = "http://llm.conformance.invalid:8090"
 FAKE_OLLAMA_URL = "http://ollama.conformance.invalid:11434"
@@ -97,13 +101,29 @@ class AsrCase:
         return None
 
     def requests_seen(self, provider, fake) -> int:
-        """How many requests the adapter actually made.
+        """How many *transcription* requests the adapter actually made.
 
         The "declared limits are enforced client side" case needs this to be
         zero: an adapter that raises *after* uploading 400 MB has satisfied the
         exception type and none of the point.
+
+        A capability probe (#352) is deliberately not counted. It carries no
+        audio and happens whether or not the input is refused, so counting it
+        would turn "no oversized upload was attempted" into "no packet was
+        sent", which is a different and less useful claim.
         """
-        return len(fake.requests) if fake is not None else 0
+        return len(fake.transcribe_requests) if fake is not None else 0
+
+    async def resolved_capabilities(self, provider):
+        """The adapter's capabilities after any discovery it performs (#352).
+
+        The bundled adapter only knows what it can do once it has asked its
+        endpoint, so a case that reads a declaration has to install the scripted
+        server first and then resolve. Everything else answers immediately.
+        """
+        from app.providers.asr import resolve_capabilities
+
+        return await resolve_capabilities(provider)
 
     def silent(self, monkeypatch):
         """An adapter whose backend returns nothing. ``(provider, fake)``.
@@ -140,24 +160,44 @@ class AsrCase:
 
 @dataclass
 class LocalWhisperCase(AsrCase):
+    """The bundled server at its current API version (#352): aligned words."""
+
     id: str = "local_whisper"
+    api_version: int = 2
+    endpoint_url: str = FAKE_WHISPER_URL
 
     def provider(self):
-        return LocalWhisperProvider(FAKE_WHISPER_URL)
+        return LocalWhisperProvider(self.endpoint_url)
 
     def install(self, monkeypatch, **script) -> WhisperFake:
+        script.setdefault("api_version", self.api_version)
         fake = WhisperFake(**script)
         install_transport(monkeypatch, fake.handler)
         return fake
 
     def sent_vocabulary(self, provider, fake) -> tuple[str, ...] | None:
-        request = fake.last_request if fake else None
-        if request is None:
+        requests = fake.transcribe_requests if fake else []
+        if not requests:
             return None
-        raw = request.fields.get("initial_prompt")
+        raw = requests[-1].fields.get("initial_prompt")
         if raw is None:
             return ()
         return tuple(term.strip() for term in raw.split(","))
+
+
+@dataclass
+class LocalWhisperV1Case(LocalWhisperCase):
+    """The pre-#352 server, which a self-hoster may not have upgraded yet.
+
+    Its own case rather than a variant of the one above, because every property
+    in the suite has to hold for it too — and because the two disagree on
+    exactly the declarations #352 changed, which is what makes running the whole
+    file against both worth doing.
+    """
+
+    id: str = "local_whisper_v1"
+    api_version: int = 1
+    endpoint_url: str = FAKE_WHISPER_V1_URL
 
 
 @dataclass
@@ -174,10 +214,12 @@ class OpenAiAsrCase(AsrCase):
     That adapter still declares ``word_timestamps=True`` — it is a statement
     about the configuration, which #358 reads before anything runs — while
     marking the individual *result* degraded, and
-    ``test_the_word_timestamp_declaration_matches_the_words`` asserts the
-    stricter per-run correspondence. Making the fallback a conformance case
-    would assert that the declaration is wrong; it is tested where it belongs,
-    as adapter behaviour, in ``tests/test_asr_openai.py``.
+    ``test_the_word_timestamp_declaration_matches_the_words`` requires a
+    provider that declares word timestamps to have measured at least one of
+    them. A response with no ``words`` at all fails that, which is right:
+    making the fallback a conformance case would assert that the declaration is
+    wrong. It is tested where it belongs, as adapter behaviour, in
+    ``tests/test_asr_openai.py``.
     """
 
     id: str = "openai"
@@ -248,9 +290,11 @@ class LiveWhisperCase(AsrCase):
 def asr_cases(live: bool) -> list[AsrCase]:
     cases: list[AsrCase] = [
         LocalWhisperCase(id="local_whisper"),
+        # The same adapter against the server it used to be the only one for.
+        LocalWhisperV1Case(id="local_whisper_v1"),
         # The second *real* adapter, and the one that makes this a suite about
         # the contract rather than about the bundled server plus a stub: it
-        # measures words where the local one interpolates them, caps its input
+        # measures words on a wholly different wire format, caps its input
         # where the local one declares no limit, and spells vocabulary into a
         # differently-named field. Every branch the contract allows is now
         # taken by something that talks to a network.
@@ -402,6 +446,7 @@ __all__ = [
     "LiveWhisperCase",
     "LlmCase",
     "LocalWhisperCase",
+    "LocalWhisperV1Case",
     "OpenAiAsrCase",
     "StubCase",
     "asr_cases",

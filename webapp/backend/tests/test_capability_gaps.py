@@ -458,7 +458,14 @@ async def test_the_whisper_test_button_reports_gaps_even_when_it_fails(
     assert body["ok"] is False
     assert body["error"]
     assert body["provider"] == "local_whisper"
-    assert {gap["code"] for gap in body["gaps"]} == {GAP_NO_WORD_TIMESTAMPS}
+    # Both, because an endpoint that will not answer cannot be confirmed to be
+    # the #352 server: the pessimistic declaration is no word timings and no
+    # vocabulary, and reporting the optimistic one beside "could not reach
+    # Whisper" would be a claim about a server nobody has spoken to.
+    assert {gap["code"] for gap in body["gaps"]} == {
+        GAP_NO_WORD_TIMESTAMPS,
+        GAP_NO_VOCABULARY,
+    }
 
 
 # ── Marking a run before anything is generated ───────────────────────────────

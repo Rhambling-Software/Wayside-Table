@@ -318,10 +318,31 @@ class _FakeResponse:
         return self._payload
 
 
+#: What a current bundled server answers ``GET /health`` with (#352). Vocabulary
+#: bias only exists on this one — the pre-#352 build accepts ``initial_prompt``
+#: and ignores it, so the adapter declares it cannot take vocabulary at all and
+#: nothing below would be sent.
+V2_HEALTH = {
+    "status": "ok",
+    "model_loaded": True,
+    "api_version": 2,
+    "capabilities": {
+        "word_timestamps": True,
+        "initial_prompt": True,
+        "vad": True,
+        "alignment": True,
+        "concurrency_limit": 1,
+    },
+}
+
+V1_HEALTH = {"status": "ok", "model_loaded": True}
+
+
 class _RecordingClient:
     """Records every POST the ASR adapter makes, in order."""
 
     requests: list = []
+    health: dict = V2_HEALTH
 
     def __init__(self, *args, **kwargs):
         pass
@@ -331,6 +352,9 @@ class _RecordingClient:
 
     async def __aexit__(self, *exc):
         return False
+
+    async def get(self, url, **kwargs):
+        return _FakeResponse(dict(type(self).health))
 
     async def post(self, url, **kwargs):
         files = kwargs.get("files") or {}
@@ -350,6 +374,12 @@ class _RecordingClient:
         )
 
 
+class _RecordingV1Client(_RecordingClient):
+    """The pre-#352 server: no ``api_version``, and no vocabulary bias."""
+
+    health: dict = V1_HEALTH
+
+
 @pytest.fixture
 def recorded_asr(monkeypatch):
     import app.providers.asr as asr_mod
@@ -357,6 +387,15 @@ def recorded_asr(monkeypatch):
     _RecordingClient.requests = []
     monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _RecordingClient)
     return _RecordingClient
+
+
+@pytest.fixture
+def recorded_asr_v1(monkeypatch):
+    import app.providers.asr as asr_mod
+
+    _RecordingClient.requests = []
+    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _RecordingV1Client)
+    return _RecordingV1Client
 
 
 def _track(tmp_path: Path, owner_id: str, label: str) -> Track:
@@ -442,13 +481,17 @@ async def test_vocabulary_reaches_every_span_on_the_vad_path(
 
 
 async def test_the_task_sends_the_campaign_list_to_a_provider_that_takes_one(
-    db: AsyncSession, campaign: Campaign, gm_user: User
+    db: AsyncSession, campaign: Campaign, gm_user: User, recorded_asr
 ):
     """The limit comes from the adapter that will actually run, not a constant.
 
     The bundled Whisper server declares 100 terms because that is what fits its
     prompt window; a managed provider will declare its own, and this is the seam
     that has to read it rather than assume.
+
+    ``recorded_asr`` is here for its ``/health``: since #352 the bundled
+    adapter's vocabulary style is discovered from the endpoint, so the limit
+    this reads only exists once the server has said it honours prompts.
     """
     from app.services.settings_service import WhisperConfig
     from app.tasks.reminder_tasks import resolve_asr_vocabulary
@@ -464,26 +507,22 @@ async def test_the_task_sends_the_campaign_list_to_a_provider_that_takes_one(
 
 
 async def test_a_provider_that_declares_no_vocabulary_support_gets_nothing(
-    db: AsyncSession, campaign: Campaign, gm_user: User, monkeypatch
+    db: AsyncSession, campaign: Campaign, gm_user: User, monkeypatch, recorded_asr_v1
 ):
     """And the wiki is not queried at all — there is no point assembling a list
-    nothing will read."""
-    from app.providers.asr import AsrCapabilities, LocalWhisperProvider, VocabularyStyle
+    nothing will read.
+
+    The pre-#352 bundled server *is* that provider, which is what makes this
+    worth testing against the real adapter rather than a stand-in: it accepts
+    ``initial_prompt`` and ignores it, the adapter discovers that from
+    ``/health`` and declares ``VocabularyStyle.NONE``, and a self-hoster who has
+    not updated their image pays nothing for a bias nothing would apply.
+    """
     from app.services import vocabulary_service
     from app.services.settings_service import WhisperConfig
     from app.tasks.reminder_tasks import resolve_asr_vocabulary
 
     await _seed_wiki(db, campaign, gm_user)
-
-    original = LocalWhisperProvider.__init__
-
-    def _mute(self, endpoint_url, api_key="", model=""):
-        original(self, endpoint_url, api_key, model)
-        self.capabilities = AsrCapabilities(
-            name="mute", word_timestamps=True, vocabulary=VocabularyStyle.NONE
-        )
-
-    monkeypatch.setattr(LocalWhisperProvider, "__init__", _mute)
 
     async def _explode(*args, **kwargs):
         raise AssertionError("the wiki should not be queried for a mute provider")

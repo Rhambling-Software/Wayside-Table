@@ -155,6 +155,25 @@ def reset_rate_limiter():
     limiter.reset()
 
 
+@pytest.fixture(autouse=True)
+def reset_asr_capability_cache():
+    """Forget every probed ASR endpoint between tests (#352).
+
+    ``LocalWhisperProvider`` caches what ``/health`` said about an endpoint for
+    ten minutes, process-wide, because a session's VAD spans would otherwise
+    re-probe hundreds of times. In a suite that is a cross-test channel: a test
+    that scripts a v1 server would decide what a later test's v2 server is
+    believed to be, and the two would pass or fail depending on collection
+    order. Cleared before *and* after, so a test that probes on the way out
+    (a task finishing) does not leave an answer behind either.
+    """
+    from app.providers.asr import reset_capability_cache
+
+    reset_capability_cache()
+    yield
+    reset_capability_cache()
+
+
 # ── Session-scoped engine + schema ────────────────────────────────────────────
 
 

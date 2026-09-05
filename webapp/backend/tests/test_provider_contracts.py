@@ -179,9 +179,16 @@ class _FakeResponse:
 
 
 class _FakeClient:
-    """Captures the outgoing request so form fields can be asserted."""
+    """The pre-#352 bundled server: segments only, and no ``api_version``.
+
+    Captures the outgoing request so form fields can be asserted. ``get``
+    answers the capability probe (#352) — without it the adapter would attempt
+    a real ``/health`` request against a hostname that does not exist, and the
+    test would depend on how quickly DNS says no.
+    """
 
     captured: dict = {}
+    health: dict = {"status": "ok", "model_loaded": True}
 
     def __init__(self, *args, **kwargs):
         pass
@@ -191,6 +198,9 @@ class _FakeClient:
 
     async def __aexit__(self, *exc):
         return False
+
+    async def get(self, url, **kwargs):
+        return _FakeResponse(dict(type(self).health))
 
     async def post(self, url, **kwargs):
         _FakeClient.captured = {"url": url, **kwargs}
@@ -206,6 +216,48 @@ class _FakeClient:
         )
 
 
+class _FakeV2Client(_FakeClient):
+    """The #352 server: ``api_version: 2`` and per-word spans."""
+
+    health: dict = {
+        "status": "ok",
+        "device": "cuda",
+        "model": "large-v3-turbo",
+        "model_loaded": True,
+        "api_version": 2,
+        "capabilities": {
+            "word_timestamps": True,
+            "initial_prompt": True,
+            "hotwords": True,
+            "vad": True,
+            "alignment": True,
+            "concurrency_limit": 1,
+        },
+    }
+
+    async def post(self, url, **kwargs):
+        _FakeClient.captured = {"url": url, **kwargs}
+        return _FakeResponse(
+            {
+                "api_version": 2,
+                "language": "en",
+                "segments": [
+                    {
+                        "start": 0.0,
+                        "end": 2.0,
+                        "text": "we open the door",
+                        "words": [
+                            {"word": "we", "start": 0.0, "end": 0.3, "score": 0.9},
+                            {"word": "open", "start": 0.3, "end": 0.9, "score": 0.9},
+                            {"word": "the", "start": 0.9, "end": 1.2, "score": 0.8},
+                            {"word": "door", "start": 1.2, "end": 2.0, "score": 0.9},
+                        ],
+                    }
+                ],
+            }
+        )
+
+
 @pytest.fixture
 def fake_http(monkeypatch):
     import app.providers.asr as asr_mod
@@ -213,6 +265,15 @@ def fake_http(monkeypatch):
     _FakeClient.captured = {}
     monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _FakeClient)
     return _FakeClient
+
+
+@pytest.fixture
+def fake_http_v2(monkeypatch):
+    import app.providers.asr as asr_mod
+
+    _FakeClient.captured = {}
+    monkeypatch.setattr(asr_mod.httpx, "AsyncClient", _FakeV2Client)
+    return _FakeV2Client
 
 
 @pytest.mark.asyncio
@@ -245,7 +306,9 @@ async def test_local_provider_declares_its_interpolation(tmp_path, fake_http):
 
 
 @pytest.mark.asyncio
-async def test_local_provider_sends_vocabulary_as_initial_prompt(tmp_path, fake_http):
+async def test_local_provider_sends_vocabulary_as_initial_prompt(
+    tmp_path, fake_http_v2
+):
     audio = tmp_path / "track.wav"
     audio.write_bytes(b"RIFF....")
     provider = LocalWhisperProvider("http://whisper.lan:9000")
@@ -257,15 +320,39 @@ async def test_local_provider_sends_vocabulary_as_initial_prompt(tmp_path, fake_
         vocabulary=("Quillfeather", "Bramblewick"),
     )
 
-    form = fake_http.captured["data"]
+    form = fake_http_v2.captured["data"]
     assert form["initial_prompt"] == "Quillfeather, Bramblewick"
 
 
 @pytest.mark.asyncio
-async def test_vocabulary_is_truncated_to_the_declared_limit(tmp_path, fake_http):
+async def test_vocabulary_is_not_sent_to_a_server_that_ignores_it(tmp_path, fake_http):
+    """A v1 server accepts ``initial_prompt`` and does nothing with it (#352).
+
+    Sending it anyway would be harmless on the wire and dishonest everywhere
+    else: the adapter declares ``VocabularyStyle.NONE`` for this server, and an
+    adapter that sends a field it has said it cannot use is the drift that makes
+    a declaration worthless.
+    """
     audio = tmp_path / "track.wav"
     audio.write_bytes(b"RIFF....")
     provider = LocalWhisperProvider("http://whisper.lan:9000")
+
+    await transcribe_to_completion(
+        provider,
+        track_id="t1",
+        audio_path=audio,
+        vocabulary=("Quillfeather", "Bramblewick"),
+    )
+
+    assert "initial_prompt" not in fake_http.captured["data"]
+
+
+@pytest.mark.asyncio
+async def test_vocabulary_is_truncated_to_the_declared_limit(tmp_path, fake_http_v2):
+    audio = tmp_path / "track.wav"
+    audio.write_bytes(b"RIFF....")
+    provider = LocalWhisperProvider("http://whisper.lan:9000")
+    await provider.discover_capabilities()
     limit = provider.capabilities.max_vocabulary_terms
     terms = tuple(f"term{i}" for i in range(limit + 50))
 
@@ -273,7 +360,7 @@ async def test_vocabulary_is_truncated_to_the_declared_limit(tmp_path, fake_http
         provider, track_id="t1", audio_path=audio, vocabulary=terms
     )
 
-    sent = fake_http.captured["data"]["initial_prompt"].split(", ")
+    sent = fake_http_v2.captured["data"]["initial_prompt"].split(", ")
     assert len(sent) == limit
 
 
@@ -519,9 +606,16 @@ def test_a_junk_window_falls_back_instead_of_raising(bad):
 
 
 def test_asr_resolves_to_the_bundled_server_by_default():
+    """And declares nothing it has not yet been told (#352).
+
+    ``capabilities`` before any probe is the pessimistic answer: no word
+    timings, no vocabulary. Both turn on once ``/health`` reports
+    ``api_version: 2`` — see ``tests/test_asr_capability_discovery.py``.
+    """
     provider = resolve_asr_provider("http://whisper.lan:9000")
     assert provider.capabilities.name == "local_whisper"
-    assert provider.capabilities.vocabulary is VocabularyStyle.INITIAL_PROMPT
+    assert provider.capabilities.word_timestamps is False
+    assert provider.capabilities.vocabulary is VocabularyStyle.NONE
 
 
 def test_unknown_asr_provider_raises():

@@ -57,15 +57,21 @@ async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str =
     Kept out of ``process_audio`` so this decision can be tested against a real
     campaign without running a whole transcription.
     """
-    from app.providers.asr import VocabularyStyle
+    from app.providers.asr import VocabularyStyle, resolve_capabilities
     from app.providers.registry import resolve_asr_provider
     from app.services.vocabulary_service import campaign_vocabulary
 
-    caps = resolve_asr_provider(
-        whisper_cfg.endpoint_url,
-        provider=whisper_cfg.provider,
-        api_key=whisper_cfg.api_key,
-    ).capabilities
+    # Resolved rather than read: the bundled server only accepts an
+    # ``initial_prompt`` from v4.2.0 onward, and which build is behind the URL
+    # is discovered from ``/health`` (#352). Reading the un-probed value here
+    # would skip the wiki query for a server that would have used it.
+    caps = await resolve_capabilities(
+        resolve_asr_provider(
+            whisper_cfg.endpoint_url,
+            provider=whisper_cfg.provider,
+            api_key=whisper_cfg.api_key,
+        )
+    )
 
     vocabulary: tuple[str, ...] = ()
     if caps.vocabulary is not VocabularyStyle.NONE:
@@ -2425,6 +2431,16 @@ def process_audio(
             asr_caps = None
             if whisper_cfg is not None:
                 try:
+                    # Read, deliberately not probed (#352). A session waiting
+                    # for a slot must cost nothing on the wire — that is the
+                    # whole of #356 — and probing here would put a ``/health``
+                    # request in front of the decision *not* to make a request.
+                    #
+                    # The cost of reading the last known answer is at worst a
+                    # cap of 1 on the first session a worker handles, which is
+                    # both the pre-#352 behaviour and what the bundled server
+                    # reports anyway. Erring low over-queues; erring high would
+                    # overload the GPU this cap exists to protect.
                     asr_caps = resolve_asr_provider(
                         whisper_cfg.endpoint_url,
                         provider=whisper_cfg.provider,
@@ -2601,6 +2617,14 @@ def process_audio(
                             start_seconds=float(seg["start"]),
                             end_seconds=float(seg.get("end", seg["start"])),
                             text=seg["text"],
+                            # One shape for every provider (#352) — measured
+                            # spans from a forced-alignment server, estimated
+                            # ones from a server without it, each word saying
+                            # which it is. ``None`` rather than ``[]`` when
+                            # there are none, so a row from a provider that
+                            # returned no words reads the same as a row written
+                            # before the column existed: not recorded.
+                            words=seg.get("words") or None,
                         )
                     )
                 logger.info(
@@ -2618,7 +2642,9 @@ def process_audio(
                     # place that can record "quote timings on this summary were
                     # estimated" alongside "the schema was not enforced".
                     # `summarise` tops up the LLM side for every other caller.
-                    capability_gaps=_resolve_capability_gaps(whisper_cfg, llm_cfg),
+                    capability_gaps=await _resolve_capability_gaps(
+                        whisper_cfg, llm_cfg
+                    ),
                 )
                 # ── Usage telemetry: the LLM phase (#357) ────────────────────
                 # Everything under this scope is counted — beat extraction, the
@@ -6172,14 +6198,21 @@ except Exception:
     pass
 
 
-def _resolve_capability_gaps(whisper_cfg, llm_cfg) -> list[dict] | None:
+async def _resolve_capability_gaps(whisper_cfg, llm_cfg) -> list[dict] | None:
     """Both sides' declared gaps, for stamping on the run about to be made (#358).
 
     Returns ``None`` — "not recorded" — rather than ``[]`` if resolution fails,
     because an empty list is a positive claim that the configuration had no
     gaps, and a stored provider name this build does not know is not evidence of
     that. Never raises: a summary must not be lost over its provenance.
+
+    Async since #352, because the ASR side is discovered from the endpoint
+    rather than declared. The probe is cached and the transcription that just
+    finished warmed it, so in practice this costs nothing — but it must not
+    depend on having been called after ASR, because the value it stamps is read
+    back months later as a record of what the configuration could do.
     """
+    from app.providers.asr import resolve_capabilities
     from app.providers.registry import llm_provider_for, resolve_asr_provider
     from app.services.capability_service import (
         derive_capability_gaps,
@@ -6187,11 +6220,13 @@ def _resolve_capability_gaps(whisper_cfg, llm_cfg) -> list[dict] | None:
     )
 
     try:
-        asr = resolve_asr_provider(
-            whisper_cfg.endpoint_url,
-            provider=whisper_cfg.provider,
-            api_key=whisper_cfg.api_key,
-        ).capabilities
+        asr = await resolve_capabilities(
+            resolve_asr_provider(
+                whisper_cfg.endpoint_url,
+                provider=whisper_cfg.provider,
+                api_key=whisper_cfg.api_key,
+            )
+        )
         llm = llm_provider_for(llm_cfg).capabilities
         return gaps_as_dicts(
             derive_capability_gaps(asr=asr, llm=llm, llm_config=llm_cfg)
