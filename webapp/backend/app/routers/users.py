@@ -1075,7 +1075,9 @@ async def admin_test_llm(
 
     start = time.monotonic()
     try:
-        response = await test_llm(llm.endpoint_url, llm.api_key, llm.model)
+        # The whole resolved config, including the configured provider — the
+        # button has to probe what generation will actually use (#484).
+        response = await test_llm(llm)
         elapsed_ms = int((time.monotonic() - start) * 1000)
         return {"ok": True, "response": response, "elapsed_ms": elapsed_ms}
     except Exception as exc:

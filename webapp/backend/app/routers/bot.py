@@ -1270,12 +1270,8 @@ async def bot_ask_question(
             data.question,
             summaries,
             campaign_name,
-            llm_cfg.endpoint_url,
-            llm_cfg.api_key,
-            llm_cfg.model,
+            llm_cfg,
             lore_entries=lore_entries or None,
-            context_tokens=llm_cfg.context_tokens,
-            llm_provider=llm_cfg.provider,
         )
     except Exception:
         # The exception text can carry internal endpoint URLs and config.
