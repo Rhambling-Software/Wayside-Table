@@ -188,6 +188,20 @@ async def get_session(
     return result.scalar_one_or_none()
 
 
+async def get_campaign_id(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+) -> uuid.UUID | None:
+    """Return the campaign a session belongs to, as one scalar select.
+
+    The session-scoped Celery tasks need this and nothing else about the
+    session: which campaign's AI providers their work runs against (#128).
+    Loading the whole row for one immutable foreign key is a wasteful way to
+    ask, and in the lore chunk tasks it would mean loading it twice.
+    """
+    return await db.scalar(select(Session.campaign_id).where(Session.id == session_id))
+
+
 async def get_session_with_slots(
     db: AsyncSession,
     session_id: uuid.UUID,

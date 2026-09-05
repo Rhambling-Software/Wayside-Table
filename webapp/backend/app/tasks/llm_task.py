@@ -75,6 +75,25 @@ class _LlmNotAvailable(Exception):
 AsyncBody = Callable[..., Awaitable[None]]
 
 
+def _campaign_scope(subject: str, obj: Any) -> Any:
+    """Which campaign's AI providers this task's work belongs to (#128).
+
+    Derived from the decorator's own ``subject``/``obj`` rather than asked of
+    each body, so every task converted to ``llm_task`` — including ones written
+    after this — resolves the campaign's providers without doing anything, and
+    a body cannot forget to. The four shapes that exist are the four this
+    handles: a campaign id, a loaded ``Campaign``, or a row that carries a
+    ``campaign_id`` (a ``Session``, a ``LoreEntry``).
+
+    Returns ``None`` for anything else, which is the instance default — the
+    correct answer for a task with no campaign in scope, and the safe one for a
+    shape nobody has written yet.
+    """
+    if subject == "campaign":
+        return obj if isinstance(obj, uuid.UUID) else getattr(obj, "id", None)
+    return getattr(obj, "campaign_id", None)
+
+
 def task_body(
     *, task_name: str, subject: str, loads: Any | None = None
 ) -> Callable[[AsyncBody], AsyncBody]:
@@ -175,7 +194,10 @@ def llm_task(
                 async def resolve_llm() -> Any:
                     from app.services import settings_service
 
-                    cfg = await settings_service.get_llm_config(db)
+                    campaign_id = _campaign_scope(subject, obj)
+                    cfg = await settings_service.get_llm_config(
+                        db, campaign_id=campaign_id
+                    )
                     if cfg is None:
                         raise _LlmNotAvailable()
                     return cfg

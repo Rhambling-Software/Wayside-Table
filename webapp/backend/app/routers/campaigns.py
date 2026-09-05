@@ -3270,7 +3270,7 @@ async def approve_lore_entry(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Proposal not found"
         )
-    llm_cfg = await settings_service.get_llm_config(db)
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     approved = await lore_service.approve_lore_proposal(db, entry, llm_cfg=llm_cfg)
     if (
         not hasattr(approved, "session_appearances")
@@ -4842,7 +4842,7 @@ async def trigger_name_prefetch(
     """Queue a background task to pre-generate name options for all categories (GM only)."""
     from app.services import settings_service
 
-    llm_cfg = await settings_service.get_llm_config(db)
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -4889,7 +4889,7 @@ async def get_cached_name_options(
         return {"options": json.loads(cached), "cached": True}
 
     # Cache miss — generate synchronously via the workbench names tool.
-    llm_cfg = await settings_service.get_llm_config(db)
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -5905,7 +5905,7 @@ async def run_workbench_tool(
                 detail="Session not found for this campaign.",
             )
 
-    llm_cfg = await settings_service.get_llm_config(db)
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -5977,7 +5977,7 @@ async def trigger_workbench_prefetch(
     from app.services import settings_service
 
     _require_prefetchable_tool(tool_id)
-    llm_cfg = await settings_service.get_llm_config(db)
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -6025,7 +6025,7 @@ async def draw_workbench_item(
         return WorkbenchDrawResponse(item=item, cached=True)
 
     # Cold pool — generate a batch inline, return one, buffer the rest, refill.
-    llm_cfg = await settings_service.get_llm_config(db)
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -6056,3 +6056,4 @@ async def draw_workbench_item(
         await workbench_pool_service.fill_pool(cid, tool_id, items[1:])
     prefetch_workbench_pool.delay(cid, tool_id)
     return WorkbenchDrawResponse(item=items[0], cached=False)
+

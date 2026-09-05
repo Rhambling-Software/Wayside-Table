@@ -432,7 +432,7 @@ def _llm_declaration(caps: LlmCapabilities, config: LLMConfig) -> dict:
     }
 
 
-async def describe_asr(db) -> dict:
+async def describe_asr(db, campaign_id=None) -> dict:
     """The ASR side: what is configured, what it declares, and what it cannot do.
 
     Not configured is *data*, not an error — this endpoint's job is to describe
@@ -440,12 +440,16 @@ async def describe_asr(db) -> dict:
     list. A stored provider name this build does not know is reported the same
     way, with the reason, rather than 500ing the page an operator opened to
     find out what is wrong.
+
+    *campaign_id* describes that campaign's own provider where it has one
+    (#128). Omitted, it describes the instance's — which is what Admin wants,
+    and what the whole-deployment view has always meant.
     """
     from app.providers.asr import resolve_capabilities
     from app.providers.registry import UnknownProvider, resolve_asr_provider
     from app.services import settings_service
 
-    config = await settings_service.get_whisper_config(db)
+    config = await settings_service.get_whisper_config(db, campaign_id=campaign_id)
     if config is None:
         return {
             "configured": False,
@@ -479,12 +483,12 @@ async def describe_asr(db) -> dict:
     }
 
 
-async def describe_llm(db) -> dict:
-    """The LLM side. Same contract as :func:`describe_asr`."""
+async def describe_llm(db, campaign_id=None) -> dict:
+    """The LLM side. Same contract as :func:`describe_asr`, campaign scope included."""
     from app.providers.registry import UnknownProvider, llm_provider_for
     from app.services import settings_service
 
-    config = await settings_service.get_llm_config(db)
+    config = await settings_service.get_llm_config(db, campaign_id=campaign_id)
     if config is None:
         return {
             "configured": False,
@@ -508,7 +512,7 @@ async def describe_llm(db) -> dict:
     }
 
 
-async def describe_ai_configuration(db) -> dict:
+async def describe_ai_configuration(db, campaign_id=None) -> dict:
     """Both sides plus their merged gap list, worst first.
 
     The merged list is what Admin renders. It is a concatenation rather than a
@@ -516,8 +520,8 @@ async def describe_ai_configuration(db) -> dict:
     limits and the LLM's are independent — and re-sorting keeps "the schema is
     not enforced" at the top regardless of which side contributed it.
     """
-    asr = await describe_asr(db)
-    llm = await describe_llm(db)
+    asr = await describe_asr(db, campaign_id=campaign_id)
+    llm = await describe_llm(db, campaign_id=campaign_id)
     gaps = sorted(
         [*llm["gaps"], *asr["gaps"]],
         key=lambda gap: _SEVERITY_ORDER.get(gap.get("severity"), 99),

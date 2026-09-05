@@ -450,7 +450,9 @@ async def generate_name_options(
     from app.models.generation_result import GENERATION_STATUS_READY
     from app.services import generation_result_service, generation_service
 
-    llm_cfg = await settings_service.get_llm_config(db)
+    # This session's campaign, so a group that brought its own LLM key
+    # spends it here too (#128).
+    llm_cfg = await settings_service.get_llm_config(db, campaign_id=session.campaign_id)
     if llm_cfg is None:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,

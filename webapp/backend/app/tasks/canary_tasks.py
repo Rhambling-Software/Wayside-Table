@@ -190,6 +190,11 @@ async def _provider_canary_async() -> dict:
     from app.services import settings_service
 
     async with task_session() as db:
+        # Instance-scoped by design (#128). The canary answers "is this
+        # deployment's AI configuration still working", which is the operator's
+        # question about their own endpoints. Fanning it out over every
+        # campaign's provider would spend other people's money on a monthly
+        # schedule, without anyone having asked for it.
         whisper = await settings_service.get_whisper_config(db)
         llm_cfg = await settings_service.get_llm_config(db)
 
