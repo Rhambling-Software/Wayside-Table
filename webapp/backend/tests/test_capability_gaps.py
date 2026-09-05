@@ -247,9 +247,20 @@ def test_a_pinned_provider_is_not_reported_as_guessed():
 
 
 def test_a_transcriber_without_vocabulary_bias_is_reported():
+    """Medium, not low, since v4.2.1 (#506).
+
+    Pinned because the severity is what orders the panel, and this one is
+    ordered by a measurement rather than by taste: #355's A/B put the
+    vocabulary list at +9 to +24 points of proper-noun recall on identical
+    audio with no WER cost — the largest single effect measured in v4.2.0 —
+    which is not something to rank below "the provider was guessed from the
+    URL". Lower it only with a measurement that says the effect shrank.
+    """
     caps = dataclasses.replace(_CLEAN_ASR, vocabulary=VocabularyStyle.NONE)
     gap = _find(derive_capability_gaps(asr=caps), GAP_NO_VOCABULARY)
-    assert gap.severity == "low"
+    assert gap.severity == "medium"
+    # The consequence has to say what is lost, not what the field is called.
+    assert "recall" in gap.consequence
 
 
 def test_an_absent_side_contributes_nothing():

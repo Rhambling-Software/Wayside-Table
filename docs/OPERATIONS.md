@@ -252,7 +252,7 @@ The panel can report:
 | Prompt is front-truncated | low, or medium when tokens are also unreported | An over-long request is answered from its *end*, discarding the campaign context and speaker legend at the start. |
 | Provider guessed from the URL | low | The endpoint was classified by URL substring, which is wrong for a gateway or reverse proxy on your own domain. Set **Provider** explicitly. |
 | No word timestamps | medium | Quote timings and beat ranges are interpolated across each sentence, so jumping to a quote lands within a few seconds rather than on it. |
-| No vocabulary hints | low | Invented proper nouns are transcribed phonetically, differently each time. |
+| No vocabulary hints | medium | Invented proper nouns — characters, places, the NPC everyone argues about — come back mis-heard and spelled differently each time, and nothing downstream can repair them. Measured at roughly ten to twenty-five points of proper-noun recall, at no cost to the rest of the words: the largest single effect measured in v4.2.0. |
 
 The gaps that applied are also **stored on each summarisation run**, so a
 session detail page shows "Summarised under a limited configuration: …" for a

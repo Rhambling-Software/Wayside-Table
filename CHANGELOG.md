@@ -43,6 +43,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   keep their empty column — the model a session used last month is not
   recoverable now.
 
+- **[webapp] "No vocabulary hints" is now reported as a medium-impact gap, not
+  a low one** (#506). The capability panel ranked it below "the provider was
+  guessed from the URL", which told operators the wrong thing to fix first: the
+  measurement in v4.2.0 put the campaign vocabulary at roughly ten to
+  twenty-five points of proper-noun recall on identical audio, at no cost to
+  the rest of the words — the largest single effect anything in that release
+  measured. The wording now says what you actually lose, which is your own
+  characters' and places' names coming back mis-heard and spelled differently
+  every time. Nothing about the pipeline changed; if you run the bundled
+  transcription server, the fix is still to update it.
+
 **Internal** (no operator-visible change)
 
 - The synthetic-session harness scored marker detection for its `ic_only`
