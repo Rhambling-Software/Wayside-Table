@@ -18,7 +18,10 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   session at a time and one AI endpoint that does two requests at a time.
   Quest Board now knows those limits and queues behind them instead of pushing
   past them, so a Saturday backlog costs you some patience rather than a
-  failed session with a rate-limit error in it. While a session is waiting its
+  failed session with a rate-limit error in it. If a service turns a request
+  away anyway — a shared GPU box, or a hosted provider's own limit — that
+  session goes back in the queue and waits as long as the service asked,
+  instead of failing with something you could not have fixed. While a session is waiting its
   page says so — "Queued behind 3 other sessions — about 20 minutes" — rather
   than showing the same silent "Processing…" a genuinely stuck session shows,
   which is what has been sending GMs to the Retry button and putting a second

@@ -359,15 +359,32 @@ def stub_process_audio_preamble(monkeypatch, tmp_path):
 
     monkeypatch.setattr(reminder_tasks, "resolve_asr_vocabulary", _no_vocabulary)
 
-    # The transcription itself stops here. Every test in this file is about what
-    # happens around it, and letting it run would mean a real request to a real
-    # endpoint — the one thing a concurrency test must not do.
+    return session_dir
+
+
+@pytest.fixture
+def no_transcription(monkeypatch):
+    """Stop the pipeline where transcription would begin.
+
+    Separate from the preamble because one test below deliberately *does* let
+    the request happen — against a scripted wire fake — to prove a 429 from the
+    provider is handled. Everything else stops here, so a missing transport
+    stub can never turn into a real request to a real endpoint.
+    """
+    from app.services import audio_service
+
     async def _transcribe(*a, **k):
         raise RuntimeError("transcription stopped here on purpose")
 
     monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", _transcribe)
 
-    return session_dir
+
+_FAKE_SESSION_ROWS: dict[str, types.SimpleNamespace] = {}
+
+
+async def _load_fake_session(session_id: str) -> types.SimpleNamespace:
+    """The row ``fake_task_db`` handed the task, so a test can read it back."""
+    return _FAKE_SESSION_ROWS[session_id]
 
 
 @pytest.fixture
@@ -381,7 +398,10 @@ def fake_task_db(monkeypatch):
         campaign_id=uuid.uuid4(),
         transcript_updated_at=None,
         canonical_names=[],
+        audio_processing_status=AudioProcessingStatus.processing,
+        audio_processing_error=None,
     )
+    _FAKE_SESSION_ROWS[str(session_id)] = row
 
     class _Db:
         async def get(self, model, pk):
@@ -405,7 +425,7 @@ def fake_task_db(monkeypatch):
 
 
 def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
-    redis, clock, stub_process_audio_preamble, fake_task_db
+    redis, clock, stub_process_audio_preamble, no_transcription, fake_task_db
 ):
     """The core of #356: a busy transcriber costs latency, not a failed session.
 
@@ -458,7 +478,7 @@ def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
 
 
 def test_process_audio_takes_the_slot_when_one_is_free(
-    redis, clock, stub_process_audio_preamble, fake_task_db
+    redis, clock, stub_process_audio_preamble, no_transcription, fake_task_db
 ):
     """The counterpart: with a slot free, the task gets on with it.
 
@@ -483,6 +503,111 @@ def test_process_audio_takes_the_slot_when_one_is_free(
     assert redis.in_use(KIND_ASR, "local_whisper", "asr:9000") == 0
     # Nothing to tell the GM about: it never waited.
     assert provider_slots.session_wait_key(fake_task_db) not in redis.strings
+
+
+def test_process_audio_requeues_when_the_transcriber_returns_429(
+    redis, clock, stub_process_audio_preamble, fake_task_db, monkeypatch
+):
+    """Our cap said there was room and the provider disagreed.
+
+    Which is not hypothetical and not a misconfiguration: a shared GPU box, a
+    gateway in front of it, or a managed endpoint's per-account limit all look
+    exactly like this, and none of them are things the adapter's declared figure
+    can know about. So a 429 is the same answer as a full slot arriving from the
+    other direction — come back later — and must not be the red banner and Retry
+    button a failed transcription gets, because there is nothing for the GM to
+    fix and pressing Retry only adds a second copy to the same queue.
+
+    Driven through the real adapter against a scripted wire, so this exercises
+    the actual 429 path in ``LocalWhisperProvider`` rather than a stand-in for
+    it. ``install_transport`` replaces ``httpx.AsyncClient`` at the constructor.
+    """
+    from app.tasks.reminder_tasks import process_audio
+    from tests.conformance.stubs import WhisperFake, install_transport
+
+    fake = WhisperFake(status_code=429, retry_after="7")
+    install_transport(monkeypatch, fake.handler)
+
+    retries: list[dict] = []
+
+    def _fake_retry(**kwargs):
+        retries.append(kwargs)
+        return CeleryRetry()
+
+    with patch.object(process_audio, "retry", _fake_retry):
+        with pytest.raises(CeleryRetry):
+            process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
+
+    # The provider's own advice, honoured rather than overridden by our jitter:
+    # it knows when it will take us and we do not.
+    assert len(retries) == 1
+    assert retries[0]["countdown"] == 7
+    assert retries[0]["max_retries"] == provider_slots.ASR_QUEUE_MAX_RETRIES
+    assert fake.requests, "the adapter should have reached the wire"
+
+    # Not failed. This is the assertion the whole case exists for.
+    session = asyncio.run(_load_fake_session(fake_task_db))
+    assert session.audio_processing_status != AudioProcessingStatus.failed
+    assert session.audio_processing_error is None
+
+    # And the slot is back, so the next session in the burst is not blocked
+    # behind one the provider has told us to stop sending.
+    assert redis.in_use(KIND_ASR, "local_whisper", "asr:9000") == 0
+
+
+def test_a_hostile_retry_after_cannot_park_a_session_for_a_day(
+    redis, clock, stub_process_audio_preamble, fake_task_db, monkeypatch
+):
+    """Honouring the header is right; honouring it unbounded is not.
+
+    ``Retry-After`` is the one number in this path chosen by somebody else's
+    server, and a misconfigured gateway sending a day of it would take a session
+    out of the pipeline until an admin noticed.
+    """
+    from app.tasks.reminder_tasks import process_audio
+    from tests.conformance.stubs import WhisperFake, install_transport
+
+    install_transport(
+        monkeypatch, WhisperFake(status_code=429, retry_after="86400").handler
+    )
+
+    retries: list[dict] = []
+
+    def _fake_retry(**kwargs):
+        retries.append(kwargs)
+        return CeleryRetry()
+
+    with patch.object(process_audio, "retry", _fake_retry):
+        with pytest.raises(CeleryRetry):
+            process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
+
+    assert retries[0]["countdown"] == provider_slots.ASR_RETRY_AFTER_MAX_SECONDS
+
+
+def test_a_429_with_no_retry_after_falls_back_to_the_queue_countdown(
+    redis, clock, stub_process_audio_preamble, fake_task_db, monkeypatch
+):
+    """Nobody has an opinion, so the flat jittered interval applies."""
+    from app.tasks.reminder_tasks import process_audio
+    from tests.conformance.stubs import WhisperFake, install_transport
+
+    install_transport(monkeypatch, WhisperFake(status_code=429).handler)
+
+    retries: list[dict] = []
+
+    def _fake_retry(**kwargs):
+        retries.append(kwargs)
+        return CeleryRetry()
+
+    with patch.object(process_audio, "retry", _fake_retry):
+        with pytest.raises(CeleryRetry):
+            process_audio.run(fake_task_db, "/audio/session", "", "", 3600)
+
+    assert (
+        provider_slots.ASR_RETRY_MIN_SECONDS
+        <= retries[0]["countdown"]
+        <= provider_slots.ASR_RETRY_MAX_SECONDS
+    )
 
 
 # ── The in-task wait ──────────────────────────────────────────────────────────

@@ -257,10 +257,16 @@ you started your inference server, not a preference — same class of setting as
 - **`/ask` and Admin → Bot Settings → Test LLM** — take a slot and never wait.
   Somebody is watching a spinner, so a full queue returns an immediate message
   saying that nothing was sent and the endpoint itself is fine.
-- **A provider that answers 429** — the slot is released (sitting on one through
-  a backoff starves everyone else for nothing), `Retry-After` is honoured when
-  the provider sends it, and the call is retried up to three times before the
-  error surfaces.
+- **A provider that answers 429** — our cap said there was room and the provider
+  disagreed, which is what a shared GPU box, a gateway in front of one, or a
+  managed endpoint's per-account limit all look like. The slot is released
+  first, because sitting on one while a provider has told us to stop starves
+  everyone else for nothing, and `Retry-After` is honoured when the provider
+  sends it (capped at 10 minutes — that number comes from someone else's
+  server). An LLM call retries in place up to three times before the error
+  surfaces; a 429 from the *transcriber* re-queues the whole session on the
+  same budget as a full slot, so the GM sees "queued" rather than a failed
+  transcription with nothing to fix.
 
 If Redis is unreachable the caps are skipped and everything runs uncapped, with
 a warning per call. The cap governs how fast a backlog drains, not whether the

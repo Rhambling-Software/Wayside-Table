@@ -153,6 +153,13 @@ ASR_RETRY_MIN_SECONDS = 20
 ASR_RETRY_MAX_SECONDS = 40
 ASR_QUEUE_MAX_RETRIES = 240
 
+# The longest a provider's own ``Retry-After`` is allowed to push a re-queue
+# out. Honouring the header is right; honouring it unbounded is not — a
+# misconfigured gateway answering ``Retry-After: 86400`` would park a session
+# for a day, and the header is the one number in this whole path that is chosen
+# by somebody else's server.
+ASR_RETRY_AFTER_MAX_SECONDS = 600
+
 # How many times a 429 is honoured before the error is surfaced.
 RATE_LIMIT_MAX_ATTEMPTS = 3
 _RATE_LIMIT_BACKOFF_SECONDS = (5.0, 15.0, 45.0)

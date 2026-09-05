@@ -2091,14 +2091,29 @@ def send_vote_nonresponders_reminder(self, session_id: str) -> None:
         )
 
 
-class _AsrSlotBusy(Exception):
-    """Every transcription slot on the configured endpoint is taken (#356).
+class _AsrShouldRequeue(Exception):
+    """Come back later — this session has not failed (#356).
 
-    Not an error and never surfaced as one. It exists so that "wait your turn"
-    can travel out of the async body and become a Celery retry in the sync one,
-    without passing through the ``except Exception`` that turns a genuine
-    failure into a red banner on the GM's session page.
+    Two causes, one response. Either every transcription slot on the configured
+    endpoint is taken, or the provider itself answered 429; in both cases the
+    recording is fine, the configuration is fine, and the only thing wrong is
+    the moment. Retrying is the entire remedy.
+
+    It exists as a type so that "wait your turn" can travel out of the async
+    body and become a Celery retry in the sync one **without passing through the
+    ``except Exception`` that turns a genuine failure into a red banner on the
+    GM's session page**. A session that is queued must not look failed; that is
+    the whole point, and a bare exception could not express it.
+
+    ``countdown`` is the provider's own advice when it gave any (a 429's
+    ``Retry-After``), and ``None`` when nobody has an opinion — in which case
+    the caller picks a short jittered interval of its own.
     """
+
+    def __init__(self, reason: str, *, countdown: float | None = None) -> None:
+        super().__init__(reason)
+        self.reason = reason
+        self.countdown = countdown
 
 
 @celery_app.task(
@@ -2167,6 +2182,7 @@ def process_audio(
 
         from app.models.session import AudioProcessingStatus, Session
         from app.models.transcript_segment import TranscriptSegment
+        from app.providers.errors import ProviderRateLimitError
         from app.providers.registry import resolve_asr_provider
         from app.services.audio_path_service import validate_audio_path
         from app.services.audio_service import (
@@ -2440,7 +2456,9 @@ def process_audio(
                     session_id=session_id_str,
                 )
                 if asr_lease is None:
-                    raise _AsrSlotBusy(session_id_str)
+                    raise _AsrShouldRequeue(
+                        "every transcription slot is in use",
+                    )
 
             try:
                 if whisper_cfg is None:
@@ -2503,6 +2521,22 @@ def process_audio(
                         asr_provider=whisper_cfg.provider,
                         vocabulary=vocabulary,
                     )
+                except ProviderRateLimitError as exc:
+                    # The same answer as a full slot, from the other direction
+                    # (#356). Our own cap said there was room and the provider
+                    # disagreed — which is exactly what a shared box, a gateway
+                    # in front of it, or a managed endpoint's per-account limit
+                    # looks like, none of which the declared figure can know.
+                    #
+                    # So it is a re-queue, not a failure: nothing is wrong with
+                    # the recording and there is nothing for the GM to fix. The
+                    # slot goes back in the `finally` below before the wait, so
+                    # a session that would have been allowed through is not
+                    # blocked behind one that was told to stop.
+                    raise _AsrShouldRequeue(
+                        "the transcription service returned 429",
+                        countdown=exc.retry_after,
+                    ) from exc
                 finally:
                     # Handed back here, before summarisation, rather than at the
                     # end of the task (#356). What follows is a different
@@ -2844,6 +2878,13 @@ def process_audio(
                     len(tracks),
                 )
 
+            except _AsrShouldRequeue:
+                # Ahead of the generic handler on purpose. "Come back later" is
+                # not a failure, and marking the session `failed` for it would
+                # show the GM a red banner and a Retry button for a queue that
+                # is already going to retry itself — which is how one busy
+                # evening becomes two copies of every recording.
+                raise
             except Exception as exc:
                 error_msg = str(exc)
                 logger.error(
@@ -2884,20 +2925,32 @@ def process_audio(
 
     try:
         asyncio.run(_run())
-    except _AsrSlotBusy:
+    except _AsrShouldRequeue as requeue:
         # Not a failure, and deliberately not reported as one: the session stays
         # `processing`, and the GM's page shows the queue position rather than
         # an error they could not act on anyway.
-        countdown = random.randint(
-            provider_slots.ASR_RETRY_MIN_SECONDS,
-            provider_slots.ASR_RETRY_MAX_SECONDS,
-        )
+        #
+        # The provider's own Retry-After wins when it sent one — it knows when
+        # it will take us and we do not — bounded, because it is the one number
+        # in this path chosen by somebody else's server.
+        if requeue.countdown is not None:
+            countdown = int(
+                min(
+                    max(requeue.countdown, 1),
+                    provider_slots.ASR_RETRY_AFTER_MAX_SECONDS,
+                )
+            )
+        else:
+            countdown = random.randint(
+                provider_slots.ASR_RETRY_MIN_SECONDS,
+                provider_slots.ASR_RETRY_MAX_SECONDS,
+            )
         logger.info(
-            "process_audio: no transcriber slot free for session=%s; re-queuing "
-            "in %ds (retry %s)",
+            "process_audio: re-queuing session=%s in %ds (retry %s) — %s",
             session_id_str,
             countdown,
             self.request.retries + 1,
+            requeue.reason,
         )
         # Flat and jittered, never exponential. Exponential backoff is the right
         # shape for a dependency that is failing and the wrong one for a
@@ -2921,30 +2974,34 @@ def process_audio(
         except _CeleryRetry:
             raise
         except Exception:
-            # Out of retries. Roughly two hours of a permanently full queue,
+            # Out of retries. Roughly two hours of a queue that never opened,
             # which is not a busy Saturday — it is a transcriber that is not
             # coming back. Say so: leaving the session on `processing` forever
             # is the stuck state v4.1.0 spent a release closing.
             logger.error(
-                "process_audio: gave up waiting for a transcriber slot "
-                "(session=%s) after %s retries",
+                "process_audio: gave up re-queuing session=%s after %s retries " "(%s)",
                 session_id_str,
                 self.request.retries,
+                requeue.reason,
             )
             asyncio.run(
-                _record_audio_queue_timeout(session_id_str, guild_id, channel_id)
+                _record_audio_queue_timeout(
+                    session_id_str, guild_id, channel_id, requeue.reason
+                )
             )
             raise
 
 
 async def _record_audio_queue_timeout(
-    session_id_str: str, guild_id: str, channel_id: str
+    session_id_str: str, guild_id: str, channel_id: str, reason: str
 ) -> None:
-    """Mark a session failed after it never got a transcriber slot (#356).
+    """Mark a session failed after it never got onto the transcriber (#356).
 
     Deliberately worded as a capacity problem rather than a transcription one:
     nothing was wrong with the recording, and the operator — not the GM — is
-    the one who can fix it.
+    the one who can fix it. *reason* carries which wall it kept hitting, because
+    "our cap was full" and "the service kept saying 429" point an admin at
+    different settings.
     """
     import logging
     import uuid as _uuid
@@ -2954,10 +3011,10 @@ async def _record_audio_queue_timeout(
     from app.services import provider_slots
 
     message = (
-        "Waited for a free transcription slot and never got one. The "
-        "transcription service is either down or permanently saturated — ask "
-        "your admin to check it, then run this again. Nothing was lost; the "
-        "recording is still here."
+        f"Waited for a turn on the transcription service and never got one "
+        f"({reason}). It is either down or permanently saturated — ask your "
+        f"admin to check it, then run this again. Nothing was lost; the "
+        f"recording is still here."
     )
     try:
         async with task_session() as db:
