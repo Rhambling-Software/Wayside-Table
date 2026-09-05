@@ -48,7 +48,7 @@ import {
 import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, uncancelSession, uncompleteSession, upsertMyNote } from "../api/sessions.js";
 import { fetchCampaignAvailability } from "../api/availability.js";
 import { createSeries } from "../api/series.js";
-import { sendTestNotify } from "../api/users.js";
+import { fetchInstanceSettings, sendTestNotify } from "../api/users.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import SeriesManager from "../components/SeriesManager.jsx";
@@ -56,6 +56,7 @@ import LootLedger from "../components/LootLedger.jsx";
 import QuestLog from "../components/QuestLog.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import GameSystemSelect from "../components/GameSystemSelect.jsx";
+import CampaignAiSettings from "../components/CampaignAiSettings.jsx";
 import {
   formatSessionTime,
   formatZoned,
@@ -294,6 +295,7 @@ export default function CampaignDetail() {
   const [actionError, setActionError] = useState(null);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+  const [aiOverridesAllowed, setAiOverridesAllowed] = useState(false);
 
   // ── UI state ───────────────────────────────────────────────────────────────
   const [sessionTab, setSessionTab]   = useState("upcoming"); // upcoming | completed | cancelled
@@ -485,6 +487,20 @@ export default function CampaignDetail() {
     fetchTranscriptionLanguages()
       .then((data) => setTranscriptionLanguages(data?.languages ?? []))
       .catch(() => {});
+  }, [isGm]);
+
+  // May this campaign bring its own AI providers? (#128) An instance switch,
+  // read from the capabilities endpoint rather than inferred from a 403 on the
+  // ai-settings route — that 403 is equally the answer for "you are not the
+  // GM", and a panel that appears or not should not depend on telling two
+  // different refusals apart. Defaults to hidden if the read fails.
+  useEffect(() => {
+    if (!isGm) return undefined;
+    const controller = new AbortController();
+    fetchInstanceSettings({ signal: controller.signal })
+      .then((data) => setAiOverridesAllowed(Boolean(data?.allow_campaign_ai_overrides)))
+      .catch(() => setAiOverridesAllowed(false));
+    return () => controller.abort();
   }, [isGm]);
 
   useEffect(() => {
@@ -2331,6 +2347,10 @@ export default function CampaignDetail() {
                 </form>
               )}
             </section>
+
+            {isGm && aiOverridesAllowed && (
+              <CampaignAiSettings campaignId={id} enabled={aiOverridesAllowed} />
+            )}
 
             <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
               <div className="flex items-center justify-between gap-3">

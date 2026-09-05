@@ -432,3 +432,32 @@ export async function exportCampaign(campaignId, campaignName) {
  */
 export const fetchTranscriptionLanguages = () =>
   request(`${BASE}/transcription-languages`);
+
+// ── Per-campaign AI providers (#128) ───────────────────────────────────────────
+//
+// A GM can point their campaign at their own transcription and LLM endpoints
+// and pay their own bill, when the instance allows it. Every one of these 403s
+// while the admin switch is off, which is why the UI reads the instance
+// settings endpoint rather than probing here and interpreting the error code.
+//
+// Nothing in this group ever carries a key back — the responses say
+// `llm_api_key_set` / `asr_api_key_set` and nothing more — so there is no
+// "current value" to prefill a password field with, by design.
+
+export const fetchCampaignAiSettings = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/ai-settings`, options);
+
+export const saveCampaignAiSettings = (campaignId, data) =>
+  request(`${BASE}/${campaignId}/ai-settings`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+
+export const clearCampaignAiSettings = (campaignId) =>
+  request(`${BASE}/${campaignId}/ai-settings`, { method: "DELETE" });
+
+export const testCampaignLlm = (campaignId) =>
+  request(`${BASE}/${campaignId}/ai-settings/test-llm`, { method: "POST" });
+
+export const testCampaignAsr = (campaignId) =>
+  request(`${BASE}/${campaignId}/ai-settings/test-asr`, { method: "POST" });
