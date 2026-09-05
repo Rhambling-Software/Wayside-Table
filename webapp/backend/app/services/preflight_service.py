@@ -34,6 +34,13 @@ the LLM. That is deliberately the smallest thing that yields a number:
   gets :data:`PROBE_MAX_TOKENS_REASONING` and one that turns out to need it
   anyway is retried once with the same (#507).
 
+  **The model does not have to finish.** A generation that used its whole
+  budget thinking decoded every one of those tokens at the endpoint's real
+  rate, so it is a throughput sample and is reported as one — with a note
+  saying where it came from. Requiring a finished sentence is what made the
+  bundled reasoning stack unmeasurable, and it is unachievable there at any
+  cap: on this prompt qwen3.5 thinks for as long as it is allowed to.
+
 ## The bands are throughput, not silicon
 
 The obvious classification — "is there a GPU?" — is not answerable over HTTP
@@ -269,14 +276,35 @@ PROBE_MAX_TOKENS = 128
 #: so the panel reported "Not measured" on a deployment whose LLM summarises
 #: full sessions perfectly well.
 #:
-#: A bounded budget rather than ``max_tokens=None``, which is what the prose
-#: paths in ``audio_service`` pass. Those are doing work worth waiting for;
-#: this one is a measurement, and an uncapped generation is unbounded in time
-#: on exactly the slow hardware this module exists to describe. 2048 is inside
-#: the structured-generation deadline at the slowest rate still classified as
-#: viable (10 tok/s → ~205s against a 300s timeout) and is several times what a
-#: thinking model spends before answering a three-sentence question.
-PROBE_MAX_TOKENS_REASONING = 2048
+#: **This is a rate sample, not room for an answer**, and that distinction is
+#: the second half of #507. The first fix raised the cap to 2048 on the theory
+#: that a thinking model would finish inside it. Live on the bundled stack it
+#: spent all 2048 tokens thinking too — 60.9 seconds of it — and reported the
+#: same failure. On this prompt the thinking is simply unbounded, so there is
+#: no cap that is reliably "enough", and raising it further is the wrong lever
+#: anyway: any budget big enough for a 3090 to finish inside is a deadline
+#: timeout on a CPU box, where 2048 tokens at 5 tok/s is 400 seconds against a
+#: 300-second structured-generation deadline.
+#:
+#: So :func:`_probe_llm_once` stopped needing an answer — an exhausted budget
+#: that reports completion tokens *is* a throughput measurement — and the
+#: budget became a sample size instead. 512 is large enough that per-request
+#: overhead does not dominate the rate, and finishes in about 100 seconds at
+#: 5 tok/s, comfortably inside the deadline on hardware slow enough to want the
+#: CPU profile. It is still bounded rather than ``max_tokens=None`` (what the
+#: prose paths in ``audio_service`` pass) because those are doing work worth
+#: waiting for and this one is a measurement.
+PROBE_MAX_TOKENS_REASONING = 512
+
+#: What the record says when the rate came from a generation that ran out of
+#: room before it produced an answer. Shown to an admin beside the number, so
+#: it is a sentence rather than a code, and deliberately not alarming: nothing
+#: went wrong, the probe simply measured decoding instead of eloquence.
+PROBE_TRUNCATED_SAMPLE_NOTE = (
+    "The model used its whole output budget thinking and never reached a "
+    "visible answer, so this rate is measured from the tokens it did produce. "
+    "That is the same decoding a real summarisation pays for."
+)
 
 #: Seconds allowed for the ``/health`` round trip. This one is not scaled by
 #: the profile: a health endpoint that takes more than ten seconds to answer is
@@ -363,6 +391,17 @@ async def _probe_llm_once(llm_config, *, max_tokens: int) -> tuple[dict, bool]:
     actually takes — provider resolution, the prompt preflight, the transport
     quirks — rather than a simplified stand-in that could be fast for reasons
     the real path is not.
+
+    **A finished sentence is not the success condition; reported tokens are**
+    (#507). A generation that spent its whole budget thinking still decoded
+    every one of those tokens at the endpoint's real rate, in wall clock this
+    function timed, and that rate is the only thing the probe exists to obtain.
+    So an exhausted budget with usage attached comes back ``ok`` with the rate
+    filled in and ``visible_text`` False, and only a generation that reports no
+    tokens at all is a failure. The alternative — insisting the model finish —
+    is unachievable by construction on a reasoning model whose thinking is
+    unbounded on this prompt, which is what the first attempt at #507 assumed
+    away.
     """
     from app.services.llm_service import OutputBudgetExhausted, generate_structured_text
     from app.services.usage_meter import meter_scope
@@ -370,6 +409,8 @@ async def _probe_llm_once(llm_config, *, max_tokens: int) -> tuple[dict, bool]:
     def _failed(exc) -> dict:
         return {
             "ok": False,
+            "visible_text": False,
+            "note": "",
             "elapsed_seconds": round(time.monotonic() - started, 3),
             "prompt_tokens": None,
             "completion_tokens": None,
@@ -379,6 +420,9 @@ async def _probe_llm_once(llm_config, *, max_tokens: int) -> tuple[dict, bool]:
         }
 
     started = time.monotonic()
+    text = ""
+    raised_on_budget = False
+    budget_error = ""
     with meter_scope() as meter:
         try:
             text = await generate_structured_text(
@@ -389,7 +433,13 @@ async def _probe_llm_once(llm_config, *, max_tokens: int) -> tuple[dict, bool]:
                 max_tokens=max_tokens,
             )
         except OutputBudgetExhausted as exc:
-            return _failed(exc), True
+            # Not returned from here any more. llama.cpp raises where the other
+            # three transports hand back an empty string (#232), and the two
+            # shapes of the same event have to reach the same place — the
+            # transport records the usage on the meter before raising, so both
+            # arrive with the tokens intact.
+            raised_on_budget = True
+            budget_error = _truncate(exc)
         except Exception as exc:
             return _failed(exc), False
     elapsed = max(time.monotonic() - started, 1e-6)
@@ -408,41 +458,57 @@ async def _probe_llm_once(llm_config, *, max_tokens: int) -> tuple[dict, bool]:
     # throughput, not eloquence.
     rate = round(completion / elapsed, 2) if completion > 0 else None
     answered = bool((text or "").strip())
-    # The same condition as OutputBudgetExhausted above, arriving as a return
-    # value instead of a raise: llama.cpp is the only transport that raises on
-    # an empty completion at the cap (#232), while Ollama and OpenAI hand back
-    # an empty string. Read off the meter's normalised truncation flag rather
-    # than an error message, so this cannot rot when the wording changes.
-    exhausted = not answered and bool(getattr(meter, "truncated", False))
+    # Read off the meter's normalised truncation flag rather than an error
+    # message, so this cannot rot when the wording changes; the raise is the
+    # same condition arriving by another route.
+    exhausted = not answered and (raised_on_budget or bool(meter.truncated))
+
+    if answered:
+        ok, note, error = True, "", ""
+    elif exhausted and rate is not None:
+        # The measurement succeeded even though the sentence did not.
+        ok, note, error = True, PROBE_TRUNCATED_SAMPLE_NOTE, ""
+    else:
+        # Nothing measurable: an endpoint that answers with neither text nor
+        # usage is broken, and still says so.
+        ok, note = False, ""
+        error = budget_error or "provider returned an empty response"
+
     return {
-        "ok": answered,
+        "ok": ok,
+        # False when the rate came from a generation that ran out of room. The
+        # panel explains that rather than leaving an operator to wonder why a
+        # successful probe took a minute.
+        "visible_text": answered,
+        "note": note,
         "elapsed_seconds": round(elapsed, 3),
         "prompt_tokens": prompt_tokens or None,
         "completion_tokens": completion or None,
         "tokens_per_second": rate,
         "max_tokens": max_tokens,
-        "error": "" if answered else "provider returned an empty response",
+        "error": error,
     }, exhausted
 
 
 async def probe_llm(llm_config) -> dict:
-    """One fixed prose generation, timed — with a budget the model can answer in.
+    """One fixed prose generation, timed — with a budget sized to the provider.
 
     The output cap is a capability question, not a constant (#507). A reasoning
     model spends hidden thinking tokens out of the same budget as its answer, so
-    128 tokens buys a thinking model no visible output at all and the probe
-    measures nothing on a deployment that summarises sessions perfectly well.
-    Providers declare that (``LlmCapabilities.reasoning``), so the declaration
-    chooses the budget.
+    128 tokens is not a small sample for one, it is a request that cannot report
+    anything. Providers declare that (``LlmCapabilities.reasoning``), so the
+    declaration chooses the budget: :data:`PROBE_MAX_TOKENS_REASONING` for a
+    thinking model, the cheaper :data:`PROBE_MAX_TOKENS` otherwise.
 
     A provider that declared *no* reasoning and ran out of budget anyway is
     retried exactly once with the larger one, and the result says so. The
     declaration is per adapter and the model is the operator's choice, so
     "llama.cpp is a thinking model and OpenAI is not" is true of the common case
     and not of every case — a self-hoster who has pointed the OpenAI adapter at
-    an o-series model, or Ollama at qwen3, is exactly who this catches. One
-    retry, never a loop: the second failure is a finding to report, not a budget
-    to keep raising.
+    an o-series model, or Ollama at qwen3, is exactly who this catches. The
+    retry is now for a *fairer sample* as much as for an answer: 128 tokens of
+    thinking is short enough that per-request overhead colours the rate. One
+    retry, never a loop.
 
     Never raises, and stays bounded: at worst two capped generations.
     """
@@ -461,10 +527,20 @@ async def probe_llm(llm_config) -> dict:
             budget,
             PROBE_MAX_TOKENS_REASONING,
         )
-        result, _ = await _probe_llm_once(
+        retry, _ = await _probe_llm_once(
             llm_config, max_tokens=PROBE_MAX_TOKENS_REASONING
         )
         retried = True
+        # Normally the retry is the better sample — more tokens, less overhead
+        # per token — but never trade a measurement for a failure. If the
+        # second attempt came back with nothing measurable (a timeout, a blip,
+        # a provider that stopped answering), the first attempt's rate is still
+        # the honest figure and is kept.
+        if (
+            retry["tokens_per_second"] is not None
+            or result["tokens_per_second"] is None
+        ):
+            result = retry
     result["reasoning"] = reasoning
     result["retried_with_reasoning_budget"] = retried
     return result
@@ -608,6 +684,12 @@ async def run_preflight(db) -> dict:
     if llm_config is not None:
         llm["probe"] = await probe_llm(llm_config)
 
+    # The rate, wherever it came from. Deliberately *not* gated on
+    # ``probe["ok"]`` (#507): a probe whose model ran out of room before
+    # answering still measured this deployment's decoding speed, and that is
+    # the number every band, extrapolation and timeout decision below is made
+    # of. ``tokens_per_second`` is absent exactly when nothing was measurable,
+    # so its presence is the whole condition.
     tokens_per_second = (llm.get("probe") or {}).get("tokens_per_second")
     profile = classify_profile(tokens_per_second)
 
