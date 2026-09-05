@@ -1,0 +1,102 @@
+# Quest Board — CPU-only LLM overlay (#353)
+#
+# A runnable example of the "CPU-only" hardware profile in
+# docs/OPERATIONS.md → "Hardware profiles". It adds one service — llama.cpp
+# serving a small instruct model on the CPU — to the default stack, so a
+# self-hoster with no GPU has a complete, working summarisation pipeline
+# instead of a paragraph telling them it is possible.
+#
+# Use it as an overlay, not a replacement:
+#
+#   docker compose -f docker-compose.yml -f docs/examples/docker-compose.cpu-llm.yml up -d
+#
+# Then, in Admin → Bot Settings → LLM:
+#
+#   Endpoint URL    http://llamacpp:8080
+#   Provider        llamacpp
+#   Model           bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M
+#   Context tokens  8192          <- must match --ctx-size below, see the note
+#   API key         (leave blank)
+#
+# and in .env:
+#
+#   QB_AI_PROFILE=cpu
+#
+# then restart the backend and worker. Admin → Bot Settings → "Hardware
+# profile" → Run preflight will tell you what to expect on your own hardware.
+#
+# ── Why the service is called "llamacpp" ─────────────────────────────────────
+#
+# Quest Board refuses admin-configured endpoints that resolve to private
+# addresses, as an SSRF guard. `whisper`, `ollama` and `llamacpp` are on the
+# short allowlist of internal service names, so naming the service `llamacpp`
+# means this works with no `ALLOW_PRIVATE_SERVICE_URLS=true` and no
+# `TRUSTED_INTERNAL_SERVICE_HOSTS` entry. Rename it and you have to add it to
+# one of those.
+#
+# ── Why this model, this quantisation, this window ───────────────────────────
+#
+# 3B, Q4_K_M, 8k context is roughly 2 GB on disk and ~3 GB resident, which is
+# the largest configuration that leaves a single small VPS room to also run
+# Postgres, Redis and the app. It is not the best model you can run on a CPU;
+# it is the one that fits alongside everything else.
+#
+# The window is the part that is easy to get wrong. It has to be small because
+# prompt processing is what a CPU is worst at, and it has to be *declared* to
+# match: `--ctx-size 8192` here and `Context tokens 8192` in Bot Settings. Set
+# the second larger than the first and llama.cpp silently discards the front of
+# an over-long prompt — taking the campaign context and the speaker legend with
+# it — and summarises the tail of a session as though it were the whole thing.
+#
+# A small window costs passes, not correctness: a 3.5-hour session is read in
+# about a dozen consecutive windows rather than one, and the pieces are
+# recombined in order **by code**, never by the model. Admin's capability panel
+# shows the pass count for whatever you set.
+
+services:
+  llamacpp:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    # -hf downloads the GGUF on first boot (~2 GB) into the volume below, so a
+    # restart does not fetch it again. Pin a digest instead of :server if you
+    # want the build reproducible.
+    command: >-
+      -hf bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M
+      --host 0.0.0.0
+      --port 8080
+      --ctx-size 8192
+      --parallel 1
+      --threads 4
+    # --parallel 1, deliberately. Each slot gets ctx-size/parallel tokens, so
+    # two slots would halve the window this config is sized around. A CPU has
+    # no spare throughput to serve two requests at once anyway.
+    #
+    # --threads: set it to your *physical* core count. Leaving it unset lets
+    # llama.cpp pick, which on a small VPS often means oversubscribing SMT
+    # threads and going slower.
+    volumes:
+      - llamacpp_models:/root/.cache/llama.cpp
+    # Not published to the host. The backend and worker reach it over the
+    # compose network; exposing an unauthenticated inference server on a public
+    # port is how someone else's bill gets run up on your hardware.
+    expose:
+      - "8080"
+    healthcheck:
+      # llama.cpp answers /health with 503 until the model is loaded, which on
+      # a CPU takes long enough to matter.
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      # Generous: the first boot downloads ~2 GB before it can load anything.
+      start_period: 900s
+      retries: 5
+    restart: ${RESTART_POLICY:-unless-stopped}
+    deploy:
+      resources:
+        limits:
+          # Room for the model, the KV cache for one 8k slot, and headroom.
+          # Below this llama.cpp is OOM-killed mid-generation, which the app
+          # sees as a connection reset rather than as an out-of-memory.
+          memory: 6G
+
+volumes:
+  llamacpp_models:
