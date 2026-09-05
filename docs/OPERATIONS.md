@@ -310,7 +310,17 @@ version of the same situation, and it stops the pointless work.
   monologue used to be captioned with the moment they started talking.
 - **Campaign vocabulary reaches the model.** Character, place and NPC names from
   the campaign wiki are sent as a transcription hint, so invented proper nouns
-  are spelled consistently instead of phonetically.
+  are spelled consistently instead of phonetically. This has been measured, on
+  a 30-minute six-speaker synthetic session with 24 invented proper nouns and
+  known ground truth: **72.2% of their occurrences survived transcription
+  without the hint and 96.3% with it**, on identical audio against the same
+  server. That upper figure is a ceiling — the hint list named exactly the words
+  being scored — and a run that diluted the same names among 76 others that are
+  never spoken still recovered 81.5%, which is closer to what a real campaign
+  wiki will do. Word error rate did not suffer in either case, and no name was
+  invented: of the 76 prompted names that nobody said, none appeared in a
+  transcript. The full comparison is in
+  `webapp/backend/evals/synthetic_session/README.md`.
 
 **Nothing is reprocessed.** Both apply to sessions recorded *after* the update
 only. Existing transcripts keep the segment-level timings they were written

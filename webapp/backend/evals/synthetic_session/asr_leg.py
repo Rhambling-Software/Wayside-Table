@@ -28,6 +28,7 @@ import re
 import subprocess
 import time
 import wave
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +63,14 @@ class LegResult:
     total_kept_seconds: float
     silent_dropped: list[str]
     elapsed_s: float
+    #: What this run asked the pipeline for, carried on the result so the
+    #: recorded numbers cannot be separated from the configuration that
+    #: produced them. A marker-detection figure with no note of whether
+    #: vocabulary bias was on is not a measurement, it is a rumour.
+    asr_provider: str = ""
+    asr_model: str = ""
+    vocabulary_mode: str = "none"
+    vocabulary: tuple[str, ...] = ()
 
 
 def measure_vad_kept(wav_path: Path, cfg: VadConfig) -> float:
@@ -102,6 +111,61 @@ def measure_vad_kept(wav_path: Path, cfg: VadConfig) -> float:
     return sum(b - a for a, b in spans)
 
 
+VOCABULARY_NONE = "none"
+VOCABULARY_MARKERS = "markers"
+VOCABULARY_FILE_PREFIX = "file:"
+
+
+def marker_vocabulary(manifest: dict) -> list[str]:
+    """Every screened marker in the scene, deduplicated, in manifest order.
+
+    The union across speakers, not a per-track list. That is what production
+    does: :mod:`app.services.vocabulary_service` assembles *the campaign's*
+    proper nouns once and hands the same list to every track, because the
+    campaign is what the wiki knows and it does not know who is about to say
+    what. Biasing each track toward only its own markers would measure a
+    pipeline nobody can build.
+
+    It also keeps the foreign-marker assertion meaningful in the direction that
+    matters: with every speaker's markers in every speaker's prompt, a bias
+    that *manufactures* a name on the wrong track now has the opportunity to do
+    so, and ``foreign_markers == 0`` stops being true by construction.
+    """
+    seen: dict[str, None] = {}
+    for speaker in manifest["speakers"]:
+        for marker in speaker.get("markers") or []:
+            seen.setdefault(marker, None)
+    return list(seen)
+
+
+def resolve_vocabulary(spec: str, manifest: dict) -> tuple[str, list[str]]:
+    """``none`` | ``markers`` | ``file:<path>`` -> (mode, terms).
+
+    Returns the mode as well as the terms so a run can record *how* its
+    vocabulary was chosen and not merely how many terms it had. Two runs with
+    24 terms each are not the same experiment if one list came from the
+    manifest and the other from a file somebody edited.
+    """
+    spec = (spec or VOCABULARY_NONE).strip()
+    if spec == VOCABULARY_NONE:
+        return VOCABULARY_NONE, []
+    if spec == VOCABULARY_MARKERS:
+        return VOCABULARY_MARKERS, marker_vocabulary(manifest)
+    if spec.startswith(VOCABULARY_FILE_PREFIX):
+        path = Path(spec[len(VOCABULARY_FILE_PREFIX) :]).expanduser()
+        terms: dict[str, None] = {}
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                terms.setdefault(line, None)
+        return f"{VOCABULARY_FILE_PREFIX}{path.name}", list(terms)
+    raise ValueError(
+        f"unknown --vocabulary {spec!r}: expected "
+        f"{VOCABULARY_NONE!r}, {VOCABULARY_MARKERS!r} or "
+        f"{VOCABULARY_FILE_PREFIX}<path>"
+    )
+
+
 async def run_leg(
     session_dir: Path,
     manifest: dict,
@@ -110,11 +174,34 @@ async def run_leg(
     endpoint: str | None = None,
     api_key: str = "",
     vad: VadConfig | None = None,
+    asr_provider: str | None = None,
+    asr_model: str = "",
+    vocabulary: Sequence[str] = (),
+    vocabulary_mode: str = VOCABULARY_NONE,
 ) -> LegResult:
+    """Transcribe *session_dir* through the production path.
+
+    *asr_provider*, *asr_model* and *vocabulary* are the three inputs
+    ``transcribe_with_optional_vad`` takes that a caller settles once and that
+    reach every request it makes. The harness passes them for the same reason
+    it calls the production function at all: a leg that leaves them at their
+    defaults measures one configuration and quietly presents it as *the*
+    number. Vocabulary in particular is not a tuning knob here — it is the
+    thing #355 built and #360 ranked first, and the only way to know what it
+    bought is to run the leg twice.
+
+    *vocabulary* is a plain list of terms, deliberately not a formatted prompt.
+    Whether it becomes Whisper's comma-joined ``initial_prompt`` or a managed
+    provider's keyterms, and how far it is truncated, belongs to the adapter
+    (``LocalWhisperProvider.submit`` caps at 100), and reproducing that
+    formatting here would measure the harness's idea of the shape rather than
+    the pipeline's.
+    """
     from app.services import audio_service
 
     endpoint = endpoint or asr_client.endpoint_from_env()
     cfg = vad or VadConfig()
+    terms = tuple(vocabulary)
 
     labels = {s["discord_user_id"]: s["expected_label"] for s in manifest["speakers"]}
     tracks = [
@@ -136,7 +223,13 @@ async def run_leg(
         original_seconds,
         kept_seconds,
     ) = await audio_service.transcribe_with_optional_vad(
-        speaking, endpoint, api_key, cfg
+        speaking,
+        endpoint,
+        api_key,
+        cfg,
+        asr_provider=asr_provider or None,
+        asr_model=asr_model,
+        vocabulary=terms,
     )
     elapsed = time.monotonic() - started
 
@@ -152,7 +245,23 @@ async def run_leg(
         total_kept_seconds=kept_seconds or 0.0,
         silent_dropped=[t.owner_id for t in silent],
         elapsed_s=elapsed,
+        asr_provider=asr_provider or "",
+        asr_model=asr_model,
+        vocabulary_mode=vocabulary_mode,
+        vocabulary=terms,
     )
+
+
+def artifact_stem(assembly: str, vocabulary_mode: str) -> str:
+    """The filename stem for one run's artifacts.
+
+    The vocabulary mode is in the name so a with-bias run cannot silently
+    overwrite the control it is being compared against -- which is the one file
+    you still need when the two numbers disagree and somebody asks to see the
+    transcripts.
+    """
+    mode = (vocabulary_mode or VOCABULARY_NONE).replace(":", "_")
+    return assembly if mode == VOCABULARY_NONE else f"{assembly}.vocab-{mode}"
 
 
 def run(
@@ -162,6 +271,10 @@ def run(
     manifest: dict | None = None,
     endpoint: str | None = None,
     keep_audio: bool = False,
+    asr_provider: str | None = None,
+    asr_model: str = "",
+    vocabulary: Sequence[str] = (),
+    vocabulary_mode: str = VOCABULARY_NONE,
 ) -> LegResult:
     """Assemble, transcribe, score-ready. Writes the artifacts under *out_dir*."""
     manifest = manifest if manifest is not None else assemble.load_manifest()
@@ -174,13 +287,25 @@ def run(
             + "\n  ".join(problems)
         )
 
-    leg = asyncio.run(run_leg(session_dir, manifest, assembly, endpoint=endpoint))
+    leg = asyncio.run(
+        run_leg(
+            session_dir,
+            manifest,
+            assembly,
+            endpoint=endpoint,
+            asr_provider=asr_provider,
+            asr_model=asr_model,
+            vocabulary=vocabulary,
+            vocabulary_mode=vocabulary_mode,
+        )
+    )
 
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / f"{assembly}.segments.json").write_text(
+    stem = artifact_stem(assembly, leg.vocabulary_mode)
+    (out_dir / f"{stem}.segments.json").write_text(
         json.dumps(leg.segments, indent=2), encoding="utf-8"
     )
-    (out_dir / f"{assembly}.asr.transcript.txt").write_text(
+    (out_dir / f"{stem}.asr.transcript.txt").write_text(
         leg.transcript + "\n", encoding="utf-8"
     )
     if not keep_audio:

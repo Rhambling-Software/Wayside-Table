@@ -524,6 +524,25 @@ The audio tests skip when `ffmpeg` is not on `PATH`. In CI that would be a green
 run proving nothing, so the dedicated job sets `QB_SYNTHETIC_REQUIRE_AUDIO=1`,
 which turns the skip into a failure.
 
+The live leg is run by hand, needs the Whisper server, and is also the rig for
+A/B-ing a transcription setting on real audio with ground truth to score
+against:
+
+```bash
+# The pipeline as shipped, then the same audio with #355's vocabulary bias on.
+python -m evals.synthetic_session asr-leg --vocabulary none    --record
+python -m evals.synthetic_session asr-leg --vocabulary markers --record
+```
+
+`--record` writes `fixtures/synthetic_session/calibration.json` — the control
+into `legs`, which every band constant in `scorers.py` cites, and a biased run
+into `vocabulary_legs` keyed by mode so it can never re-derive a floor from the
+best case — and appends a line per assembly to `evals/results/history.jsonl`.
+`--asr-provider` and `--asr-model` name the adapter to resolve. The first
+comparison run of this rig measured vocabulary bias moving marker recall from
+72.2% to 96.3% with no WER cost; see the harness README's "Vocabulary bias,
+measured".
+
 ---
 
 ## Pre-commit Hooks
