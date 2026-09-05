@@ -10,6 +10,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.2.1] — 2026-09-05
+
+_A patch on v4.2.0 from the first live validation of the release: the hardware preflight now measures reasoning models instead of reporting "Not measured", usage rows name the ASR model that actually served the run, and the synthetic-session harness scores its in-character assembly against the right denominator._
+
+**No migration.** The database schema is unchanged from v4.2.0 (`e9fa0b1c2d3e` remains the head).
+
+**Bot API contract v1, unchanged.** A v4.2.0 bot works with a v4.2.1 backend and vice versa; `BOT_EXPECTED_APP_VERSION` is bumped so the bot's startup log matches.
+
+**No new settings.** Nothing to add to `.env`. If your preflight panel showed "Not measured" for the LLM on a self-hosted reasoning model, re-run the preflight after upgrading; nothing else is required.
+
 **Fixed**
 
 - **[webapp] The hardware preflight now measures deployments running a
