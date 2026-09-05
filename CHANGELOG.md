@@ -10,6 +10,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.1.2] — 2026-09-05
+
+_The AI provider you chose in v4.1.1 is now honoured everywhere, including the
+session summary itself. Upgrade straight past v4.1.1 if you have not already._
+
+**No migrations.** Nothing to rehearse, nothing to back out.
+
+**The bot contract is unchanged (still v1)**, and nothing under `/api/bot/*`
+changed at all, so backend and bot images can be upgraded independently in
+either order.
+
+Under the hood every generation path now carries the configured LLM as one
+object instead of five loose parameters (#484). That is invisible to operators
+and changes no behaviour; it is what made the fix below a one-place change.
+
 **Fixed**
 
 - **[webapp] The AI provider you chose is now used for session summaries and
