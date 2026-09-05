@@ -44,7 +44,8 @@ from app.providers.registry import (
     resolve_asr_provider,
     resolve_llm_provider,
 )
-from app.services import beat_service
+from app.services import beat_service, provider_slots
+from app.services.provider_slots import raise_for_rate_limit
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     DEFAULT_CONTEXT_TOKENS,
@@ -640,8 +641,11 @@ async def transcribe_session(
 
     Sequential, matching ``transcribe_session_vad`` and for the same reason: a
     local server has a small fixed slot count, so firing every track at once
-    queues behind it anyway or trips a hosted provider's rate limit.
-    Provider-aware concurrency belongs with the provider abstraction (#356).
+    queues behind it anyway or trips a hosted provider's rate limit. The whole
+    ASR phase now runs inside one declared provider slot (#356), so this loop
+    stays sequential by design rather than by omission — it is one session's
+    share of the endpoint, and the cap is what stops a second session joining
+    it.
 
     Raises RuntimeError on Whisper errors, or if a track with real speech comes
     back with nothing.
@@ -2177,32 +2181,53 @@ async def _dispatch_prose(
         system_prompt=system_prompt,
     )
 
-    if name == "anthropic":
-        return await _summarise_anthropic(
+    async def _send() -> str:
+        if name == "anthropic":
+            return await _summarise_anthropic(
+                prompt,
+                target,
+                system_prompt=system_prompt,
+                record=record,
+            )
+        if name == "openai":
+            return await _summarise_openai(
+                prompt,
+                target,
+                system_prompt=system_prompt,
+                record=record,
+            )
+        if name == "ollama":
+            return await _summarise_ollama(
+                prompt,
+                target,
+                system_prompt=system_prompt,
+                record=record,
+            )
+        return await _summarise_llamacpp(
             prompt,
             target,
             system_prompt=system_prompt,
             record=record,
         )
-    if name == "openai":
-        return await _summarise_openai(
-            prompt,
-            target,
-            system_prompt=system_prompt,
-            record=record,
-        )
-    if name == "ollama":
-        return await _summarise_ollama(
-            prompt,
-            target,
-            system_prompt=system_prompt,
-            record=record,
-        )
-    return await _summarise_llamacpp(
-        prompt,
-        target,
-        system_prompt=system_prompt,
-        record=record,
+
+    # The other half of the pair with ``generate_structured_text`` (#356): these
+    # two functions are where every LLM path in the product resolves its
+    # provider, so a cap here is a cap everywhere.
+    #
+    # This one waits in place rather than handing the task back to the queue.
+    # By the time prose is being written the transcription is already paid for,
+    # and re-running the task to get a slot would repeat the expensive half to
+    # save the cheap one.
+    return await provider_slots.run_with_slot(
+        _send,
+        kind=provider_slots.KIND_LLM,
+        provider=name,
+        host=provider_slots.endpoint_host(target.endpoint_url),
+        limit=provider_slots.resolve_limit(
+            provider_slots.KIND_LLM, provider.capabilities.concurrency_limit
+        ),
+        ttl=provider_slots.call_lease_ttl(_PROSE_TIMEOUT),
+        wait_seconds=provider_slots.LLM_WAIT_CEILING_SECONDS,
     )
 
 
@@ -2639,8 +2664,11 @@ async def _summarise_chunked(
 
     Windows are summarised sequentially rather than concurrently. A local
     llama.cpp server has a small fixed slot count, and firing every window at
-    once would queue behind it anyway or trip a hosted provider's rate limit;
-    provider-aware concurrency belongs with the provider abstraction (#356).
+    once would queue behind it anyway or trip a hosted provider's rate limit.
+    Each window's call now takes a declared provider slot on its way out
+    (#356), so widening this loop is a real option on an endpoint that declares
+    the capacity — but it is a separate change, and sequential is still what a
+    one-slot box wants.
     """
     context_tokens = resolve_window(target.context_tokens)
     budget = prompt_budget_tokens(context_tokens)
@@ -4315,6 +4343,7 @@ async def _summarise_ollama(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
+    raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4363,6 +4392,7 @@ async def _summarise_llamacpp(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4409,6 +4439,7 @@ async def _summarise_anthropic(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -4447,6 +4478,7 @@ async def _summarise_openai(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4573,14 +4605,34 @@ async def answer_question(
     )
 
     name = provider.capabilities.name
-    if name == "anthropic":
-        answer, truncated = await _qa_anthropic(prompt, target, provider=provider)
-    elif name == "openai":
-        answer, truncated = await _qa_openai(prompt, target, provider=provider)
-    elif name == "ollama":
-        answer, truncated = await _qa_ollama(prompt, target, provider=provider)
-    else:
-        answer, truncated = await _qa_llamacpp(prompt, target, provider=provider)
+
+    async def _send() -> tuple[str, bool]:
+        if name == "anthropic":
+            return await _qa_anthropic(prompt, target, provider=provider)
+        if name == "openai":
+            return await _qa_openai(prompt, target, provider=provider)
+        if name == "ollama":
+            return await _qa_ollama(prompt, target, provider=provider)
+        return await _qa_llamacpp(prompt, target, provider=provider)
+
+    # A slot, but no wait (#356). /ask is somebody typing in Discord and
+    # watching for a reply; fifteen minutes of silence while a summarisation
+    # backlog drains is worse than being told the queue is full, and unlike the
+    # pipeline there is nothing expensive already spent that a retry would
+    # repeat. The slot is still *taken* when one is free, so a question asked
+    # during a burst still counts against the endpoint's real capacity rather
+    # than sneaking past the cap.
+    answer, truncated = await provider_slots.run_with_slot(
+        _send,
+        kind=provider_slots.KIND_LLM,
+        provider=name,
+        host=provider_slots.endpoint_host(target.endpoint_url),
+        limit=provider_slots.resolve_limit(
+            provider_slots.KIND_LLM, provider.capabilities.concurrency_limit
+        ),
+        ttl=provider_slots.call_lease_ttl(_LLM_TIMEOUT),
+        wait_seconds=0.0,
+    )
 
     return QaAnswer(text=answer, truncated=truncated)
 
@@ -4626,6 +4678,7 @@ async def _qa_ollama(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
+    raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4664,6 +4717,7 @@ async def _qa_llamacpp(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4704,6 +4758,7 @@ async def _qa_anthropic(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -4743,6 +4798,7 @@ async def _qa_openai(
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4793,15 +4849,35 @@ async def test_llm(target: LLMConfig) -> str:
     Raises RuntimeError on failure.
     """
     prompt = "Reply with the single word: OK"
-    name = llm_provider_for(target).capabilities.name
-    if name == "anthropic":
-        return await _test_llm_anthropic(prompt, target)
-    elif name == "openai":
-        return await _test_llm_openai(prompt, target)
-    elif name == "ollama":
-        return await _test_llm_ollama(prompt, target)
-    else:
+    llm = llm_provider_for(target)
+    name = llm.capabilities.name
+
+    async def _send() -> str:
+        if name == "anthropic":
+            return await _test_llm_anthropic(prompt, target)
+        if name == "openai":
+            return await _test_llm_openai(prompt, target)
+        if name == "ollama":
+            return await _test_llm_ollama(prompt, target)
         return await _test_llm_llamacpp(prompt, target)
+
+    # Slotted like everything else, and like /ask it does not wait (#356). The
+    # button probes what generation would really do, and generation now goes
+    # through a cap — so a probe that ignored the cap would be reporting on a
+    # request the product would not have made. When the queue is full the
+    # operator gets ProviderBusy's message, which says in as many words that
+    # nothing was sent and the endpoint is not the problem.
+    return await provider_slots.run_with_slot(
+        _send,
+        kind=provider_slots.KIND_LLM,
+        provider=name,
+        host=provider_slots.endpoint_host(target.endpoint_url),
+        limit=provider_slots.resolve_limit(
+            provider_slots.KIND_LLM, llm.capabilities.concurrency_limit
+        ),
+        ttl=provider_slots.call_lease_ttl(30.0),
+        wait_seconds=0.0,
+    )
 
 
 async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
@@ -4819,6 +4895,7 @@ async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(url, json=body)
+    raise_for_rate_limit(resp, provider="ollama")
     if resp.status_code != 200:
         raise RuntimeError(f"Ollama returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4846,6 +4923,7 @@ async def _test_llm_llamacpp(prompt: str, target: LLMConfig) -> str:
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="llamacpp")
     if resp.status_code != 200:
         raise RuntimeError(f"llama.cpp returned {resp.status_code}: {resp.text[:200]}")
     choices = resp.json().get("choices", [])
@@ -4878,6 +4956,7 @@ async def _test_llm_anthropic(prompt: str, target: LLMConfig) -> str:
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="anthropic")
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -4897,6 +4976,7 @@ async def _test_llm_openai(prompt: str, target: LLMConfig) -> str:
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
         resp = await client.post(target.endpoint_url, headers=headers, json=body)
+    raise_for_rate_limit(resp, provider="openai")
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()

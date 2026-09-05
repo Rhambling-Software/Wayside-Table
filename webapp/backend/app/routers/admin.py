@@ -3,6 +3,7 @@
 Covers:
   - Recordings management (audio pipeline: restore from trash, retry, list)
   - Grace period configuration (audio_trash_retention_days)
+  - The AI provider queue (#356)
 """
 
 import uuid
@@ -231,6 +232,52 @@ async def admin_retry_audio(
         True,
     )
     return {"detail": "Audio processing re-queued."}
+
+
+# ── Grace period configuration ─────────────────────────────────────────────────
+
+
+class ProviderQueueRow(BaseModel):
+    """One provider endpoint's share of the concurrency cap (#356)."""
+
+    kind: str  # "asr" | "llm"
+    provider: str
+    host: str
+    limit: int | None  # null = uncapped here; the provider polices itself
+    in_use: int
+    waiting: int
+    estimated_wait_seconds: int
+
+
+@router.get("/admin/ai/queue", response_model=list[ProviderQueueRow])
+async def get_ai_queue(
+    _: User = Depends(require_admin),
+) -> list[ProviderQueueRow]:
+    """What is running against each AI endpoint right now, and what is behind it.
+
+    The question this answers is the one an operator actually asks during a
+    Saturday-night burst: is anything stuck, or is it just busy? Before #356
+    those looked identical from outside — sessions sat on "Processing…" either
+    way — and the only way to tell was to read worker logs.
+
+    Empty is a real answer and means "nothing has run against any provider
+    recently", not "the queue is fine": rows are written when a slot is taken
+    and kept for a day, so a deployment that has never transcribed anything has
+    nothing to show. Reads Redis only; it never contacts a provider, so it stays
+    honest (and instant) when a provider is exactly what has gone wrong.
+    """
+    from app.services import provider_slots
+
+    try:
+        rows = await provider_slots.queue_snapshot()
+    except Exception as exc:
+        # The queue view failing is not worth a 500 on the admin console, but
+        # it is worth saying so rather than showing a reassuring empty list.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Could not read the provider queue from Redis: {exc}",
+        )
+    return [ProviderQueueRow(**row) for row in rows]
 
 
 # ── Grace period configuration ─────────────────────────────────────────────────

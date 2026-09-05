@@ -121,6 +121,25 @@ class Settings(BaseSettings):
     # is actually big enough rather than leaving it to guesswork.
     bot_events_maxlen: int = 10000
 
+    # ── Provider concurrency caps (#356) ──────────────────────────────────────
+    # How many requests Quest Board will have in flight against the configured
+    # LLM / ASR endpoint at once. Unset (the default) uses the figure the
+    # provider adapter declares — Ollama 1, llama.cpp 2, the bundled WhisperX
+    # server 1, and no cap at all for Anthropic/OpenAI, which police themselves
+    # with a published rate limit.
+    #
+    # These are ops config, deliberately env vars rather than admin settings:
+    # the right number is a fact about how the operator started their inference
+    # server (`--parallel N`, `OLLAMA_NUM_PARALLEL`, how many ASR replicas sit
+    # behind the URL), and it must be knowable before the app can talk to
+    # anything. Same reasoning as RESTART_POLICY.
+    #
+    # 0 or a negative value is treated as unset rather than as "no concurrency
+    # at all", which would wedge the pipeline outright; see
+    # app.services.provider_slots.resolve_limit.
+    qb_llm_concurrency_limit: int | None = None
+    qb_asr_concurrency_limit: int | None = None
+
     # ── Error reporting (optional) ────────────────────────────────────────────
     # When set, app/main.py initializes sentry-sdk (with its Celery + FastAPI
     # integrations) at startup. Left empty by default — the app boots and runs

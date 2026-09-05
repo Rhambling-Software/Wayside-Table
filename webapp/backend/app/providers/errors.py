@@ -61,10 +61,11 @@ class ProviderRateLimitError(ProviderError):
     switching to a managed provider will meet.
 
     ``retry_after`` is the provider's own advice in seconds when it sent a
-    ``Retry-After`` header, and ``None`` when it did not. Nothing in the
-    pipeline honours it automatically yet — concurrency and backoff are #356 —
-    but it is captured here so that when something does, the number is not
-    already lost.
+    ``Retry-After`` header, and ``None`` when it did not. It is honoured by
+    ``app.services.provider_slots`` (#356), which releases the concurrency slot
+    before it backs off — sitting on a slot while a provider has told us to stop
+    starves every other caller for nothing — and by ``process_audio``, which
+    re-queues the whole session rather than failing it.
     """
 
     def __init__(

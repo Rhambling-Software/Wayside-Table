@@ -209,6 +209,7 @@ async def build_session_response(
     is_gm: bool = False,
     at_risk: bool = False,
     audio_permanent_deletion_at: datetime | None = None,
+    processing_wait: dict | None = None,
 ) -> SessionResponse:
     """Build a SessionResponse from a Session ORM object.
 
@@ -217,6 +218,11 @@ async def build_session_response(
     - Serialises audio_processing_status as a string value or None.
     - ``at_risk`` is the caller-computed quorum flag (see availability_service);
       it defaults False so callers that don't need it can omit it.
+    - ``processing_wait`` is the provider-queue note (#356), passed in for the
+      same reason as ``audio_permanent_deletion_at``: it lives in Redis, not on
+      the row, and this function has no client. Defaulting it to None keeps the
+      list endpoints — which would need one Redis read per session to fill it —
+      exactly as they were.
     """
     counts: TranscriptFeedbackCounts | None = None
     if session.transcript_feedback:
@@ -292,6 +298,7 @@ async def build_session_response(
         # Passed in rather than computed here (#402): the deadline depends on
         # the configured trash grace, and this function has no db handle.
         audio_permanent_deletion_at=audio_permanent_deletion_at,
+        processing_wait=processing_wait,
         at_risk=at_risk,
     )
 

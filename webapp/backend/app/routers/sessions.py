@@ -27,7 +27,12 @@ from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
 from app.models.campaign import Campaign, CampaignMember, MemberRole
-from app.models.session import LoreGenerationStatus, Session, SessionStatus
+from app.models.session import (
+    AudioProcessingStatus,
+    LoreGenerationStatus,
+    Session,
+    SessionStatus,
+)
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session_beat import SummarisationRunResponse
@@ -58,6 +63,7 @@ from app.services import (
     calendar_service,
     lore_service,
     loot_service,
+    provider_slots,
     session_beat_service,
     session_note_service,
     session_service,
@@ -172,11 +178,18 @@ async def get_session(
     deletion_at = permanent_deletion_at(
         session, await settings_service.get_audio_trash_retention_days(db)
     )
+    # "Queued behind other sessions" rather than an unexplained spinner (#356).
+    # One Redis GET, and read_session_wait swallows its own failures — a Redis
+    # hiccup costs the note, never the page.
+    processing_wait = None
+    if session.audio_processing_status == AudioProcessingStatus.processing:
+        processing_wait = await provider_slots.read_session_wait(str(session.id))
     return await session_service.build_session_response(
         session,
         is_gm=is_gm,
         at_risk=at_risk,
         audio_permanent_deletion_at=deletion_at,
+        processing_wait=processing_wait,
     )
 
 

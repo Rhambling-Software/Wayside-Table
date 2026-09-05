@@ -12,6 +12,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] A busy evening now makes you wait instead of making you retry**
+  (#356). Groups play on the same two evenings, so a week of recordings lands
+  within a few hours of each other — against one transcriber that does one
+  session at a time and one AI endpoint that does two requests at a time.
+  Quest Board now knows those limits and queues behind them instead of pushing
+  past them, so a Saturday backlog costs you some patience rather than a
+  failed session with a rate-limit error in it. If a service turns a request
+  away anyway — a shared GPU box, or a hosted provider's own limit — that
+  session goes back in the queue and waits as long as the service asked,
+  instead of failing with something you could not have fixed. While a session is waiting its
+  page says so — "Queued behind 3 other sessions — about 20 minutes" — rather
+  than showing the same silent "Processing…" a genuinely stuck session shows,
+  which is what has been sending GMs to the Retry button and putting a second
+  copy of the same recording into the same queue. `/ask` and the Test LLM
+  button never wait: if the queue is full they say so immediately, and say
+  that your endpoint is not the problem. Admins get the whole picture at
+  `GET /api/admin/ai/queue`. The defaults suit the deployments this ships
+  with; if you run llama.cpp with `--parallel 4`, or several transcription
+  replicas behind one URL, two new optional settings say so —
+  `QB_LLM_CONCURRENCY_LIMIT` and `QB_ASR_CONCURRENCY_LIMIT` in `.env`. No
+  migration, and nothing to change if you leave them alone.
+
 - **[webapp] Transcription is now told your campaign's names before it
   listens** (#355). Your party's character names, your wiki's people, places,
   factions and artifacts, your NPC cards and any alternate names you have
