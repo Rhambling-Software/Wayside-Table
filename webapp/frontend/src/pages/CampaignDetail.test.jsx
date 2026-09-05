@@ -37,6 +37,12 @@ vi.mock("../components/DateTimePicker.jsx", () => ({
 
 vi.mock("../api/users.js", () => ({
   sendTestNotify: vi.fn(),
+  // The GM-only read that decides whether the per-campaign AI panel exists at
+  // all (#128). Resolved with the feature off, which is the instance default
+  // and keeps this file about everything else.
+  fetchInstanceSettings: vi.fn(() =>
+    Promise.resolve({ allow_campaign_ai_overrides: false }),
+  ),
 }));
 
 vi.mock("../api/sessions.js", () => ({
