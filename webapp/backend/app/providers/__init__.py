@@ -33,6 +33,8 @@ from app.providers.asr import (
     words_to_segments,
 )
 from app.providers.llm import (
+    DEFAULT_CONTEXT_TOKENS,
+    LLMConfig,
     LlmCapabilities,
     LlmProvider,
     SchemaEnforcement,
@@ -41,6 +43,7 @@ from app.providers.registry import (
     ASR_PROVIDERS,
     LLM_PROVIDERS,
     UnknownProvider,
+    llm_provider_for,
     resolve_asr_provider,
     resolve_llm_provider,
     sniff_llm_provider,
@@ -52,6 +55,8 @@ __all__ = [
     "AsrCapabilities",
     "AsrJob",
     "AsrProvider",
+    "DEFAULT_CONTEXT_TOKENS",
+    "LLMConfig",
     "LlmCapabilities",
     "LlmProvider",
     "LocalWhisperProvider",
@@ -61,6 +66,7 @@ __all__ = [
     "UnknownProvider",
     "VocabularyStyle",
     "Word",
+    "llm_provider_for",
     "resolve_asr_provider",
     "resolve_llm_provider",
     "segments_to_words",

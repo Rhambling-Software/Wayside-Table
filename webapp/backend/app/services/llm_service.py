@@ -40,8 +40,13 @@ import re
 
 import httpx
 
-from app.providers.llm import LlmProvider, Usage
-from app.providers.registry import resolve_llm_provider
+from app.providers.llm import (
+    DEFAULT_CONTEXT_TOKENS as _PROVIDER_DEFAULT_CONTEXT_TOKENS,
+    LLMConfig,
+    LlmProvider,
+    Usage,
+)
+from app.providers.registry import llm_provider_for, resolve_llm_provider
 
 log = logging.getLogger(__name__)
 
@@ -67,25 +72,12 @@ _CHARS_PER_TOKEN = 3.4
 # and for a reasoning model, thinking tokens come out of it too.
 PROMPT_BUDGET_FRACTION = 0.7
 
-# The window assumed when a caller does not declare one.
-#
-# This is the lowest layer, so it is the one place that constant can live —
-# ``settings_service.LLM_DEFAULT_CONTEXT_TOKENS`` and
-# ``audio_service._FALLBACK_CONTEXT_TOKENS`` are aliases of it.
-#
-# Its value is less important than the fact that there *is* one. ``None`` used
-# to mean "no budgeting at all": no preflight, and — the expensive half — no
-# ``num_ctx`` on Ollama, so the request fell back to Ollama's 2-4k default and
-# was silently truncated (#337). Of the eighteen generate_structured_text call
-# sites, one passed a window. Threading it through the other seventeen fixes
-# those seventeen and leaves the eighteenth, written next month, unprotected
-# again, with no test able to notice.
-#
-# So the default is a real window rather than an absence. Under-declaring costs
-# extra chunking; over-declaring costs silent truncation, which is the failure
-# this pipeline has a history of — hence a conservative number and not an
-# optimistic one. A caller that knows the true window still passes it (#336).
-DEFAULT_CONTEXT_TOKENS = 32_768
+# The window assumed when a caller does not declare one. Re-exported, not
+# defined: it moved down to ``app.providers.llm`` with :class:`LLMConfig`
+# (#484), which is the leaf package and therefore the one place it can live
+# without a cycle. The rationale for having a default at all — and for it being
+# conservative — is recorded there.
+DEFAULT_CONTEXT_TOKENS = _PROVIDER_DEFAULT_CONTEXT_TOKENS
 
 
 def resolve_window(context_tokens: int | None) -> int:
@@ -459,17 +451,13 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
 
 async def generate_structured_text(
     prompt: str,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     *,
     system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
     max_tokens: int | None = 2048,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
-    context_tokens: int | None = None,
     json_schema: dict | None = None,
-    llm_provider: str | None = None,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -483,14 +471,13 @@ async def generate_structured_text(
     requires a value, so a high fallback is used there; OpenAI / llama.cpp
     omit the field when None.
 
-    Pass *llm_provider* to name the provider explicitly instead of letting it be
-    guessed from *endpoint_url*. It is threaded alongside *context_tokens*
-    everywhere for a reason: partial adoption is worse than none. A self-hoster
-    behind a proxy is misread on *every* path, so a deployment where some
-    generation routes correctly and some does not is a harder failure to
-    diagnose than one where none does. Omitting it falls back to the sniff,
-    which is today's behaviour and safe — unlike omitting *context_tokens*,
-    which used to mean no budgeting at all (#337).
+    *target* carries the whole destination — endpoint, key, model, window and
+    provider name — as one object, and is passed on unchanged (#484). That is
+    the point: an endpoint and a window and a provider name that disagree
+    describe a deployment nobody has, and the loose form let a new call site
+    omit one field of a config it was already holding, which is how seventeen of
+    eighteen sites ended up with no declared window (#337) and how a self-hoster
+    behind a gateway could be routed correctly on some paths and not others.
 
     Pass *json_schema* to constrain the response to a shape rather than merely
     asking for "some JSON". Every provider here supports it, and each spells it
@@ -504,19 +491,13 @@ async def generate_structured_text(
     # below budgets against the same number, and a caller that declared nothing
     # gets a real window instead of no budgeting at all (#336, #337).
     #
-    # An explicit *context_tokens* still wins — an operator who has measured
-    # their endpoint knows better than a class default. Only when the caller
-    # declares nothing does the provider's own declared window apply, which for
-    # Anthropic and OpenAI is the model's documented window and therefore more
-    # accurate than the universal conservative default this used to fall back
-    # to. Ollama and llama.cpp declare that same conservative number, so the
-    # local paths are unchanged.
-    llm = resolve_llm_provider(
-        endpoint_url,
-        provider=llm_provider,
-        model=model,
-        context_tokens=context_tokens,
-    )
+    # An explicit ``target.context_tokens`` still wins — an operator who has
+    # measured their endpoint knows better than a class default. Only when it is
+    # unset does the provider's own declared window apply, which for Anthropic
+    # and OpenAI is the model's documented window and therefore more accurate
+    # than the universal conservative default. Ollama and llama.cpp declare that
+    # same conservative number, so the local paths are unchanged.
+    llm = llm_provider_for(target)
     window = llm.capabilities.context_tokens
     name = llm.capabilities.name
 
@@ -530,9 +511,9 @@ async def generate_structured_text(
     if name == "anthropic":
         return await _structured_anthropic(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target.endpoint_url,
+            target.api_key,
+            target.model,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
@@ -543,9 +524,9 @@ async def generate_structured_text(
     if name == "openai":
         return await _structured_openai(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target.endpoint_url,
+            target.api_key,
+            target.model,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
@@ -556,8 +537,8 @@ async def generate_structured_text(
     if name == "ollama":
         return await _structured_ollama(
             prompt,
-            endpoint_url,
-            model,
+            target.endpoint_url,
+            target.model,
             system_prompt=system_prompt,
             json_mode=json_mode,
             timeout=timeout,
@@ -567,9 +548,9 @@ async def generate_structured_text(
         )
     return await _structured_llamacpp(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target.endpoint_url,
+        target.api_key,
+        target.model,
         system_prompt=system_prompt,
         max_tokens=max_tokens,
         json_mode=json_mode,

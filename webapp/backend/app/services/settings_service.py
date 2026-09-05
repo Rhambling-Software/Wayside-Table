@@ -47,6 +47,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.providers.llm import LLMConfig  # noqa: F401 — re-exported (#484)
 from app.services.backup_path_service import normalize_backup_destination
 from app.services.llm_service import DEFAULT_CONTEXT_TOKENS
 from app.services.url_policy_service import normalize_service_url
@@ -235,9 +236,9 @@ VAD_DEFAULT_NOISE_FLOOR_DB = -45
 # generation shares that same slot with the prompt. Nothing outside the server
 # can infer that.
 #
-# Defined in the transport layer and aliased here, so the value this resolves to
-# and the value the transport falls back to when nobody declares one cannot
-# drift apart (#337).
+# Defined in ``app.providers.llm`` and aliased here through the transport
+# layer, so the value this resolves to and the value the transport falls back to
+# when nobody declares one cannot drift apart (#337).
 LLM_DEFAULT_CONTEXT_TOKENS = DEFAULT_CONTEXT_TOKENS
 
 # Known windows by model-id prefix. Deliberately short and explicit.
@@ -516,33 +517,11 @@ class WhisperConfig:
     """
 
 
-@dataclass
-class LLMConfig:
-    endpoint_url: str
-    api_key: str
-    model: str
-    context_tokens: int = LLM_DEFAULT_CONTEXT_TOKENS
-    """Usable context window in tokens, for prompt budgeting (#331, #336).
-
-    Nothing in the pipeline knew this before, so prompts were assembled and sent
-    in hope. A transcript that overflowed produced a silent front-truncation on
-    some backends — losing the system prompt and the speaker legend with it, and
-    summarising the tail of a session as though it were the whole thing.
-    """
-
-    provider: str = ""
-    """Which LLM adapter to use, or "" to guess from the endpoint URL (#351).
-
-    The guess is a URL substring match — ``anthropic.com``, ``openai.com``,
-    ``:11434``/``ollama``, else llama.cpp — which is right for the three obvious
-    hosted URLs and wrong for everything else. A self-hoster running a gateway
-    or reverse proxy on their own domain is read as llama.cpp regardless of what
-    is behind it, and gets that provider's schema spelling, truncation
-    semantics and window defaults.
-
-    Empty stays the default so no existing deployment changes behaviour on
-    upgrade; ``registry.resolve_llm_provider`` logs whenever it has to guess.
-    """
+# ``LLMConfig`` itself lives in ``app.providers.llm`` (#484): it is the single
+# parameter every generation path takes, and the transport layer cannot import
+# from here without a cycle — this module already imports the default window
+# from ``llm_service``. Imported at the top and re-exported so the long-standing
+# ``settings_service.LLMConfig`` spelling keeps working.
 
 
 async def get_bot_token(db: AsyncSession) -> str | None:

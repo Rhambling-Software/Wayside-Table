@@ -32,6 +32,7 @@ from app.providers.asr import AsrProvider, LocalWhisperProvider
 from app.providers.llm import (
     AnthropicProvider,
     LlamaCppProvider,
+    LLMConfig,
     LlmProvider,
     OllamaProvider,
     OpenAiProvider,
@@ -142,6 +143,23 @@ def resolve_llm_provider(
     if window:
         kwargs["context_tokens"] = window
     return cls(**kwargs)
+
+
+def llm_provider_for(target: LLMConfig) -> LlmProvider:
+    """Build the LLM provider for *target*.
+
+    The form every generation path uses (#484). :func:`resolve_llm_provider`
+    still takes the fields loose, for callers that genuinely have them loose —
+    but anything holding an :class:`LLMConfig` should come through here, so the
+    window, the model and the configured provider name cannot be passed on in
+    three-quarters of a set.
+    """
+    return resolve_llm_provider(
+        target.endpoint_url,
+        provider=target.provider,
+        model=target.model,
+        context_tokens=target.context_tokens,
+    )
 
 
 def resolve_asr_provider(
