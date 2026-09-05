@@ -1,0 +1,156 @@
+"""``python -m evals.synthetic_session <command>``.
+
+    assemble   manifest + clips -> a session directory in the bot's contract
+    verify     structural checks that need no network and no GPU
+    asr-leg    the live transcription leg (needs the Whisper server)
+    calibrate  run the ASR leg and record the numbers the bands are set from
+
+The authoring commands live in their own modules, because they need piper and
+its voice models and nothing else should be able to import them by accident:
+``render``, ``build_manifest``, ``screen_markers``, ``seed_db``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from evals.synthetic_session import assemble, paths, scene
+
+
+def _cmd_assemble(args: argparse.Namespace) -> int:
+    manifest = assemble.load_manifest()
+    result = assemble.assemble(
+        args.assembly, args.out, manifest=manifest, verify_clip_hashes=True
+    )
+    problems = assemble.check_against_manifest(result, manifest)
+    for track in result.tracks:
+        print(
+            f"  {track.discord_user_id}  {track.utterances:>3} utterances  "
+            f"{track.speech_seconds:>7.1f}s speech  peak {track.peak_amplitude:>5}  "
+            f"{track.track_sha256[:12]}"
+        )
+    print(f"{result.session_dir}")
+    for problem in problems:
+        print(f"  MISMATCH {problem}")
+    return 1 if problems else 0
+
+
+def _cmd_verify(args: argparse.Namespace) -> int:
+    from evals.synthetic_session import audio_chain, golden, script
+
+    manifest = assemble.load_manifest()
+    failures: list[str] = []
+
+    failures.extend(script.check_script(script.resolve_script()))
+
+    for utterance in manifest["utterances"]:
+        clip = paths.CLIPS_DIR / utterance["clip"]
+        if not clip.exists():
+            failures.append(f"{utterance['clip']}: missing")
+            continue
+        got = audio_chain.sha256_file(clip)
+        if got != utterance["clip_sha256"]:
+            failures.append(f"{utterance['clip']}: sha256 {got[:12]} != manifest")
+
+    for name in manifest["assemblies"]:
+        try:
+            want = golden.read_golden(name)
+        except FileNotFoundError:
+            failures.append(f"golden transcript for {name!r} is missing")
+            continue
+        if golden.derive(manifest, name) + "\n" != want:
+            failures.append(
+                f"golden transcript for {name!r} does not match what the "
+                "production renderer produces from the manifest"
+            )
+
+    for failure in failures:
+        print(f"  FAIL {failure}")
+    if not failures:
+        stats = manifest["statistics"]
+        print(
+            f"ok: {len(manifest['utterances'])} utterances, "
+            f"{len(manifest['speakers'])} speakers, "
+            f"{stats['total_speech_seconds']:.0f}s of speech, "
+            f"{sorted(manifest['assemblies'])} assemblies"
+        )
+    _ = args
+    return 1 if failures else 0
+
+
+def _cmd_asr_leg(args: argparse.Namespace) -> int:
+    from evals.synthetic_session import asr_client, asr_leg, scorers
+
+    if not asr_client.is_reachable(args.endpoint):
+        print(
+            f"the Whisper server at "
+            f"{args.endpoint or asr_client.endpoint_from_env()} is not reachable"
+        )
+        return 2
+
+    manifest = assemble.load_manifest()
+    out = args.out or asr_leg.default_out_dir()
+    out.mkdir(parents=True, exist_ok=True)
+    records = []
+    for name in args.assembly:
+        leg = asr_leg.run(name, out, manifest=manifest, endpoint=args.endpoint)
+        score = scorers.score_asr_leg(manifest, leg.segments, name)
+        record = score.as_dict()
+        record["kept_seconds_by_owner"] = {
+            k: round(v, 2) for k, v in sorted(leg.kept_seconds.items())
+        }
+        record["silent_dropped"] = leg.silent_dropped
+        record["elapsed_s"] = round(leg.elapsed_s, 1)
+        records.append(record)
+        print(json.dumps(record, indent=2))
+    if args.record:
+        paths.CALIBRATION_PATH.write_text(
+            json.dumps(
+                {
+                    "endpoint": args.endpoint or asr_client.endpoint_from_env(),
+                    "health": asr_client.health(args.endpoint),
+                    "scene_id": manifest["scene_id"],
+                    "scene_version": manifest["scene_version"],
+                    "legs": records,
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        print(f"recorded {paths.CALIBRATION_PATH}")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="evals.synthetic_session")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p = sub.add_parser("assemble")
+    p.add_argument("assembly", choices=sorted(scene.ASSEMBLIES))
+    p.add_argument("--out", type=Path, required=True)
+    p.set_defaults(func=_cmd_assemble)
+
+    p = sub.add_parser("verify")
+    p.set_defaults(func=_cmd_verify)
+
+    p = sub.add_parser("asr-leg")
+    p.add_argument(
+        "--assembly", action="append", default=None, choices=sorted(scene.ASSEMBLIES)
+    )
+    p.add_argument("--endpoint", default=None)
+    p.add_argument("--out", type=Path, default=None)
+    p.add_argument("--record", action="store_true")
+    p.set_defaults(func=_cmd_asr_leg)
+
+    args = parser.parse_args(argv)
+    if getattr(args, "assembly", None) is None and args.command == "asr-leg":
+        args.assembly = sorted(scene.ASSEMBLIES)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
