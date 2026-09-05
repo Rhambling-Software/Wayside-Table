@@ -60,7 +60,7 @@ def _recorder(detected="en"):
     seen: list[str | None] = []
 
     async def fake(
-        track, endpoint_url, api_key="", *, language=None, return_language=False
+        track, endpoint_url, api_key="", *, language=None, return_language=False, **_
     ):
         seen.append(language)
         segments = [{"start": 0.0, "end": 1.0, "text": "hi", "speaker": track.label}]

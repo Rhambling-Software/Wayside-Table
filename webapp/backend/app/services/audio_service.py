@@ -516,7 +516,8 @@ async def transcribe_track(
 
     *vocabulary* is campaign proper nouns to bias the model toward; the adapter
     maps it to whatever its provider accepts, and truncates to the declared
-    limit. Nothing populates it yet — that is #355.
+    limit. It is assembled once per session by ``vocabulary_service`` and
+    carried down to every request, including every VAD span (#355).
 
     Raises RuntimeError on Whisper errors or empty audio.
 
@@ -589,6 +590,8 @@ async def transcribe_session(
     api_key: str = "",
     *,
     language: str | None = None,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> list[dict]:
     """Transcribe every per-speaker track and merge the results.
 
@@ -642,7 +645,14 @@ async def transcribe_session(
     segments: list[dict] = []
     for track in tracks:
         segments.extend(
-            await transcribe_track(track, endpoint_url, api_key, language=language)
+            await transcribe_track(
+                track,
+                endpoint_url,
+                api_key,
+                language=language,
+                asr_provider=asr_provider,
+                vocabulary=vocabulary,
+            )
         )
 
     # A track with no segments used to be tolerated here, on the reasoning that
@@ -840,6 +850,9 @@ async def _detect_track_language(
     api_key: str,
     spans: list[tuple[float, float]],
     tmp: Path,
+    *,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> tuple[str | None, dict[int, list[dict]]]:
     """Detect the spoken language once, from the longest span of the track.
 
@@ -862,6 +875,11 @@ async def _detect_track_language(
 
     Returns ``(language, {span_index: segments})``; the result of the span used
     for detection is passed back so it is not transcribed twice.
+
+    The probe carries the campaign vocabulary like any other span, precisely
+    *because* its transcript is kept: skipping it here would leave one span per
+    track unbiased for no gain. Detection itself is unaffected — Whisper decides
+    the language from the audio, not from the prompt.
     """
     if not spans:
         return None, {}
@@ -876,7 +894,12 @@ async def _detect_track_language(
             _cut_segment(track.path, start, end, probe)
             probe_track = Track(path=probe, label=track.label, owner_id=track.owner_id)
             segments, language = await transcribe_track(
-                probe_track, endpoint_url, api_key, return_language=True
+                probe_track,
+                endpoint_url,
+                api_key,
+                return_language=True,
+                asr_provider=asr_provider,
+                vocabulary=vocabulary,
             )
         except Exception as exc:  # noqa: BLE001 — detection is best-effort
             log.warning(
@@ -918,6 +941,8 @@ async def _transcribe_span_resiliently(
     index: int,
     total_spans: int,
     language: str | None = None,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> list[dict] | None:
     """Transcribe one speech span, or return None if it cannot be transcribed.
 
@@ -943,7 +968,16 @@ async def _transcribe_span_resiliently(
     for attempt in range(1, _SPAN_ATTEMPTS + 1):
         try:
             return await transcribe_track(
-                span_track, endpoint_url, api_key, language=language
+                span_track,
+                endpoint_url,
+                api_key,
+                language=language,
+                asr_provider=asr_provider,
+                # Every span, not just the first. A track is dozens to hundreds
+                # of separate requests on this path, and the provider holds no
+                # state between them — a vocabulary sent once would bias one
+                # clip and leave the rest of the session exactly as it was.
+                vocabulary=vocabulary,
             )
         except Exception as exc:  # noqa: BLE001 — any failure is retryable here
             last_error = exc
@@ -988,6 +1022,8 @@ async def transcribe_track_vad(
     language: str | None = None,
     language_probe_seconds: float = 0.0,
     on_language_detected=None,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> tuple[list[dict], float, float]:
     """Transcribe only the speech spans of one track, returned session-relative.
 
@@ -1051,7 +1087,13 @@ async def transcribe_track_vad(
         # the table is speaking the same language.
         if not (language and language_probe_seconds >= own_best):
             detected, already_done = await _detect_track_language(
-                track, endpoint_url, api_key, spans, tmp
+                track,
+                endpoint_url,
+                api_key,
+                spans,
+                tmp,
+                asr_provider=asr_provider,
+                vocabulary=vocabulary,
             )
             if detected:
                 language = detected
@@ -1082,6 +1124,8 @@ async def transcribe_track_vad(
                 index=idx,
                 total_spans=len(spans),
                 language=language,
+                asr_provider=asr_provider,
+                vocabulary=vocabulary,
             )
             if raw_segments is None:
                 skipped.append((start, end))
@@ -1128,6 +1172,8 @@ async def transcribe_session_vad(
     noise_floor_db: int,
     padding_ms: int = _VAD_PADDING_MS,
     language: str | None = None,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> tuple[list[dict], float, float]:
     """VAD-trimmed counterpart to :func:`transcribe_session`.
 
@@ -1168,6 +1214,8 @@ async def transcribe_session_vad(
             language=session_language,
             language_probe_seconds=session_probe_seconds,
             on_language_detected=_remember,
+            asr_provider=asr_provider,
+            vocabulary=vocabulary,
         )
         all_segments.extend(segments)
         original_seconds += original
@@ -1193,6 +1241,9 @@ async def transcribe_with_optional_vad(
     api_key: str,
     vad_cfg,
     language: str | None = None,
+    *,
+    asr_provider: str | None = None,
+    vocabulary: tuple[str, ...] = (),
 ) -> tuple[list[dict], float | None, float | None]:
     """Select the transcribe path based on the VAD config.
 
@@ -1206,6 +1257,10 @@ async def transcribe_with_optional_vad(
     untrimmed branch sent every track in a single ``/transcribe/session`` call
     and recovered attribution from the server's echoed labels, which is the
     unverifiable join #342 is about. See :func:`transcribe_session`.
+
+    *asr_provider* and *vocabulary* are settled once by the caller — the
+    configured adapter name and the campaign's proper nouns (#355) — and reach
+    every request either branch makes, down to each individual VAD span.
     """
     if vad_cfg is not None and getattr(vad_cfg, "enabled", False):
         return await transcribe_session_vad(
@@ -1215,13 +1270,20 @@ async def transcribe_with_optional_vad(
             min_silence_ms=vad_cfg.min_silence_ms,
             noise_floor_db=vad_cfg.noise_floor_db,
             language=language,
+            asr_provider=asr_provider,
+            vocabulary=vocabulary,
         )
     # *language* now reaches this path too. It could not before: the single
     # multi-file request took no language, so a campaign that had pinned one
     # (#419) had it honoured on the VAD path and silently ignored here. One file
     # per request makes it the same call the VAD path already makes.
     segments = await transcribe_session(
-        tracks, endpoint_url, api_key, language=language
+        tracks,
+        endpoint_url,
+        api_key,
+        language=language,
+        asr_provider=asr_provider,
+        vocabulary=vocabulary,
     )
     return segments, None, None
 

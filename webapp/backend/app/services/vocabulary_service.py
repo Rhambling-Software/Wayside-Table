@@ -1,0 +1,396 @@
+"""Campaign proper nouns, assembled as ASR vocabulary bias (#355).
+
+Fantasy proper nouns are exactly what a generic speech model gets wrong, and
+nothing downstream can repair a name the ASR never heard: the summariser, the
+beat extractor and the wiki proposer all read a transcript that already says
+"Quill Feather" or "Bramble Wick", and none of them has the audio to know
+better. Quest Board already holds every player character, NPC, place and
+faction for the campaign, so the fix is to hand that list to the model before
+it listens rather than to repair its output afterwards.
+
+The provider contract (#350) already carries the input — ``vocabulary`` on
+:meth:`AsrProvider.submit`, spelled as Whisper's ``initial_prompt`` by the
+bundled adapter and as keyterms by a managed one. This module is what fills it.
+
+## Why there is no cache
+
+The list is rebuilt from the database on every transcription. "Refreshed as the
+wiki changes" is then true by construction rather than by an invalidation rule
+somebody has to remember to fire when an entry is renamed, aliased, trashed or
+restored. The cost is three small SELECTs *once per recorded session* — against
+a transcription that takes minutes — so a cache would buy nothing measurable
+and would introduce the one failure mode that matters here: a stale list that
+biases the model toward a name the campaign no longer uses.
+
+## What the ranking is for
+
+The bundled adapter truncates to 100 terms because Whisper's prompt window is
+224 tokens, and a managed provider will have its own cap. So the order is not
+cosmetic — it decides what survives. Ranking is therefore deliberate and
+testable in isolation: see :func:`select_terms`, which takes candidates and
+returns the final list without touching a database.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from dataclasses import dataclass
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign_character import CampaignCharacter
+from app.models.lore_entry import (
+    LoreEntry,
+    LoreEntryAlias,
+    LoreSessionAppearance,
+    LoreType,
+)
+from app.models.npc import NPC
+from app.models.unlinked_member import UnlinkedMember
+
+log = logging.getLogger(__name__)
+
+
+#: Lore types whose titles are proper nouns worth biasing the model toward.
+#:
+#: Picked from :class:`LoreType` by asking one question of each: is the title of
+#: an entry of this type a *name a person says out loud*? Settlements, countries,
+#: regions, organisations, businesses, deities and artifacts all are — "we ride
+#: for Greymarch", "the Ashen Covenant wants it back". The four left out are not:
+#:
+#: * ``historical_event`` — titled as descriptions ("The Sundering of the North
+#:   Road"), spoken as paraphrase rather than as a name.
+#: * ``concept`` — abstractions ("blood magic"), which is the free-form case the
+#:   single-lowercase-word filter exists to catch anyway.
+#: * ``document`` — sometimes a real title, often "the duke's letter".
+#: * ``creature`` — usually a bestiary type ("dire wolf"), not an individual.
+#:
+#: Erring toward exclusion is the right bias: every term admitted competes for a
+#: fixed prompt budget with a name that is certainly spoken.
+PROPER_NOUN_LORE_TYPES: tuple[LoreType, ...] = (
+    LoreType.player_character,
+    LoreType.npc,
+    LoreType.settlement,
+    LoreType.country,
+    LoreType.geography,
+    LoreType.organization,
+    LoreType.deity,
+    LoreType.business,
+    LoreType.artifact,
+)
+
+# Source tiers, best first. Under truncation a whole tier survives before the
+# next one starts, which is the property that makes the outcome predictable: a
+# GM can be certain their party's names went to the model, whatever else did.
+TIER_CHARACTER = 0
+TIER_TITLE = 1
+TIER_ALIAS = 2
+
+# Terms longer than this are phrases, not names. A wiki title like "The Siege of
+# the Ashen Gate and What Came After" is legitimate as a title and useless as
+# bias: nobody says it that way, and it costs a dozen tokens of a budget the
+# adapter measures in hundreds.
+_MAX_TERM_WORDS = 6
+
+# Punctuation to shave off the ends of a term. Quotes and brackets come from
+# titles written as 'The Ashen Covenant'; the rest from trailing commas and full
+# stops in hand-typed alias lists. Internal punctuation is left alone —
+# "d'Artagnan" and "Ka-Tet" are the names themselves.
+_EDGE_PUNCTUATION = " \t\r\n\"'`‘’“”.,;:!?…()[]{}<>«»*_-–—/\\|"
+
+# How many database rows to consider per source before ranking. Cleaning drops
+# some candidates, so the fetch has to exceed the limit or a wiki full of junk
+# titles could starve the list; four times over is generous without letting a
+# 5,000-entry campaign pull its whole wiki into a Celery worker.
+_CANDIDATE_OVERSAMPLE = 4
+
+
+@dataclass(frozen=True)
+class VocabularyCandidate:
+    """One term proposed for the list, with what is known about its prominence.
+
+    *tier* is the source (see ``TIER_*``). *mentions* is how many sessions the
+    term's entry has appeared in, where that is recorded. *recency* is when it
+    was last touched. Nothing here is a database object, which is what lets
+    :func:`select_terms` be tested without one.
+    """
+
+    term: str
+    tier: int
+    mentions: int = 0
+    recency: datetime | None = None
+
+
+def clean_term(raw: str | None) -> str | None:
+    """Normalise one candidate, or return None if it should not be sent.
+
+    Rejects, in order:
+
+    * empty or single-character terms — a bare initial biases nothing;
+    * a single all-lowercase word, which is what a dictionary word looks like.
+      A proper noun list containing "the" or "sword" spends prompt budget
+      telling the model about words it already knows, and Whisper treats the
+      prompt as *style* as well as vocabulary, so junk in it degrades output
+      rather than merely wasting room. The test is skipped for scripts without
+      case (Japanese, Chinese, Hebrew), where "no capital letter" says nothing
+      about whether a term is a name;
+    * phrases longer than :data:`_MAX_TERM_WORDS`.
+
+    Multi-word names survive intact — "Kira Ashvale" and "The Ashen Covenant"
+    are how they are said, and splitting them would produce exactly the
+    single-lowercase-word noise the rule above rejects.
+    """
+    text = " ".join((raw or "").split()).strip(_EDGE_PUNCTUATION).strip()
+    if len(text) < 2:
+        return None
+
+    words = text.split()
+    if len(words) > _MAX_TERM_WORDS:
+        return None
+    if len(words) == 1 and text.isalpha():
+        # `upper() != text` is the "this script has case" test; for uncased
+        # scripts upper() == lower() == text and the rule does not apply.
+        if text.lower() == text and text.upper() != text:
+            return None
+    return text
+
+
+def _sort_key(candidate: VocabularyCandidate) -> tuple:
+    recency = candidate.recency.timestamp() if candidate.recency else float("-inf")
+    return (
+        candidate.tier,
+        -candidate.mentions,
+        -recency,
+        candidate.term.casefold(),
+    )
+
+
+def select_terms(candidates: list[VocabularyCandidate], *, limit: int) -> list[str]:
+    """Rank, clean, dedupe and truncate *candidates* into the final list.
+
+    Pure: no database, no clock, no configuration. The whole of the policy that
+    decides *what the model is told* lives here, where it can be tested directly
+    rather than inferred from a pipeline run.
+
+    Order is source tier, then how many sessions the term has appeared in, then
+    how recently it was touched, then alphabetically so the result is stable for
+    a campaign where nothing distinguishes two terms. Duplicates are dropped
+    case-insensitively and the first spelling wins — which, because ranking
+    happens first, is the spelling from the most prominent source.
+    """
+    if limit <= 0:
+        return []
+
+    seen: set[str] = set()
+    out: list[str] = []
+    for candidate in sorted(candidates, key=_sort_key):
+        term = clean_term(candidate.term)
+        if term is None:
+            continue
+        key = term.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(term)
+        if len(out) >= limit:
+            break
+    return out
+
+
+async def _character_candidates(
+    db: AsyncSession, campaign_id: uuid.UUID, *, fetch: int
+) -> list[VocabularyCandidate]:
+    """Every character name in the campaign, active characters first.
+
+    Both tables are read. ``campaign_characters`` holds the live memberships;
+    ``unlinked_members`` holds the ones a backup restore could not re-link to a
+    user account, and their characters are played by real people at the table
+    whether or not a GM has finished the assignment step.
+    """
+    rows = (
+        await db.execute(
+            select(
+                CampaignCharacter.name,
+                CampaignCharacter.is_active,
+                CampaignCharacter.created_at,
+            )
+            .where(CampaignCharacter.campaign_id == campaign_id)
+            .order_by(
+                CampaignCharacter.is_active.desc(),
+                CampaignCharacter.position,
+                CampaignCharacter.created_at,
+            )
+            .limit(fetch)
+        )
+    ).all()
+    # Characters have no session-appearance count, so ``mentions`` carries the
+    # only prominence signal this table has: the character a member is currently
+    # playing is the one being spoken this session, and a retired one is a name
+    # the table may not say at all. Same field, same meaning — "rank this
+    # higher" — so :func:`select_terms` needs no special case.
+    candidates = [
+        VocabularyCandidate(
+            term=name,
+            tier=TIER_CHARACTER,
+            mentions=1 if is_active else 0,
+            recency=created_at,
+        )
+        for name, is_active, created_at in rows
+    ]
+
+    stubs = (
+        await db.execute(
+            select(UnlinkedMember.character_name, UnlinkedMember.created_at)
+            .where(
+                UnlinkedMember.campaign_id == campaign_id,
+                UnlinkedMember.character_name.is_not(None),
+            )
+            .limit(fetch)
+        )
+    ).all()
+    candidates.extend(
+        VocabularyCandidate(term=name, tier=TIER_CHARACTER, recency=created_at)
+        for name, created_at in stubs
+    )
+    return candidates
+
+
+async def _lore_candidates(
+    db: AsyncSession, campaign_id: uuid.UUID, *, fetch: int
+) -> list[VocabularyCandidate]:
+    """Wiki titles and their aliases, most-appeared-in-sessions first.
+
+    Session appearances are the closest thing the schema has to "how often is
+    this name actually said", which is what should survive truncation: an NPC in
+    nine sessions is being spoken every week, and a place written up once and
+    never revisited is not.
+
+    Bot proposals are excluded. A proposal is a guess the GM has not accepted,
+    and feeding an unaccepted spelling back into the ASR would let the pipeline
+    teach itself its own mistake. Trashed entries are excluded for the same
+    reason every other read path excludes them (#408).
+    """
+    appearances = (
+        select(
+            LoreSessionAppearance.lore_entry_id.label("entry_id"),
+            func.count().label("mentions"),
+        )
+        .group_by(LoreSessionAppearance.lore_entry_id)
+        .subquery()
+    )
+    mention_count = func.coalesce(appearances.c.mentions, 0)
+    rows = (
+        await db.execute(
+            select(
+                LoreEntry.id,
+                LoreEntry.title,
+                LoreEntry.updated_at,
+                mention_count.label("mentions"),
+            )
+            .outerjoin(appearances, appearances.c.entry_id == LoreEntry.id)
+            .where(
+                LoreEntry.campaign_id == campaign_id,
+                LoreEntry.deleted_at.is_(None),
+                LoreEntry.proposed_by_bot.is_(False),
+                LoreEntry.entry_type.in_(PROPER_NOUN_LORE_TYPES),
+            )
+            .order_by(mention_count.desc(), LoreEntry.updated_at.desc(), LoreEntry.id)
+            .limit(fetch)
+        )
+    ).all()
+
+    candidates = [
+        VocabularyCandidate(
+            term=title, tier=TIER_TITLE, mentions=mentions, recency=updated_at
+        )
+        for _entry_id, title, updated_at, mentions in rows
+    ]
+
+    by_entry = {
+        entry_id: (mentions, updated_at)
+        for entry_id, _title, updated_at, mentions in rows
+    }
+    if by_entry:
+        aliases = (
+            await db.execute(
+                select(LoreEntryAlias.lore_entry_id, LoreEntryAlias.alias)
+                .where(LoreEntryAlias.lore_entry_id.in_(list(by_entry)))
+                .limit(fetch)
+            )
+        ).all()
+        # An alias inherits its entry's prominence, so a nickname for a
+        # nine-session NPC outranks one for an entry nobody has met. It stays
+        # behind every title regardless: a title is the name the campaign
+        # settled on, and an alias may be one it has moved past.
+        candidates.extend(
+            VocabularyCandidate(
+                term=alias,
+                tier=TIER_ALIAS,
+                mentions=by_entry[entry_id][0],
+                recency=by_entry[entry_id][1],
+            )
+            for entry_id, alias in aliases
+        )
+    return candidates
+
+
+async def _npc_card_candidates(
+    db: AsyncSession, campaign_id: uuid.UUID, *, fetch: int
+) -> list[VocabularyCandidate]:
+    """GM-managed NPC cards.
+
+    Not every NPC has a wiki entry — the NPC card list is where a GM puts the
+    ones they have only named — and an NPC nobody has written up yet is
+    precisely the name a speech model has never encountered.
+    """
+    rows = (
+        await db.execute(
+            select(NPC.name, NPC.updated_at)
+            .where(NPC.campaign_id == campaign_id)
+            .order_by(NPC.updated_at.desc(), NPC.id)
+            .limit(fetch)
+        )
+    ).all()
+    return [
+        VocabularyCandidate(term=name, tier=TIER_TITLE, recency=updated_at)
+        for name, updated_at in rows
+    ]
+
+
+async def campaign_vocabulary(
+    db: AsyncSession, campaign_id: uuid.UUID, *, limit: int
+) -> list[str]:
+    """Return up to *limit* campaign proper nouns to bias the ASR toward.
+
+    *limit* is the provider's declared ``max_vocabulary_terms``; the caller
+    reads it from the capabilities of the adapter that will actually run, so a
+    managed provider with a different cap gets a differently-sized list without
+    anything here changing.
+
+    Never raises on an empty campaign — a brand-new campaign with no wiki simply
+    returns ``[]``, and the caller sends no bias at all.
+    """
+    if limit <= 0:
+        return []
+
+    fetch = limit * _CANDIDATE_OVERSAMPLE
+    candidates: list[VocabularyCandidate] = []
+    candidates.extend(await _character_candidates(db, campaign_id, fetch=fetch))
+    candidates.extend(await _lore_candidates(db, campaign_id, fetch=fetch))
+    candidates.extend(await _npc_card_candidates(db, campaign_id, fetch=fetch))
+
+    terms = select_terms(candidates, limit=limit)
+    # Counts only, never the terms. A campaign's character and place names are
+    # its content, and a log line is the one place in this pipeline that content
+    # would otherwise be written somewhere the GM did not put it.
+    log.info(
+        "ASR vocabulary for campaign %s: %d term(s) from %d candidate(s), limit %d",
+        campaign_id,
+        len(terms),
+        len(candidates),
+        limit,
+    )
+    return terms
