@@ -9,17 +9,11 @@ thing end to end with eight sessions against two slots.
 There is no Redis in this suite (see ``conftest.py`` — external services are
 mocked), and none of these behaviours are observable through a mock that simply
 records calls: "no more than two at once" is a claim about *state shared between
-concurrent callers*. So there is a small in-process Redis below implementing the
-dozen commands the slot service uses. It is deliberately not a general fake —
-just enough to make the ordering arithmetic real.
-
-``fakeredis`` would be the obvious alternative and is not in the dev
-dependencies. Adding a dependency to test one module is a poor trade when the
-surface needed is this small.
+concurrent callers*. ``tests/fake_redis.py`` is that state, in process, and its
+docstring explains why it is hand-written rather than ``fakeredis``.
 """
 
 import asyncio
-import fnmatch
 import json
 import types
 import uuid
@@ -43,116 +37,10 @@ from app.services.provider_slots import (
     ProviderBusy,
     ProviderRateLimited,
 )
+from tests.fake_redis import FakeRedis, install_fake_redis, install_fast_polling
 
 
-# ── A Redis just large enough ─────────────────────────────────────────────────
-
-
-class FakeRedis:
-    """The commands ``provider_slots`` uses, in process, with real semantics.
-
-    Sorted sets are dicts of member -> score, ordered by ``(score, member)`` on
-    read, which is what makes ``zrank`` mean what Redis means by it — and rank
-    is the whole admission decision, so approximating it would test nothing.
-
-    TTLs are recorded and never enforced: expiry is driven in the tests by moving
-    the clock the slot service reads, which is the thing that actually decides
-    whether a lease is live.
-    """
-
-    def __init__(self) -> None:
-        self.strings: dict[str, str] = {}
-        self.zsets: dict[str, dict[str, float]] = {}
-        self.lists: dict[str, list[str]] = {}
-        self.ttls: dict[str, int] = {}
-
-    # -- sorted sets --
-    def _z(self, key: str) -> dict[str, float]:
-        return self.zsets.setdefault(key, {})
-
-    def _ordered(self, key: str) -> list[str]:
-        return [
-            m for m, _ in sorted(self._z(key).items(), key=lambda kv: (kv[1], kv[0]))
-        ]
-
-    async def zadd(self, key, mapping, xx=False, ch=False, **_):
-        z = self._z(key)
-        touched = 0
-        for member, score in mapping.items():
-            if xx and member not in z:
-                continue
-            if ch:
-                touched += 1 if z.get(member) != float(score) else 0
-            else:
-                touched += 1 if member not in z else 0
-            z[member] = float(score)
-        return touched
-
-    async def zrem(self, key, *members):
-        z = self._z(key)
-        return sum(1 for m in members if z.pop(m, None) is not None)
-
-    async def zrank(self, key, member):
-        order = self._ordered(key)
-        return order.index(member) if member in order else None
-
-    async def zcard(self, key):
-        return len(self._z(key))
-
-    async def zrangebyscore(self, key, minimum, maximum):
-        lo = float("-inf") if minimum in ("-inf", b"-inf") else float(minimum)
-        hi = float("inf") if maximum in ("+inf", b"+inf") else float(maximum)
-        return [m for m in self._ordered(key) if lo <= self._z(key)[m] <= hi]
-
-    async def zremrangebyscore(self, key, minimum, maximum):
-        doomed = await self.zrangebyscore(key, minimum, maximum)
-        return await self.zrem(key, *doomed) if doomed else 0
-
-    # -- strings --
-    async def incr(self, key):
-        value = int(self.strings.get(key, "0")) + 1
-        self.strings[key] = str(value)
-        return value
-
-    async def set(self, key, value, ex=None, **_):
-        self.strings[key] = value
-        if ex:
-            self.ttls[key] = ex
-        return True
-
-    async def get(self, key):
-        return self.strings.get(key)
-
-    async def delete(self, *keys):
-        return sum(1 for k in keys if self.strings.pop(k, None) is not None)
-
-    async def expire(self, key, seconds):
-        self.ttls[key] = seconds
-        return True
-
-    # -- lists --
-    async def lpush(self, key, *values):
-        self.lists.setdefault(key, [])[0:0] = [str(v) for v in reversed(values)]
-        return len(self.lists[key])
-
-    async def ltrim(self, key, start, end):
-        items = self.lists.get(key, [])
-        self.lists[key] = items[start : (None if end == -1 else end + 1)]
-        return True
-
-    async def lrange(self, key, start, end):
-        items = self.lists.get(key, [])
-        return items[start : (None if end == -1 else end + 1)]
-
-    # -- scan --
-    async def scan_iter(self, match=None, count=None):
-        for key in list(self.strings):
-            if match is None or fnmatch.fnmatch(key, match):
-                yield key
-
-    # -- test helpers --
-    def in_use(self, kind, provider, host) -> int:
-        return len(self.zsets.get(provider_slots.slot_key(kind, provider, host), {}))
+# ── Fixtures ──────────────────────────────────────────────────────────────────
 
 
 class Clock:
@@ -202,9 +90,7 @@ class AsyncioShim:
 
 @pytest.fixture
 def redis(monkeypatch) -> FakeRedis:
-    fake = FakeRedis()
-    monkeypatch.setattr(provider_slots, "_redis", lambda: fake)
-    return fake
+    return install_fake_redis(monkeypatch)
 
 
 @pytest.fixture
@@ -225,8 +111,7 @@ def ticking_clock(monkeypatch) -> Clock:
 @pytest.fixture
 def fast_polling(monkeypatch):
     """Poll in milliseconds, so a queue drains inside a test rather than a coffee break."""
-    monkeypatch.setattr(provider_slots, "_LLM_POLL_MIN", 0.001)
-    monkeypatch.setattr(provider_slots, "_LLM_POLL_MAX", 0.003)
+    install_fast_polling(monkeypatch)
 
 
 # ── The lease itself ──────────────────────────────────────────────────────────

@@ -138,8 +138,12 @@ _DEFAULT_HOLD_SECONDS = {KIND_ASR: 600.0, KIND_LLM: 60.0}
 # place, and this is the bound that keeps a wedged provider from holding a
 # worker forever.
 LLM_WAIT_CEILING_SECONDS = 900.0
-_LLM_POLL_MIN = 2.0
-_LLM_POLL_MAX = 5.0
+
+# How often a waiter re-checks. Jittered between the two so a burst of workers
+# that started together does not re-check together forever. Not per-kind: the
+# ceiling above is an LLM policy, but the polling itself gates every kind.
+_SLOT_POLL_MIN_SECONDS = 2.0
+_SLOT_POLL_MAX_SECONDS = 5.0
 
 # Queue retries for the ASR slot in ``process_audio``. Short, jittered and flat
 # — never exponential. Exponential backoff is right for a failing dependency and
@@ -869,7 +873,9 @@ async def acquire_waiting(
             wait_seconds,
         )
         while time.time() < deadline:
-            await asyncio.sleep(random.uniform(_LLM_POLL_MIN, _LLM_POLL_MAX))
+            await asyncio.sleep(
+                random.uniform(_SLOT_POLL_MIN_SECONDS, _SLOT_POLL_MAX_SECONDS)
+            )
             lease = await acquire(kind, provider, host, limit=limit, ttl=ttl)
             if lease is not None:
                 return lease
