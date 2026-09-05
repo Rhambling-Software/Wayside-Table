@@ -3,8 +3,8 @@
 A self-hoster had no way to learn what hardware they needed or what quality to
 expect except by recording a three-hour session and being disappointed. This
 endpoint is the cheap version of that experiment: one health round trip, one
-128-token generation, and an extrapolation from numbers the deployment has
-already measured about itself.
+small generation, and an extrapolation from numbers the deployment has already
+measured about itself.
 
 The tests are about the three things that make it worth trusting:
 
@@ -22,6 +22,7 @@ HTTP is faked at the ``httpx.AsyncClient`` constructor with a
 a client, enter it and send an encoded body.
 """
 
+import json
 from datetime import datetime, timedelta, timezone
 
 import httpx
@@ -83,8 +84,8 @@ def test_bands(rate, expected):
 def test_only_the_cpu_band_asks_for_the_longer_timeouts():
     """``unknown`` must not relax anything.
 
-    An endpoint that could not answer a 128-token request has a configuration
-    problem, and quietly sextupling every deadline in the product would delay
+    An endpoint that could not answer the probe's small request at all has a
+    configuration problem, and quietly sextupling every deadline would delay
     the moment anyone finds out.
     """
     assert timeout_profile_for(PROFILE_CPU) == AI_PROFILE_CPU
@@ -243,6 +244,161 @@ async def test_a_provider_that_reports_no_tokens_leaves_the_rate_unmeasured(
     )
 
     assert result["tokens_per_second"] is None
+
+
+# ── The output budget the probe asks for (#507) ───────────────────────────────
+#
+# The bundled stack is llama.cpp serving qwen3.5, and a reasoning model spends
+# hidden thinking tokens out of the same budget as its answer. A 128-token cap
+# therefore bought no visible text at all: the default self-hosted deployment
+# measured nothing and the panel read "Not measured" beside an endpoint that
+# summarises whole sessions fine.
+#
+# These assert on the *body that goes over the wire* rather than on a patched
+# generate_structured_text, because a mock cannot notice a wrong max_tokens —
+# which is the entire defect.
+
+
+def _answered(completion_tokens: int = 128) -> httpx.Response:
+    return httpx.Response(
+        200,
+        json={
+            "choices": [
+                {"message": {"content": "It happened."}, "finish_reason": "stop"}
+            ],
+            "usage": {"prompt_tokens": 197, "completion_tokens": completion_tokens},
+        },
+    )
+
+
+def _out_of_budget(completion_tokens: int = 128) -> httpx.Response:
+    """What a thinking model returns when the cap ran out during the thinking:
+    an ordinary 200, no visible content, and ``finish_reason='length'``."""
+    return httpx.Response(
+        200,
+        json={
+            "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 197, "completion_tokens": completion_tokens},
+        },
+    )
+
+
+def _budget_recorder(*responses: httpx.Response):
+    """A handler answering with *responses* in turn, recording each max_tokens."""
+    budgets: list = []
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        budgets.append(json.loads(request.content).get("max_tokens"))
+        assert len(budgets) <= len(responses), "the probe made more calls than that"
+        return responses[len(budgets) - 1]
+
+    return _handler, budgets
+
+
+def _llm(provider: str, model: str = "qwen3.5"):
+    from app.providers.llm import LLMConfig
+
+    return LLMConfig(
+        endpoint_url=_LLM_URL,
+        api_key="",
+        model=model,
+        context_tokens=32768,
+        provider=provider,
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_reasoning_provider_is_probed_with_a_budget_it_can_answer_in(
+    monkeypatch,
+):
+    handler, budgets = _budget_recorder(_answered(completion_tokens=900))
+    _install_transport(monkeypatch, handler)
+
+    result = await preflight_service.probe_llm(_llm("llamacpp"))
+
+    assert budgets == [preflight_service.PROBE_MAX_TOKENS_REASONING]
+    assert result["ok"] is True
+    assert result["reasoning"] is True
+    assert result["retried_with_reasoning_budget"] is False
+    assert result["tokens_per_second"] > 0
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_does_not_think_keeps_the_small_budget(monkeypatch):
+    """The cheap probe is still the default. Raising it for everybody would
+    charge a metered provider for tokens nobody needs."""
+    handler, budgets = _budget_recorder(_answered())
+    _install_transport(monkeypatch, handler)
+
+    result = await preflight_service.probe_llm(_llm("openai", model="gpt-4o-mini"))
+
+    assert budgets == [preflight_service.PROBE_MAX_TOKENS]
+    assert result["ok"] is True
+    assert result["reasoning"] is False
+    assert result["retried_with_reasoning_budget"] is False
+
+
+@pytest.mark.asyncio
+async def test_an_undeclared_thinking_model_is_retried_once_and_says_so(monkeypatch):
+    """The declaration is per adapter; the model is the operator's choice. A
+    self-hoster who points the OpenAI adapter at an o-series model, or Ollama at
+    qwen3, gets a measurement rather than a shrug — and the record says why the
+    probe took twice as long."""
+    handler, budgets = _budget_recorder(_out_of_budget(), _answered(300))
+    _install_transport(monkeypatch, handler)
+
+    result = await preflight_service.probe_llm(_llm("openai", model="o4-mini"))
+
+    assert budgets == [
+        preflight_service.PROBE_MAX_TOKENS,
+        preflight_service.PROBE_MAX_TOKENS_REASONING,
+    ]
+    assert result["retried_with_reasoning_budget"] is True
+    assert result["ok"] is True
+    assert result["error"] == ""
+    # And the rate is derived from the retry's own tokens and elapsed time, not
+    # from the attempt that produced nothing.
+    assert result["completion_tokens"] == 300
+    assert result["tokens_per_second"] > 0
+    assert preflight_service.classify_profile(result["tokens_per_second"]) != (
+        preflight_service.PROFILE_UNKNOWN
+    )
+
+
+@pytest.mark.asyncio
+async def test_a_failure_that_is_not_about_the_budget_is_not_retried(monkeypatch):
+    """One retry exists for one condition. Retrying a refused connection would
+    only make an admin wait twice as long for the same finding."""
+    calls: list = []
+
+    def _refused(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        raise httpx.ConnectError("connection refused")
+
+    _install_transport(monkeypatch, _refused)
+
+    result = await preflight_service.probe_llm(_llm("openai", model="gpt-4o-mini"))
+
+    assert len(calls) == 1
+    assert result["ok"] is False
+    assert result["retried_with_reasoning_budget"] is False
+    assert "refused" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_a_reasoning_provider_that_still_runs_out_is_a_finding_not_a_loop(
+    monkeypatch,
+):
+    """The second failure is something to report, not a budget to keep raising."""
+    handler, budgets = _budget_recorder(_out_of_budget(completion_tokens=2048))
+    _install_transport(monkeypatch, handler)
+
+    result = await preflight_service.probe_llm(_llm("llamacpp"))
+
+    assert budgets == [preflight_service.PROBE_MAX_TOKENS_REASONING]
+    assert result["ok"] is False
+    assert result["retried_with_reasoning_budget"] is False
+    assert "output token limit" in result["error"]
 
 
 # ── Real-time factor, from rows that exist ────────────────────────────────────
