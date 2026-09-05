@@ -22,18 +22,15 @@ from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
 from app.models.user import User
+from app.providers.llm import LLMConfig
 
-_FAKE_LLM_CFG = type(
-    "LLM",
-    (),
-    {
-        "endpoint_url": "http://fake",
-        "api_key": "",
-        "model": "",
-        "context_tokens": 128_000,
-        "provider": "",
-    },
-)()
+_FAKE_LLM_CFG = LLMConfig(
+    endpoint_url="http://fake",
+    api_key="",
+    model="",
+    context_tokens=128_000,
+    provider="",
+)
 
 # What the LLM "maps" out of the source material — a subset of the dnd5e npc
 # schema. Notes carry per-field provenance for review only.

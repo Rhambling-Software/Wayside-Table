@@ -29,18 +29,15 @@ from app.models.user import User
 from app.services import draft_service
 from app.services import generation_result_service as results_svc
 from app.tasks.reminder_tasks import run_lore_entry_draft_generation
+from app.providers.llm import LLMConfig
 
-_FAKE_LLM = type(
-    "LLM",
-    (),
-    {
-        "endpoint_url": "http://fake",
-        "api_key": "",
-        "model": "",
-        "context_tokens": 128_000,
-        "provider": "",
-    },
-)()
+_FAKE_LLM = LLMConfig(
+    endpoint_url="http://fake",
+    api_key="",
+    model="",
+    context_tokens=128_000,
+    provider="",
+)
 
 
 async def _campaign_entry_count(db: AsyncSession, campaign: Campaign) -> int:

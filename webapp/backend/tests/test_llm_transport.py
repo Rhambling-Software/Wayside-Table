@@ -7,16 +7,68 @@ provider-specific fields — in particular the ``chat_template_kwargs`` reasonin
 switch on the llama.cpp / OpenAI-compatible path.
 """
 
-from unittest.mock import patch
+import inspect
+from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
 
 from app.services import llm_service
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
+
+
+# ── The target travels whole (#484) ───────────────────────────────────────────
+
+
+def test_generate_structured_text_takes_a_target_and_not_the_loose_fields():
+    """The loose form must not creep back in.
+
+    Five parameters describing one destination is a shape a new call site can
+    get three-quarters right: seventeen of eighteen sites once omitted the
+    context window, and every one of them still compiled, still ran, and
+    silently summarised a fraction of a session (#337). One object cannot be
+    partly passed.
+    """
+    params = inspect.signature(llm_service.generate_structured_text).parameters
+
+    assert "target" in params
+    for gone in ("endpoint_url", "api_key", "model", "context_tokens", "llm_provider"):
+        assert gone not in params, (
+            f"{gone!r} is back on generate_structured_text — the destination "
+            "belongs to LLMConfig, whole"
+        )
+
 
 # A URL that is neither openai.com, anthropic.com, nor an Ollama endpoint
 # (no ":11434" / "ollama"), so it routes to the llama.cpp path.
 _LLAMACPP_URL = "http://gpu.lan:8090"
+
+# What the URL sniff cannot read: a self-hoster's own gateway, which every
+# substring test misses and which therefore falls through to llama.cpp.
+_GATEWAY_URL = "https://llm.example.internal/v1"
 
 
 def _capturing_post(captured: dict, payload: dict):
@@ -37,10 +89,7 @@ async def test_llamacpp_json_mode_disables_thinking():
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await llm_service.generate_structured_text(
-            "make some json",
-            _LLAMACPP_URL,
-            model="qwen3.5",
-            json_mode=True,
+            "make some json", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=True
         )
 
     assert out == '{"ok": true}'
@@ -57,8 +106,7 @@ async def test_llamacpp_prose_mode_omits_thinking_kwarg():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await llm_service.generate_structured_text(
             "tell me a tale",
-            _LLAMACPP_URL,
-            model="qwen3.5",
+            _target(_LLAMACPP_URL, model="qwen3.5"),
             json_mode=False,
             max_tokens=None,
         )
@@ -97,7 +145,7 @@ async def test_llamacpp_rejects_truncated_json():
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with pytest.raises(RuntimeError, match="max_tokens"):
             await llm_service.generate_structured_text(
-                "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+                "propose lore", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=True
             )
 
 
@@ -114,7 +162,7 @@ async def test_llamacpp_truncated_prose_is_returned():
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         out = await llm_service.generate_structured_text(
-            "tell me a tale", _LLAMACPP_URL, model="qwen3.5", json_mode=False
+            "tell me a tale", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=False
         )
 
     assert out == "a tale that stops mid-"
@@ -130,7 +178,7 @@ async def test_llamacpp_finish_reason_stop_is_not_treated_as_truncated():
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         out = await llm_service.generate_structured_text(
-            "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+            "propose lore", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=True
         )
 
     assert out == '{"proposals":[]}'
@@ -146,7 +194,9 @@ async def test_openai_rejects_truncated_json():
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with pytest.raises(RuntimeError, match="max_tokens"):
             await llm_service.generate_structured_text(
-                "propose lore", _OPENAI_URL, model="gpt-4o-mini", json_mode=True
+                "propose lore",
+                _target(_OPENAI_URL, model="gpt-4o-mini"),
+                json_mode=True,
             )
 
 
@@ -160,7 +210,9 @@ async def test_anthropic_rejects_truncated_json():
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with pytest.raises(RuntimeError, match="max_tokens"):
             await llm_service.generate_structured_text(
-                "propose lore", _ANTHROPIC_URL, model="claude-haiku-4-5", json_mode=True
+                "propose lore",
+                _target(_ANTHROPIC_URL, model="claude-haiku-4-5"),
+                json_mode=True,
             )
 
 
@@ -174,7 +226,7 @@ async def test_ollama_rejects_truncated_json():
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with pytest.raises(RuntimeError, match="max_tokens"):
             await llm_service.generate_structured_text(
-                "propose lore", _OLLAMA_URL, model="llama3", json_mode=True
+                "propose lore", _target(_OLLAMA_URL, model="llama3"), json_mode=True
             )
 
 
@@ -202,7 +254,9 @@ async def test_anthropic_no_longer_prefills_the_assistant_turn():
     payload = {"content": [{"type": "text", "text": '{"ok": true}'}]}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await llm_service.generate_structured_text(
-            "make some json", _ANTHROPIC_URL, model="claude-opus-5", json_mode=True
+            "make some json",
+            _target(_ANTHROPIC_URL, model="claude-opus-5"),
+            json_mode=True,
         )
 
     roles = [m["role"] for m in captured["json"]["messages"]]
@@ -218,8 +272,7 @@ async def test_anthropic_sends_the_schema_as_output_config_format():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "make some json",
-            _ANTHROPIC_URL,
-            model="claude-opus-5",
+            _target(_ANTHROPIC_URL, model="claude-opus-5"),
             json_mode=True,
             json_schema=_SCHEMA,
         )
@@ -251,8 +304,7 @@ async def test_llamacpp_sends_the_schema_under_both_spellings():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "make some json",
-            _LLAMACPP_URL,
-            model="qwen3.5",
+            _target(_LLAMACPP_URL, model="qwen3.5"),
             json_mode=True,
             json_schema=_SCHEMA,
         )
@@ -274,8 +326,7 @@ async def test_the_two_llamacpp_spellings_carry_the_same_schema():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "make some json",
-            _LLAMACPP_URL,
-            model="qwen3.5",
+            _target(_LLAMACPP_URL, model="qwen3.5"),
             json_mode=True,
             json_schema=_SCHEMA,
         )
@@ -292,8 +343,7 @@ async def test_openai_nests_the_schema_under_a_named_json_schema():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "make some json",
-            _OPENAI_URL,
-            model="gpt-4o-mini",
+            _target(_OPENAI_URL, model="gpt-4o-mini"),
             json_mode=True,
             json_schema=_SCHEMA,
         )
@@ -309,8 +359,7 @@ async def test_ollama_replaces_the_json_string_with_the_schema():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "make some json",
-            _OLLAMA_URL,
-            model="llama3",
+            _target(_OLLAMA_URL, model="llama3"),
             json_mode=True,
             json_schema=_SCHEMA,
         )
@@ -326,7 +375,7 @@ async def test_no_schema_leaves_each_provider_in_plain_json_mode():
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
-            "make some json", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+            "make some json", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=True
         )
     assert captured["json"]["response_format"] == {"type": "json_object"}
 
@@ -337,7 +386,7 @@ async def test_no_schema_leaves_each_provider_in_plain_json_mode():
         _capturing_post(ollama, {"response": '{"ok": true}', "done_reason": "stop"}),
     ):
         await llm_service.generate_structured_text(
-            "make some json", _OLLAMA_URL, model="llama3", json_mode=True
+            "make some json", _target(_OLLAMA_URL, model="llama3"), json_mode=True
         )
     assert ollama["json"]["format"] == "json"
 
@@ -348,7 +397,9 @@ async def test_no_schema_leaves_each_provider_in_plain_json_mode():
         _capturing_post(anthropic, {"content": [{"type": "text", "text": "{}"}]}),
     ):
         await llm_service.generate_structured_text(
-            "make some json", _ANTHROPIC_URL, model="claude-opus-5", json_mode=True
+            "make some json",
+            _target(_ANTHROPIC_URL, model="claude-opus-5"),
+            json_mode=True,
         )
     assert "output_config" not in anthropic["json"]
 
@@ -360,8 +411,7 @@ async def test_prose_mode_never_carries_a_schema():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await llm_service.generate_structured_text(
             "tell me a tale",
-            _ANTHROPIC_URL,
-            model="claude-opus-5",
+            _target(_ANTHROPIC_URL, model="claude-opus-5"),
             json_mode=False,
             json_schema=_SCHEMA,
         )
@@ -421,7 +471,7 @@ async def test_ollama_json_mode_disables_thinking():
     payload = {"response": '{"ok": true}', "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await llm_service.generate_structured_text(
-            "make some json", _OLLAMA_URL, model="llama3", json_mode=True
+            "make some json", _target(_OLLAMA_URL, model="llama3"), json_mode=True
         )
 
     assert out == '{"ok": true}'
@@ -435,8 +485,7 @@ async def test_ollama_prose_mode_omits_thinking_kwarg():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await llm_service.generate_structured_text(
             "tell me a tale",
-            _OLLAMA_URL,
-            model="llama3",
+            _target(_OLLAMA_URL, model="llama3"),
             json_mode=False,
             max_tokens=None,
         )
@@ -462,7 +511,7 @@ async def test_llamacpp_empty_content_at_length_names_the_output_cap():
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with pytest.raises(RuntimeError, match="output token limit"):
             await llm_service.generate_structured_text(
-                "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+                "propose lore", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=True
             )
 
 
@@ -477,7 +526,7 @@ async def test_llamacpp_empty_content_at_stop_keeps_the_generic_message():
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with pytest.raises(RuntimeError, match="may not support json_object mode"):
             await llm_service.generate_structured_text(
-                "propose lore", _LLAMACPP_URL, model="qwen3.5", json_mode=True
+                "propose lore", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=True
             )
 
 
@@ -495,7 +544,7 @@ async def test_llamacpp_probe_disables_thinking_and_raises_the_budget():
     captured: dict = {}
     payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        out = await test_llm(_LLAMACPP_URL, model="qwen3.5")
+        out = await test_llm(_target(_LLAMACPP_URL, model="qwen3.5"))
 
     assert out == "OK"
     assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
@@ -518,7 +567,7 @@ async def test_llamacpp_probe_reports_reasoning_only_when_content_is_empty():
         ]
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
-        out = await test_llm(_LLAMACPP_URL, model="qwen3.5")
+        out = await test_llm(_target(_LLAMACPP_URL, model="qwen3.5"))
 
     assert out == _TEST_LLM_REASONING_ONLY_REPLY
 
@@ -529,7 +578,7 @@ async def test_ollama_probe_disables_thinking():
     captured: dict = {}
     payload = {"response": "OK", "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        out = await test_llm(_OLLAMA_URL, model="llama3")
+        out = await test_llm(_target(_OLLAMA_URL, model="llama3"))
 
     assert out == "OK"
     assert captured["json"]["think"] is False
@@ -541,7 +590,7 @@ async def test_ollama_probe_reports_reasoning_only_when_response_is_empty():
 
     payload = {"response": "", "thinking": "thinking hard...", "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
-        out = await test_llm(_OLLAMA_URL, model="llama3")
+        out = await test_llm(_target(_OLLAMA_URL, model="llama3"))
 
     assert out == _TEST_LLM_REASONING_ONLY_REPLY
 
@@ -553,7 +602,7 @@ async def test_anthropic_probe_raises_the_budget():
     payload = {"content": [{"type": "text", "text": "OK"}]}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         out = await test_llm(
-            _ANTHROPIC_URL, api_key="sk-test", model="claude-haiku-4-5"
+            _target(_ANTHROPIC_URL, api_key="sk-test", model="claude-haiku-4-5")
         )
 
     assert out == "OK"
@@ -566,7 +615,9 @@ async def test_openai_probe_raises_the_budget():
     captured: dict = {}
     payload = {"choices": [{"message": {"content": "OK"}, "finish_reason": "stop"}]}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
-        out = await test_llm(_OPENAI_URL, api_key="sk-test", model="gpt-4o-mini")
+        out = await test_llm(
+            _target(_OPENAI_URL, api_key="sk-test", model="gpt-4o-mini")
+        )
 
     assert out == "OK"
     assert captured["json"]["max_tokens"] == _TEST_LLM_MAX_TOKENS
@@ -583,7 +634,7 @@ async def test_openai_probe_reports_reasoning_only_when_billed_but_no_text():
         "usage": {"completion_tokens_details": {"reasoning_tokens": 64}},
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
-        out = await test_llm(_OPENAI_URL, api_key="sk-test", model="o1-mini")
+        out = await test_llm(_target(_OPENAI_URL, api_key="sk-test", model="o1-mini"))
 
     assert out == _TEST_LLM_REASONING_ONLY_REPLY
 
@@ -607,10 +658,7 @@ async def test_llamacpp_json_mode_requests_greedy_decoding():
     }
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
-            "extract some json",
-            _LLAMACPP_URL,
-            model="qwen3.5",
-            json_mode=True,
+            "extract some json", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=True
         )
 
     assert captured["json"]["temperature"] == 0
@@ -626,10 +674,7 @@ async def test_llamacpp_prose_mode_leaves_sampling_alone():
     payload = {"choices": [{"message": {"content": "a short tale"}}]}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
-            "tell me a tale",
-            _LLAMACPP_URL,
-            model="qwen3.5",
-            json_mode=False,
+            "tell me a tale", _target(_LLAMACPP_URL, model="qwen3.5"), json_mode=False
         )
 
     assert "temperature" not in captured["json"]
@@ -641,10 +686,7 @@ async def test_ollama_json_mode_requests_greedy_decoding():
     payload = {"response": '{"ok": true}', "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
-            "extract some json",
-            _OLLAMA_URL,
-            model="llama3",
-            json_mode=True,
+            "extract some json", _target(_OLLAMA_URL, model="llama3"), json_mode=True
         )
 
     assert captured["json"]["options"]["temperature"] == 0
@@ -658,10 +700,8 @@ async def test_ollama_greedy_decoding_does_not_clobber_num_ctx():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "extract some json",
-            _OLLAMA_URL,
-            model="llama3",
+            _target(_OLLAMA_URL, model="llama3", context_tokens=32768),
             json_mode=True,
-            context_tokens=32768,
         )
 
     assert captured["json"]["options"]["temperature"] == 0
@@ -697,7 +737,7 @@ async def test_hosted_providers_are_left_at_their_default_temperature():
             httpx.AsyncClient, "post", _capturing_post(captured, payload)
         ):
             await llm_service.generate_structured_text(
-                "extract some json", url, model=model, json_mode=True
+                "extract some json", _target(url, model=model), json_mode=True
             )
         assert "temperature" not in captured["json"], url
 
@@ -725,10 +765,7 @@ async def test_ollama_sets_num_ctx_without_a_declared_window():
     payload = {"response": '{"ok": true}', "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
-            "extract some json",
-            _OLLAMA_URL,
-            model="llama3",
-            json_mode=True,
+            "extract some json", _target(_OLLAMA_URL, model="llama3"), json_mode=True
         )
 
     assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
@@ -744,8 +781,7 @@ async def test_ollama_prose_sets_num_ctx_without_a_declared_window():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "summarise this session",
-            _OLLAMA_URL,
-            model="llama3",
+            _target(_OLLAMA_URL, model="llama3"),
             json_mode=False,
         )
 
@@ -759,10 +795,8 @@ async def test_a_declared_window_still_wins_over_the_default():
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "extract some json",
-            _OLLAMA_URL,
-            model="llama3",
+            _target(_OLLAMA_URL, model="llama3", context_tokens=131072),
             json_mode=True,
-            context_tokens=131072,
         )
 
     assert captured["json"]["options"]["num_ctx"] == 131072
@@ -781,10 +815,8 @@ async def test_an_unusable_window_falls_back_rather_than_disabling_num_ctx(bad):
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "extract some json",
-            _OLLAMA_URL,
-            model="llama3",
+            _target(_OLLAMA_URL, model="llama3", context_tokens=bad),
             json_mode=True,
-            context_tokens=bad,
         )
 
     assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
@@ -925,7 +957,7 @@ async def test_a_short_prompt_count_warns_on_a_non_caching_provider(
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with caplog.at_level("WARNING"):
             await llm_service.generate_structured_text(
-                _LONG_PROMPT, url, model="m", json_mode=True
+                _LONG_PROMPT, _target(url, model="m"), json_mode=True
             )
 
     assert "may have been truncated" in caplog.text
@@ -952,7 +984,7 @@ async def test_a_caching_provider_stays_quiet_because_the_count_is_ambiguous(
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with caplog.at_level("WARNING"):
             await llm_service.generate_structured_text(
-                _LONG_PROMPT, url, model="m", json_mode=True
+                _LONG_PROMPT, _target(url, model="m"), json_mode=True
             )
 
     assert "may have been truncated" not in caplog.text
@@ -973,7 +1005,7 @@ async def test_a_full_prompt_count_warns_on_nobody(url, provider, caplog):
     with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
         with caplog.at_level("WARNING"):
             await llm_service.generate_structured_text(
-                _LONG_PROMPT, url, model="m", json_mode=True
+                _LONG_PROMPT, _target(url, model="m"), json_mode=True
             )
 
     assert "may have been truncated" not in caplog.text
@@ -991,11 +1023,10 @@ async def test_an_explicitly_configured_provider_overrides_the_url(caplog):
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await llm_service.generate_structured_text(
             "make some json",
-            "https://ai.mycompany.example/v1",
-            model="m",
+            _target("https://ai.mycompany.example/v1", model="m", provider="ollama"),
             json_mode=True,
-            llm_provider="ollama",
         )
 
     assert captured["url"].endswith("/api/generate")
     assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
+

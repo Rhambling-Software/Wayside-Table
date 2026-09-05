@@ -17,6 +17,30 @@ import pytest
 from app.services import audio_service
 from app.services.audio_service import split_transcript_windows
 from app.services.llm_service import estimate_tokens
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
 
 
 def _transcript(n_lines: int, start_minute: int = 0) -> str:
@@ -130,12 +154,8 @@ def recorded_calls(monkeypatch):
     async def fake_dispatch(
         prompt,
         *,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt,
-        context_tokens=None,
-        llm_provider=None,
         record=None,
     ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
@@ -152,8 +172,7 @@ async def test_a_transcript_that_fits_is_sent_in_one_call(recorded_calls):
         _transcript(5),
         "Campaign",
         None,
-        "http://llm.example",
-        context_tokens=1_000_000,
+        _target("http://llm.example", context_tokens=1_000_000),
     )
     assert len(recorded_calls) == 1
     assert recorded_calls[0]["system_prompt"] is audio_service._SUMMARISE_SYSTEM_PROMPT
@@ -165,8 +184,7 @@ async def test_an_oversized_transcript_is_mapped_then_reduced(recorded_calls):
         _transcript(400),
         "Campaign",
         None,
-        "http://llm.example",
-        context_tokens=2_000,
+        _target("http://llm.example", context_tokens=2_000),
     )
 
     systems = [c["system_prompt"] for c in recorded_calls]
@@ -182,9 +200,8 @@ async def test_every_window_carries_the_speaker_legend(recorded_calls):
         _transcript(400),
         "Campaign",
         None,
-        "http://llm.example",
+        _target("http://llm.example", context_tokens=2_000),
         speaker_legend=legend,
-        context_tokens=2_000,
     )
 
     # An excerpt read without the legend would have to guess who its speakers
@@ -203,8 +220,7 @@ async def test_notes_reach_the_reduce_step_in_window_order(recorded_calls):
         _transcript(400),
         "Campaign",
         None,
-        "http://llm.example",
-        context_tokens=2_000,
+        _target("http://llm.example", context_tokens=2_000),
     )
 
     reduce_prompt = recorded_calls[-1]["prompt"]
@@ -223,7 +239,7 @@ async def test_an_empty_transcript_raises_rather_than_summarising_nothing(monkey
 
     with pytest.raises(RuntimeError):
         await audio_service.summarise(
-            "", "Campaign", None, "http://llm.example", context_tokens=2_000
+            "", "Campaign", None, _target("http://llm.example", context_tokens=2_000)
         )
 
 
@@ -314,9 +330,7 @@ async def test_a_truncated_prose_summary_marks_the_record(monkeypatch):
         _SHORT_TRANSCRIPT,
         "Campaign",
         None,
-        _LLAMACPP,
-        model="qwen3.5",
-        context_tokens=32768,
+        _target(_LLAMACPP, model="qwen3.5", context_tokens=32768),
         record=record,
     )
 
@@ -351,9 +365,7 @@ async def test_an_untruncated_prose_summary_leaves_the_record_clear(monkeypatch)
         _SHORT_TRANSCRIPT,
         "Campaign",
         None,
-        _LLAMACPP,
-        model="qwen3.5",
-        context_tokens=32768,
+        _target(_LLAMACPP, model="qwen3.5", context_tokens=32768),
         record=record,
     )
 
@@ -394,12 +406,10 @@ async def test_truncation_in_a_window_marks_the_record_too(monkeypatch):
     # summarise takes the chunked path rather than the single-shot one.
     await audio_service._summarise_chunked(
         _transcript(400),
+        target=_target(
+            _LLAMACPP, api_key="", model="qwen3.5", context_tokens=2048, provider=""
+        ),
         header="Campaign: X\n\n",
-        endpoint_url=_LLAMACPP,
-        api_key="",
-        model="qwen3.5",
-        context_tokens=2048,
-        llm_provider="",
         record=record,
     )
 
@@ -466,12 +476,10 @@ async def test_a_dozen_windows_all_reach_the_reduce_step(recorded_calls):
     """
     await audio_service._summarise_chunked(
         _transcript(600),
+        target=_target(
+            "http://llm.local", api_key="", model="m", context_tokens=1300, provider=""
+        ),
         header="Campaign: X\n\n",
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="m",
-        context_tokens=1300,
-        llm_provider="",
     )
 
     window_calls = [
@@ -508,12 +516,8 @@ async def test_notes_too_large_to_reduce_are_condensed_again(monkeypatch):
     async def fake_dispatch(
         prompt,
         *,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt,
-        context_tokens=None,
-        llm_provider=None,
         record=None,
     ):
         calls.append({"prompt": prompt, "system_prompt": system_prompt})
@@ -527,12 +531,10 @@ async def test_notes_too_large_to_reduce_are_condensed_again(monkeypatch):
 
     out = await audio_service._summarise_chunked(
         _transcript(300),
+        target=_target(
+            "http://llm.local", api_key="", model="m", context_tokens=1200, provider=""
+        ),
         header="Campaign: X\n\n",
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="m",
-        context_tokens=1200,
-        llm_provider="",
     )
 
     assert out == "The final summary."
@@ -557,12 +559,8 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
     async def fake_dispatch(
         prompt,
         *,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt,
-        context_tokens=None,
-        llm_provider=None,
         record=None,
     ):
         seen.append(system_prompt)
@@ -572,12 +570,10 @@ async def test_a_beat_list_is_never_described_as_a_transcript(monkeypatch):
 
     await audio_service._summarise_chunked(
         "[00:00:25-00:00:35] (decision) Kira: disarmed the rune trap\n" * 200,
+        target=_target(
+            "http://llm.local", api_key="", model="m", context_tokens=1200, provider=""
+        ),
         header="Campaign: X\n\n",
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="m",
-        context_tokens=1200,
-        llm_provider="",
         window_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
         reduce_system_prompt=beat_service.CONDENSE_BEATS_SYSTEM_PROMPT,
     )

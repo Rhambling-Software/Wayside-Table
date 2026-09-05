@@ -13,6 +13,7 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_draft import LoreDraftStatus, LoreEntryDraft
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.user import User
+from app.providers.llm import LLMConfig
 
 
 # ── Prompt regression guards ───────────────────────────────────────────────────
@@ -400,17 +401,13 @@ async def test_worker_rephrase_writes_llm_result(
             db, entry, directives="be concise", requested_by=gm_user.id
         )
 
-    fake_llm_cfg = type(
-        "LLM",
-        (),
-        {
-            "endpoint_url": "http://fake",
-            "api_key": "",
-            "model": "",
-            "context_tokens": 128_000,
-            "provider": "",
-        },
-    )()
+    fake_llm_cfg = LLMConfig(
+        endpoint_url="http://fake",
+        api_key="",
+        model="",
+        context_tokens=128_000,
+        provider="",
+    )
 
     with patch(
         "app.services.settings_service.get_llm_config",
@@ -451,17 +448,13 @@ async def test_worker_merge_uses_proposal_body(
             db, target, proposal, requested_by=gm_user.id
         )
 
-    fake_llm_cfg = type(
-        "LLM",
-        (),
-        {
-            "endpoint_url": "http://fake",
-            "api_key": "",
-            "model": "",
-            "context_tokens": 128_000,
-            "provider": "",
-        },
-    )()
+    fake_llm_cfg = LLMConfig(
+        endpoint_url="http://fake",
+        api_key="",
+        model="",
+        context_tokens=128_000,
+        provider="",
+    )
     merge_mock = AsyncMock(return_value="Existing body. Owner: Mira.")
 
     with patch(
@@ -497,17 +490,13 @@ async def test_worker_records_failure_on_llm_error(
             db, entry, directives=None, requested_by=gm_user.id
         )
 
-    fake_llm_cfg = type(
-        "LLM",
-        (),
-        {
-            "endpoint_url": "http://fake",
-            "api_key": "",
-            "model": "",
-            "context_tokens": 128_000,
-            "provider": "",
-        },
-    )()
+    fake_llm_cfg = LLMConfig(
+        endpoint_url="http://fake",
+        api_key="",
+        model="",
+        context_tokens=128_000,
+        provider="",
+    )
 
     with patch(
         "app.services.settings_service.get_llm_config",

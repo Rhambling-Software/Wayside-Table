@@ -14,7 +14,6 @@ names tool (its runner delegates there to stay byte-identical to the
 pre-Workbench generator) and via a stub tool's runner for the generic path.
 """
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest_asyncio
@@ -24,8 +23,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign
 from app.services import generation_result_service as results_svc
 from app.services import generation_service as gen_svc
+from app.providers.llm import LLMConfig
 
-_LLM_CFG = SimpleNamespace(
+_LLM_CFG = LLMConfig(
     endpoint_url="https://api.openai.com/v1/chat/completions",
     api_key="test-key",
     model="gpt-4o-mini",
