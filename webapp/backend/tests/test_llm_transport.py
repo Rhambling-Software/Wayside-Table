@@ -1030,3 +1030,90 @@ async def test_an_explicitly_configured_provider_overrides_the_url(caplog):
     assert captured["url"].endswith("/api/generate")
     assert captured["json"]["options"]["num_ctx"] == llm_service.DEFAULT_CONTEXT_TOKENS
 
+
+# ── The explicit provider is honoured on every path (#484) ────────────────────
+#
+# #351 made provider identity configuration, and generate_structured_text and
+# answer_question resolve it. Two paths went on sniffing the URL and ignoring
+# the setting: the prose summary dispatcher and the admin connection test. So an
+# operator who pinned "anthropic" on their own gateway got structured
+# generation and /ask routed correctly, and their session summaries sent to the
+# llama.cpp transport — with the Anthropic key in a Bearer header rather than
+# x-api-key, against an endpoint that does not speak that contract.
+#
+# The assertions are on which coroutine was awaited, because "which transport"
+# is precisely the thing that was wrong; a body-shape assertion would pass on a
+# transport that merely happened to look similar.
+
+
+async def test_the_prose_summary_honours_an_explicit_provider(monkeypatch):
+    """A pinned provider must beat the URL, on the path that carries the
+    largest prompts in the product."""
+    from app.services import audio_service
+
+    anthropic = AsyncMock(return_value="a summary")
+    llamacpp = AsyncMock(return_value="the wrong transport answered")
+    monkeypatch.setattr(audio_service, "_summarise_anthropic", anthropic)
+    monkeypatch.setattr(audio_service, "_summarise_llamacpp", llamacpp)
+
+    out = await audio_service._dispatch_prose(
+        "summarise this session",
+        target=_target(
+            _GATEWAY_URL,
+            api_key="sk-test",
+            model="claude-haiku-4-5",
+            provider="anthropic",
+        ),
+        system_prompt="you are a campaign scribe",
+    )
+
+    assert out == "a summary"
+    anthropic.assert_awaited_once()
+    llamacpp.assert_not_awaited()
+
+
+async def test_the_admin_connection_test_honours_an_explicit_provider(monkeypatch):
+    """The probe is only worth anything if it probes what generation will use.
+
+    Reporting a healthy connection through a transport nothing else in the
+    product would have chosen is worse than reporting nothing.
+    """
+    from app.services import audio_service
+
+    anthropic = AsyncMock(return_value="OK")
+    llamacpp = AsyncMock(return_value="the wrong transport answered")
+    monkeypatch.setattr(audio_service, "_test_llm_anthropic", anthropic)
+    monkeypatch.setattr(audio_service, "_test_llm_llamacpp", llamacpp)
+
+    out = await audio_service.test_llm(
+        _target(
+            _GATEWAY_URL,
+            api_key="sk-test",
+            model="claude-haiku-4-5",
+            provider="anthropic",
+        )
+    )
+
+    assert out == "OK"
+    anthropic.assert_awaited_once()
+    llamacpp.assert_not_awaited()
+
+
+async def test_an_unset_provider_still_falls_back_to_the_url_guess(monkeypatch):
+    """The sniff is a migration path with a visible exit, not a dead branch —
+    a deployment that has configured nothing must keep working."""
+    from app.services import audio_service
+
+    anthropic = AsyncMock(return_value="a summary")
+    llamacpp = AsyncMock(return_value="a summary")
+    monkeypatch.setattr(audio_service, "_summarise_anthropic", anthropic)
+    monkeypatch.setattr(audio_service, "_summarise_llamacpp", llamacpp)
+
+    await audio_service._dispatch_prose(
+        "summarise this session",
+        target=_target(_GATEWAY_URL, model="qwen3.5"),
+        system_prompt="you are a campaign scribe",
+    )
+
+    llamacpp.assert_awaited_once()
+    anthropic.assert_not_awaited()

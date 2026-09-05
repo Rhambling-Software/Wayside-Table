@@ -14,12 +14,10 @@ Transcription:
                                     returns same shape, segments merged and sorted
 
 Summarisation:
-  LLM config is read from app_settings (key: llm_config).
-  provider is detected from endpoint_url:
-    contains "anthropic.com" → Anthropic Messages API
-    contains "openai.com"    → OpenAI Chat Completions API
-    contains ":11434" or "ollama" → Ollama /api/generate
-    anything else            → llama.cpp (OpenAI-compatible /v1/chat/completions)
+  LLM config is read from app_settings (key: llm_config) as one LLMConfig, which
+  is what every function here takes and passes on unchanged (#484).
+  The provider comes from app.providers.registry: a configured provider name
+  wins, and only an unset one is guessed from the endpoint URL (#351).
 
 Neither the transcript nor the summary is ever written to logs.
 Only metadata (char counts, word count, session_id) appears in log lines.
@@ -47,7 +45,6 @@ from app.services.llm_service import (  # noqa: F401 — re-exported for backwar
     _LLM_TIMEOUT,
     DEFAULT_CONTEXT_TOKENS,
     _check_usage,
-    _is_ollama_url,
     _reject_if_truncated,
     _warn_if_prompt_truncated,
     estimate_tokens,
@@ -2059,57 +2056,52 @@ async def _dispatch_prose(
     output cap (#338). Every prose call in a run shares one record: a summary is
     truncated if *any* of its parts was, and a GM asking "is what I am reading
     cut short" does not care which call it happened in.
-    """
-    # Same resolve-then-preflight as generate_structured_text (#336, #337). The
-    # prose paths carry the largest prompts in the product, so an undeclared
-    # window mattered most here.
-    window = resolve_window(target.context_tokens)
 
-    if "anthropic.com" in target.endpoint_url:
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="Anthropic",
-            system_prompt=system_prompt,
-        )
+    The provider is *resolved*, not sniffed. This function used to branch on
+    ``"anthropic.com" in endpoint_url`` and friends even after #351 gave the
+    config an explicit provider field, so an operator who pinned ``anthropic``
+    on a gateway of their own got structured generation and ``/ask`` routed
+    correctly and their session summaries sent — with an Anthropic key in a
+    Bearer header — to the llama.cpp transport (#484). One resolve, the same one
+    ``answer_question`` and ``generate_structured_text`` do, and the explicit
+    setting wins everywhere or nowhere.
+    """
+    provider = llm_provider_for(target)
+    name = provider.capabilities.name
+    # The provider's declared window, as everywhere else: an explicit setting
+    # wins, and a config that declares nothing gets the provider's own rather
+    # than one universal guess (#336, #337). The prose paths carry the largest
+    # prompts in the product, so an undeclared window matters most here.
+    window = provider.capabilities.context_tokens
+
+    preflight_prompt(
+        prompt=prompt,
+        context_tokens=window,
+        provider=name,
+        system_prompt=system_prompt,
+    )
+
+    if name == "anthropic":
         return await _summarise_anthropic(
             prompt,
             target,
             system_prompt=system_prompt,
             record=record,
         )
-    if "openai.com" in target.endpoint_url:
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="OpenAI",
-            system_prompt=system_prompt,
-        )
+    if name == "openai":
         return await _summarise_openai(
             prompt,
             target,
             system_prompt=system_prompt,
             record=record,
         )
-    if _is_ollama_url(target.endpoint_url):
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="Ollama",
-            system_prompt=system_prompt,
-        )
+    if name == "ollama":
         return await _summarise_ollama(
             prompt,
             target,
             system_prompt=system_prompt,
             record=record,
         )
-    preflight_prompt(
-        prompt=prompt,
-        context_tokens=window,
-        provider="llama.cpp",
-        system_prompt=system_prompt,
-    )
     return await _summarise_llamacpp(
         prompt,
         target,
@@ -4568,15 +4560,23 @@ _TEST_LLM_REASONING_ONLY_REPLY = (
 async def test_llm(target: LLMConfig) -> str:
     """Send a minimal prompt to the LLM and return the response text.
 
-    Dispatches the same way the prose summary path does.
+    Resolves the provider the same way generation does, which is the whole
+    value of the button: it probes the adapter a real request would use. It used
+    to branch on the endpoint URL and ignore the configured provider outright,
+    so a gateway on a custom domain with ``anthropic`` pinned was probed as
+    llama.cpp — reporting a healthy connection against a transport nothing else
+    in the product would have chosen, or a failure against one the operator had
+    never selected (#484).
+
     Raises RuntimeError on failure.
     """
     prompt = "Reply with the single word: OK"
-    if "anthropic.com" in target.endpoint_url:
+    name = llm_provider_for(target).capabilities.name
+    if name == "anthropic":
         return await _test_llm_anthropic(prompt, target)
-    elif "openai.com" in target.endpoint_url:
+    elif name == "openai":
         return await _test_llm_openai(prompt, target)
-    elif _is_ollama_url(target.endpoint_url):
+    elif name == "ollama":
         return await _test_llm_ollama(prompt, target)
     else:
         return await _test_llm_llamacpp(prompt, target)
