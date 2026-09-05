@@ -124,6 +124,19 @@ transcribed in a fraction of the time. `Admin -> Bot Settings` will show the
 difference in the "What your AI configuration can and cannot do" panel: the
 bundled server lists two gaps there, the OpenAI-compatible one lists none.
 
+**The numbers behind that trade** — published list rates per hour of audio for
+every candidate transcription and summarisation provider, what a 3.5-hour
+five-player session costs on each, and a side-by-side of what each one keeps and
+for how long — are in `docs/.internal/ai-provider-evaluation-2026-09.md` (#360),
+an internal working document that is not part of the published tree. Two
+findings from it are worth knowing even without the file: ASR dominates a
+managed session's bill, so the silence-trimming pre-pass is the biggest cost
+lever you have; and every managed provider evaluated keeps your audio or its
+transcript for up to 30 days by default, with the cheapest headline rate in the
+market conditional on letting that provider train on it. Quest Board does not
+recommend or ship pointed at any managed provider, and the evaluation does not
+change that.
+
 ### The 25 MB limit and what the pipeline does about it
 
 OpenAI and Groq both accept at most 25 MB in one request. That is about
