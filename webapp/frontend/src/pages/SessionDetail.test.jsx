@@ -74,6 +74,9 @@ vi.mock("../api/sessions.js", () => ({
   // loot/XP/gold session-scoped reads below). `vi.clearAllMocks()` in
   // `afterEach` clears call history but not this implementation.
   fetchAttendanceProposals: vi.fn().mockResolvedValue({ proposals: [], unmatched_speakers: [] }),
+  // Default: no run recorded, which is what every session summarised before
+  // #332 returns. The provenance note is opt-in per test (#358).
+  fetchLatestSummarisationRun: vi.fn().mockResolvedValue(null),
   fetchMyNotes: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
@@ -728,6 +731,70 @@ describe("SessionDetail", () => {
       "session-1",
       { summary: "Edited summary.", expected_updated_at: "2026-05-02T08:00:00Z" }
     ));
+  });
+
+  // ── Capability provenance on a summary (#358) ────────────────────────────
+
+  it("marks a summary written under provider limitations, naming each one", async () => {
+    sessionsApi.fetchLatestSummarisationRun.mockResolvedValue({
+      id: "run-1",
+      capability_gaps: [
+        {
+          code: "llm_schema_not_enforced",
+          severity: "high",
+          title: "The model is not held to the format Quest Board asks for",
+          consequence: "Events can be dropped with nothing failing.",
+        },
+        {
+          code: "asr_no_word_timestamps",
+          severity: "medium",
+          title: "Quote timings are estimated rather than measured",
+          consequence: "Jumping to a quote lands within a few seconds of it.",
+        },
+      ],
+    });
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    const note = await screen.findByText(/Summarised under a limited configuration/);
+    expect(note).toBeInTheDocument();
+    // Both gaps named — a note that says "limited" without saying how is the
+    // silent degradation this replaces, with extra steps.
+    expect(note.parentElement).toHaveTextContent(
+      "The model is not held to the format Quest Board asks for"
+    );
+    expect(note.parentElement).toHaveTextContent(
+      "Quote timings are estimated rather than measured"
+    );
+  });
+
+  it("shows no provenance note when the run recorded no gaps", async () => {
+    sessionsApi.fetchLatestSummarisationRun.mockResolvedValue({
+      id: "run-1",
+      capability_gaps: [],
+    });
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    await screen.findByText("The party crossed the bridge.");
+    expect(
+      screen.queryByText(/Summarised under a limited configuration/)
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows no provenance note for a session with no recorded run", async () => {
+    // Every session summarised before runs were persisted 404s here. That is
+    // "no record", not "no gaps", and must not put anything on the page.
+    sessionsApi.fetchLatestSummarisationRun.mockRejectedValue(
+      Object.assign(new Error("Not found"), { status: 404 })
+    );
+
+    await renderPage("completed", { summary: "The party crossed the bridge." });
+
+    await screen.findByText("The party crossed the bridge.");
+    expect(
+      screen.queryByText(/Summarised under a limited configuration/)
+    ).not.toBeInTheDocument();
   });
 
 });

@@ -1,9 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import Admin from "./Admin.jsx";
 import * as authApi from "../api/auth.js";
 import * as sessionsApi from "../api/sessions.js";
+import * as usersApi from "../api/users.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "admin-1", display_name: "Admin", is_admin: true };
@@ -52,6 +53,7 @@ vi.mock("../api/sessions.js", () => ({
 }));
 
 vi.mock("../api/users.js", () => ({
+  fetchAiCapabilities: vi.fn(),
   fetchBotSettings: vi.fn(),
   pingBot: vi.fn(),
   regenerateBotApiKey: vi.fn(),
@@ -458,5 +460,186 @@ describe("Admin", () => {
         expect.any(Object),
       );
     });
+  });
+
+  // ── AI capability panel (#358) ─────────────────────────────────────────────
+
+  function buildBotSettings(overrides = {}) {
+    return {
+      api_key_configured: true,
+      bot_token_configured: true,
+      // Empty on purpose: a configured bot URL triggers an auto-ping, which is
+      // not what these tests are about.
+      bot_url: "",
+      whisper_configured: true,
+      whisper_endpoint_url: "https://whisper.example.test",
+      whisper_provider: "",
+      llm_configured: true,
+      llm_endpoint_url: "https://llm.example.test/v1",
+      llm_model: "qwen3.5",
+      llm_context_tokens: 32768,
+      llm_provider: "",
+      llm_provider_resolved: "llamacpp",
+      llm_provider_choices: ["anthropic", "llamacpp", "ollama", "openai"],
+      vad_trim_enabled: false,
+      vad_min_silence_ms: 2000,
+      vad_noise_floor_db: -30,
+      ...overrides,
+    };
+  }
+
+  const SCHEMA_GAP = {
+    code: "llm_schema_not_enforced",
+    severity: "high",
+    title: "The model is not held to the format Quest Board asks for",
+    consequence: "Events can be dropped, merged or mis-attributed with nothing failing.",
+  };
+  const TIMESTAMP_GAP = {
+    code: "asr_no_word_timestamps",
+    severity: "medium",
+    title: "Quote timings are estimated rather than measured",
+    consequence: "Jumping to a quote lands within a few seconds rather than on it.",
+  };
+  const GUESSED_GAP = {
+    code: "llm_provider_guessed",
+    severity: "low",
+    title: "The provider was guessed from the URL, not configured",
+    consequence: "Set 'Provider' explicitly to stop guessing.",
+  };
+
+  function buildCapabilities(overrides = {}) {
+    return {
+      asr: {
+        configured: true,
+        detail: null,
+        provider: "local_whisper",
+        word_timestamps: false,
+        gaps: [TIMESTAMP_GAP],
+      },
+      llm: {
+        configured: true,
+        detail: null,
+        provider: "llamacpp",
+        provider_pinned: false,
+        model: "qwen3.5",
+        context_tokens: 32768,
+        gaps: [SCHEMA_GAP, GUESSED_GAP],
+      },
+      gaps: [SCHEMA_GAP, TIMESTAMP_GAP, GUESSED_GAP],
+      ...overrides,
+    };
+  }
+
+  async function openBotSettings(capabilities = buildCapabilities()) {
+    usersApi.fetchBotSettings.mockResolvedValue(buildBotSettings());
+    usersApi.fetchAiCapabilities.mockResolvedValue(capabilities);
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Bot Settings" }));
+    return user;
+  }
+
+  it("lists each capability gap with its consequence and severity", async () => {
+    await openBotSettings();
+
+    expect(
+      await screen.findByText("What your AI configuration can and cannot do")
+    ).toBeInTheDocument();
+
+    const schema = screen.getByTestId("capability-gap-llm_schema_not_enforced");
+    expect(schema).toHaveAttribute("data-severity", "high");
+    expect(schema).toHaveTextContent(SCHEMA_GAP.title);
+    // The consequence, not the mechanism — that is the whole point of #358.
+    expect(schema).toHaveTextContent(/Events can be dropped/);
+    expect(schema).toHaveTextContent("High impact");
+
+    expect(
+      screen.getByTestId("capability-gap-asr_no_word_timestamps")
+    ).toHaveAttribute("data-severity", "medium");
+    expect(
+      screen.getByTestId("capability-gap-llm_provider_guessed")
+    ).toHaveAttribute("data-severity", "low");
+  });
+
+  it("shows the schema gap first, ahead of the lesser ones", async () => {
+    await openBotSettings();
+
+    await screen.findByTestId("capability-gap-llm_schema_not_enforced");
+    const rendered = screen
+      .getAllByTestId(/^capability-gap-/)
+      .map((el) => el.getAttribute("data-severity"));
+    expect(rendered).toEqual(["high", "medium", "low"]);
+  });
+
+  it("names the resolved providers, and says when one was only guessed", async () => {
+    await openBotSettings();
+
+    // Scoped to the panel: "llamacpp" is also an option in the provider select
+    // a few fields down, and matching that would prove nothing.
+    const panel = await screen.findByTestId("ai-capability-panel");
+    expect(within(panel).getByText("local_whisper")).toBeInTheDocument();
+    expect(within(panel).getByText("llamacpp")).toBeInTheDocument();
+    expect(within(panel).getByText(/detected from the URL/)).toBeInTheDocument();
+  });
+
+  it("says so plainly when a side is not configured, instead of showing nothing", async () => {
+    await openBotSettings(
+      buildCapabilities({
+        asr: {
+          configured: false,
+          detail: "No transcription endpoint is set.",
+          gaps: [],
+        },
+        gaps: [SCHEMA_GAP],
+      })
+    );
+
+    expect(
+      await screen.findByText(/No transcription endpoint is set/)
+    ).toBeInTheDocument();
+  });
+
+  it("reports that a fully capable configuration has no gaps", async () => {
+    await openBotSettings(
+      buildCapabilities({
+        asr: { configured: true, detail: null, provider: "local_whisper", gaps: [] },
+        llm: {
+          configured: true,
+          detail: null,
+          provider: "anthropic",
+          provider_pinned: true,
+          model: "claude-opus-5",
+          context_tokens: 1000000,
+          gaps: [],
+        },
+        gaps: [],
+      })
+    );
+
+    expect(await screen.findByText(/No gaps/)).toBeInTheDocument();
+  });
+
+  it("re-reads capabilities after the LLM test button runs, and shows what it found", async () => {
+    const user = await openBotSettings();
+    await screen.findByText("What your AI configuration can and cannot do");
+    usersApi.fetchAiCapabilities.mockClear();
+    usersApi.testLlm.mockResolvedValue({
+      ok: true,
+      response: "pong",
+      elapsed_ms: 120,
+      provider: "llamacpp",
+      provider_pinned: false,
+      gaps: [SCHEMA_GAP, GUESSED_GAP],
+    });
+
+    const llmHeading = screen.getByText(/LLM \(Summarisation\)/);
+    await user.click(
+      within(llmHeading.closest("div")).getByRole("button", { name: "Test connection" })
+    );
+
+    // Reachability was only ever half the answer.
+    expect(await screen.findByText(/provider: llamacpp/)).toBeInTheDocument();
+    expect(screen.getByText(/2 capability gaps/)).toBeInTheDocument();
+    await waitFor(() => expect(usersApi.fetchAiCapabilities).toHaveBeenCalled());
   });
 });
