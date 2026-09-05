@@ -2879,11 +2879,20 @@ def process_audio(
                 )
 
             except _AsrShouldRequeue:
-                # Ahead of the generic handler on purpose. "Come back later" is
-                # not a failure, and marking the session `failed` for it would
-                # show the GM a red banner and a Retry button for a queue that
-                # is already going to retry itself — which is how one busy
-                # evening becomes two copies of every recording.
+                # Ahead of the generic handler on purpose, and now for two
+                # reasons. "Come back later" is not a failure, so marking the
+                # session `failed` would show the GM a red banner and a Retry
+                # button for a queue that is already going to retry itself —
+                # which is how one busy evening becomes two copies of every
+                # recording. And the handler below writes a usage row (#357):
+                # a re-queued run has consumed nothing — no transcription
+                # completed, no LLM call was made — so a `failed` row for it
+                # would be a charge for work that never happened, repeated
+                # every twenty seconds for as long as the queue is full.
+                #
+                # The attempt that eventually runs writes the row for what it
+                # actually cost, and `retry_count` on that row is where the
+                # waiting shows up.
                 raise
             except Exception as exc:
                 error_msg = str(exc)

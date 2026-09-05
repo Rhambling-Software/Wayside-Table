@@ -363,6 +363,27 @@ def stub_process_audio_preamble(monkeypatch, tmp_path):
 
 
 @pytest.fixture
+def usage_rows(monkeypatch) -> list[str]:
+    """Every usage row (#357) this task would write, by status.
+
+    Spied rather than written, because ``record_session_usage`` wants a real
+    session and a real transaction and this file has neither. What matters here
+    is only *whether* a row is written — a re-queued run has consumed nothing,
+    so a row for it would be a charge for work that never happened.
+    """
+    from app.services import usage_service
+
+    written: list[str] = []
+
+    async def _spy(db, *, status, **kwargs):
+        written.append(status)
+        return None
+
+    monkeypatch.setattr(usage_service, "record_session_usage", _spy)
+    return written
+
+
+@pytest.fixture
 def no_transcription(monkeypatch):
     """Stop the pipeline where transcription would begin.
 
@@ -425,7 +446,12 @@ def fake_task_db(monkeypatch):
 
 
 def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
-    redis, clock, stub_process_audio_preamble, no_transcription, fake_task_db
+    redis,
+    clock,
+    stub_process_audio_preamble,
+    no_transcription,
+    fake_task_db,
+    usage_rows,
 ):
     """The core of #356: a busy transcriber costs latency, not a failed session.
 
@@ -467,6 +493,8 @@ def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
         <= countdown
         <= provider_slots.ASR_RETRY_MAX_SECONDS
     )
+    # Nor for a session that never got a slot at all (#357).
+    assert usage_rows == []
     # Large enough that a Saturday-night burst drains rather than giving up.
     assert retries[0]["max_retries"] == provider_slots.ASR_QUEUE_MAX_RETRIES
 
@@ -478,7 +506,12 @@ def test_process_audio_requeues_itself_when_the_transcriber_is_busy(
 
 
 def test_process_audio_takes_the_slot_when_one_is_free(
-    redis, clock, stub_process_audio_preamble, no_transcription, fake_task_db
+    redis,
+    clock,
+    stub_process_audio_preamble,
+    no_transcription,
+    fake_task_db,
+    usage_rows,
 ):
     """The counterpart: with a slot free, the task gets on with it.
 
@@ -503,10 +536,14 @@ def test_process_audio_takes_the_slot_when_one_is_free(
     assert redis.in_use(KIND_ASR, "local_whisper", "asr:9000") == 0
     # Nothing to tell the GM about: it never waited.
     assert provider_slots.session_wait_key(fake_task_db) not in redis.strings
+    # The control for the two re-queue cases above: a run that genuinely failed
+    # *does* write its row (#357), so "no row" there is a real distinction and
+    # not the spy simply never firing.
+    assert usage_rows == ["failed"]
 
 
 def test_process_audio_requeues_when_the_transcriber_returns_429(
-    redis, clock, stub_process_audio_preamble, fake_task_db, monkeypatch
+    redis, clock, stub_process_audio_preamble, fake_task_db, usage_rows, monkeypatch
 ):
     """Our cap said there was room and the provider disagreed.
 
@@ -553,6 +590,13 @@ def test_process_audio_requeues_when_the_transcriber_returns_429(
     # And the slot is back, so the next session in the burst is not blocked
     # behind one the provider has told us to stop sending.
     assert redis.in_use(KIND_ASR, "local_whisper", "asr:9000") == 0
+
+    # No usage row either (#357). A re-queued run consumed nothing — no
+    # transcription completed and no LLM call was made — so a `failed` row would
+    # be a charge for work that never happened, written afresh every twenty
+    # seconds for as long as the queue stays full. The attempt that eventually
+    # runs records what it actually cost.
+    assert usage_rows == []
 
 
 def test_a_hostile_retry_after_cannot_park_a_session_for_a_day(
