@@ -141,6 +141,7 @@ async def test_transcribe_session_vad_matches_untrimmed_timeline(monkeypatch):
         language=None,
         return_language=False,
         asr_provider=None,
+        asr_model="",
         vocabulary=(),
     ):
         # Language detection cuts its probe as "{track_stem}_lang{index}" (#347);
@@ -226,6 +227,7 @@ async def test_optional_vad_off_uses_untrimmed_path_unchanged(monkeypatch):
         *,
         language=None,
         asr_provider=None,
+        asr_model="",
         vocabulary=(),
     ):
         calls["session"] = (tracks, endpoint_url, api_key, language)
@@ -272,6 +274,8 @@ async def test_optional_vad_on_delegates_with_config(monkeypatch):
         noise_floor_db,
         language=None,
         asr_provider=None,
+        asr_model="",
+        max_span_seconds=None,
         vocabulary=(),
     ):
         captured.update(

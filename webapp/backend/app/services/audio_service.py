@@ -37,7 +37,8 @@ from pathlib import Path
 
 import httpx
 
-from app.providers.asr import transcribe_to_completion
+from app.providers.asr import audio_duration_seconds, transcribe_to_completion
+from app.providers.errors import ProviderInputTooLargeError
 from app.providers.llm import LLMConfig, LlmProvider
 from app.providers.registry import (
     llm_provider_for,
@@ -504,6 +505,7 @@ async def transcribe_track(
     language: str | None = None,
     return_language: bool = False,
     asr_provider: str | None = None,
+    asr_model: str = "",
     vocabulary: tuple[str, ...] = (),
 ) -> list[dict] | tuple[list[dict], str | None]:
     """Transcribe a single 16 kHz mono WAV track, returning timestamped segments.
@@ -523,6 +525,10 @@ async def transcribe_track(
     maps it to whatever its provider accepts, and truncates to the declared
     limit. It is assembled once per session by ``vocabulary_service`` and
     carried down to every request, including every VAD span (#355).
+
+    *asr_model* names the transcription model for a provider that takes one.
+    Blank is correct for the bundled server, which chooses its own, and falls
+    back to a per-host default on the OpenAI-compatible adapter (#128).
 
     Raises RuntimeError on Whisper errors or empty audio.
 
@@ -546,7 +552,7 @@ async def transcribe_track(
     convention.
     """
     provider = resolve_asr_provider(
-        endpoint_url, provider=asr_provider, api_key=api_key
+        endpoint_url, provider=asr_provider, api_key=api_key, model=asr_model
     )
 
     log.info(
@@ -596,6 +602,7 @@ async def transcribe_session(
     *,
     language: str | None = None,
     asr_provider: str | None = None,
+    asr_model: str = "",
     vocabulary: tuple[str, ...] = (),
 ) -> list[dict]:
     """Transcribe every per-speaker track and merge the results.
@@ -659,6 +666,7 @@ async def transcribe_session(
                 api_key,
                 language=language,
                 asr_provider=asr_provider,
+                asr_model=asr_model,
                 vocabulary=vocabulary,
             )
         )
@@ -802,6 +810,178 @@ def compute_speech_spans(
     return merged
 
 
+# ── Provider size limits, and cutting spans down to them (#350, #128) ─────────
+#
+# A managed provider caps what one request may carry — 25 MB on both OpenAI and
+# Groq — and the contract is explicit that the *caller* owns cutting input to
+# fit. An adapter that chunked internally would return timestamps in its own
+# private frame, which is the #320 misattribution all over again.
+#
+# VAD spans are the cutting machinery that already exists, and they are usually
+# enough: they are speech runs bounded by silence, and a session's are far
+# shorter than the cap. But they are not *guaranteed* to be. A speaker who
+# genuinely talks for a quarter of an hour without a two-second pause, or —
+# far more likely — a noise floor set so high that ``silencedetect`` finds no
+# silence at all and the whole track comes back as one span, both produce a
+# span the provider will refuse. So an oversized span is cut again, here, at
+# fixed windows.
+
+# Bytes per second of the WAV ``_cut_segment`` writes: 16 kHz, mono, 16-bit.
+# The cut format is fixed by that function, so this is not an assumption about
+# the source file.
+_CUT_BYTES_PER_SECOND = 16000 * 2
+_WAV_HEADER_BYTES = 44
+
+# Windows are sized to this share of the declared limit. ffmpeg's output is a
+# few hundred bytes larger than the arithmetic (header chunks, and the frame
+# count rounding up), and a window that lands one byte over the cap is refused
+# in full — so the margin buys back a whole request.
+_SPAN_SIZE_SAFETY = 0.98
+
+# Seconds shared between adjacent windows of a split span. The cut is made
+# mid-word by construction — that is what "no silence to cut at" means — so
+# each window is given a little of its neighbour's audio to hear the word from
+# both sides. Only one of the two transcriptions of that second is kept; see
+# :func:`split_oversized_spans`.
+_SPAN_WINDOW_OVERLAP_SECONDS = 2.0
+
+
+@dataclass(frozen=True)
+class SpanWindow:
+    """One request's worth of audio, and which of its output to keep.
+
+    ``start``/``end`` are the audio to send, track-relative. ``keep_from`` and
+    ``keep_to`` are the session-relative bounds of the output this window is
+    *responsible* for; a window that was not split is responsible for all of it
+    and carries infinities.
+
+    The two differ only for a split span, and that difference is the whole
+    point: adjacent windows overlap on the wire so the model hears a straddling
+    word in context, then each keeps only the half of the overlap nearer to it,
+    so no second of audio is transcribed into the transcript twice.
+    """
+
+    start: float
+    end: float
+    keep_from: float = float("-inf")
+    keep_to: float = float("inf")
+
+    @property
+    def seconds(self) -> float:
+        return max(0.0, self.end - self.start)
+
+    def keeps(self, segment: dict) -> bool:
+        """Is this already-offset *segment* this window's responsibility?
+
+        By midpoint, so a segment straddling a seam belongs to exactly one
+        window — the one it is mostly in. Testing the start would double a
+        segment that begins before the seam and ends after it; testing
+        containment would drop it from both.
+        """
+        midpoint = (float(segment["start"]) + float(segment["end"])) / 2.0
+        return self.keep_from <= midpoint < self.keep_to
+
+
+def provider_max_span_seconds(capabilities) -> float | None:
+    """The longest span *capabilities* will accept, or ``None`` for unlimited.
+
+    Derived from the declared limits rather than configured, so an adapter that
+    declares a cap gets chunked to it without anything here knowing which
+    provider it is. The bundled server declares neither and gets ``None``,
+    which leaves the VAD path exactly as it was.
+    """
+    limits: list[float] = []
+    if capabilities.max_bytes is not None:
+        usable = max(0, capabilities.max_bytes - _WAV_HEADER_BYTES)
+        limits.append(max(1.0, (usable / _CUT_BYTES_PER_SECOND) * _SPAN_SIZE_SAFETY))
+    if capabilities.max_audio_seconds is not None:
+        limits.append(max(1.0, capabilities.max_audio_seconds * _SPAN_SIZE_SAFETY))
+    return min(limits) if limits else None
+
+
+def track_exceeds_provider_limits(path: Path, capabilities) -> bool:
+    """Would submitting *path* whole be refused by *capabilities*?
+
+    The question :func:`transcribe_with_optional_vad` asks to decide whether a
+    track has to be cut even though the operator did not ask for trimming. A
+    file that cannot be measured answers ``False``: guessing "too big" would
+    force ffmpeg onto a path that does not need it, and the adapter's own
+    ``enforce_input_limits`` is still there to refuse it for real.
+    """
+    if capabilities.max_bytes is not None:
+        try:
+            if path.stat().st_size > capabilities.max_bytes:
+                return True
+        except OSError:
+            pass
+    if capabilities.max_audio_seconds is not None:
+        duration = audio_duration_seconds(path)
+        if duration is not None and duration > capabilities.max_audio_seconds:
+            return True
+    return False
+
+
+def split_oversized_spans(
+    spans: list[tuple[float, float]],
+    max_seconds: float | None,
+    overlap_seconds: float = _SPAN_WINDOW_OVERLAP_SECONDS,
+) -> list[SpanWindow]:
+    """Cut any span longer than *max_seconds* into overlapping windows.
+
+    A span within the limit passes through untouched and unbounded, so a
+    provider that declares no limit (``max_seconds is None``) gets exactly the
+    spans VAD computed and this function is a no-op — which is what keeps the
+    bundled path byte-identical to what it was.
+
+    Windows advance by ``max_seconds - overlap_seconds`` and each is
+    responsible for the output from the midpoint of its overlap with the
+    previous window to the midpoint of its overlap with the next. Splitting the
+    difference rather than preferring one side is deliberate: whichever window
+    a straddling utterance is mostly inside is also the one that heard most of
+    it, so it is the one whose transcription of it is worth keeping.
+
+    Pure, and returns the windows rather than performing the cut, so the seam
+    arithmetic can be tested without ffmpeg or a provider.
+    """
+    if max_seconds is None or max_seconds <= 0:
+        return [SpanWindow(start=a, end=b) for a, b in spans]
+
+    # Each window advances by ``max_seconds - overlap``. Clamping the overlap to
+    # half the window keeps that stride positive, so the loop below cannot fail
+    # to advance on a pathologically small limit.
+    overlap = max(0.0, min(overlap_seconds, max_seconds / 2.0))
+
+    windows: list[SpanWindow] = []
+    for start, end in spans:
+        if end - start <= max_seconds:
+            windows.append(SpanWindow(start=start, end=end))
+            continue
+
+        cuts: list[tuple[float, float]] = []
+        cursor = start
+        while cursor < end - 1e-9:
+            stop = min(cursor + max_seconds, end)
+            cuts.append((cursor, stop))
+            if stop >= end:
+                break
+            cursor = stop - overlap
+
+        for index, (a, b) in enumerate(cuts):
+            keep_from = float("-inf")
+            keep_to = float("inf")
+            if index > 0:
+                previous_end = cuts[index - 1][1]
+                keep_from = (a + previous_end) / 2.0
+            if index + 1 < len(cuts):
+                next_start = cuts[index + 1][0]
+                keep_to = (next_start + b) / 2.0
+            windows.append(
+                SpanWindow(start=a, end=b, keep_from=keep_from, keep_to=keep_to)
+            )
+
+    return windows
+
+
 def _offset_segments(segments: list[dict], offset: float) -> list[dict]:
     """Shift every segment's ``start``/``end`` by *offset* seconds (session-relative).
 
@@ -890,6 +1070,7 @@ async def _detect_track_language(
     tmp: Path,
     *,
     asr_provider: str | None = None,
+    asr_model: str = "",
     vocabulary: tuple[str, ...] = (),
 ) -> tuple[str | None, dict[int, list[dict]]]:
     """Detect the spoken language once, from the longest span of the track.
@@ -937,6 +1118,7 @@ async def _detect_track_language(
                 api_key,
                 return_language=True,
                 asr_provider=asr_provider,
+                asr_model=asr_model,
                 vocabulary=vocabulary,
             )
         except Exception as exc:  # noqa: BLE001 — detection is best-effort
@@ -980,6 +1162,7 @@ async def _transcribe_span_resiliently(
     total_spans: int,
     language: str | None = None,
     asr_provider: str | None = None,
+    asr_model: str = "",
     vocabulary: tuple[str, ...] = (),
 ) -> list[dict] | None:
     """Transcribe one speech span, or return None if it cannot be transcribed.
@@ -1011,12 +1194,31 @@ async def _transcribe_span_resiliently(
                 api_key,
                 language=language,
                 asr_provider=asr_provider,
+                asr_model=asr_model,
                 # Every span, not just the first. A track is dozens to hundreds
                 # of separate requests on this path, and the provider holds no
                 # state between them — a vocabulary sent once would bias one
                 # clip and leave the rest of the session exactly as it was.
                 vocabulary=vocabulary,
             )
+        except ProviderInputTooLargeError as exc:
+            # The one failure retrying cannot fix: the next attempt sends the
+            # identical too-large file to the identical limit. Reached when the
+            # window sizing above and the provider's real cap disagree, which
+            # is worth seeing as one clear error rather than as three.
+            log.error(
+                "VAD span %d/%d of %r (%.1f-%.1fs, %.2fs) exceeds the "
+                "provider's per-request limit and cannot be retried: %s — "
+                "skipping this span and continuing",
+                index + 1,
+                total_spans,
+                span_track.label,
+                start,
+                end,
+                end - start,
+                exc,
+            )
+            return None
         except Exception as exc:  # noqa: BLE001 — any failure is retryable here
             last_error = exc
             if attempt < _SPAN_ATTEMPTS:
@@ -1061,6 +1263,8 @@ async def transcribe_track_vad(
     language_probe_seconds: float = 0.0,
     on_language_detected=None,
     asr_provider: str | None = None,
+    asr_model: str = "",
+    max_span_seconds: float | None = None,
     vocabulary: tuple[str, ...] = (),
 ) -> tuple[list[dict], float, float]:
     """Transcribe only the speech spans of one track, returned session-relative.
@@ -1073,6 +1277,13 @@ async def transcribe_track_vad(
     per-file ``/transcribe`` endpoint; the returned (0-based) segments are offset
     by the span's start time so the merged result is indistinguishable from
     transcribing the untrimmed track.
+
+    *max_span_seconds* caps how much audio one request may carry. It is derived
+    from the resolved provider's declared limits by the caller, so this function
+    never learns which provider it is talking to — a span longer than the cap is
+    cut again into overlapping windows and each window keeps only the output
+    nearer to it (:func:`split_oversized_spans`). ``None``, which is what the
+    bundled server produces, leaves the spans exactly as VAD computed them.
     """
     total = _wav_duration_seconds(track.path)
     stderr = _run_silencedetect(track.path, noise_floor_db, min_silence_ms)
@@ -1107,6 +1318,20 @@ async def transcribe_track_vad(
     if not spans:
         return [], total, 0.0
 
+    # Anything the provider will not take in one request is cut again. Almost
+    # always a no-op: a session's speech spans are minutes, the cap is a
+    # quarter of an hour, and the bundled server declares no cap at all.
+    windows = split_oversized_spans(spans, max_span_seconds)
+    if len(windows) != len(spans):
+        log.info(
+            "VAD track %r: %d span(s) exceeded the provider's %.0fs per-request "
+            "limit and were cut into %d overlapping window(s)",
+            track.label,
+            len(spans),
+            max_span_seconds or 0.0,
+            len(windows),
+        )
+
     all_segments: list[dict] = []
     skipped: list[tuple[float, float]] = []
     with tempfile.TemporaryDirectory(prefix="qb-vad-") as tmpdir:
@@ -1117,7 +1342,8 @@ async def transcribe_track_vad(
         # everyone at the table is speaking the same language, and it was
         # detected from whichever span gave the best evidence so far.
         already_done: dict[int, list[dict]] = {}
-        own_best = max(b - a for a, b in spans)
+        window_spans = [(w.start, w.end) for w in windows]
+        own_best = max(w.seconds for w in windows)
         # Use a language established elsewhere in the session only when it rests
         # on better evidence than this track can offer. Detection is a function
         # of how much speech it had to look at, so the longest probe anywhere in
@@ -1128,9 +1354,10 @@ async def transcribe_track_vad(
                 track,
                 endpoint_url,
                 api_key,
-                spans,
+                window_spans,
                 tmp,
                 asr_provider=asr_provider,
+                asr_model=asr_model,
                 vocabulary=vocabulary,
             )
             if detected:
@@ -1143,43 +1370,47 @@ async def transcribe_track_vad(
                     "individually, which is what short spans get wrong",
                     track.label,
                 )
-        for idx, (start, end) in enumerate(spans):
-            if idx in already_done:
-                all_segments.extend(_offset_segments(already_done[idx], start))
-                continue
-            segment_wav = tmp / f"{track.path.stem}_{idx}.wav"
-            _cut_segment(track.path, start, end, segment_wav)
-            # The span carries the owning track's identity, so a segment cut out
-            # of it is attributed to the same person as the whole (#342).
-            span_track = Track(
-                path=segment_wav, label=track.label, owner_id=track.owner_id
-            )
-            raw_segments = await _transcribe_span_resiliently(
-                span_track,
-                endpoint_url,
-                api_key,
-                span=(start, end),
-                index=idx,
-                total_spans=len(spans),
-                language=language,
-                asr_provider=asr_provider,
-                vocabulary=vocabulary,
-            )
+        for idx, window in enumerate(windows):
+            raw_segments = already_done.get(idx)
             if raw_segments is None:
-                skipped.append((start, end))
-                continue
-            all_segments.extend(_offset_segments(raw_segments, start))
+                segment_wav = tmp / f"{track.path.stem}_{idx}.wav"
+                _cut_segment(track.path, window.start, window.end, segment_wav)
+                # The span carries the owning track's identity, so a segment cut
+                # out of it is attributed to the same person as the whole (#342).
+                span_track = Track(
+                    path=segment_wav, label=track.label, owner_id=track.owner_id
+                )
+                raw_segments = await _transcribe_span_resiliently(
+                    span_track,
+                    endpoint_url,
+                    api_key,
+                    span=(window.start, window.end),
+                    index=idx,
+                    total_spans=len(windows),
+                    language=language,
+                    asr_provider=asr_provider,
+                    asr_model=asr_model,
+                    vocabulary=vocabulary,
+                )
+                if raw_segments is None:
+                    skipped.append((window.start, window.end))
+                    continue
+            # Offset first, then decide: ``keeps`` is expressed on the session
+            # timeline, which is the only frame in which two windows of the same
+            # split span are comparable at all.
+            placed = _offset_segments(raw_segments, window.start)
+            all_segments.extend(seg for seg in placed if window.keeps(seg))
 
     if skipped:
         lost = sum(b - a for a, b in skipped)
-        share = len(skipped) / len(spans)
+        share = len(skipped) / len(windows)
         # A couple of spans the server chokes on is a bad clip; a quarter of them
         # is the server being down, and quietly returning three-quarters of a
         # session as if it were whole is the silent-loss failure this pipeline
         # exists to avoid. Fail loudly there and let the GM reprocess.
         if share > _SPAN_MAX_FAILURE_SHARE:
             raise RuntimeError(
-                f"Transcription failed for {len(skipped)} of {len(spans)} speech "
+                f"Transcription failed for {len(skipped)} of {len(windows)} speech "
                 f"spans on {track.label!r} ({share:.0%}) after {_SPAN_ATTEMPTS} "
                 f"attempts each. Refusing to build a transcript that is missing "
                 f"{lost:.0f}s of speech — check the Whisper service."
@@ -1190,7 +1421,7 @@ async def transcribe_track_vad(
             "(%.1f%% of the %.1fs selected). Spans: %s",
             track.label,
             len(skipped),
-            len(spans),
+            len(windows),
             _SPAN_ATTEMPTS,
             lost,
             (100 * lost / kept) if kept else 0.0,
@@ -1211,6 +1442,8 @@ async def transcribe_session_vad(
     padding_ms: int = _VAD_PADDING_MS,
     language: str | None = None,
     asr_provider: str | None = None,
+    asr_model: str = "",
+    max_span_seconds: float | None = None,
     vocabulary: tuple[str, ...] = (),
 ) -> tuple[list[dict], float, float]:
     """VAD-trimmed counterpart to :func:`transcribe_session`.
@@ -1253,6 +1486,8 @@ async def transcribe_session_vad(
             language_probe_seconds=session_probe_seconds,
             on_language_detected=_remember,
             asr_provider=asr_provider,
+            asr_model=asr_model,
+            max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
         )
         all_segments.extend(segments)
@@ -1281,6 +1516,7 @@ async def transcribe_with_optional_vad(
     language: str | None = None,
     *,
     asr_provider: str | None = None,
+    asr_model: str = "",
     vocabulary: tuple[str, ...] = (),
 ) -> tuple[list[dict], float | None, float | None]:
     """Select the transcribe path based on the VAD config.
@@ -1296,10 +1532,38 @@ async def transcribe_with_optional_vad(
     and recovered attribution from the server's echoed labels, which is the
     unverifiable join #342 is about. See :func:`transcribe_session`.
 
-    *asr_provider* and *vocabulary* are settled once by the caller — the
-    configured adapter name and the campaign's proper nouns (#355) — and reach
-    every request either branch makes, down to each individual VAD span.
+    *asr_provider*, *asr_model* and *vocabulary* are settled once by the caller
+    — the configured adapter, its model, and the campaign's proper nouns (#355)
+    — and reach every request either branch makes, down to each individual VAD
+    span.
+
+    ## Why a provider limit can force the trimmed path on
+
+    This used to be purely the operator's choice. It cannot be, once a provider
+    declares a per-request limit: OpenAI and Groq accept 25 MB, which is about
+    13.6 minutes of the 16 kHz mono 16-bit WAV the bot writes, and a
+    per-speaker track from a 3-hour session is an order of magnitude past that.
+    With trimming off, *every* track would be refused by
+    ``enforce_input_limits`` before a byte was sent, and a self-hoster who
+    switched to a managed provider would find transcription simply stopped.
+
+    Cutting is what makes it work, and the cutting machinery is the VAD path —
+    ``compute_speech_spans`` plus ``_transcribe_span_resiliently``, which
+    already offsets every span back onto the session timeline. So when the
+    resolved provider needs chunking and a track would not fit, that path is
+    taken regardless of the toggle, and said so in the log rather than done
+    quietly. It is not the same thing the toggle asks for: silence trimming is
+    a cost optimisation, this is a hard requirement of the endpoint, and
+    conflating them would leave an operator unable to turn off something they
+    never turned on. **It does mean ffmpeg is required on this path**, which it
+    was not before — see OPERATIONS.md.
     """
+    provider = resolve_asr_provider(
+        endpoint_url, provider=asr_provider, api_key=api_key, model=asr_model
+    )
+    capabilities = provider.capabilities
+    max_span_seconds = provider_max_span_seconds(capabilities)
+
     if vad_cfg is not None and getattr(vad_cfg, "enabled", False):
         return await transcribe_session_vad(
             tracks,
@@ -1309,6 +1573,43 @@ async def transcribe_with_optional_vad(
             noise_floor_db=vad_cfg.noise_floor_db,
             language=language,
             asr_provider=asr_provider,
+            asr_model=asr_model,
+            max_span_seconds=max_span_seconds,
+            vocabulary=vocabulary,
+        )
+
+    oversized = [
+        track
+        for track in tracks
+        if track_exceeds_provider_limits(track.path, capabilities)
+    ]
+    if capabilities.needs_chunking and oversized:
+        # Imported here rather than at module scope purely to keep this change
+        # to the ASR routing; the defaults are the same ones a fresh
+        # installation gets, so a forced cut behaves like the shipping config.
+        from app.services import settings_service
+
+        log.warning(
+            "Silence trimming is off, but %d of %d track(s) exceed what %s "
+            "accepts in one request (%s bytes). Cutting them into speech spans "
+            "anyway — otherwise every one of them would be refused unsent. "
+            "Turn trimming on in Admin -> Bot Settings to choose the "
+            "thresholds yourself; this run uses the defaults.",
+            len(oversized),
+            len(tracks),
+            capabilities.name,
+            capabilities.max_bytes,
+        )
+        return await transcribe_session_vad(
+            tracks,
+            endpoint_url,
+            api_key,
+            min_silence_ms=settings_service.VAD_DEFAULT_MIN_SILENCE_MS,
+            noise_floor_db=settings_service.VAD_DEFAULT_NOISE_FLOOR_DB,
+            language=language,
+            asr_provider=asr_provider,
+            asr_model=asr_model,
+            max_span_seconds=max_span_seconds,
             vocabulary=vocabulary,
         )
     # *language* now reaches this path too. It could not before: the single
@@ -1321,6 +1622,7 @@ async def transcribe_with_optional_vad(
         api_key,
         language=language,
         asr_provider=asr_provider,
+        asr_model=asr_model,
         vocabulary=vocabulary,
     )
     return segments, None, None
