@@ -2587,6 +2587,25 @@ def process_audio(
                     context=f"session={session_id_str}",
                 )
 
+                # ── Usage telemetry: which model, now that we have asked (#508)
+                #
+                # Resolved a second time on purpose. The bundled server takes no
+                # model parameter — it loads one at startup and names it in
+                # ``/health`` — so the only way to record which model
+                # transcribed a session is to read what discovery learned, and
+                # the first resolution above ran before anything had probed.
+                # ``resolve_asr_vocabulary`` has just probed (cached per
+                # endpoint), so this is a dictionary read rather than a second
+                # request on the wire, and it happens *before* transcription so
+                # that a run which dies mid-ASR still records what was serving
+                # it. Nothing is overwritten with less: a managed adapter's
+                # requested model is the same string either way.
+                (
+                    usage_asr_provider,
+                    usage_asr_model,
+                    usage_asr_host,
+                ) = resolve_asr_identity(whisper_cfg)
+
                 # ── Usage telemetry: the ASR phase (#357) ────────────────────
                 _usage_asr_started = _usage_time.monotonic()
                 try:

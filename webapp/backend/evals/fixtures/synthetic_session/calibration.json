@@ -665,5 +665,6 @@
         }
       }
     ]
-  }
+  },
+  "denominator_note": "The legs and vocabulary_legs recorded at the timestamps above scored marker detection over all 54 scripted occurrences for BOTH assemblies. Four of those occurrences are spoken only in out-of-character lines, which the ic_only assembly does not render, so every ic_only 'total': 54 here counts four markers that were never in the audio and understates that assembly's detection. Fixed in v4.2.1 (#506): score_markers now scores each assembly against its own registers, making ic_only's denominator 50 and leaving full's at 54. These numbers are left exactly as measured -- re-deriving the numerator needs the segments, which this file does not store, and re-running the leg needs the GPU server. Re-record and this note stops applying; delete it then."
 }

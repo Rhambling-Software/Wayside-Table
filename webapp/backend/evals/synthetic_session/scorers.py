@@ -105,7 +105,12 @@ breaks, so it has to describe the pipeline as shipped and not the pipeline with
 ``session_marker_detection`` from 64.8% to 88.9% (#502); recording such a run
 into ``legs`` would re-derive every floor here from the best case. ``--record``
 writes it to ``vocabulary_legs`` instead, keyed by mode. Re-confirmed identical
-on 2026-09-05, the fourth run of this leg to reproduce it field for field."""
+on 2026-09-05, the fourth run of this leg to reproduce it field for field.
+
+Both of those percentages are ``ic_only`` figures over the 54-occurrence
+denominator this module used before #506, and are left as measured rather than
+restated -- see the ``session_marker_detection`` band below, and
+``calibration.json``'s ``denominator_note``."""
 
 BANDS: dict[str, Band] = {
     "session_wer": Band(
@@ -149,7 +154,13 @@ BANDS: dict[str, Band] = {
             "a full session -- see README.md, 'What screening does not tell "
             "you'. With vocabulary bias on the worst speaker is 80.0%, which "
             "is a reason to keep the floor where it is rather than to raise "
-            "it: the floor has to hold for the un-biased pipeline."
+            "it: the floor has to hold for the un-biased pipeline. "
+            "DENOMINATOR NOTE (#506, v4.2.1): 41.7% is 5 of 12, counted before "
+            "score_markers filtered occurrences to the scored assembly's own "
+            "registers; Ilsa's ic_only denominator is now 11. Re-scoring the "
+            "same run puts her between 4/11 and 5/11 (36.4-45.5%) -- the "
+            "numerator is not re-derivable from the record -- and the floor "
+            "holds at either end."
         ),
     ),
     "session_marker_detection": Band(
@@ -164,7 +175,19 @@ BANDS: dict[str, Band] = {
             "server, the 24 screened markers handed to the model as an "
             "initial_prompt (#502). The floor stays calibrated on the "
             "un-biased figure because a campaign with an empty wiki gets the "
-            "un-biased pipeline."
+            "un-biased pipeline. "
+            "DENOMINATOR NOTE (#506, v4.2.1): every ic_only figure here is "
+            "over 54 occurrences, four of which are only ever spoken in "
+            "out-of-character lines that ic_only does not render -- so they "
+            "were counted as markers the transcriber lost. score_markers now "
+            "scores each assembly against its own script and ic_only's "
+            "denominator is 50. The full figures are unchanged, because full "
+            "keeps every register. Re-scoring the recorded control run puts "
+            "ic_only between 31/50 and 35/50 (62.0-70.0%): the numerator is "
+            "not re-derivable from calibration.json, which stores the counts "
+            "and not the segments, and re-measuring needs the GPU box. The "
+            "floor holds at either end, so it is left where the measurement "
+            "put it."
         ),
     ),
     "onset_drift_median": Band(
@@ -245,7 +268,26 @@ class MarkerHit:
 
 
 @dataclass(frozen=True)
+class ExcludedMarker:
+    """A scripted marker occurrence the scored assembly does not contain (#506).
+
+    Reported rather than dropped silently, because the denominator moving is
+    the sort of change that otherwise looks like the metric improving.
+    """
+
+    speaker: str
+    owner_id: str
+    marker: str
+    index: int
+    register: str
+    """Which register kept it out -- ``ooc`` or ``meta`` for ``ic_only``."""
+
+    expected_s: float
+
+
+@dataclass(frozen=True)
 class MarkerReport:
+    assembly: str
     hits: tuple[MarkerHit, ...]
     foreign: tuple[tuple[str, str, str], ...]
     """``(marker, owner_it_belongs_to, owner_it_appeared_on)``. Must be empty."""
@@ -253,6 +295,9 @@ class MarkerReport:
     sequence_ok: dict[str, bool]
     detection_rate: dict[str, float]
     out_of_position: tuple[MarkerHit, ...]
+    excluded: tuple[ExcludedMarker, ...] = ()
+    """Occurrences the manifest scripts but this assembly's audio does not
+    contain. Empty for ``full``, which keeps every register."""
 
     @property
     def total(self) -> int:
@@ -274,8 +319,32 @@ def _segments_by_owner(segments: list[dict]) -> dict[str, list[dict]]:
     return out
 
 
-def score_markers(manifest: dict, segments: list[dict]) -> MarkerReport:
-    """Did each speaker's private lexicon stay on that speaker's track, in order?"""
+def score_markers(manifest: dict, segments: list[dict], assembly: str) -> MarkerReport:
+    """Did each speaker's private lexicon stay on that speaker's track, in order?
+
+    Scored **against the assembly's own script** (#506). An assembly is a
+    register filter -- ``ic_only`` renders the ``ic`` and ``proposed`` lines and
+    drops the table talk -- so four of the manifest's 54 marker occurrences are
+    in audio that assembly never contains. Counting them in its denominator
+    reported them as markers the transcriber lost, which put a ceiling of 50/54
+    on a metric read as a percentage of what was said -- and made the gap
+    between the two assemblies look like a measurement of the transcriber when
+    part of it was arithmetic. ``full`` keeps every register, so its
+    denominator is unchanged at 54 and the calibrated figure it produced still
+    means what it said.
+
+    The excluded occurrences are returned rather than dropped, because a
+    denominator that moves silently is indistinguishable from a metric that
+    improved.
+
+    Foreign markers are deliberately *not* filtered: that check reads the
+    transcript, and a marker on a track whose audio never said it is a finding
+    under either assembly. The order check's *expected* side is filtered along
+    with everything else -- an ``ic_only`` track did not speak the table talk,
+    so scoring its order against a script containing it would be scoring
+    against audio nobody played.
+    """
+    keep = set(manifest["assemblies"][assembly]["registers"])
     owner_of_marker: dict[str, str] = {}
     lexicon: dict[str, tuple[str, ...]] = {}
     for speaker in manifest["speakers"]:
@@ -306,9 +375,24 @@ def score_markers(manifest: dict, segments: list[dict]) -> MarkerReport:
     # and quietly corrupting the one measurement that catches #320's shape.
     expected: dict[tuple[str, str], list[tuple[float, int, str]]] = {}
     expected_sequence: dict[str, list[str]] = {}
+    excluded: list[ExcludedMarker] = []
     for u in sorted(manifest["utterances"], key=lambda u: u["start_s"]):
         owner = u["discord_user_id"]
         for marker, index in zip(u["markers"], u["marker_indices"]):
+            if u["register"] not in keep:
+                # Not a loss: this line is not in this assembly's audio, so
+                # nothing could have transcribed it.
+                excluded.append(
+                    ExcludedMarker(
+                        speaker=u["speaker"],
+                        owner_id=owner,
+                        marker=marker,
+                        index=index,
+                        register=u["register"],
+                        expected_s=u["speech_start_s"],
+                    )
+                )
+                continue
             expected_sequence.setdefault(owner, []).append(marker.lower())
             expected.setdefault((owner, marker.lower()), []).append(
                 (u["speech_start_s"], index, u["speaker"])
@@ -375,6 +459,7 @@ def score_markers(manifest: dict, segments: list[dict]) -> MarkerReport:
         detection[owner] = sum(1 for h in mine if h.found_s is not None) / len(mine)
 
     return MarkerReport(
+        assembly=assembly,
         hits=tuple(hits),
         foreign=tuple(sorted(foreign)),
         sequence_ok=sequence_ok,
@@ -382,6 +467,7 @@ def score_markers(manifest: dict, segments: list[dict]) -> MarkerReport:
         out_of_position=tuple(
             h for h in hits if h.found_s is not None and not h.in_position
         ),
+        excluded=tuple(excluded),
     )
 
 
@@ -674,8 +760,21 @@ class AsrLegScore:
             "assembly": self.assembly,
             "segments": self.segments,
             "markers": {
+                # The denominator, and what it leaves out. Both recorded
+                # because ``total`` is assembly-dependent from #506 onward and a
+                # reader comparing this record with a pre-#506 one needs to see
+                # why 54 became 50 rather than infer it from a rate that moved.
                 "total": self.markers.total,
                 "detected": self.markers.detected,
+                "excluded": [
+                    {
+                        "speaker": e.speaker,
+                        "marker": e.marker,
+                        "index": e.index,
+                        "register": e.register,
+                    }
+                    for e in self.markers.excluded
+                ],
                 "session_detection_rate": round(self.markers.session_detection_rate, 4),
                 "detection_rate_by_owner": {
                     k: round(v, 4)
@@ -714,7 +813,7 @@ class AsrLegScore:
 def score_asr_leg(manifest: dict, segments: list[dict], assembly: str) -> AsrLegScore:
     return AsrLegScore(
         assembly=assembly,
-        markers=score_markers(manifest, segments),
+        markers=score_markers(manifest, segments, assembly),
         wer=score_wer(manifest, segments, assembly),
         onset=score_onset_drift(manifest, segments, assembly),
         structure=score_structure(manifest, segments),

@@ -141,6 +141,31 @@ describe("AdminAiUsage", () => {
     expect(screen.queryByText(/\$0\.00/)).not.toBeInTheDocument();
   });
 
+  it("names the transcription model when the row records one (#508)", async () => {
+    usersApi.fetchAiUsage.mockResolvedValue(
+      buildReport({
+        sessions: [buildSession({ asr_model: "large-v3-turbo" })],
+      }),
+    );
+
+    render(<AdminAiUsage />);
+
+    const table = await screen.findByTestId("ai-usage-sessions");
+    expect(table).toHaveTextContent("large-v3-turbo");
+  });
+
+  it("shows no transcription model on a run that could not name one", async () => {
+    // Unknown, not blank: the bundled server reports its model from /health
+    // and an endpoint that never answered has told us nothing. A dangling
+    // separator would read as "no model", which is a different claim.
+    usersApi.fetchAiUsage.mockResolvedValue(buildReport());
+
+    render(<AdminAiUsage />);
+
+    const table = await screen.findByTestId("ai-usage-sessions");
+    expect(table.textContent).not.toMatch(/72% trimmed ·/);
+  });
+
   it("says so rather than rendering an empty table when nothing has run", async () => {
     usersApi.fetchAiUsage.mockResolvedValue(
       buildReport({ sessions: [], campaigns: [], months: [] }),

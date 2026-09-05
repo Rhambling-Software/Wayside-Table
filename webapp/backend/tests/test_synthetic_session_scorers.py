@@ -79,7 +79,7 @@ def test_word_error_rate_edges():
 
 
 def test_a_perfect_transcript_scores_perfectly(manifest, perfect):
-    report = scorers.score_markers(manifest, perfect)
+    report = scorers.score_markers(manifest, perfect, "full")
     assert report.foreign == ()
     assert report.detected == report.total
     assert all(report.sequence_ok.values())
@@ -103,7 +103,7 @@ def test_a_symmetric_label_swap_is_caught_by_foreign_markers(manifest, perfect):
         else s
         for s in perfect
     ]
-    report = scorers.score_markers(manifest, swapped)
+    report = scorers.score_markers(manifest, swapped, "full")
     assert report.foreign, "a symmetric swap put no foreign marker anywhere"
     assert {home for _, home, _ in report.foreign} >= {gm, ilsa}
 
@@ -125,7 +125,7 @@ def test_asr_losing_markers_never_manufactures_a_foreign_one(manifest, perfect):
         }
         for s in perfect
     ]
-    report = scorers.score_markers(manifest, mangled)
+    report = scorers.score_markers(manifest, mangled, "full")
     assert report.foreign == ()
     assert report.detected == 0
 
@@ -145,7 +145,7 @@ def test_a_timestamp_shift_is_caught_by_position_where_ownership_is_not(
         else s
         for s in perfect
     ]
-    report = scorers.score_markers(manifest, shifted)
+    report = scorers.score_markers(manifest, shifted, "full")
     assert report.foreign == (), "ownership is intact, which is the whole point"
     assert report.out_of_position, "a 400 s shift was not detected as out of position"
     assert all(h.owner_id == gm for h in report.out_of_position)
@@ -164,8 +164,132 @@ def test_reordering_a_speakers_markers_breaks_the_sequence_check(manifest, perfe
         {**seg, "start": other["start"], "end": other["end"]}
         for seg, other in zip(mine, list(reversed(mine)))
     ]
-    report = scorers.score_markers(manifest, others + reversed_times)
+    report = scorers.score_markers(manifest, others + reversed_times, "full")
     assert report.sequence_ok[gm] is False
+
+
+# -- The denominator is the assembly's own script (#506) -----------------------
+
+
+def _two_line_manifest() -> dict:
+    """One speaker, two lines, one marker each -- and one of them is table talk.
+
+    Small enough that the denominator can be read off by eye, which is the
+    point: the real manifest's four excluded occurrences are correct but are
+    not something a reader can verify without a script.
+    """
+    return {
+        "assemblies": {
+            "full": {"registers": ["ic", "ooc"]},
+            "ic_only": {"registers": ["ic"]},
+        },
+        "speakers": [{"discord_user_id": "1", "markers": ["Halloway", "Marlgate"]}],
+        "utterances": [
+            {
+                "id": "u0",
+                "speaker": "nix",
+                "discord_user_id": "1",
+                "register": "ic",
+                "start_s": 10.0,
+                "speech_start_s": 10.0,
+                "text": "we reach Halloway by dusk",
+                "markers": ["Halloway"],
+                "marker_indices": [0],
+            },
+            {
+                "id": "u1",
+                "speaker": "nix",
+                "discord_user_id": "1",
+                "register": "ooc",
+                "start_s": 30.0,
+                "speech_start_s": 30.0,
+                "text": "hold on, is Marlgate the one from last week",
+                "markers": ["Marlgate"],
+                "marker_indices": [0],
+            },
+        ],
+    }
+
+
+def test_a_marker_spoken_only_out_of_character_leaves_the_ic_denominator():
+    """The bug: ``ic_only`` was scored over the whole manifest's markers.
+
+    ``ic_only`` renders no out-of-character audio, so a marker spoken only
+    there could not be transcribed by any transcriber. Counting it as a miss
+    understated the assembly and, worse, made part of the gap between the two
+    assemblies arithmetic rather than a measurement of the ASR.
+    """
+    manifest = _two_line_manifest()
+    ic_segments = [
+        {
+            "start": 10.0,
+            "end": 14.0,
+            "text": "we reach Halloway by dusk",
+            "speaker": "GM",
+            "track_owner_id": "1",
+        }
+    ]
+
+    ic = scorers.score_markers(manifest, ic_segments, "ic_only")
+
+    assert (ic.detected, ic.total) == (1, 1)
+    assert ic.session_detection_rate == 1.0
+    # And it says which occurrence it left out, so the smaller denominator is
+    # readable rather than something to be inferred from a rate that moved.
+    assert [(e.marker, e.register) for e in ic.excluded] == [("Marlgate", "ooc")]
+
+
+def test_the_full_assembly_still_counts_every_scripted_marker():
+    """The half that must not move. ``full`` renders every register, so its
+    denominator is the whole script and the committed calibration figures for
+    it still mean what they said."""
+    manifest = _two_line_manifest()
+    ic_segments = [
+        {
+            "start": 10.0,
+            "end": 14.0,
+            "text": "we reach Halloway by dusk",
+            "speaker": "GM",
+            "track_owner_id": "1",
+        }
+    ]
+
+    full = scorers.score_markers(manifest, ic_segments, "full")
+
+    assert (full.detected, full.total) == (1, 2)
+    assert full.session_detection_rate == 0.5
+    assert full.excluded == ()
+
+
+def test_the_committed_scene_excludes_four_occurrences_from_ic_only(manifest):
+    """The same claim against the real fixture, so the numbers in the README
+    and in the band rationales are checked rather than asserted in prose."""
+    full = scorers.score_markers(manifest, [], "full")
+    ic = scorers.score_markers(manifest, [], "ic_only")
+
+    assert full.total == 54
+    assert full.excluded == ()
+    assert ic.total == 50
+    assert {e.register for e in ic.excluded} == {"ooc", "meta"}
+    assert len(ic.excluded) == 4
+
+
+def test_a_flawless_ic_only_transcript_can_now_reach_100_percent(manifest):
+    """The consequence, stated as the thing a reader would check.
+
+    A perfect transcription of the ``ic_only`` audio used to score 50/54 —
+    92.6% — with the missing four being lines that assembly does not contain.
+    A metric whose ceiling is unreachable cannot say how far from the ceiling a
+    real run is, which is the whole job of a detection rate.
+    """
+    report = scorers.score_markers(
+        manifest, golden.manifest_segments(manifest, "ic_only"), "ic_only"
+    )
+
+    assert (report.detected, report.total) == (50, 50)
+    assert report.session_detection_rate == 1.0
+    assert report.foreign == ()
+    assert all(report.sequence_ok.values())
 
 
 def test_subsequence_helper_allows_drops_but_not_swaps():

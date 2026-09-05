@@ -101,13 +101,29 @@ def _host_of(endpoint_url: str | None) -> str | None:
 def resolve_asr_identity(whisper_cfg) -> tuple[str | None, str | None, str | None]:
     """``(adapter name, model, host)`` for a Whisper config, resolved.
 
-    The model is the one that will actually be *requested*: the
-    OpenAI-compatible adapter fills a blank from a per-host default
-    (``whisper-1`` on OpenAI, ``whisper-large-v3-turbo`` on Groq), and the
-    invoice is for the resolved id, not the empty field. Read through
-    ``resolve_model()`` where the adapter offers it — duck-typed, like
-    ``asr.resolve_capabilities``, because the bundled adapter has no model to
-    report and should not be made to pretend otherwise.
+    The model is the one that will actually *serve*, in three fallbacks:
+
+    1. The id that will be **requested**. The OpenAI-compatible adapter fills a
+       blank from a per-host default (``whisper-1`` on OpenAI,
+       ``whisper-large-v3-turbo`` on Groq), and the invoice is for the resolved
+       id, not the empty field. Read through ``resolve_model()`` where the
+       adapter offers it — duck-typed, like ``asr.resolve_capabilities``.
+    2. Failing that, the model the endpoint **reported** for itself. The
+       bundled server takes no model parameter — it loads one at startup — so
+       until #508 this column was empty on every self-hosted run, and "which
+       model transcribed this" was unanswerable for exactly the deployments
+       where it changes without anyone editing a setting. Its ``/health`` names
+       it, discovery already reads it (:class:`~app.providers.asr.AsrCapabilities`
+       carries it), and ``provider.capabilities`` is a *read* of the last probe
+       — no request, so this stays free to call on the pipeline's hot path.
+    3. ``None``. An endpoint nobody has probed and no model configured is
+       genuinely unknown, and unknown is not a blank string.
+
+    That third case is why the call site matters: ``capabilities`` is
+    pessimistic until something probes, so a caller wanting the reported model
+    should resolve identity *after* a probe has happened rather than before —
+    see ``process_audio``, which resolves once early so a failed run still
+    names its provider, and again once the vocabulary step has probed.
     """
     if whisper_cfg is None:
         return None, None, None
@@ -127,6 +143,7 @@ def resolve_asr_identity(whisper_cfg) -> tuple[str | None, str | None, str | Non
         log.warning("Could not resolve the ASR provider for usage telemetry: %s", exc)
         return (getattr(whisper_cfg, "provider", "") or None), configured_model, host
 
+    capabilities = provider.capabilities
     resolve_model = getattr(provider, "resolve_model", None)
     model = configured_model
     if resolve_model is not None:
@@ -136,7 +153,7 @@ def resolve_asr_identity(whisper_cfg) -> tuple[str | None, str | None, str | Non
             # ``AsrModelNotConfigured``. The run is about to fail on it and say
             # so properly; recording the blank is the honest thing here.
             model = configured_model
-    return provider.capabilities.name, model, host
+    return capabilities.name, (model or getattr(capabilities, "model", None)), host
 
 
 def resolve_llm_identity(llm_cfg) -> tuple[str | None, str | None, str | None]:

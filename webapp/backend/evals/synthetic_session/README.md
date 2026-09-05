@@ -76,7 +76,7 @@ Realised statistics, from `manifest.json`:
 | Registers | IC 900 s · OOC 169 s · META 72 s · PROPOSED 20 s |
 | Table talk (OOC+META) | **20.7%** of speech |
 | Overlap | **16.5%** of utterances overlap another track |
-| Marker occurrences | 54 (1.8/minute), 24 distinct markers |
+| Marker occurrences | 54 (1.8/minute), 24 distinct markers — 50 of them in `ic_only` |
 | Late join | 360.0 s |
 | Session ends | 1 716 s, leaving 84 s of tail padding |
 
@@ -239,8 +239,8 @@ sent.
 | WER, Rook (32k) | 4.80% | 3.91% | 5.21% | 4.27% |
 | WER, Corvin (64k, −20 dB) | 5.77% | 5.59% | 4.85% | 4.31% |
 | WER, Petra (32k) | 6.16% | 5.69% | 5.56% | 4.76% |
-| **Marker detection** | **72.2%** (39/54) | **96.3%** (52/54) | **64.8%** (35/54) | **88.9%** (48/54) |
-| worst speaker | 50.0% (Ilsa) | 87.5% (GM) | 41.7% (Ilsa) | 80.0% (Rook) |
+| **Marker detection** | **72.2%** (39/54) | **96.3%** (52/54) | **64.8%** (35/54) † | **88.9%** (48/54) † |
+| worst speaker | 50.0% (Ilsa) | 87.5% (GM) | 41.7% (Ilsa) † | 80.0% (Rook) † |
 | best speaker | 83.3% | 100% (four of five) | 80.0% | 100% (Corvin) |
 | **Foreign markers** | **0** | **0** | **0** | **0** |
 | Marker order (subsequence) | ok, all 5 | ok, all 5 | ok, all 5 | ok, all 5 |
@@ -253,6 +253,19 @@ sent.
 | Label mismatches | **0** | **0** | **0** | **0** |
 | Silent track | dropped | dropped | dropped | dropped |
 | Wall time | 104 s | 108 s | 78 s | 79 s |
+
+† **The `ic_only` marker denominator changed in v4.2.1 (#506).** Every figure
+marked here was scored over all 54 scripted occurrences, including four that are
+spoken only in out-of-character lines — lines `ic_only` does not render, so no
+transcriber could have returned them. `score_markers` now scores each assembly
+against its own registers: `ic_only`'s denominator is **50**, `full`'s is still
+54, and the `full` column is therefore unchanged. The numbers above are left
+exactly as measured rather than restated, because the numerator cannot be
+re-derived from `calibration.json` — it stores counts, not segments — and
+re-running the leg needs the GPU server. For the control that means the true
+`ic_only` figure lies between 31/50 and 35/50 (62.0–70.0%) and Ilsa's between
+4/11 and 5/11 (36.4–45.5%); every band below holds across both ends. Re-record
+and these tables should be rewritten from the new run rather than patched.
 
 VAD kept seconds per track (`full` / `ic_only`):
 
@@ -284,11 +297,16 @@ measured with vocabulary bias **off** — on a server whose `/health` reports
 it. The leg now takes `--asr-provider`, `--asr-model` and `--vocabulary`, and
 three lists have been run against both assemblies:
 
-| Vocabulary | terms | `full` | `ic_only` |
+| Vocabulary | terms | `full` | `ic_only` † |
 |---|---|---|---|
 | `none` — the control | 0 | 72.2% (39/54) | 64.8% (35/54) |
 | `markers` — the scene's screened lexicon | 24 | **96.3%** (52/54) | **88.9%** (48/54) |
 | a diluted list, `file:` | 100 | 81.5% (44/54) | 74.1% (40/54) |
+
+† Over the pre-#506 denominator of 54; see the note under the measured-run
+table. What this column is *for* survives it: all three legs share one
+denominator and one set of audio, so the lift between them is a real
+comparison. Only the absolute percentages move under the correction.
 
 `markers` is the union of the manifest's per-speaker marker lists — the union,
 not per-track lists, because that is the only shape production can produce:
@@ -375,14 +393,21 @@ mode, and never over `legs`.
 |---|---|---|---|
 | `session_wer` | ≤ 0.08 | 0.0373 | ~2× headroom; a model swap on the ASR server legitimately moves it |
 | `speaker_wer` | ≤ 0.12 | 0.0616 | Worst track; bitrate and channel dominate the spread |
-| `speaker_marker_detection` | ≥ 0.30 | 0.4167 | Worst speaker, `ic_only`. Must fail rather than skip |
-| `session_marker_detection` | ≥ 0.55 | 0.6481 | |
+| `speaker_marker_detection` | ≥ 0.30 | 0.4167 † | Worst speaker, `ic_only`. Must fail rather than skip |
+| `session_marker_detection` | ≥ 0.55 | 0.6481 † | |
 | `onset_drift_median` | ≤ 0.50 s | 0.070 s | #320 drifts by minutes, not tenths |
 | `onset_drift_p95` | ≤ 5.0 s | 2.107 s | The tail is Whisper merging utterances into one segment |
 | `onset_unmatched` | ≤ 6 | 1 | Re-segmentation legitimately leaves some utterances without a segment of their own |
 | `vad_kept_ratio` | ≤ 0.15 | 0.0 | Kept seconds are deterministic; any movement means ffmpeg or the audio changed |
 | `track_fingerprint` per-window RMS | ≤ max(4 LSB, 0.5%) | 1 LSB / 0.0438% | Cross-CPU rounding, measured. See below |
 | `track_fingerprint` peak | ≤ max(4 LSB, 0.05%) | **0** | Independent check on gain and clipping that per-window RMS averages away |
+
+† Both marker figures are `ic_only` over the pre-#506 denominator of 54 — see
+the note under the measured-run table. Neither floor moves: re-scored against
+the assembly's own 50 occurrences the control lands between 0.62 and 0.70, and
+Ilsa between 0.364 and 0.455, so both bands still have headroom at the
+pessimistic end. They are left at the measured values rather than restated from
+arithmetic nobody ran.
 
 ---
 
@@ -544,7 +569,8 @@ thing asserting the exact hash at all.
 Not automated, and deliberately so: it writes to a database and calls an LLM.
 
 ```sh
-# 1. Seed, and check the three label paths resolve as the manifest says.
+# 1. Seed, and check the three label paths resolve as the manifest says and
+#    that every seeded Discord link is verified.
 DATABASE_URL=$DEV_DB python -m evals.synthetic_session.seed_db \
   --i-know-this-writes --verify
 
@@ -566,6 +592,27 @@ curl -sS -X POST "$BACKEND/api/bot/sessions/<session_id>/audio" \
 
 Then read the transcript, the summary, the beats and the attendance proposals
 back, and score the summary with `scorers.score_table_talk`.
+
+**What the attendance proposals must say.** This is the #114 half of the
+fixture, and until v4.2.1 it could not be reached at all: `seed_db` wrote the
+Discord links with a null `verified_at`, `attendance_service` resolves through
+verified links only, and the whole roster came back as
+`{'spoke': 0, 'in_channel_silent': 0, 'unmatched': 5}` — five players the
+database plainly knows, reported as strangers, with nothing raised (#506). The
+run is only meaningful if it now produces:
+
+| Count | Expected | Who, and why |
+|---|---|---|
+| `spoke` | **4** | GM, Ilsa, Rook, Petra — every speaker with a verified link and a member row |
+| `in_channel_silent` | **2** | **Dunmar**, whose all-zero track the backend drops (`drop_silent_tracks` → `merge_uncaptured_members`), and **Marn**, who has no track at all and arrives in `uncaptured_member_ids` |
+| `unmatched` | **1** | Corvin, deliberately unlinked — the third label path. His display name is listed; he is not proposed |
+| `auto_applied` | **0** | The campaign is seeded on the default `propose` mode |
+
+Dunmar is the one worth checking by hand: he reaches `in_channel_silent` by a
+different route from Marn — dropped here rather than declined by the bot — and
+the pairing of `merge_uncaptured_members` with `narrow_speakers_to_captured` is
+where the #425/#432 defect lived. A run that reports him as `spoke` has that bug
+back.
 
 ---
 
@@ -657,7 +704,11 @@ truth), `clips/` (218 `.opus`), `golden/` (two transcripts), `screening.json`,
 - **`#432` is not pinned as a failing test.** `narrow_speakers_to_captured` is
   exercised directly in `test_synthetic_session_guards.py`, but the end-to-end
   attendance path it feeds is not, so the fixture does not yet fail on the
-  defect the way the plan intended.
+  defect the way the plan intended. It is at least *reachable* now: until
+  v4.2.1 the seeded links were unverified, so a live run resolved nobody and
+  the whole path returned zeros whatever the code did (#506). The expected
+  counts are tabulated under "The full live run"; automating them needs a leg
+  that processes a session and reads the proposals back.
 - **Marker screening is per-carrier, not per-session.** See "What screening does
   not tell you". An in-session screening pass would raise the detection floor
   materially. It is no longer the highest-value follow-on: vocabulary bias

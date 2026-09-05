@@ -334,13 +334,27 @@ def _asr_gaps(caps: AsrCapabilities) -> list[CapabilityGap]:
         gaps.append(
             CapabilityGap(
                 code=GAP_NO_VOCABULARY,
-                severity=SEVERITY_LOW,
+                # Raised from low in v4.2.1 (#506), on the strength of #355's
+                # measurement rather than on a judgement about how it feels.
+                # The vocabulary list is worth between ten and twenty-five
+                # points of proper-noun recall on identical audio against the
+                # same server, at no cost in word error rate — the largest
+                # single effect anything in v4.2.0 measured. A gap that big
+                # ranked below "your provider was guessed from the URL" was
+                # telling operators the wrong thing to fix first.
+                severity=SEVERITY_MEDIUM,
                 title="Campaign names cannot be given to the transcriber",
                 consequence=(
-                    "This service takes no vocabulary hints, so invented proper "
-                    "nouns — your NPCs, places and items — are transcribed "
-                    "phonetically and differently each time. Expect to correct "
-                    "the same names in every transcript."
+                    "This service takes no vocabulary hints, so the names your "
+                    "table invented — characters, places, the NPC everyone "
+                    "argues about — come back mis-heard, spelled differently "
+                    "each time they are said, and nothing downstream can "
+                    "repair them: the summary, the beats and the wiki "
+                    "suggestions all read the transcript, not the audio. "
+                    "Measured on a fixed 30-minute session, sending the "
+                    "campaign's names to the transcriber recovers roughly ten "
+                    "to twenty-five points of proper-noun recall with no cost "
+                    "to the rest of the words."
                     + (
                         " The bundled transcription server gained vocabulary "
                         "bias in v4.2.0: update it to the current image and "

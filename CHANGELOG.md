@@ -10,7 +10,7 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed
+**Fixed**
 
 - **[webapp] The hardware preflight now measures deployments running a
   reasoning model, instead of reporting "Not measured"** (#507). Admin → AI →
@@ -26,6 +26,50 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   with the larger budget, with the panel saying why that measurement took
   longer. The reported rate still counts the reasoning tokens, because a real
   summarisation run pays for them too.
+
+- **[webapp] Admin → AI Usage now says which model transcribed a session**
+  (#508). If you run the bundled transcription server, the model column was
+  empty on every run: the server picks its model at startup and takes no model
+  parameter, so there was nothing configured to record — while the
+  summarisation half happily named its model. That left the one question worth
+  asking of a self-hosted box unanswerable, because the model *does* change
+  under you when somebody redeploys it with a smaller one, and nothing in the
+  history said when. Quest Board already asks the server what it is running
+  (that is how it knows whether your server can do word timings); it now
+  records the answer alongside the run and shows it beside the transcription
+  time. A model you have set by hand still wins, an endpoint that never
+  answered is recorded as unknown rather than blank, and a run on your own
+  hardware is still costed in compute seconds rather than dollars. Older rows
+  keep their empty column — the model a session used last month is not
+  recoverable now.
+
+- **[webapp] "No vocabulary hints" is now reported as a medium-impact gap, not
+  a low one** (#506). The capability panel ranked it below "the provider was
+  guessed from the URL", which told operators the wrong thing to fix first: the
+  measurement in v4.2.0 put the campaign vocabulary at roughly ten to
+  twenty-five points of proper-noun recall on identical audio, at no cost to
+  the rest of the words — the largest single effect anything in that release
+  measured. The wording now says what you actually lose, which is your own
+  characters' and places' names coming back mis-heard and spelled differently
+  every time. Nothing about the pipeline changed; if you run the bundled
+  transcription server, the fix is still to update it.
+
+**Internal** (no operator-visible change)
+
+- The synthetic-session harness scored marker detection for its `ic_only`
+  assembly over the whole script's 54 marker occurrences, four of which are
+  only ever spoken in out-of-character lines that assembly does not render —
+  so that leg understated itself by counting markers no transcriber could have
+  returned (#506). Each assembly is now scored against its own script, and the
+  excluded occurrences are reported next to the count. `full` is unchanged.
+  Committed calibration figures are annotated rather than restated: re-deriving
+  them needs a rerun on the GPU box.
+- The same harness seeded its Discord links unverified, and attendance
+  resolution deliberately ignores unclaimed links, so a live run reported all
+  five known players as unmatched strangers and never reached the
+  uncaptured-member check the fixture exists to exercise (#506). The links are
+  seeded verified now, `seed_db --verify` checks that they are, and the
+  expected attendance outcome of a live run is written down.
 
 ## [4.2.0] — 2026-09-05
 

@@ -635,12 +635,173 @@ def test_a_sniffed_bundled_endpoint_still_resolves_to_the_bundled_adapter():
     """The upgrade half of the same claim: nothing changes for a self-hoster.
 
     A URL that is not one of the two managed hosts is the bundled server, which
-    is what an unset provider has always meant, and it has no model id to
-    report — the server picks one at startup.
+    is what an unset provider has always meant. Nothing has probed this
+    endpoint, so there is no model to report and ``None`` is the honest answer
+    — see the discovery tests below for the case where there is one.
     """
     provider, model, host = resolve_asr_identity(_whisper("http://whisper.lan:9000"))
 
     assert (provider, model, host) == ("local_whisper", None, "whisper.lan:9000")
+
+
+# ── The model the server reports for itself (#508) ────────────────────────────
+#
+# Real runs through the bundled server wrote ``asr_provider=local_whisper``,
+# ``asr_endpoint_host=10.3.0.28:8091`` and an *empty* ``asr_model``, because the
+# bundled adapter takes no model parameter: the server loads one at startup and
+# names it in ``/health``. So the one column that answers "did the recap get
+# worse because somebody moved the box to a smaller model" was blank on exactly
+# the deployments where the model changes without a setting being edited.
+
+
+_BUNDLED_HEALTH = {
+    "status": "ok",
+    "device": "cuda",
+    "model": "large-v3-turbo",
+    "model_loaded": True,
+    "api_version": 2,
+    "capabilities": {
+        "word_timestamps": True,
+        "initial_prompt": True,
+        "concurrency_limit": 1,
+    },
+}
+
+
+def _health_client(body, status_code=200):
+    """An ``httpx.AsyncClient`` factory that answers ``/health`` with *body*."""
+
+    def _handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.path.endswith("/health")
+        return httpx.Response(status_code, json=body)
+
+    class _Mocked(_REAL_ASYNC_CLIENT):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(_handler)
+            super().__init__(*args, **kwargs)
+
+    return _Mocked
+
+
+async def test_a_probed_bundled_server_records_the_model_it_reports():
+    """The fix for #508, through the discovery path rather than around it.
+
+    ``resolve_asr_identity`` reads the *last probed answer* — a dictionary
+    lookup, not a request — so a caller that resolves identity after something
+    has asked the endpoint gets the model, and the hot path pays nothing.
+    """
+    from app.providers.asr import probe_local_whisper_capabilities
+
+    with patch("httpx.AsyncClient", _health_client(_BUNDLED_HEALTH)):
+        caps = await probe_local_whisper_capabilities("http://whisper.lan:9000")
+    assert caps.model == "large-v3-turbo"
+
+    provider, model, host = resolve_asr_identity(_whisper("http://whisper.lan:9000"))
+
+    assert (provider, model, host) == (
+        "local_whisper",
+        "large-v3-turbo",
+        "whisper.lan:9000",
+    )
+
+
+async def test_a_configured_model_still_wins_over_the_reported_one():
+    """An operator who typed a model meant it.
+
+    The bundled server has no field to send it to, but the string is what the
+    operator believes is running, and a telemetry column that silently replaced
+    it would hide the disagreement rather than record it.
+    """
+    from app.providers.asr import probe_local_whisper_capabilities
+
+    with patch("httpx.AsyncClient", _health_client(_BUNDLED_HEALTH)):
+        await probe_local_whisper_capabilities("http://whisper.lan:9000")
+
+    _, model, _ = resolve_asr_identity(
+        _whisper("http://whisper.lan:9000", model="distil-large-v3")
+    )
+
+    assert model == "distil-large-v3"
+
+
+async def test_an_endpoint_that_will_not_answer_records_no_model_at_all():
+    """Unknown stays ``None``. A server that did not respond has told us
+    nothing, and ``""`` would read as "asked, and it has no model"."""
+    from app.providers.asr import probe_local_whisper_capabilities
+
+    def _refused(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    class _Mocked(_REAL_ASYNC_CLIENT):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(_refused)
+            super().__init__(*args, **kwargs)
+
+    with patch("httpx.AsyncClient", _Mocked):
+        caps = await probe_local_whisper_capabilities("http://whisper.lan:9000")
+    assert caps.model is None
+
+    _, model, _ = resolve_asr_identity(_whisper("http://whisper.lan:9000"))
+
+    assert model is None
+
+
+async def test_a_v1_server_reports_its_model_too():
+    """The pre-#352 build declares no capabilities and still names its model,
+    so a self-hoster who has not updated their image is not the one deployment
+    left with a blank column."""
+    from app.providers.asr import probe_local_whisper_capabilities
+
+    v1 = {"status": "ok", "device": "cpu", "model": "small", "model_loaded": True}
+    with patch("httpx.AsyncClient", _health_client(v1)):
+        caps = await probe_local_whisper_capabilities("http://whisper.lan:9000")
+    assert caps.word_timestamps is False, "v1 must stay pessimistic about words"
+
+    _, model, _ = resolve_asr_identity(_whisper("http://whisper.lan:9000"))
+
+    assert model == "small"
+
+
+async def test_a_reported_model_is_stored_and_still_priced_as_compute(
+    db, campaign, ready_audio_session
+):
+    """End to end for #508: the row now names a model, and naming one must not
+    turn a self-hosted run into a priced one. The rate table is keyed on
+    (host, model), so a model id appearing where there was none is exactly the
+    change that could put a dollar figure on somebody's own GPU."""
+    from app.providers.asr import probe_local_whisper_capabilities
+
+    with patch("httpx.AsyncClient", _health_client(_BUNDLED_HEALTH)):
+        await probe_local_whisper_capabilities("http://whisper.lan:9000")
+
+    asr_provider, asr_model, asr_host = resolve_asr_identity(
+        _whisper("http://whisper.lan:9000")
+    )
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(minutes=20),
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+        audio_seconds_submitted=7_200.0,
+        audio_seconds_transcribed=3_600.0,
+        asr_provider=asr_provider,
+        asr_model=asr_model,
+        asr_endpoint_host=asr_host,
+        asr_seconds=1_800.0,
+        llm_provider="ollama",
+        llm_model="qwen3.5",
+        llm_endpoint_host="llm.lan:11434",
+    )
+
+    assert row is not None
+    assert row.asr_model == "large-v3-turbo"
+    assert row.asr_cost_usd is None
+    assert serialise_usage_row(row)["asr_model"] == "large-v3-turbo"
+    assert serialise_usage_row(row)["self_hosted"] is True
 
 
 def test_the_llm_fallback_names_the_adapter_rather_than_the_configured_string():
