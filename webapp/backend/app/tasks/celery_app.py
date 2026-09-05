@@ -21,7 +21,11 @@ celery_app = Celery(
     broker=settings.celery_broker_url,
     backend=settings.celery_result_backend,
     # Modules containing task definitions — imported by workers on startup
-    include=["app.tasks.reminder_tasks", "app.tasks.planning_tasks"],
+    include=[
+        "app.tasks.reminder_tasks",
+        "app.tasks.planning_tasks",
+        "app.tasks.canary_tasks",
+    ],
 )
 
 celery_app.conf.update(
@@ -176,6 +180,17 @@ celery_app.conf.update(
         "prune-audit-log": {
             "task": "app.tasks.reminder_tasks.prune_audit_log",
             "schedule": 2592000.0,  # every 30 days (monthly; idempotent, state-driven)
+        },
+        "provider-canary": {
+            # One cheap round trip against the configured ASR and LLM (#359).
+            # Monthly, matching prune-audit-log's cadence, because the failure
+            # it catches — an endpoint that quietly stopped answering months
+            # ago — is measured in months, and because it is the one scheduled
+            # task that makes an outbound call to a possibly metered provider.
+            # Idempotent: it overwrites one app_settings row and touches
+            # nothing else.
+            "task": "app.tasks.canary_tasks.provider_canary",
+            "schedule": 2592000.0,  # every 30 days
         },
         "prune-generation-results": {
             # GM Workbench scratchpad retention (#138): sweeps UNPINNED generation
