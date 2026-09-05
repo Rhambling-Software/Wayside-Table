@@ -19,6 +19,31 @@ import httpx
 import pytest
 
 from app.services import audio_service
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
+
 
 _ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -81,8 +106,7 @@ async def _ask(url: str, payload: dict, captured: dict | None = None):
             "What happened in the crypt?",
             _SUMMARIES,
             "Test Campaign",
-            url,
-            model="m",
+            _target(url, model="m"),
         )
 
 
@@ -172,9 +196,7 @@ async def test_a_declared_window_reaches_ollamas_num_ctx():
             "What happened?",
             _SUMMARIES,
             "Test Campaign",
-            _OLLAMA_URL,
-            model="m",
-            context_tokens=8192,
+            _target(_OLLAMA_URL, model="m", context_tokens=8192),
         )
 
     assert captured["json"]["options"]["num_ctx"] == 8192
@@ -196,9 +218,7 @@ async def test_an_explicit_provider_overrides_the_url():
             "What happened?",
             _SUMMARIES,
             "Test Campaign",
-            "https://ai.mycompany.example/v1",
-            model="m",
-            llm_provider="ollama",
+            _target("https://ai.mycompany.example/v1", model="m", provider="ollama"),
         )
 
     assert captured["url"].endswith("/api/generate")

@@ -13,7 +13,6 @@ never becomes real.
 
 import uuid
 from contextlib import asynccontextmanager
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -23,6 +22,7 @@ from app.models.campaign import Campaign
 from app.models.lore_entry import LoreEntry, LoreType
 from app.models.user import User
 from app.services import lore_service
+from app.providers.llm import LLMConfig
 
 _TASK = "app.tasks.reminder_tasks.generate_lore_entry_summary"
 
@@ -229,7 +229,7 @@ async def test_summary_generation_requests_prose_not_json(
 
     captured = {}
 
-    async def _fake(prompt, endpoint_url, api_key, model, **kwargs):
+    async def _fake(prompt, target, **kwargs):
         captured.update(kwargs)
         return "Bram ferries travellers across the Ashfen. He reads the river well."
 
@@ -237,7 +237,7 @@ async def test_summary_generation_requests_prose_not_json(
         patch(
             "app.services.settings_service.get_llm_config",
             new=AsyncMock(
-                return_value=SimpleNamespace(
+                return_value=LLMConfig(
                     endpoint_url="http://llm.local",
                     api_key="",
                     model="m",

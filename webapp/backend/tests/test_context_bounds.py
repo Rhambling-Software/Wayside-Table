@@ -19,6 +19,30 @@ from app.services.llm_service import (
     sample_evenly,
     truncate_keeping_ends,
 )
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
 
 
 # ── /ask: ten summaries plus the entire wiki ─────────────────────────────────
@@ -52,8 +76,7 @@ async def _captured_ask_prompt(question, summaries, lore):
             question,
             summaries,
             "Test Campaign",
-            "http://gpu.lan:8090",
-            model="qwen3.5",
+            _target("http://gpu.lan:8090", model="qwen3.5"),
             lore_entries=lore,
         )
     return qa.await_args.args[0]

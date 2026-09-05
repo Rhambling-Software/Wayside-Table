@@ -17,7 +17,6 @@ tests used to be.
 """
 
 import json
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -31,8 +30,9 @@ from app.models.session import (
 )
 from app.models.user import User
 from app.services import audio_service, game_system_service, lore_service
+from app.providers.llm import LLMConfig
 
-_FAKE_LLM_CFG = SimpleNamespace(
+_FAKE_LLM_CFG = LLMConfig(
     endpoint_url="http://llm.local",
     api_key="",
     model="model",
@@ -134,7 +134,7 @@ async def test_generate_name_options_gets_hint_and_system_key_for_linked_campaig
 ):
     from datetime import datetime, timedelta, timezone
 
-    mock_llm_config.return_value = SimpleNamespace(
+    mock_llm_config.return_value = LLMConfig(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
@@ -177,7 +177,7 @@ async def test_generate_name_options_unchanged_for_free_form_campaign(
     gm_client: AsyncClient,
     confirmed_session: Session,
 ):
-    mock_llm_config.return_value = SimpleNamespace(
+    mock_llm_config.return_value = LLMConfig(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
@@ -233,9 +233,7 @@ async def test_pf2e_system_key_overrides_player_character_hint():
         prompt=None,
         campaign_name="Test Campaign",
         game_system="Pathfinder Second Edition",
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="model",
+        target=_FAKE_LLM_CFG,
         system_key="pf2e",
     )
     assert "ancestry and heritage" in prompt
@@ -251,9 +249,7 @@ async def test_free_form_campaign_uses_generic_hint_not_pf2e_override():
         prompt=None,
         campaign_name="Test Campaign",
         game_system=None,
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="model",
+        target=_FAKE_LLM_CFG,
     )
     assert "class or role" in prompt
     assert "ancestry and heritage" not in prompt
@@ -266,9 +262,7 @@ async def test_dnd5e_system_key_has_no_override_falls_back_to_generic():
         prompt=None,
         campaign_name="Test Campaign",
         game_system="D&D 5e",
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="model",
+        target=_FAKE_LLM_CFG,
         system_key="dnd5e",
     )
     assert "class or role" in prompt

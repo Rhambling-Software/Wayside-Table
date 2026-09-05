@@ -19,6 +19,31 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.services import audio_service
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
+
 
 # ── Generator: audio_service.generate_session_titles ─────────────────────────
 
@@ -32,9 +57,7 @@ async def _run(fake_response: str, **kwargs):
     try:
         return await audio_service.generate_session_titles(
             "Campaign context: the party just stormed the Obsidian Keep.",
-            "http://llm.local",
-            "",
-            "model",
+            _target("http://llm.local", api_key="", model="model"),
             **kwargs,
         )
     finally:
@@ -127,7 +150,7 @@ async def test_llm_exception_returns_empty_list_never_raises():
     audio_service.generate_structured_text = _boom
     try:
         results = await audio_service.generate_session_titles(
-            "context", "http://llm.local", "", "model"
+            "context", _target("http://llm.local", api_key="", model="model")
         )
     finally:
         audio_service.generate_structured_text = orig
@@ -231,17 +254,7 @@ async def test_task_stores_suggestions_on_campaign(
 ):
     from app.tasks.reminder_tasks import _generate_session_title_suggestions_async
 
-    fake_llm_cfg = type(
-        "FakeLLMConfig",
-        (),
-        {
-            "endpoint_url": "http://llm.local",
-            "api_key": "",
-            "model": "m",
-            "context_tokens": 128_000,
-            "provider": "",
-        },
-    )()
+    fake_llm_cfg = _target("http://llm.local", model="m", context_tokens=128_000)
 
     with (
         patch("app.database.task_session", lambda: _same_task_session(db)),
@@ -303,17 +316,7 @@ async def test_confirmed_session_with_summary_is_included_in_context(
     db.add(s)
     await db.flush()
 
-    fake_llm_cfg = type(
-        "FakeLLMConfig",
-        (),
-        {
-            "endpoint_url": "http://llm.local",
-            "api_key": "",
-            "model": "m",
-            "context_tokens": 128_000,
-            "provider": "",
-        },
-    )()
+    fake_llm_cfg = _target("http://llm.local", model="m", context_tokens=128_000)
 
     captured_context = {}
 
@@ -349,16 +352,7 @@ async def test_llm_failure_leaves_prior_suggestions_and_timestamp_untouched(
     campaign.next_session_title_suggestions_generated_at = prior_generated_at
     await db.flush()
 
-    fake_llm_cfg = type(
-        "FakeLLMConfig",
-        (),
-        {
-            "endpoint_url": "http://llm.local",
-            "api_key": "",
-            "model": "m",
-            "provider": "",
-        },
-    )()
+    fake_llm_cfg = _target("http://llm.local", model="m")
 
     with (
         patch("app.database.task_session", lambda: _same_task_session(db)),

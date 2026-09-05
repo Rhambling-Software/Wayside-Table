@@ -15,18 +15,15 @@ from app.models.lore_entry import LoreEntry, LoreType
 from app.models.lore_entry_draft import LoreDraftMode, LoreDraftStatus, LoreEntryDraft
 from app.models.lore_entry_version import LoreEntryVersion
 from app.models.user import User
+from app.providers.llm import LLMConfig
 
-_FAKE_LLM_CFG = type(
-    "LLM",
-    (),
-    {
-        "endpoint_url": "http://fake",
-        "api_key": "",
-        "model": "",
-        "context_tokens": 128_000,
-        "provider": "",
-    },
-)()
+_FAKE_LLM_CFG = LLMConfig(
+    endpoint_url="http://fake",
+    api_key="",
+    model="",
+    context_tokens=128_000,
+    provider="",
+)
 
 
 async def _make_entry(

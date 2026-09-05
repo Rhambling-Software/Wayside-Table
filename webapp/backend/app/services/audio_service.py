@@ -14,12 +14,10 @@ Transcription:
                                     returns same shape, segments merged and sorted
 
 Summarisation:
-  LLM config is read from app_settings (key: llm_config).
-  provider is detected from endpoint_url:
-    contains "anthropic.com" → Anthropic Messages API
-    contains "openai.com"    → OpenAI Chat Completions API
-    contains ":11434" or "ollama" → Ollama /api/generate
-    anything else            → llama.cpp (OpenAI-compatible /v1/chat/completions)
+  LLM config is read from app_settings (key: llm_config) as one LLMConfig, which
+  is what every function here takes and passes on unchanged (#484).
+  The provider comes from app.providers.registry: a configured provider name
+  wins, and only an unset one is guessed from the endpoint URL (#351).
 
 Neither the transcript nor the summary is ever written to logs.
 Only metadata (char counts, word count, session_id) appears in log lines.
@@ -40,14 +38,13 @@ from pathlib import Path
 import httpx
 
 from app.providers.asr import transcribe_to_completion
-from app.providers.llm import LlmProvider
-from app.providers.registry import resolve_asr_provider, resolve_llm_provider
+from app.providers.llm import LLMConfig, LlmProvider
+from app.providers.registry import llm_provider_for, resolve_asr_provider
 from app.services import beat_service
 from app.services.llm_service import (  # noqa: F401 — re-exported for backward compat (#134)
     _LLM_TIMEOUT,
     DEFAULT_CONTEXT_TOKENS,
     _check_usage,
-    _is_ollama_url,
     _reject_if_truncated,
     _warn_if_prompt_truncated,
     estimate_tokens,
@@ -104,15 +101,6 @@ _MAX_FOLD_DEPTH = 3
 # the run's first timestamp, so this is the worst-case error between when a beat
 # says something happened and when it actually did.
 _COMPACT_MAX_RUN_SECONDS = 30
-
-# Used only when a caller reaches the beats path without a declared window.
-# Deliberately small: chunking more than necessary is cheap, and assuming a
-# large window is how prompts get silently truncated.
-#
-# An alias, not a second copy. This was one of three independent 32_768 literals
-# — here, settings_service.LLM_DEFAULT_CONTEXT_TOKENS, and the transport's own
-# fallback — that had to agree and had nothing making them (#337).
-_FALLBACK_CONTEXT_TOKENS = DEFAULT_CONTEXT_TOKENS
 
 _SUMMARISE_SYSTEM_PROMPT = (
     "You are a campaign scribe for a tabletop RPG group. "
@@ -2058,82 +2046,65 @@ def split_transcript_windows(
 async def _dispatch_prose(
     prompt: str,
     *,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     system_prompt: str,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
     record: "SummarisationRecord | None" = None,
 ) -> str:
-    """Send one prose generation to whichever provider *endpoint_url* names.
+    """Send one prose generation to the provider *target* names.
 
     *record*, when given, is marked if the provider cut the response off at its
     output cap (#338). Every prose call in a run shares one record: a summary is
     truncated if *any* of its parts was, and a GM asking "is what I am reading
     cut short" does not care which call it happened in.
-    """
-    # Same resolve-then-preflight as generate_structured_text (#336, #337). The
-    # prose paths carry the largest prompts in the product, so an undeclared
-    # window mattered most here.
-    window = resolve_window(context_tokens)
 
-    if "anthropic.com" in endpoint_url:
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="Anthropic",
-            system_prompt=system_prompt,
-        )
-        return await _summarise_anthropic(
-            prompt,
-            endpoint_url,
-            api_key,
-            model,
-            system_prompt=system_prompt,
-            record=record,
-        )
-    if "openai.com" in endpoint_url:
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="OpenAI",
-            system_prompt=system_prompt,
-        )
-        return await _summarise_openai(
-            prompt,
-            endpoint_url,
-            api_key,
-            model,
-            system_prompt=system_prompt,
-            record=record,
-        )
-    if _is_ollama_url(endpoint_url):
-        preflight_prompt(
-            prompt=prompt,
-            context_tokens=window,
-            provider="Ollama",
-            system_prompt=system_prompt,
-        )
-        return await _summarise_ollama(
-            prompt,
-            endpoint_url,
-            model,
-            window,
-            system_prompt=system_prompt,
-            record=record,
-        )
+    The provider is *resolved*, not sniffed. This function used to branch on
+    ``"anthropic.com" in endpoint_url`` and friends even after #351 gave the
+    config an explicit provider field, so an operator who pinned ``anthropic``
+    on a gateway of their own got structured generation and ``/ask`` routed
+    correctly and their session summaries sent — with an Anthropic key in a
+    Bearer header — to the llama.cpp transport (#484). One resolve, the same one
+    ``answer_question`` and ``generate_structured_text`` do, and the explicit
+    setting wins everywhere or nowhere.
+    """
+    provider = llm_provider_for(target)
+    name = provider.capabilities.name
+    # The provider's declared window, as everywhere else: an explicit setting
+    # wins, and a config that declares nothing gets the provider's own rather
+    # than one universal guess (#336, #337). The prose paths carry the largest
+    # prompts in the product, so an undeclared window matters most here.
+    window = provider.capabilities.context_tokens
+
     preflight_prompt(
         prompt=prompt,
         context_tokens=window,
-        provider="llama.cpp",
+        provider=name,
         system_prompt=system_prompt,
     )
+
+    if name == "anthropic":
+        return await _summarise_anthropic(
+            prompt,
+            target,
+            system_prompt=system_prompt,
+            record=record,
+        )
+    if name == "openai":
+        return await _summarise_openai(
+            prompt,
+            target,
+            system_prompt=system_prompt,
+            record=record,
+        )
+    if name == "ollama":
+        return await _summarise_ollama(
+            prompt,
+            target,
+            system_prompt=system_prompt,
+            record=record,
+        )
     return await _summarise_llamacpp(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=system_prompt,
         record=record,
     )
@@ -2294,11 +2265,7 @@ async def _summarise_from_beats(
     *,
     header: str,
     identities: list,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
-    context_tokens: int,
-    llm_provider: str | None = None,
+    target: LLMConfig,
     record: "SummarisationRecord | None" = None,
 ) -> str | None:
     """Extract structured beats, validate them in code, then compose prose.
@@ -2312,6 +2279,10 @@ async def _summarise_from_beats(
     being matters of trust. Chronology is a ``sorted()`` over beat start times,
     and every claimed actor is checked against the lines the model cited.
     """
+    # The caller used to resolve this and pass it down; the target carries it
+    # now, and ``resolve_window`` applies the same conservative fallback for a
+    # config that declares nothing.
+    context_tokens = resolve_window(target.context_tokens)
     windows = extraction_windows(transcript, header, context_tokens)
     if not windows:
         return None
@@ -2328,11 +2299,7 @@ async def _summarise_from_beats(
     async def _extract(prompt: str, *, window_index: int, total_windows: int) -> list:
         return await beat_service.extract_beats(
             prompt,
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
+            target=target,
             on_repair=_note_schema_not_enforced,
         )
 
@@ -2389,11 +2356,7 @@ async def _summarise_from_beats(
         rendered = await _summarise_chunked(
             rendered,
             header=header,
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
+            target=target,
             record=record,
             # This is a beat list, not a transcript, and saying so matters:
             # the default prompts describe '[HH:MM:SS] Speaker: text' excerpts
@@ -2411,24 +2374,16 @@ async def _summarise_from_beats(
 
     summary = await _dispatch_prose(
         compose_prompt,
-        endpoint_url=endpoint_url,
-        api_key=api_key,
-        model=model,
+        target=target,
         system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
         record=record,
     )
 
     async def _compose(prompt: str) -> str:
         return await _dispatch_prose(
             prompt,
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
+            target=target,
             system_prompt=beat_service.COMPOSE_SYSTEM_PROMPT,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
             record=record,
         )
 
@@ -2567,11 +2522,7 @@ async def _summarise_chunked(
     transcript: str,
     *,
     header: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
-    context_tokens: int,
-    llm_provider: str | None = None,
+    target: LLMConfig,
     record: "SummarisationRecord | None" = None,
     window_system_prompt: str | None = None,
     reduce_system_prompt: str | None = None,
@@ -2595,6 +2546,7 @@ async def _summarise_chunked(
     once would queue behind it anyway or trip a hosted provider's rate limit;
     provider-aware concurrency belongs with the provider abstraction (#356).
     """
+    context_tokens = resolve_window(target.context_tokens)
     budget = prompt_budget_tokens(context_tokens)
     # Leave room for the header, which is repeated on every window.
     window_budget = max(1, budget - estimate_tokens(header) - 256)
@@ -2620,12 +2572,8 @@ async def _summarise_chunked(
         )
         note = await _dispatch_prose(
             prompt,
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
+            target=target,
             system_prompt=window_system_prompt or _WINDOW_SYSTEM_PROMPT,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
             record=record,
         )
         if note.strip():
@@ -2676,11 +2624,7 @@ async def _summarise_chunked(
         return await _summarise_chunked(
             joined,
             header=header,
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
+            target=target,
             record=record,
             # The recursion is over *notes* now, not the original input, so the
             # caller's override no longer describes what the model is reading —
@@ -2693,12 +2637,8 @@ async def _summarise_chunked(
 
     return await _dispatch_prose(
         reduce_prompt,
-        endpoint_url=endpoint_url,
-        api_key=api_key,
-        model=model,
+        target=target,
         system_prompt=reduce_system_prompt or _REDUCE_SYSTEM_PROMPT,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
         record=record,
     )
 
@@ -2763,20 +2703,17 @@ async def summarise(
     transcript: str,
     campaign_name: str,
     game_system: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     canonical_names: list[dict] | None = None,
     speaker_legend: str = "",
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
     identities: list | None = None,
     record: "SummarisationRecord | None" = None,
     use_beats: bool = True,
 ) -> str:
     """Return a summary string for *transcript*.
 
-    Provider is inferred from endpoint_url.
+    *target* names the endpoint, model, window and provider to summarise with —
+    one object, passed on unchanged to every call this makes (#484).
 
     *speaker_legend* comes from ``speaker_service.format_legend`` and describes
     who each transcript label is. It replaces the old ``character_map`` /
@@ -2829,11 +2766,11 @@ async def summarise(
         len(transcript),
         estimated,
         context,
-        context_tokens or "unknown",
+        target.context_tokens or "unknown",
     )
 
     summary = None
-    window = context_tokens or 0
+    window = target.context_tokens
 
     if not use_beats:
         # The pre-v4.0.0 path, kept behind an admin setting for one release
@@ -2856,11 +2793,7 @@ async def summarise(
             transcript,
             header=header,
             identities=identities,
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
-            context_tokens=window or _FALLBACK_CONTEXT_TOKENS,
-            llm_provider=llm_provider,
+            target=target,
             record=record,
         )
         if summary is not None and record is not None:
@@ -2874,22 +2807,14 @@ async def summarise(
             summary = await _summarise_chunked(
                 transcript,
                 header=header,
-                endpoint_url=endpoint_url,
-                api_key=api_key,
-                model=model,
-                context_tokens=window,
-                llm_provider=llm_provider,
+                target=target,
                 record=record,
             )
         else:
             summary = await _dispatch_prose(
                 prompt,
-                endpoint_url=endpoint_url,
-                api_key=api_key,
-                model=model,
+                target=target,
                 system_prompt=_SUMMARISE_SYSTEM_PROMPT,
-                context_tokens=context_tokens,
-                llm_provider=llm_provider,
                 record=record,
             )
 
@@ -3004,13 +2929,9 @@ async def extract_highlights(
     transcript: str,
     campaign_name: str,
     game_system: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     *,
     max_quotes: int = 5,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
 ) -> list[dict]:
     """Extract validated quotes + key moments from a diarized *transcript*.
 
@@ -3040,14 +2961,10 @@ async def extract_highlights(
     try:
         raw = await generate_structured_text(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target,
             system_prompt=_HIGHLIGHTS_SYSTEM_PROMPT,
             json_mode=True,
             json_schema=_HIGHLIGHTS_SCHEMA,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
         )
     except Exception as exc:
         log.warning("extract_highlights: LLM call failed: %s", type(exc).__name__)
@@ -3246,12 +3163,7 @@ def _format_canonical_names_context(canonical_names: list[dict] | None) -> str:
 
 async def extract_lore_from_chunk(
     chunk: str,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> list[dict]:
     """Phase 1 — extract candidate lore entities from one transcript chunk.
 
@@ -3259,13 +3171,9 @@ async def extract_lore_from_chunk(
     """
     raw = await generate_structured_text(
         f"Session chunk:\n{chunk}",
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=_LORE_EXTRACT_SYSTEM_PROMPT,
         max_tokens=None,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
     )
     payload = extract_json_object(raw)
     items = payload.get("extracts")
@@ -3287,12 +3195,7 @@ async def extract_lore_from_chunk(
 
 async def deduplicate_extracts(
     extracts: list[dict],
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> list[dict]:
     """Phase 3 — merge duplicate extracts across chunks.
 
@@ -3306,13 +3209,9 @@ async def deduplicate_extracts(
     try:
         raw = await generate_structured_text(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target,
             system_prompt=_LORE_DEDUP_SYSTEM_PROMPT,
             max_tokens=None,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
         )
         payload = extract_json_object(raw)
         items = payload.get("extracts")
@@ -3349,12 +3248,7 @@ async def deduplicate_extracts(
 async def match_extracts_to_lore(
     candidates: list[dict],
     existing_entries: list[dict],
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> list[dict]:
     """Phase 4 — match candidates for one category against existing lore.
 
@@ -3375,13 +3269,9 @@ async def match_extracts_to_lore(
     )
     raw = await generate_structured_text(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=_LORE_MATCH_SYSTEM_PROMPT,
         max_tokens=None,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
     )
     payload = extract_json_object(raw)
     items = payload.get("proposals")
@@ -3410,12 +3300,7 @@ async def merge_lore_entry_body(
     existing_body: str,
     new_content: str,
     entry_title: str,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> str:
     """Merge new session-extracted content into an existing wiki entry body.
 
@@ -3431,14 +3316,10 @@ async def merge_lore_entry_body(
     try:
         merged = await generate_structured_text(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target,
             system_prompt=_LORE_MERGE_SYSTEM_PROMPT,
             json_mode=False,
             max_tokens=2048,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
         )
         merged = merged.strip()
         if merged:
@@ -3455,14 +3336,10 @@ async def merge_lore_entry_body(
 async def rephrase_lore_entry_body(
     current_body: str,
     entry_title: str,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     *,
     directives: str | None = None,
     feedback: str | None = None,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
 ) -> str:
     """Rephrase / clean up a wiki entry body without changing its meaning.
 
@@ -3480,17 +3357,13 @@ async def rephrase_lore_entry_body(
 
     rewritten = await generate_structured_text(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=_LORE_REPHRASE_SYSTEM_PROMPT,
         json_mode=False,
         # No cap: local reasoning models may consume the budget on
         # chain-of-thought before producing visible output, which surfaces as
         # finish_reason='length' with empty content.
         max_tokens=None,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
     )
     rewritten = rewritten.strip()
     if not rewritten:
@@ -3504,12 +3377,7 @@ async def expand_lore_entry_backstory(
     entry_type: str,
     game_system: str | None,
     directives: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> str:
     """Return a fuller backstory for an NPC/creature entry (append-only prose).
 
@@ -3531,15 +3399,11 @@ async def expand_lore_entry_backstory(
 
     expanded = await generate_structured_text(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=_BACKSTORY_EXPAND_SYSTEM_PROMPT,
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
     )
     expanded = expanded.strip()
     if not expanded:
@@ -3553,12 +3417,7 @@ async def promote_lore_entry_body(
     title: str,
     entry_type: str,
     system_context: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> str:
     """Turn a shelf card's scratch content into a clean wiki entry body (#247).
 
@@ -3586,15 +3445,11 @@ async def promote_lore_entry_body(
 
     promoted = await generate_structured_text(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=_LORE_PROMOTE_SYSTEM_PROMPT,
         json_mode=False,
         # No cap — reasoning models may burn budget before visible output.
         max_tokens=None,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
     )
     promoted = promoted.strip()
     if not promoted:
@@ -3608,12 +3463,7 @@ async def generate_lore_entry_statblock(
     entry_type: str,
     game_system: str | None,
     directives: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> dict:
     """Return a stat block for an NPC/creature as markdown + structured rows.
 
@@ -3636,14 +3486,10 @@ async def generate_lore_entry_statblock(
 
     raw = await generate_structured_text(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=_STATBLOCK_SYSTEM_PROMPT,
         json_mode=True,
         max_tokens=None,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
     )
 
     # Defensive parse — extract_json_object raises ValueError on unparseable
@@ -3769,12 +3615,7 @@ async def generate_lore_entry_statblock_targeted(
     definition: dict,
     system_context: str | None,
     directives: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> dict:
     """Schema-targeted stat-block generation (#142).
 
@@ -3811,11 +3652,7 @@ async def generate_lore_entry_statblock_targeted(
             entry_type,
             system_context,
             directives,
-            endpoint_url,
-            api_key,
-            model,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
+            target,
         )
 
     base_lines = [
@@ -3848,14 +3685,10 @@ async def generate_lore_entry_statblock_targeted(
         try:
             raw = await generate_structured_text(
                 prompt,
-                endpoint_url,
-                api_key,
-                model,
+                target,
                 system_prompt=_STATBLOCK_SCHEMA_SYSTEM_PROMPT,
                 json_mode=True,
                 max_tokens=None,
-                context_tokens=context_tokens,
-                llm_provider=llm_provider,
             )
             data = extract_json_object(raw)
             candidate = data.get("values")
@@ -3889,11 +3722,7 @@ async def generate_lore_entry_statblock_targeted(
             entry_type,
             system_context,
             directives,
-            endpoint_url,
-            api_key,
-            model,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
+            target,
         )
 
     return {
@@ -3951,12 +3780,7 @@ async def convert_lore_entry_stats(
     definition: dict,
     system_context: str | None,
     directives: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
-    *,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
 ) -> dict:
     """MAP an entry's existing free-form data into schema-valid stat ``values`` (#145).
 
@@ -4016,14 +3840,10 @@ async def convert_lore_entry_stats(
         # map-only conversion, so a failed call must fail the draft.
         raw = await generate_structured_text(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target,
             system_prompt=_CONVERT_STATS_SYSTEM_PROMPT,
             json_mode=True,
             max_tokens=None,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
         )
         try:
             data = extract_json_object(raw)
@@ -4061,13 +3881,9 @@ async def generate_name_options(
     prompt: str | None,
     campaign_name: str,
     game_system: str | None,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     count: int = 6,
     system_key: str | None = None,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
 ) -> list[dict]:
     """Generate candidate names with descriptions for a session-scoped concept.
 
@@ -4103,13 +3919,9 @@ async def generate_name_options(
             + f"Description guidance: {description_hint}\n"
             f"Return {count} distinct options."
         ),
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=_NAME_GENERATOR_SYSTEM_PROMPT,
         max_tokens=None,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
     )
     payload = extract_json_object(raw)
     raw_options = payload.get("options")
@@ -4167,13 +3979,9 @@ _SESSION_TITLE_SYSTEM_PROMPT = (
 
 async def generate_session_titles(
     context: str,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     *,
     count: int = 3,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
 ) -> list[dict]:
     """Generate candidate next-session titles with descriptions from *context*.
 
@@ -4204,13 +4012,9 @@ async def generate_session_titles(
     try:
         raw = await generate_structured_text(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target,
             system_prompt=_SESSION_TITLE_SYSTEM_PROMPT,
             json_mode=True,
-            context_tokens=context_tokens,
-            llm_provider=llm_provider,
         )
     except Exception as exc:
         log.warning("generate_session_titles: LLM call failed: %s", type(exc).__name__)
@@ -4261,18 +4065,15 @@ def _mark_truncated(record: "SummarisationRecord | None") -> None:
 
 async def _summarise_ollama(
     prompt: str,
-    base_url: str,
-    model: str,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,
     record: "SummarisationRecord | None" = None,
 ) -> str:
-    url = f"{base_url.rstrip('/')}/api/generate"
+    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
     body = {
-        "model": model or "llama3",
+        "model": target.model or "llama3",
         "system": system_prompt,
         "prompt": prompt,
         "stream": False,
@@ -4293,7 +4094,10 @@ async def _summarise_ollama(
     # plain assignment would drop it. That is the same mistake
     # test_ollama_greedy_decoding_does_not_clobber_num_ctx pins down on the
     # structured path.
-    body["options"] = {**body["options"], "num_ctx": resolve_window(context_tokens)}
+    body["options"] = {
+        **body["options"],
+        "num_ctx": resolve_window(target.context_tokens),
+    }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
         resp = await client.post(url, json=body)
     if resp.status_code != 200:
@@ -4320,22 +4124,20 @@ async def _summarise_ollama(
 
 async def _summarise_llamacpp(
     prompt: str,
-    base_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,
     record: "SummarisationRecord | None" = None,
 ) -> str:
-    if not model:
+    if not target.model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
         )
-    url = f"{base_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
-        "model": model,
+        "model": target.model,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -4381,21 +4183,19 @@ async def _summarise_llamacpp(
 
 async def _summarise_anthropic(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,
     record: "SummarisationRecord | None" = None,
 ) -> str:
     headers = {
-        "x-api-key": api_key,
+        "x-api-key": target.api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
     body = {
-        "model": model or "claude-haiku-4-5-20251001",
+        "model": target.model or "claude-haiku-4-5-20251001",
         # Was a flat 1024 with no check on stop_reason. A 3-6 paragraph summary
         # is 400-900 tokens, so this clipped occasionally and silently (#338).
         "max_tokens": max_tokens,
@@ -4403,7 +4203,7 @@ async def _summarise_anthropic(
         "messages": [{"role": "user", "content": prompt}],
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -4424,17 +4224,15 @@ async def _summarise_anthropic(
 
 async def _summarise_openai(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str = _SUMMARISE_SYSTEM_PROMPT,
     max_tokens: int = _PROSE_MAX_TOKENS,
     record: "SummarisationRecord | None" = None,
 ) -> str:
-    headers = {"Authorization": f"Bearer {api_key}"}
+    headers = {"Authorization": f"Bearer {target.api_key}"}
     body = {
-        "model": model or "gpt-4o-mini",
+        "model": target.model or "gpt-4o-mini",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -4443,7 +4241,7 @@ async def _summarise_openai(
         "max_tokens": max_tokens,
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4493,12 +4291,8 @@ async def answer_question(
     question: str,
     session_summaries: list[dict],
     campaign_name: str,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     lore_entries: list[dict] | None = None,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
 ) -> QaAnswer:
     """Answer *question* using session summaries and optionally lore entries as context.
 
@@ -4560,12 +4354,7 @@ async def answer_question(
     # Registry rather than the URL sniff these four paths each used to repeat
     # (#351). The provider is what supplies the window below and the truncation
     # semantics inside each transport.
-    provider = resolve_llm_provider(
-        endpoint_url,
-        provider=llm_provider,
-        model=model,
-        context_tokens=context_tokens,
-    )
+    provider = llm_provider_for(target)
     window = provider.capabilities.context_tokens
 
     # /ask was one of the fifteen call sites #336 never reached. The prompt is
@@ -4580,21 +4369,13 @@ async def answer_question(
 
     name = provider.capabilities.name
     if name == "anthropic":
-        answer, truncated = await _qa_anthropic(
-            prompt, endpoint_url, api_key, model, provider=provider
-        )
+        answer, truncated = await _qa_anthropic(prompt, target, provider=provider)
     elif name == "openai":
-        answer, truncated = await _qa_openai(
-            prompt, endpoint_url, api_key, model, provider=provider
-        )
+        answer, truncated = await _qa_openai(prompt, target, provider=provider)
     elif name == "ollama":
-        answer, truncated = await _qa_ollama(
-            prompt, endpoint_url, model, provider=provider, context_tokens=window
-        )
+        answer, truncated = await _qa_ollama(prompt, target, provider=provider)
     else:
-        answer, truncated = await _qa_llamacpp(
-            prompt, endpoint_url, api_key, model, provider=provider
-        )
+        answer, truncated = await _qa_llamacpp(prompt, target, provider=provider)
 
     return QaAnswer(text=answer, truncated=truncated)
 
@@ -4604,21 +4385,20 @@ async def answer_question(
 # That is the point: these four transports are near-duplicates, and the way this
 # bug happened was one of them getting a fix the other three did not. Sharing
 # the *checks* means they cannot drift apart again even while the transports
-# stay separate. Folding the transports together too is #484.
+# stay separate. All four now take the same ``target`` object (#484); folding
+# the four bodies into one is still outstanding.
 
 
 async def _qa_ollama(
     prompt: str,
-    base_url: str,
-    model: str,
+    target: LLMConfig,
     *,
     provider: LlmProvider,
-    context_tokens: int | None = None,
     max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> tuple[str, bool]:
-    url = f"{base_url.rstrip('/')}/api/generate"
+    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
     body = {
-        "model": model or "llama3",
+        "model": target.model or "llama3",
         "system": _QA_SYSTEM_PROMPT,
         "prompt": prompt,
         "stream": False,
@@ -4632,7 +4412,10 @@ async def _qa_ollama(
         # has a test (test_ollama_greedy_decoding_does_not_clobber_num_ctx)
         # because a plain reassignment silently dropped one of these once.
         "options": {
-            "num_ctx": resolve_window(context_tokens),
+            # The provider's declared window — the target's own when it declares
+            # one, the class default when it does not, and the same number
+            # ``preflight_prompt`` budgeted against in ``answer_question``.
+            "num_ctx": provider.capabilities.context_tokens,
             "num_predict": int(max_tokens),
         },
     }
@@ -4649,21 +4432,19 @@ async def _qa_ollama(
 
 async def _qa_llamacpp(
     prompt: str,
-    base_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     provider: LlmProvider,
     max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> tuple[str, bool]:
-    if not model:
+    if not target.model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
         )
-    url = f"{base_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
-        "model": model,
+        "model": target.model,
         "messages": [
             {"role": "system", "content": _QA_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -4688,20 +4469,18 @@ async def _qa_llamacpp(
 
 async def _qa_anthropic(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     provider: LlmProvider,
     max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> tuple[str, bool]:
     headers = {
-        "x-api-key": api_key,
+        "x-api-key": target.api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
     body = {
-        "model": model or "claude-haiku-4-5-20251001",
+        "model": target.model or "claude-haiku-4-5-20251001",
         # Was a flat 1024, which is small for a prose answer drawn from ten
         # sessions and a wiki slice — and with no truncation check below, the
         # cut was invisible. #338 named this function in scope and did not
@@ -4711,7 +4490,7 @@ async def _qa_anthropic(
         "messages": [{"role": "user", "content": prompt}],
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -4729,16 +4508,14 @@ async def _qa_anthropic(
 
 async def _qa_openai(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     provider: LlmProvider,
     max_tokens: int = _PROSE_MAX_TOKENS,
 ) -> tuple[str, bool]:
-    headers = {"Authorization": f"Bearer {api_key}"}
+    headers = {"Authorization": f"Bearer {target.api_key}"}
     body = {
-        "model": model or "gpt-4o-mini",
+        "model": target.model or "gpt-4o-mini",
         "messages": [
             {"role": "system", "content": _QA_SYSTEM_PROMPT},
             {"role": "user", "content": prompt},
@@ -4748,7 +4525,7 @@ async def _qa_openai(
         "max_tokens": max_tokens,
     }
     async with httpx.AsyncClient(timeout=_LLM_TIMEOUT) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
@@ -4781,27 +4558,35 @@ _TEST_LLM_REASONING_ONLY_REPLY = (
 )
 
 
-async def test_llm(endpoint_url: str, api_key: str = "", model: str = "") -> str:
+async def test_llm(target: LLMConfig) -> str:
     """Send a minimal prompt to the LLM and return the response text.
 
-    Uses the same provider detection logic as summarise().
+    Resolves the provider the same way generation does, which is the whole
+    value of the button: it probes the adapter a real request would use. It used
+    to branch on the endpoint URL and ignore the configured provider outright,
+    so a gateway on a custom domain with ``anthropic`` pinned was probed as
+    llama.cpp — reporting a healthy connection against a transport nothing else
+    in the product would have chosen, or a failure against one the operator had
+    never selected (#484).
+
     Raises RuntimeError on failure.
     """
     prompt = "Reply with the single word: OK"
-    if "anthropic.com" in endpoint_url:
-        return await _test_llm_anthropic(prompt, endpoint_url, api_key, model)
-    elif "openai.com" in endpoint_url:
-        return await _test_llm_openai(prompt, endpoint_url, api_key, model)
-    elif _is_ollama_url(endpoint_url):
-        return await _test_llm_ollama(prompt, endpoint_url, model)
+    name = llm_provider_for(target).capabilities.name
+    if name == "anthropic":
+        return await _test_llm_anthropic(prompt, target)
+    elif name == "openai":
+        return await _test_llm_openai(prompt, target)
+    elif name == "ollama":
+        return await _test_llm_ollama(prompt, target)
     else:
-        return await _test_llm_llamacpp(prompt, endpoint_url, api_key, model)
+        return await _test_llm_llamacpp(prompt, target)
 
 
-async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
-    url = f"{base_url.rstrip('/')}/api/generate"
+async def _test_llm_ollama(prompt: str, target: LLMConfig) -> str:
+    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
     body = {
-        "model": model or "llama3",
+        "model": target.model or "llama3",
         "prompt": prompt,
         "stream": False,
         # Mirrors the json_mode guard in _structured_ollama: without this a
@@ -4822,17 +4607,15 @@ async def _test_llm_ollama(prompt: str, base_url: str, model: str) -> str:
     return text
 
 
-async def _test_llm_llamacpp(
-    prompt: str, base_url: str, api_key: str, model: str
-) -> str:
-    if not model:
+async def _test_llm_llamacpp(prompt: str, target: LLMConfig) -> str:
+    if not target.model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
         )
-    url = f"{base_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
-        "model": model,
+        "model": target.model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": _TEST_LLM_MAX_TOKENS,
         # Same fix as _structured_llamacpp's json_mode path (v3.10, #232):
@@ -4857,16 +4640,14 @@ async def _test_llm_llamacpp(
     return content
 
 
-async def _test_llm_anthropic(
-    prompt: str, endpoint_url: str, api_key: str, model: str
-) -> str:
+async def _test_llm_anthropic(prompt: str, target: LLMConfig) -> str:
     headers = {
-        "x-api-key": api_key,
+        "x-api-key": target.api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
     body = {
-        "model": model or "claude-haiku-4-5-20251001",
+        "model": target.model or "claude-haiku-4-5-20251001",
         # Same budget as the other three probes for consistency (#232). No
         # thinking toggle to send here: extended thinking on the Messages API
         # is opt-in via a "thinking" block this call never sends, so there is
@@ -4875,7 +4656,7 @@ async def _test_llm_anthropic(
         "messages": [{"role": "user", "content": prompt}],
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -4886,17 +4667,15 @@ async def _test_llm_anthropic(
     ).strip()
 
 
-async def _test_llm_openai(
-    prompt: str, endpoint_url: str, api_key: str, model: str
-) -> str:
-    headers = {"Authorization": f"Bearer {api_key}"}
+async def _test_llm_openai(prompt: str, target: LLMConfig) -> str:
+    headers = {"Authorization": f"Bearer {target.api_key}"}
     body = {
-        "model": model or "gpt-4o-mini",
+        "model": target.model or "gpt-4o-mini",
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": _TEST_LLM_MAX_TOKENS,
     }
     async with httpx.AsyncClient(timeout=30.0) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()

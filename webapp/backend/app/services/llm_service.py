@@ -40,8 +40,13 @@ import re
 
 import httpx
 
-from app.providers.llm import LlmProvider, Usage
-from app.providers.registry import resolve_llm_provider
+from app.providers.llm import (
+    DEFAULT_CONTEXT_TOKENS as _PROVIDER_DEFAULT_CONTEXT_TOKENS,
+    LLMConfig,
+    LlmProvider,
+    Usage,
+)
+from app.providers.registry import llm_provider_for, resolve_llm_provider
 
 log = logging.getLogger(__name__)
 
@@ -67,25 +72,12 @@ _CHARS_PER_TOKEN = 3.4
 # and for a reasoning model, thinking tokens come out of it too.
 PROMPT_BUDGET_FRACTION = 0.7
 
-# The window assumed when a caller does not declare one.
-#
-# This is the lowest layer, so it is the one place that constant can live —
-# ``settings_service.LLM_DEFAULT_CONTEXT_TOKENS`` and
-# ``audio_service._FALLBACK_CONTEXT_TOKENS`` are aliases of it.
-#
-# Its value is less important than the fact that there *is* one. ``None`` used
-# to mean "no budgeting at all": no preflight, and — the expensive half — no
-# ``num_ctx`` on Ollama, so the request fell back to Ollama's 2-4k default and
-# was silently truncated (#337). Of the eighteen generate_structured_text call
-# sites, one passed a window. Threading it through the other seventeen fixes
-# those seventeen and leaves the eighteenth, written next month, unprotected
-# again, with no test able to notice.
-#
-# So the default is a real window rather than an absence. Under-declaring costs
-# extra chunking; over-declaring costs silent truncation, which is the failure
-# this pipeline has a history of — hence a conservative number and not an
-# optimistic one. A caller that knows the true window still passes it (#336).
-DEFAULT_CONTEXT_TOKENS = 32_768
+# The window assumed when a caller does not declare one. Re-exported, not
+# defined: it moved down to ``app.providers.llm`` with :class:`LLMConfig`
+# (#484), which is the leaf package and therefore the one place it can live
+# without a cycle. The rationale for having a default at all — and for it being
+# conservative — is recorded there.
+DEFAULT_CONTEXT_TOKENS = _PROVIDER_DEFAULT_CONTEXT_TOKENS
 
 
 def resolve_window(context_tokens: int | None) -> int:
@@ -459,17 +451,13 @@ _LORE_PROPOSAL_SYSTEM_PROMPT = (
 
 async def generate_structured_text(
     prompt: str,
-    endpoint_url: str,
-    api_key: str = "",
-    model: str = "",
+    target: LLMConfig,
     *,
     system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
     max_tokens: int | None = 2048,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
-    context_tokens: int | None = None,
     json_schema: dict | None = None,
-    llm_provider: str | None = None,
 ) -> str:
     """Return a text completion for the given prompt.
 
@@ -483,14 +471,13 @@ async def generate_structured_text(
     requires a value, so a high fallback is used there; OpenAI / llama.cpp
     omit the field when None.
 
-    Pass *llm_provider* to name the provider explicitly instead of letting it be
-    guessed from *endpoint_url*. It is threaded alongside *context_tokens*
-    everywhere for a reason: partial adoption is worse than none. A self-hoster
-    behind a proxy is misread on *every* path, so a deployment where some
-    generation routes correctly and some does not is a harder failure to
-    diagnose than one where none does. Omitting it falls back to the sniff,
-    which is today's behaviour and safe — unlike omitting *context_tokens*,
-    which used to mean no budgeting at all (#337).
+    *target* carries the whole destination — endpoint, key, model, window and
+    provider name — as one object, and is passed on unchanged (#484). That is
+    the point: an endpoint and a window and a provider name that disagree
+    describe a deployment nobody has, and the loose form let a new call site
+    omit one field of a config it was already holding, which is how seventeen of
+    eighteen sites ended up with no declared window (#337) and how a self-hoster
+    behind a gateway could be routed correctly on some paths and not others.
 
     Pass *json_schema* to constrain the response to a shape rather than merely
     asking for "some JSON". Every provider here supports it, and each spells it
@@ -504,19 +491,13 @@ async def generate_structured_text(
     # below budgets against the same number, and a caller that declared nothing
     # gets a real window instead of no budgeting at all (#336, #337).
     #
-    # An explicit *context_tokens* still wins — an operator who has measured
-    # their endpoint knows better than a class default. Only when the caller
-    # declares nothing does the provider's own declared window apply, which for
-    # Anthropic and OpenAI is the model's documented window and therefore more
-    # accurate than the universal conservative default this used to fall back
-    # to. Ollama and llama.cpp declare that same conservative number, so the
-    # local paths are unchanged.
-    llm = resolve_llm_provider(
-        endpoint_url,
-        provider=llm_provider,
-        model=model,
-        context_tokens=context_tokens,
-    )
+    # An explicit ``target.context_tokens`` still wins — an operator who has
+    # measured their endpoint knows better than a class default. Only when it is
+    # unset does the provider's own declared window apply, which for Anthropic
+    # and OpenAI is the model's documented window and therefore more accurate
+    # than the universal conservative default. Ollama and llama.cpp declare that
+    # same conservative number, so the local paths are unchanged.
+    llm = llm_provider_for(target)
     window = llm.capabilities.context_tokens
     name = llm.capabilities.name
 
@@ -530,9 +511,7 @@ async def generate_structured_text(
     if name == "anthropic":
         return await _structured_anthropic(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
@@ -543,9 +522,7 @@ async def generate_structured_text(
     if name == "openai":
         return await _structured_openai(
             prompt,
-            endpoint_url,
-            api_key,
-            model,
+            target,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
@@ -556,20 +533,16 @@ async def generate_structured_text(
     if name == "ollama":
         return await _structured_ollama(
             prompt,
-            endpoint_url,
-            model,
+            target,
             system_prompt=system_prompt,
             json_mode=json_mode,
             timeout=timeout,
-            context_tokens=window,
             json_schema=json_schema,
             provider=llm,
         )
     return await _structured_llamacpp(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=system_prompt,
         max_tokens=max_tokens,
         json_mode=json_mode,
@@ -644,22 +617,23 @@ def _apply_json_schema(body: dict, provider: str, schema: dict | None) -> None:
 
 async def _structured_ollama(
     prompt: str,
-    base_url: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
-    context_tokens: int | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        base_url, provider="ollama", model=model
+        target.endpoint_url,
+        provider="ollama",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
-    url = f"{base_url.rstrip('/')}/api/generate"
+    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
     body = {
-        "model": model or "llama3",
+        "model": target.model or "llama3",
         "system": system_prompt,
         "prompt": prompt,
         "stream": False,
@@ -680,7 +654,7 @@ async def _structured_ollama(
     # path, the largest prompt in the product, has been sending all along.
     body["options"] = {
         **body.get("options", {}),
-        "num_ctx": resolve_window(context_tokens),
+        "num_ctx": provider.capabilities.context_tokens,
     }
     if json_mode:
         body["format"] = "json"
@@ -715,9 +689,7 @@ async def _structured_ollama(
 
 async def _structured_llamacpp(
     prompt: str,
-    base_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     max_tokens: int | None,
@@ -727,16 +699,19 @@ async def _structured_llamacpp(
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        base_url, provider="llamacpp", model=model
+        target.endpoint_url,
+        provider="llamacpp",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
-    if not model:
+    if not target.model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
         )
-    url = f"{base_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
-        "model": model,
+        "model": target.model,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -826,9 +801,7 @@ async def _structured_llamacpp(
 
 async def _structured_anthropic(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     max_tokens: int | None,
@@ -838,15 +811,18 @@ async def _structured_anthropic(
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        endpoint_url, provider="anthropic", model=model
+        target.endpoint_url,
+        provider="anthropic",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
     headers = {
-        "x-api-key": api_key,
+        "x-api-key": target.api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
     body = {
-        "model": model or "claude-haiku-4-5-20251001",
+        "model": target.model or "claude-haiku-4-5-20251001",
         # Anthropic requires max_tokens; treat None as "no caller-imposed cap"
         # by using a high value that's unlikely to clip wiki-scale prose.
         "max_tokens": max_tokens if max_tokens is not None else 16384,
@@ -869,7 +845,7 @@ async def _structured_anthropic(
         # provider without a schema.
         provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -887,9 +863,7 @@ async def _structured_anthropic(
 
 async def _structured_openai(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     max_tokens: int | None,
@@ -899,11 +873,14 @@ async def _structured_openai(
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        endpoint_url, provider="openai", model=model
+        target.endpoint_url,
+        provider="openai",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
-    headers = {"Authorization": f"Bearer {api_key}"}
+    headers = {"Authorization": f"Bearer {target.api_key}"}
     body: dict = {
-        "model": model or "gpt-4o-mini",
+        "model": target.model or "gpt-4o-mini",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -924,7 +901,7 @@ async def _structured_openai(
         # provider take a temperature" is supposed to be answerable.
         provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()

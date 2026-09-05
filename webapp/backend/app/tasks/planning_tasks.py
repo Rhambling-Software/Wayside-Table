@@ -108,12 +108,8 @@ def prefetch_name_options(self, campaign_id: str) -> dict:
                             prompt=None,
                             campaign_name=campaign_name,
                             game_system=game_system,
-                            endpoint_url=llm_cfg.endpoint_url,
-                            api_key=llm_cfg.api_key,
-                            model=llm_cfg.model,
+                            target=llm_cfg,
                             system_key=system_key,
-                            context_tokens=llm_cfg.context_tokens,
-                            llm_provider=llm_cfg.provider,
                         )
                         key = _cache_key(campaign_id, category)
                         await r.set(

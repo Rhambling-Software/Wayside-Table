@@ -11,8 +11,10 @@ checks.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol
+
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
 
 
 class NoStubBeatsError(RuntimeError):
@@ -92,17 +94,19 @@ class StubProvider:
 class LiveProvider:
     """Calls the real LLM: ``beat_service.extract_beats`` for beats, and the
     same dispatcher the app's compose step uses for prose.
+
+    Carries the same :class:`LLMConfig` the app does (#484), so the harness
+    cannot end up measuring a target assembled differently from the one
+    production uses — including the provider, which the harness previously had
+    no way to name and therefore always let be guessed from the URL.
     """
 
-    endpoint_url: str
-    api_key: str
-    model: str
-    context_tokens: int | None = None
+    target: LLMConfig
     name: str = "live"
 
     @property
     def model_name(self) -> str:
-        return self.model
+        return self.target.model
 
     @classmethod
     def from_env(cls) -> "LiveProvider":
@@ -110,46 +114,48 @@ class LiveProvider:
         if not endpoint_url:
             raise ProviderError(
                 "--provider live requires QB_EVAL_ENDPOINT to be set "
-                "(also see QB_EVAL_API_KEY, QB_EVAL_MODEL, QB_EVAL_CONTEXT_TOKENS)"
+                "(also see QB_EVAL_API_KEY, QB_EVAL_MODEL, "
+                "QB_EVAL_CONTEXT_TOKENS, QB_EVAL_PROVIDER)"
             )
-        model = os.environ.get("QB_EVAL_MODEL", "")
-        api_key = os.environ.get("QB_EVAL_API_KEY", "")
         raw_context = os.environ.get("QB_EVAL_CONTEXT_TOKENS")
-        context_tokens = int(raw_context) if raw_context else None
         return cls(
-            endpoint_url=endpoint_url,
-            api_key=api_key,
-            model=model,
-            context_tokens=context_tokens,
+            target=LLMConfig(
+                endpoint_url=endpoint_url,
+                api_key=os.environ.get("QB_EVAL_API_KEY", ""),
+                model=os.environ.get("QB_EVAL_MODEL", ""),
+                # Resolved here rather than left undeclared: the runner already
+                # falls back to this same number for window sizing, and the
+                # harness measuring against one window while the request
+                # declares another is exactly the mismatch it exists to catch.
+                context_tokens=int(raw_context)
+                if raw_context
+                else DEFAULT_CONTEXT_TOKENS,
+                provider=os.environ.get("QB_EVAL_PROVIDER", ""),
+            )
         )
+
+    def with_window(self, context_tokens: int) -> "LiveProvider":
+        """A copy declaring *context_tokens*, for ``--context-tokens``."""
+        return replace(self, target=replace(self.target, context_tokens=context_tokens))
 
     async def get_beats(
         self, prompt: str, *, window_index: int, total_windows: int
     ) -> list[dict]:
         from app.services import beat_service
 
-        return await beat_service.extract_beats(
-            prompt,
-            endpoint_url=self.endpoint_url,
-            api_key=self.api_key,
-            model=self.model,
-            context_tokens=self.context_tokens,
-        )
+        return await beat_service.extract_beats(prompt, target=self.target)
 
     async def compose(self, prompt: str) -> str | None:
         # `_dispatch_prose` is private to audio_service, but it is the single
         # seam that already knows how to route a prose generation to
-        # Anthropic / OpenAI / Ollama / llama.cpp by endpoint_url — the whole
-        # point of reusing it here is to score the actual compose path the
-        # app runs, not a reimplementation of its provider-detection logic.
+        # Anthropic / OpenAI / Ollama / llama.cpp — the whole point of reusing
+        # it here is to score the actual compose path the app runs, not a
+        # reimplementation of its provider resolution.
         from app.services.audio_service import _dispatch_prose
         from app.services.beat_service import COMPOSE_SYSTEM_PROMPT
 
         return await _dispatch_prose(
             prompt,
-            endpoint_url=self.endpoint_url,
-            api_key=self.api_key,
-            model=self.model,
+            target=self.target,
             system_prompt=COMPOSE_SYSTEM_PROMPT,
-            context_tokens=self.context_tokens,
         )

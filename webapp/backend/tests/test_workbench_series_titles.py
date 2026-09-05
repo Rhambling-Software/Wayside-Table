@@ -10,7 +10,6 @@ The LLM is mocked at the ``generation_service.generate_structured_text`` seam.
 import json
 import uuid
 from datetime import date, time
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -21,8 +20,9 @@ from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_series import SeriesCadence, SessionSeries
 from app.services import generation_result_service as results_svc
 from app.services import generation_service as gen_svc
+from app.providers.llm import LLMConfig
 
-_LLM_CFG = SimpleNamespace(
+_LLM_CFG = LLMConfig(
     endpoint_url="https://api.openai.com/v1/chat/completions",
     api_key="test-key",
     model="gpt-4o-mini",

@@ -13,15 +13,15 @@ currency/notes) are asserted to match ``LootEntry`` exactly, since the
 result is meant to map directly onto the party loot ledger (#112).
 """
 
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
 
 from app.models.campaign import Campaign
 from app.services.generation_service import _parse_loot_parcel_output
+from app.providers.llm import LLMConfig
 
-_LLM_CFG = SimpleNamespace(
+_LLM_CFG = LLMConfig(
     endpoint_url="https://api.openai.com/v1/chat/completions",
     api_key="test-key",
     model="gpt-4o-mini",

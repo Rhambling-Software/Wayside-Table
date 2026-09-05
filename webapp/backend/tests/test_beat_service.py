@@ -24,6 +24,30 @@ from app.services.beat_service import (
     validate_beats,
 )
 from app.services.speaker_service import SpeakerIdentity
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
 
 
 TRANSCRIPT = "\n".join(
@@ -979,7 +1003,7 @@ async def test_extract_beats_parses_a_well_formed_response(monkeypatch):
 
     _extract_payload(monkeypatch, _ONE_BEAT)
     beats = await extract_beats(
-        "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+        "prompt", target=_target("http://llm.local", api_key="", model="m")
     )
 
     assert len(beats) == 1
@@ -993,7 +1017,7 @@ async def test_extract_beats_returns_empty_on_unparseable_output(monkeypatch):
     _extract_payload(monkeypatch, "I'm sorry, I can't help with that.")
     assert (
         await extract_beats(
-            "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+            "prompt", target=_target("http://llm.local", api_key="", model="m")
         )
         == []
     )
@@ -1005,7 +1029,7 @@ async def test_extract_beats_returns_empty_when_there_is_no_beats_key(monkeypatc
     _extract_payload(monkeypatch, '{"events": []}')
     assert (
         await extract_beats(
-            "prompt", endpoint_url="http://llm.local", api_key="", model="m"
+            "prompt", target=_target("http://llm.local", api_key="", model="m")
         )
         == []
     )
@@ -1025,9 +1049,7 @@ async def test_a_repaired_response_reports_the_schema_was_not_enforced(monkeypat
     noted = []
     beats = await extract_beats(
         "prompt",
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="m",
+        target=_target("http://llm.local", api_key="", model="m"),
         on_repair=lambda: noted.append(True),
     )
 
@@ -1044,9 +1066,7 @@ async def test_a_clean_response_does_not_report_degradation(monkeypatch):
     noted = []
     await extract_beats(
         "prompt",
-        endpoint_url="http://llm.local",
-        api_key="",
-        model="m",
+        target=_target("http://llm.local", api_key="", model="m"),
         on_repair=lambda: noted.append(True),
     )
 

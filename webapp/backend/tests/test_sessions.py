@@ -22,6 +22,7 @@ from app.models.session import (
 )
 from app.models.timeslot import TimeSlot
 from app.models.user import User
+from app.providers.llm import LLMConfig
 
 
 # ── Create session ─────────────────────────────────────────────────────────────
@@ -359,7 +360,7 @@ async def test_generate_name_options_for_session(
     gm_client: AsyncClient,
     confirmed_session: Session,
 ):
-    mock_llm_config.return_value = SimpleNamespace(
+    mock_llm_config.return_value = LLMConfig(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",
@@ -402,7 +403,7 @@ async def test_select_canonical_name_leaves_the_summary_alone(
     The name still lands in canonical_names, which every later generation
     reads, so nothing is lost by not rewriting prose that was already approved.
     """
-    mock_llm_config.return_value = SimpleNamespace(
+    mock_llm_config.return_value = LLMConfig(
         endpoint_url="https://api.openai.com/v1/chat/completions",
         api_key="test-key",
         model="gpt-4o-mini",

@@ -10,6 +10,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[webapp] The AI provider you chose is now used for session summaries and
+  for the Test button, not just for everything else** (#488). The provider
+  select added in v4.1.1 was honoured when generating structured content and
+  answering `/ask`, but two paths went on detecting the provider from the
+  endpoint URL and ignoring your choice: writing the session summary itself,
+  and Admin → Bot Settings' "Test LLM" button. This only affects you if you set
+  the provider to something the URL does not already give away — typically a
+  gateway or reverse proxy on your own domain — in which case summaries were
+  being sent to the wrong service with credentials in the wrong header, usually
+  failing outright, and the Test button reported on a connection nothing else
+  in the product would have made. Nothing changes if you left the provider on
+  "Detect from the URL".
+
 ## [4.1.1] — 2026-09-04
 
 _A patch on the way to v4.2.0: the AI provider is named rather than guessed

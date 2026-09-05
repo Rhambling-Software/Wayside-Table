@@ -13,7 +13,6 @@ without recording it.
 """
 
 import json
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 from httpx import AsyncClient
@@ -27,8 +26,9 @@ from app.models.generation_result import (
     GenerationResult,
 )
 from app.models.session import Session
+from app.providers.llm import LLMConfig
 
-_LLM_CFG = SimpleNamespace(
+_LLM_CFG = LLMConfig(
     endpoint_url="https://api.openai.com/v1/chat/completions",
     api_key="test-key",
     model="gpt-4o-mini",

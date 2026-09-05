@@ -17,6 +17,31 @@ from app.models.campaign import Campaign
 from app.models.session import SchedulingMode, Session, SessionStatus
 from app.models.session_highlight import HighlightKind, SessionHighlight
 from app.services import audio_service
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
+
 
 _TRANSCRIPT = (
     "[00:00:05] Alice: I rolled a natural twenty on the door.\n"
@@ -36,9 +61,7 @@ async def _run(fake_response: str, **kwargs):
             _TRANSCRIPT,
             "Test Campaign",
             "D&D 5e",
-            "http://llm.local",
-            "",
-            "model",
+            _target("http://llm.local", api_key="", model="model"),
             **kwargs,
         )
     finally:
@@ -223,7 +246,7 @@ async def test_llm_exception_returns_empty_list():
     audio_service.generate_structured_text = _boom
     try:
         results = await audio_service.extract_highlights(
-            _TRANSCRIPT, "C", None, "http://llm.local", "", "m"
+            _TRANSCRIPT, "C", None, _target("http://llm.local", api_key="", model="m")
         )
     finally:
         audio_service.generate_structured_text = orig

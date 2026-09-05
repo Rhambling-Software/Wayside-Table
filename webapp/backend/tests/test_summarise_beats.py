@@ -11,6 +11,30 @@ import pytest
 from app.services import audio_service, beat_service
 from app.services.beat_service import GM_LABEL
 from app.services.speaker_service import SpeakerIdentity
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
 
 
 TRANSCRIPT = "\n".join(
@@ -77,12 +101,8 @@ def wired(monkeypatch):
     async def fake_dispatch(
         prompt,
         *,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt,
-        context_tokens=None,
-        llm_provider=None,
         record=None,
     ):
         state["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
@@ -99,9 +119,8 @@ async def _run(**kwargs):
         TRANSCRIPT,
         "Campaign",
         None,
-        "http://llm.example",
+        _target("http://llm.example", context_tokens=200_000),
         identities=IDENTITIES,
-        context_tokens=200_000,
         **kwargs,
     )
 
@@ -174,8 +193,7 @@ async def test_without_identities_the_beats_path_is_skipped(wired):
         TRANSCRIPT,
         "Campaign",
         None,
-        "http://llm.example",
-        context_tokens=200_000,
+        _target("http://llm.example", context_tokens=200_000),
     )
 
     assert wired["extract_calls"] == 0
@@ -212,12 +230,8 @@ async def test_a_dropped_event_is_re_requested_and_the_better_draft_kept(
     async def fake_dispatch(
         prompt,
         *,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt,
-        context_tokens=None,
-        llm_provider=None,
         record=None,
     ):
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
@@ -239,12 +253,8 @@ async def test_a_retry_that_recovers_nothing_keeps_the_first_draft(wired, monkey
     async def fake_dispatch(
         prompt,
         *,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt,
-        context_tokens=None,
-        llm_provider=None,
         record=None,
     ):
         wired["prose"].append({"prompt": prompt, "system_prompt": system_prompt})
@@ -489,9 +499,8 @@ async def test_prose_mode_skips_the_beats_path_entirely(wired, monkeypatch):
         TRANSCRIPT,
         "Campaign",
         None,
-        "http://llm.example",
+        _target("http://llm.example", context_tokens=200_000),
         identities=IDENTITIES,
-        context_tokens=200_000,
         use_beats=False,
     )
 
@@ -507,9 +516,8 @@ async def test_prose_mode_says_so_in_the_logs(wired, caplog):
             TRANSCRIPT,
             "Campaign",
             None,
-            "http://llm.example",
+            _target("http://llm.example", context_tokens=200_000),
             identities=IDENTITIES,
-            context_tokens=200_000,
             use_beats=False,
         )
 
@@ -522,9 +530,8 @@ async def test_beats_are_the_default(wired):
         TRANSCRIPT,
         "Campaign",
         None,
-        "http://llm.example",
+        _target("http://llm.example", context_tokens=200_000),
         identities=IDENTITIES,
-        context_tokens=200_000,
     )
 
     assert wired["extract_calls"] > 0

@@ -350,13 +350,9 @@ async def run_tool(
     )
     raw = await generate_structured_text(
         user_prompt,
-        llm_cfg.endpoint_url,
-        llm_cfg.api_key,
-        llm_cfg.model,
+        llm_cfg,
         system_prompt=system_prompt,
         json_mode=tool.json_mode,
-        context_tokens=llm_cfg.context_tokens,
-        llm_provider=llm_cfg.provider,
     )
     output = (
         tool.parse_output(raw)
@@ -431,13 +427,9 @@ async def _run_names(
         prompt=params.get("prompt"),
         campaign_name=campaign.name if campaign is not None else "Quest Board",
         game_system=system_context,
-        endpoint_url=llm_cfg.endpoint_url,
-        api_key=llm_cfg.api_key,
-        model=llm_cfg.model,
+        target=llm_cfg,
         count=params.get("count", 6),
         system_key=_campaign_system_key(campaign),
-        context_tokens=llm_cfg.context_tokens,
-        llm_provider=llm_cfg.provider,
     )
     return ToolResult(output={"options": options})
 

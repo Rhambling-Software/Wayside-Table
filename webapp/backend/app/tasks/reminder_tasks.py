@@ -702,11 +702,7 @@ def lore_chunk_extract(
                 llm_cfg = await settings_service.require_llm_config(db)
                 extracts = await audio_service.extract_lore_from_chunk(
                     chunk_text,
-                    llm_cfg.endpoint_url,
-                    llm_cfg.api_key,
-                    llm_cfg.model,
-                    context_tokens=llm_cfg.context_tokens,
-                    llm_provider=llm_cfg.provider,
+                    llm_cfg,
                 )
                 import uuid as _uuid
 
@@ -791,11 +787,7 @@ def lore_deduplicate_extracts(self, session_id: str) -> None:
 
                 deduped = await audio_service.deduplicate_extracts(
                     all_extracts,
-                    llm_cfg.endpoint_url,
-                    llm_cfg.api_key,
-                    llm_cfg.model,
-                    context_tokens=llm_cfg.context_tokens,
-                    llm_provider=llm_cfg.provider,
+                    llm_cfg,
                 )
                 _logger.info(
                     "lore_deduplicate_extracts: session=%s %d→%d after dedup",
@@ -921,11 +913,7 @@ def lore_match_category(
                 proposals = await audio_service.match_extracts_to_lore(
                     candidates,
                     existing_for_prompt,
-                    llm_cfg.endpoint_url,
-                    llm_cfg.api_key,
-                    llm_cfg.model,
-                    context_tokens=llm_cfg.context_tokens,
-                    llm_provider=llm_cfg.provider,
+                    llm_cfg,
                 )
                 _logger.info(
                     "lore_match_category: session=%s type=%s %d candidates→%d proposals",
@@ -2357,13 +2345,9 @@ def process_audio(
                     transcript,
                     campaign_name,
                     game_system,
-                    llm_cfg.endpoint_url,
-                    llm_cfg.api_key,
-                    llm_cfg.model,
+                    llm_cfg,
                     session.canonical_names or [],
                     speaker_legend=speaker_legend,
-                    context_tokens=llm_cfg.context_tokens,
-                    llm_provider=llm_cfg.provider,
                     identities=identities,
                     record=summarisation_record,
                     # The one-release rollback lever (#334). Defaults to the
@@ -2418,12 +2402,8 @@ def process_audio(
                         transcript,
                         campaign_name,
                         game_system,
-                        llm_cfg.endpoint_url,
-                        llm_cfg.api_key,
-                        llm_cfg.model,
+                        llm_cfg,
                         max_quotes=max_quotes,
-                        context_tokens=llm_cfg.context_tokens,
-                        llm_provider=llm_cfg.provider,
                     )
                     if not highlights:
                         # Extraction yielded nothing. Deliberately do NOT run the
@@ -4499,13 +4479,9 @@ async def _generate_lore_entry_summary_async(db, entry, llm) -> None:
     try:
         raw = await generate_structured_text(
             prompt,
-            llm_cfg.endpoint_url,
-            llm_cfg.api_key,
-            llm_cfg.model,
+            llm_cfg,
             system_prompt=_LORE_ENTRY_SUMMARY_SYSTEM_PROMPT,
             json_mode=False,
-            context_tokens=llm_cfg.context_tokens,
-            llm_provider=llm_cfg.provider,
         )
         summary = raw.strip()
         if summary:
@@ -4634,11 +4610,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                     entry_type,
                     system_context,
                     draft.last_directive,
-                    llm_cfg.endpoint_url,
-                    llm_cfg.api_key or "",
-                    llm_cfg.model or "",
-                    context_tokens=llm_cfg.context_tokens,
-                    llm_provider=llm_cfg.provider,
+                    llm_cfg,
                 )
                 draft.current_body = new_body
             else:  # generate_statblock
@@ -4669,11 +4641,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         definition,
                         system_context,
                         draft.last_directive,
-                        llm_cfg.endpoint_url,
-                        llm_cfg.api_key or "",
-                        llm_cfg.model or "",
-                        context_tokens=llm_cfg.context_tokens,
-                        llm_provider=llm_cfg.provider,
+                        llm_cfg,
                     )
                 else:
                     from app.services.audio_service import (
@@ -4686,11 +4654,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                         entry_type,
                         system_context,
                         draft.last_directive,
-                        llm_cfg.endpoint_url,
-                        llm_cfg.api_key or "",
-                        llm_cfg.model or "",
-                        context_tokens=llm_cfg.context_tokens,
-                        llm_provider=llm_cfg.provider,
+                        llm_cfg,
                     )
 
                 markdown = (result.get("markdown") or "").strip()
@@ -4798,11 +4762,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 definition,
                 system_context,
                 draft.last_directive,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key or "",
-                llm_cfg.model or "",
-                context_tokens=llm_cfg.context_tokens,
-                llm_provider=llm_cfg.provider,
+                llm_cfg,
             )
             # Stage the server-stamped envelope (system/schema_version stamped by
             # validate_entry_stats; extra keys like the review notes never reach
@@ -4863,11 +4823,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 draft.current_title,
                 entry_type,
                 system_context,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key or "",
-                llm_cfg.model or "",
-                context_tokens=llm_cfg.context_tokens,
-                llm_provider=llm_cfg.provider,
+                llm_cfg,
             )
         elif mode_value == "merge" or draft.source_proposal_id is not None:
             # Merge case: pull the proposal's body and merge into target body.
@@ -4887,11 +4843,7 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
                 (draft.current_body or "").strip(),
                 (proposal.body or "").strip(),
                 draft.current_title,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key or "",
-                llm_cfg.model or "",
-                context_tokens=llm_cfg.context_tokens,
-                llm_provider=llm_cfg.provider,
+                llm_cfg,
             )
             draft.current_body = merged
         else:
@@ -4904,13 +4856,9 @@ async def run_lore_entry_draft_generation(db, draft_id) -> None:
             rewritten = await rephrase_lore_entry_body(
                 draft.current_body or "",
                 draft.current_title,
-                llm_cfg.endpoint_url,
-                llm_cfg.api_key or "",
-                llm_cfg.model or "",
+                llm_cfg,
                 directives=draft.last_directive if is_first_pass else None,
                 feedback=draft.last_directive if not is_first_pass else None,
-                context_tokens=llm_cfg.context_tokens,
-                llm_provider=llm_cfg.provider,
             )
             draft.current_body = rewritten
 
@@ -5126,11 +5074,7 @@ async def _propose_lore_relationships_async(db, campaign_id, llm) -> None:
     try:
         raw = await generate_structured_text(
             prompt,
-            llm_cfg.endpoint_url,
-            llm_cfg.api_key,
-            llm_cfg.model,
-            context_tokens=llm_cfg.context_tokens,
-            llm_provider=llm_cfg.provider,
+            llm_cfg,
         )
         payload = extract_json_object(raw)
     except Exception as exc:
@@ -5429,15 +5373,11 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
     try:
         raw = await generate_structured_text(
             prompt,
-            llm_cfg.endpoint_url,
-            llm_cfg.api_key,
-            llm_cfg.model,
+            llm_cfg,
             system_prompt=_JOURNAL_SYSTEM_PROMPT,
             max_tokens=4096,
             json_mode=False,
             timeout=_PROSE_TIMEOUT,
-            context_tokens=llm_cfg.context_tokens,
-            llm_provider=llm_cfg.provider,
         )
         entry_text = raw.strip()
     except Exception as exc:
@@ -5589,12 +5529,8 @@ async def _generate_session_title_suggestions_async(db, campaign, llm) -> None:
 
         suggestions = await generate_session_titles(
             context,
-            llm_cfg.endpoint_url,
-            llm_cfg.api_key,
-            llm_cfg.model,
+            llm_cfg,
             count=_SESSION_TITLE_SUGGESTION_COUNT,
-            context_tokens=llm_cfg.context_tokens,
-            llm_provider=llm_cfg.provider,
         )
     except Exception as exc:
         # Return early without writing anything on failure — a transient

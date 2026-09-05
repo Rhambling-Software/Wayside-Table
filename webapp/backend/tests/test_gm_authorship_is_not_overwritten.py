@@ -12,7 +12,6 @@ fan-out that rebuilt the storyline, so one click could destroy both.
 
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -22,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.campaign_storyline import CampaignStoryline
 from app.models.session import SessionStatus
 from app.tasks.reminder_tasks import _update_campaign_storyline_async
+from app.providers.llm import LLMConfig
 
 
 @asynccontextmanager
@@ -43,7 +43,7 @@ def same_task_session(db: AsyncSession):
         yield
 
 
-_LLM_CFG = SimpleNamespace(
+_LLM_CFG = LLMConfig(
     endpoint_url="https://api.example/v1/chat/completions",
     api_key="test-key",
     model="test-model",

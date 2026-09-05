@@ -26,6 +26,31 @@ from app.services.settings_service import (
     LLM_DEFAULT_CONTEXT_TOKENS,
     resolve_context_tokens,
 )
+from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+
+
+def _target(
+    endpoint_url: str,
+    *,
+    api_key: str = "",
+    model: str = "",
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS,
+    provider: str = "",
+) -> LLMConfig:
+    """A real LLMConfig, never a stand-in for one.
+
+    A double that drifts from the dataclass is a test that keeps passing while
+    production breaks, which is the whole reason the target travels as one
+    object (#484).
+    """
+    return LLMConfig(
+        endpoint_url=endpoint_url,
+        api_key=api_key,
+        model=model,
+        context_tokens=context_tokens,
+        provider=provider,
+    )
+
 
 # Routes to the Ollama transport path, the only one whose request body carries
 # a visible, asserted-on trace of context_tokens (options.num_ctx) — see
@@ -183,10 +208,7 @@ async def test_context_tokens_reaches_the_wire_through_a_domain_function():
     payload = {"response": '{"extracts": []}', "done_reason": "stop"}
     with patch.object(httpx.AsyncClient, "post", _capturing_post(captured, payload)):
         await audio_service.extract_lore_from_chunk(
-            "chunk text",
-            _OLLAMA_URL,
-            model="llama3",
-            context_tokens=131_072,
+            "chunk text", _target(_OLLAMA_URL, model="llama3", context_tokens=131_072)
         )
 
     assert len(captured) == 1
@@ -215,9 +237,7 @@ async def test_context_tokens_survives_into_the_statblock_fallback_call():
             definition,
             "D&D 5e",
             None,
-            _OLLAMA_URL,
-            model="llama3",
-            context_tokens=131_072,
+            _target(_OLLAMA_URL, model="llama3", context_tokens=131_072),
         )
 
     # Two rejected schema-targeted attempts + the free-form fallback.

@@ -19,6 +19,12 @@ Keeping the dependency pointing that way means ``app.providers`` imports nothing
 from ``app.services``, so a provider can be constructed in a test with no
 database, no settings, and no event loop.
 
+:class:`LLMConfig` lives here for the same reason. It is the one parameter every
+generation path takes (#484) — an endpoint, a key, a model, a window and a
+provider name, travelling as a single object rather than five loose arguments a
+caller can get out of step. The settings layer builds one from stored settings;
+nothing below it needs a database to construct one.
+
 ## Why usage reading is part of the contract
 
 Every provider reports tokens in a different shape, and today only one of the
@@ -49,6 +55,71 @@ from typing import Protocol, runtime_checkable
 # reach the front end (#358) and stored provenance.
 DEGRADED_SCHEMA_UNENFORCED = "schema_not_enforced"
 DEGRADED_WINDOW_UNDECLARED = "context_window_undeclared"
+
+# The window assumed when nobody declares one.
+#
+# This package is the leaf — it imports nothing from ``app.services`` — so it is
+# the one place the constant can live. ``llm_service.DEFAULT_CONTEXT_TOKENS``,
+# ``settings_service.LLM_DEFAULT_CONTEXT_TOKENS`` and the ``context_tokens``
+# defaults on the two self-hosted providers below are all aliases of it.
+#
+# Its value is less important than the fact that there *is* one. ``None`` used
+# to mean "no budgeting at all": no preflight, and — the expensive half — no
+# ``num_ctx`` on Ollama, so the request fell back to Ollama's 2-4k default and
+# was silently truncated (#337). Of the eighteen generate_structured_text call
+# sites, one passed a window. Threading it through the other seventeen fixes
+# those seventeen and leaves the eighteenth, written next month, unprotected
+# again, with no test able to notice.
+#
+# So the default is a real window rather than an absence. Under-declaring costs
+# extra chunking; over-declaring costs silent truncation, which is the failure
+# this pipeline has a history of — hence a conservative number and not an
+# optimistic one. A caller that knows the true window still passes it (#336).
+DEFAULT_CONTEXT_TOKENS = 32_768
+
+
+@dataclass(frozen=True)
+class LLMConfig:
+    """One LLM to talk to: where it is, how to authenticate, and what it can hold.
+
+    Lives here rather than in ``settings_service`` because it is the parameter
+    every generation path takes (#484), and the transport layer cannot import
+    from the settings layer without a cycle. ``settings_service`` builds one
+    from stored settings and re-exports the name; nothing else needs a database
+    to construct one.
+
+    Frozen because it is a *target*, not a scratchpad. It is passed unchanged
+    through a dozen frames — a function that mutated it would change what every
+    later frame is talking to, silently. Use :func:`dataclasses.replace` to
+    derive a variant.
+    """
+
+    endpoint_url: str
+    api_key: str
+    model: str
+
+    context_tokens: int = DEFAULT_CONTEXT_TOKENS
+    """Usable context window in tokens, for prompt budgeting (#331, #336).
+
+    Nothing in the pipeline knew this before, so prompts were assembled and sent
+    in hope. A transcript that overflowed produced a silent front-truncation on
+    some backends — losing the system prompt and the speaker legend with it, and
+    summarising the tail of a session as though it were the whole thing.
+    """
+
+    provider: str = ""
+    """Which LLM adapter to use, or "" to guess from the endpoint URL (#351).
+
+    The guess is a URL substring match — ``anthropic.com``, ``openai.com``,
+    ``:11434``/``ollama``, else llama.cpp — which is right for the three obvious
+    hosted URLs and wrong for everything else. A self-hoster running a gateway
+    or reverse proxy on their own domain is read as llama.cpp regardless of what
+    is behind it, and gets that provider's schema spelling, truncation
+    semantics and window defaults.
+
+    Empty stays the default so no existing deployment changes behaviour on
+    upgrade; ``registry.resolve_llm_provider`` logs whenever it has to guess.
+    """
 
 
 class SchemaEnforcement(Enum):
@@ -226,7 +297,9 @@ class OllamaProvider:
     artefact.
     """
 
-    def __init__(self, *, model: str = "", context_tokens: int = 32_768) -> None:
+    def __init__(
+        self, *, model: str = "", context_tokens: int = DEFAULT_CONTEXT_TOKENS
+    ) -> None:
         self.model = model
         self.capabilities = LlmCapabilities(
             name="ollama",
@@ -270,7 +343,9 @@ class LlamaCppProvider:
     200 for a prompt whose front it discarded.
     """
 
-    def __init__(self, *, model: str = "", context_tokens: int = 32_768) -> None:
+    def __init__(
+        self, *, model: str = "", context_tokens: int = DEFAULT_CONTEXT_TOKENS
+    ) -> None:
         self.model = model
         self.capabilities = LlmCapabilities(
             name="llamacpp",

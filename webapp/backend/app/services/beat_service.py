@@ -35,6 +35,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 
+from app.providers.llm import LLMConfig
 from app.services.speaker_service import GM_LABEL, SpeakerIdentity
 
 log = logging.getLogger(__name__)
@@ -597,11 +598,7 @@ COMPOSE_SYSTEM_PROMPT = (
 async def extract_beats(
     prompt: str,
     *,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
-    context_tokens: int | None = None,
-    llm_provider: str | None = None,
+    target: LLMConfig,
     on_repair=None,
 ) -> list:
     """Run one beat-extraction call and return the raw beat objects.
@@ -628,13 +625,9 @@ async def extract_beats(
 
     raw = await generate_structured_text(
         prompt,
-        endpoint_url,
-        api_key,
-        model,
+        target,
         system_prompt=EXTRACT_SYSTEM_PROMPT,
         json_mode=True,
-        context_tokens=context_tokens,
-        llm_provider=llm_provider,
         json_schema=EXTRACT_SCHEMA,
         # No output cap. This is the one structured call whose response length
         # scales with the *input* — a window's worth of beats — and it was
