@@ -511,9 +511,7 @@ async def generate_structured_text(
     if name == "anthropic":
         return await _structured_anthropic(
             prompt,
-            target.endpoint_url,
-            target.api_key,
-            target.model,
+            target,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
@@ -524,9 +522,7 @@ async def generate_structured_text(
     if name == "openai":
         return await _structured_openai(
             prompt,
-            target.endpoint_url,
-            target.api_key,
-            target.model,
+            target,
             system_prompt=system_prompt,
             max_tokens=max_tokens,
             json_mode=json_mode,
@@ -537,20 +533,16 @@ async def generate_structured_text(
     if name == "ollama":
         return await _structured_ollama(
             prompt,
-            target.endpoint_url,
-            target.model,
+            target,
             system_prompt=system_prompt,
             json_mode=json_mode,
             timeout=timeout,
-            context_tokens=window,
             json_schema=json_schema,
             provider=llm,
         )
     return await _structured_llamacpp(
         prompt,
-        target.endpoint_url,
-        target.api_key,
-        target.model,
+        target,
         system_prompt=system_prompt,
         max_tokens=max_tokens,
         json_mode=json_mode,
@@ -625,22 +617,23 @@ def _apply_json_schema(body: dict, provider: str, schema: dict | None) -> None:
 
 async def _structured_ollama(
     prompt: str,
-    base_url: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     json_mode: bool = True,
     timeout: float = _LLM_TIMEOUT,
-    context_tokens: int | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        base_url, provider="ollama", model=model
+        target.endpoint_url,
+        provider="ollama",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
-    url = f"{base_url.rstrip('/')}/api/generate"
+    url = f"{target.endpoint_url.rstrip('/')}/api/generate"
     body = {
-        "model": model or "llama3",
+        "model": target.model or "llama3",
         "system": system_prompt,
         "prompt": prompt,
         "stream": False,
@@ -661,7 +654,7 @@ async def _structured_ollama(
     # path, the largest prompt in the product, has been sending all along.
     body["options"] = {
         **body.get("options", {}),
-        "num_ctx": resolve_window(context_tokens),
+        "num_ctx": provider.capabilities.context_tokens,
     }
     if json_mode:
         body["format"] = "json"
@@ -696,9 +689,7 @@ async def _structured_ollama(
 
 async def _structured_llamacpp(
     prompt: str,
-    base_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     max_tokens: int | None,
@@ -708,16 +699,19 @@ async def _structured_llamacpp(
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        base_url, provider="llamacpp", model=model
+        target.endpoint_url,
+        provider="llamacpp",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
-    if not model:
+    if not target.model:
         raise RuntimeError(
             "LLM model name is required for llama.cpp — set it in Admin → Bot Settings."
         )
-    url = f"{base_url.rstrip('/')}/v1/chat/completions"
-    headers = {"Authorization": f"Bearer {api_key}"} if api_key else {}
+    url = f"{target.endpoint_url.rstrip('/')}/v1/chat/completions"
+    headers = {"Authorization": f"Bearer {target.api_key}"} if target.api_key else {}
     body = {
-        "model": model,
+        "model": target.model,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -807,9 +801,7 @@ async def _structured_llamacpp(
 
 async def _structured_anthropic(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     max_tokens: int | None,
@@ -819,15 +811,18 @@ async def _structured_anthropic(
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        endpoint_url, provider="anthropic", model=model
+        target.endpoint_url,
+        provider="anthropic",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
     headers = {
-        "x-api-key": api_key,
+        "x-api-key": target.api_key,
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
     }
     body = {
-        "model": model or "claude-haiku-4-5-20251001",
+        "model": target.model or "claude-haiku-4-5-20251001",
         # Anthropic requires max_tokens; treat None as "no caller-imposed cap"
         # by using a high value that's unlikely to clip wiki-scale prose.
         "max_tokens": max_tokens if max_tokens is not None else 16384,
@@ -850,7 +845,7 @@ async def _structured_anthropic(
         # provider without a schema.
         provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(
             f"Anthropic API returned {resp.status_code}: {resp.text[:200]}"
@@ -868,9 +863,7 @@ async def _structured_anthropic(
 
 async def _structured_openai(
     prompt: str,
-    endpoint_url: str,
-    api_key: str,
-    model: str,
+    target: LLMConfig,
     *,
     system_prompt: str,
     max_tokens: int | None,
@@ -880,11 +873,14 @@ async def _structured_openai(
     provider: LlmProvider | None = None,
 ) -> str:
     provider = provider or resolve_llm_provider(
-        endpoint_url, provider="openai", model=model
+        target.endpoint_url,
+        provider="openai",
+        model=target.model,
+        context_tokens=target.context_tokens,
     )
-    headers = {"Authorization": f"Bearer {api_key}"}
+    headers = {"Authorization": f"Bearer {target.api_key}"}
     body: dict = {
-        "model": model or "gpt-4o-mini",
+        "model": target.model or "gpt-4o-mini",
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": prompt},
@@ -905,7 +901,7 @@ async def _structured_openai(
         # provider take a temperature" is supposed to be answerable.
         provider.apply_schema(body, json_schema)
     async with httpx.AsyncClient(timeout=timeout) as client:
-        resp = await client.post(endpoint_url, headers=headers, json=body)
+        resp = await client.post(target.endpoint_url, headers=headers, json=body)
     if resp.status_code != 200:
         raise RuntimeError(f"OpenAI API returned {resp.status_code}: {resp.text[:200]}")
     data = resp.json()
