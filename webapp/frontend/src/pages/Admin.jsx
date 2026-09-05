@@ -34,7 +34,7 @@ import {
   setLorePipelineMode,
   updateRetentionPolicy,
 } from "../api/sessions.js";
-import { fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
+import { fetchAiCapabilities, fetchBotSettings, pingBot, regenerateBotApiKey, saveBotSettings, sendTestNotify, testLlm, testWhisper } from "../api/users.js";
 
 function fmt(iso) {
   if (!iso) return "Never";
@@ -287,6 +287,128 @@ function NotificationSettings() {
   );
 }
 
+// ── AI capability gaps (#358) ─────────────────────────────────────────────────
+//
+// The provider abstraction has declared all of this since #350/#351 and nothing
+// read it, so a self-hoster whose endpoint cannot enforce a JSON schema or
+// return word timestamps saw only the consequences — approximate quote timings,
+// events missing from a summary — with nothing naming the cause. Severity is
+// carried in the colour as well as the badge because the schema gap is
+// categorically worse than the rest and should not have to be read to be seen.
+
+const GAP_SEVERITY_STYLES = {
+  high: "border-red-400 bg-red-50 dark:border-red-700/70 dark:bg-red-900/25 ring-1 ring-red-400/50",
+  medium: "border-amber-300 bg-amber-50 dark:border-amber-700/60 dark:bg-amber-900/20",
+  low: "border-gray-300 bg-gray-100/60 dark:border-gray-700 dark:bg-gray-800/40",
+};
+
+const GAP_SEVERITY_LABELS = {
+  high: "High impact",
+  medium: "Worth knowing",
+  low: "Minor",
+};
+
+const GAP_SEVERITY_BADGES = {
+  high: "bg-red-200 text-red-900 dark:bg-red-900/60 dark:text-red-200",
+  medium: "bg-amber-200 text-amber-900 dark:bg-amber-900/60 dark:text-amber-200",
+  low: "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-300",
+};
+
+function CapabilityGap({ gap }) {
+  const severity = GAP_SEVERITY_STYLES[gap.severity] ? gap.severity : "low";
+  return (
+    <li
+      data-testid={`capability-gap-${gap.code}`}
+      data-severity={severity}
+      className={`rounded-md border px-3 py-2 ${GAP_SEVERITY_STYLES[severity]}`}
+    >
+      <div className="flex items-start justify-between gap-3">
+        <p
+          className={`text-xs ${severity === "high" ? "font-semibold" : "font-medium"} text-gray-900 dark:text-gray-100`}
+        >
+          {gap.title}
+        </p>
+        <span
+          className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${GAP_SEVERITY_BADGES[severity]}`}
+        >
+          {GAP_SEVERITY_LABELS[severity]}
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{gap.consequence}</p>
+    </li>
+  );
+}
+
+/** One resolved side of the pipeline, or the reason there isn't one. */
+function CapabilitySide({ label, side }) {
+  if (!side) return null;
+  if (!side.configured) {
+    return (
+      <p className="text-xs text-gray-500 dark:text-gray-500">
+        <span className="font-medium">{label}:</span> not configured
+        {side.detail ? <> — {side.detail}</> : null}
+      </p>
+    );
+  }
+  return (
+    <p className="text-xs text-gray-600 dark:text-gray-400">
+      <span className="font-medium">{label}:</span>{" "}
+      <code className="text-gray-800 dark:text-gray-200">{side.provider}</code>
+      {side.provider_pinned === false && <span className="text-gray-500"> (detected from the URL)</span>}
+      {side.model ? <> · {side.model}</> : null}
+      {side.context_tokens ? <> · {side.context_tokens.toLocaleString()}-token window</> : null}
+    </p>
+  );
+}
+
+function AiCapabilityPanel({ capabilities, error }) {
+  return (
+    <div
+      data-testid="ai-capability-panel"
+      className="rounded-xl border border-gray-200 dark:border-gray-800 bg-white/60 dark:bg-gray-950/40 p-4 space-y-3"
+    >
+      <div>
+        <p className="text-xs font-medium text-gray-600 dark:text-gray-400 uppercase tracking-wide">
+          What your AI configuration can and cannot do
+        </p>
+        <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+          Providers differ in ways that change the result, not just the speed.
+          Anything Quest Board has to work around is listed here with what you
+          will notice, so a limitation of the endpoint does not read as a
+          limitation of Quest Board.
+        </p>
+      </div>
+
+      {error && <p className="text-xs text-red-400">Could not read capabilities — {error}</p>}
+
+      {capabilities && (
+        <>
+          <div className="space-y-1">
+            <CapabilitySide label="Transcription" side={capabilities.asr} />
+            <CapabilitySide label="LLM" side={capabilities.llm} />
+          </div>
+
+          {capabilities.gaps?.length ? (
+            <ul className="space-y-2">
+              {capabilities.gaps.map((gap) => (
+                <CapabilityGap key={gap.code} gap={gap} />
+              ))}
+            </ul>
+          ) : (
+            <p className="text-xs text-green-500 dark:text-green-400">
+              No gaps — your providers support everything Quest Board asks of them.
+            </p>
+          )}
+        </>
+      )}
+
+      {!capabilities && !error && (
+        <p className="text-xs text-gray-500">Reading provider capabilities…</p>
+      )}
+    </div>
+  );
+}
+
 // ── Bot settings section ───────────────────────────────────────────────────────
 
 function BotSettings() {
@@ -305,8 +427,21 @@ function BotSettings() {
   const [testNotifying, setTestNotifying] = useState(false);
   const [testLlmStatus, setTestLlmStatus] = useState(null); // null | {ok, response?, elapsed_ms?, error?}
   const [testingLlm, setTestingLlm] = useState(false);
-  const [testWhisperStatus, setTestWhisperStatus] = useState(null); // null | {ok, transcript?, elapsed_ms?, error?}
+  const [testWhisperStatus, setTestWhisperStatus] = useState(null); // null | {ok, transcript?, elapsed_ms?, error?, provider?, gaps?}
   const [testingWhisper, setTestingWhisper] = useState(false);
+  const [capabilities, setCapabilities] = useState(null); // null | {asr, llm, gaps}
+  const [capabilitiesError, setCapabilitiesError] = useState(null);
+
+  // Re-read after anything that can change the answer: a save, or a test that
+  // may have been run precisely because the operator just changed a provider.
+  const refreshCapabilities = async () => {
+    try {
+      setCapabilities(await fetchAiCapabilities());
+      setCapabilitiesError(null);
+    } catch (e) {
+      setCapabilitiesError(e?.message || "Request failed");
+    }
+  };
 
   const [form, setForm] = useState({
     bot_token: "",
@@ -381,6 +516,7 @@ function BotSettings() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+    refreshCapabilities();
   }, []);
 
   const handleSave = async (e) => {
@@ -393,6 +529,9 @@ function BotSettings() {
       setSettings(updated);
       setSuccess("Settings saved.");
       setForm((f) => ({ ...f, bot_token: "", whisper_api_key: "", llm_api_key: "" }));
+      // The panel describes the saved configuration, so it is stale the moment
+      // a save lands — including when the save is what fixed a gap.
+      refreshCapabilities();
     } catch (e) {
       setError(e.message);
     } finally {
@@ -430,6 +569,11 @@ function BotSettings() {
           {success}
         </p>
       )}
+
+      {/* First, not last: someone opening this page because summaries look
+          wrong should read what their providers cannot do before they read the
+          fields (#358). */}
+      <AiCapabilityPanel capabilities={capabilities} error={capabilitiesError} />
 
       {/* Bot API key */}
       <div>
@@ -622,7 +766,10 @@ function BotSettings() {
               onClick={async () => {
                 setTestingWhisper(true);
                 setTestWhisperStatus(null);
-                try { setTestWhisperStatus(await testWhisper()); }
+                try {
+                  setTestWhisperStatus(await testWhisper());
+                  await refreshCapabilities();
+                }
                 finally { setTestingWhisper(false); }
               }}
               className="rounded-lg bg-gray-200 dark:bg-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 transition"
@@ -630,14 +777,23 @@ function BotSettings() {
               {testingWhisper ? "Testing…" : "Test connection"}
             </button>
             {testWhisperStatus && !testingWhisper && (
-              testWhisperStatus.ok ? (
-                <span className="text-xs text-green-400">
-                  ✓ Reachable — {testWhisperStatus.elapsed_ms} ms
-                  {testWhisperStatus.transcript && <span className="text-gray-400"> · transcript: "{testWhisperStatus.transcript}"</span>}
-                </span>
-              ) : (
-                <span className="text-xs text-red-400">✗ {testWhisperStatus.error}</span>
-              )
+              <span className="text-xs">
+                {testWhisperStatus.ok ? (
+                  <span className="text-green-400">
+                    ✓ Reachable — {testWhisperStatus.elapsed_ms} ms
+                    {testWhisperStatus.transcript && <span className="text-gray-400"> · transcript: "{testWhisperStatus.transcript}"</span>}
+                  </span>
+                ) : (
+                  <span className="text-red-400">✗ {testWhisperStatus.error}</span>
+                )}
+                {/* Reachability was only ever half the answer (#358). */}
+                {testWhisperStatus.provider && (
+                  <span className="text-gray-400"> · provider: {testWhisperStatus.provider}</span>
+                )}
+                {testWhisperStatus.gaps?.length ? (
+                  <span className="text-amber-400"> · {testWhisperStatus.gaps.length} capability gap{testWhisperStatus.gaps.length === 1 ? "" : "s"}, listed above</span>
+                ) : null}
+              </span>
             )}
           </div>
         )}
@@ -808,7 +964,10 @@ function BotSettings() {
               onClick={async () => {
                 setTestingLlm(true);
                 setTestLlmStatus(null);
-                try { setTestLlmStatus(await testLlm()); }
+                try {
+                  setTestLlmStatus(await testLlm());
+                  await refreshCapabilities();
+                }
                 finally { setTestingLlm(false); }
               }}
               className="rounded-lg bg-gray-200 dark:bg-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-300 dark:hover:bg-gray-600 disabled:opacity-50 transition"
@@ -816,14 +975,27 @@ function BotSettings() {
               {testingLlm ? "Testing…" : "Test connection"}
             </button>
             {testLlmStatus && !testingLlm && (
-              testLlmStatus.ok ? (
-                <span className="text-xs text-green-400">
-                  ✓ Reachable — {testLlmStatus.elapsed_ms} ms
-                  {testLlmStatus.response && <span className="text-gray-400"> · replied: "{testLlmStatus.response}"</span>}
-                </span>
-              ) : (
-                <span className="text-xs text-red-400">✗ {testLlmStatus.error}</span>
-              )
+              <span className="text-xs">
+                {testLlmStatus.ok ? (
+                  <span className="text-green-400">
+                    ✓ Reachable — {testLlmStatus.elapsed_ms} ms
+                    {testLlmStatus.response && <span className="text-gray-400"> · replied: "{testLlmStatus.response}"</span>}
+                  </span>
+                ) : (
+                  <span className="text-red-400">✗ {testLlmStatus.error}</span>
+                )}
+                {/* An endpoint can answer in 300 ms and still be unable to hold
+                    a session in one prompt or enforce a schema (#358). */}
+                {testLlmStatus.provider && (
+                  <span className="text-gray-400">
+                    {" "}· provider: {testLlmStatus.provider}
+                    {testLlmStatus.provider_pinned === false ? " (detected)" : ""}
+                  </span>
+                )}
+                {testLlmStatus.gaps?.length ? (
+                  <span className="text-amber-400"> · {testLlmStatus.gaps.length} capability gap{testLlmStatus.gaps.length === 1 ? "" : "s"}, listed above</span>
+                ) : null}
+              </span>
             )}
           </div>
         )}

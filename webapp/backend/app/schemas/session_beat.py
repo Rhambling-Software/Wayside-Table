@@ -100,10 +100,21 @@ class SummarisationRunResponse(BaseModel):
     """
 
     schema_degraded: bool
-    """The extractor's JSON needed repair, so the schema was not enforced (#332).
+    """The schema was not enforced for this run (#332, #358).
 
-    Beats from such a run came from the tolerant parser rather than a decoding
-    grammar, which is worth knowing before trusting them.
+    Either the resolved provider declared it could not enforce one, or the
+    extractor's JSON needed repair. Beats from such a run came from the tolerant
+    parser rather than a decoding grammar, which is worth knowing before
+    trusting them.
+    """
+
+    capability_gaps: list[dict] | None = None
+    """What the configured providers could not do when this run was made (#358).
+
+    Entries are ``{code, severity, title, consequence}``. Null means the run
+    predates the record — not that there were no gaps, which is what an empty
+    list says. Optional with a default so a client written against the older
+    shape keeps working, and so a client can distinguish the two.
     """
 
     truncated: bool

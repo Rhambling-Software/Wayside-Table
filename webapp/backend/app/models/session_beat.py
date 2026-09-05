@@ -127,8 +127,34 @@ class SummarisationRun(Base):
     schema_degraded: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
-    """The extractor's JSON needed repair, so the schema grammar was not enforced
-    (#332). These beats came from the tolerant parser rather than a guarantee."""
+    """The schema grammar was not enforced for this run (#332, #358).
+
+    Set two ways, and the earlier one matters more. **Up front**, when the
+    resolved provider *declares* it cannot enforce a schema — that is knowable
+    before a single token is generated, and #351 left it deliberately unread.
+    **At repair time**, when the tolerant parser had to fix the extractor's
+    output, which is the symptom rather than the cause: it fires only on the
+    runs where an unenforced schema happened to produce visibly broken JSON,
+    and says nothing about the runs where it produced plausible, wrong JSON.
+
+    Either way these beats came from the tolerant parser rather than from a
+    guarantee.
+    """
+
+    capability_gaps: Mapped[list | None] = mapped_column(JSONB, nullable=True)
+    """What the configured providers could not do when this run was made (#358).
+
+    A list of ``{code, severity, title, consequence}`` as
+    ``capability_service.derive_capability_gaps`` produced it, stored rather
+    than re-derived for the same reason ``speaker_legend`` is: the answer
+    changes when an operator changes a setting, and a summary read six months
+    later should be explained by the configuration that wrote it, not by the
+    one in force when someone opened the page.
+
+    NULL means "not recorded" — every run made before this column existed, and
+    any run whose capabilities could not be resolved. An empty list is the
+    different, stronger claim that the configuration had no gaps at all.
+    """
 
     truncated: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")

@@ -2416,7 +2416,15 @@ def process_audio(
 
                 from app.services.audio_service import SummarisationRecord
 
-                summarisation_record = SummarisationRecord()
+                summarisation_record = SummarisationRecord(
+                    # Stamped before generation, from both sides of the
+                    # pipeline (#358). This is the only place that knows the
+                    # ASR config as well as the LLM one, so it is the only
+                    # place that can record "quote timings on this summary were
+                    # estimated" alongside "the schema was not enforced".
+                    # `summarise` tops up the LLM side for every other caller.
+                    capability_gaps=_resolve_capability_gaps(whisper_cfg, llm_cfg),
+                )
                 summary = await summarise(
                     transcript,
                     campaign_name,
@@ -5807,6 +5815,35 @@ except Exception:
     pass
 
 
+def _resolve_capability_gaps(whisper_cfg, llm_cfg) -> list[dict] | None:
+    """Both sides' declared gaps, for stamping on the run about to be made (#358).
+
+    Returns ``None`` — "not recorded" — rather than ``[]`` if resolution fails,
+    because an empty list is a positive claim that the configuration had no
+    gaps, and a stored provider name this build does not know is not evidence of
+    that. Never raises: a summary must not be lost over its provenance.
+    """
+    from app.providers.registry import llm_provider_for, resolve_asr_provider
+    from app.services.capability_service import (
+        derive_capability_gaps,
+        gaps_as_dicts,
+    )
+
+    try:
+        asr = resolve_asr_provider(
+            whisper_cfg.endpoint_url,
+            provider=whisper_cfg.provider,
+            api_key=whisper_cfg.api_key,
+        ).capabilities
+        llm = llm_provider_for(llm_cfg).capabilities
+        return gaps_as_dicts(
+            derive_capability_gaps(asr=asr, llm=llm, llm_config=llm_cfg)
+        )
+    except Exception as exc:  # noqa: BLE001 — provenance must not cost a summary
+        logger.warning("process_audio: could not resolve capability gaps: %s", exc)
+        return None
+
+
 async def _persist_summarisation_run(
     db,
     session,
@@ -5888,6 +5925,10 @@ async def _persist_summarisation_run(
                 used_beats=bool(record.used_beats),
                 unsupported_sentences=int(record.unsupported_sentences or 0),
                 schema_degraded=bool(record.schema_degraded),
+                # Stamped on the record before generation started (#358), so
+                # this describes the configuration that wrote the summary
+                # rather than the one in force whenever it is next read.
+                capability_gaps=record.capability_gaps,
             )
             db.add(run)
             await db.flush()

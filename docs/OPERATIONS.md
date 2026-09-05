@@ -120,6 +120,35 @@ identically. Quest Board no longer uses the assistant-prefill trick to force JSO
 old and current ids work. If you pin an older snapshot for cost reasons, check
 its release notes rather than assuming parity.
 
+### What your AI configuration can and cannot do
+
+`Admin -> Bot Settings` opens with a panel of that name. It reads what your
+configured transcription and LLM providers *declare* they can do and lists
+anything Quest Board has to work around, with the consequence you will actually
+notice rather than the mechanism. Nothing here is a measurement of your
+endpoint — it is what the provider adapter says about itself, so it is available
+without sending a request, and it appears on the "Test connection" results too:
+an endpoint can answer in 300 ms and still be unable to hold a session in one
+prompt.
+
+The panel can report:
+
+| Gap | Severity | What you would otherwise just experience |
+|---|---|---|
+| Schema not enforced | high | Beats, highlights and lore candidates are read out of whatever the model wrote, so events can be dropped, merged or mis-attributed with nothing failing. Summaries from such an endpoint are marked degraded. |
+| Window too small for one pass | medium | A 3.5-hour, five-player session is summarised in *N* consecutive pieces rather than one. Chronology is safe — the pieces are recombined in order by code — but a callback spanning the whole evening can be missed, and it costs *N* calls. |
+| Prompt tokens not reported | medium | Nothing can check whether the whole transcript arrived, so an over-large context setting can produce a summary of part of a session that looks completely normal. |
+| Prompt is front-truncated | low, or medium when tokens are also unreported | An over-long request is answered from its *end*, discarding the campaign context and speaker legend at the start. |
+| Provider guessed from the URL | low | The endpoint was classified by URL substring, which is wrong for a gateway or reverse proxy on your own domain. Set **Provider** explicitly. |
+| No word timestamps | medium | Quote timings and beat ranges are interpolated across each sentence, so jumping to a quote lands within a few seconds rather than on it. |
+| No vocabulary hints | low | Invented proper nouns are transcribed phonetically, differently each time. |
+
+The gaps that applied are also **stored on each summarisation run**, so a
+session detail page shows "Summarised under a limited configuration: …" for a
+summary written before you fixed something. That record is never re-derived —
+changing a setting today does not rewrite the provenance of last month's
+summary.
+
 ---
 
 ## Cutting a Release

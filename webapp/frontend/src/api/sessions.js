@@ -165,6 +165,12 @@ export const unapproveSessionContent = (sessionId) =>
 export const retryAudio = (sessionId) =>
   request(`/api/sessions/${sessionId}/audio/retry`, { method: "POST" });
 
+// The run behind the current summary (#332, #358) — GM-only, and 404s for a
+// session summarised before runs were recorded. Callers treat a rejection as
+// "no record", never as an error worth showing.
+export const fetchLatestSummarisationRun = (sessionId) =>
+  request(`/api/sessions/${sessionId}/summarisation-runs/latest`);
+
 export const fetchRecordingLive = (sessionId) =>
   request(`/api/sessions/${sessionId}/record/live`);
 
