@@ -389,6 +389,6 @@ jobs:
       # harness, not a model regression.
       - name: Stub eval leg over the synthetic session
         run: >-
-          docker run --rm --env-file .harness.env questboard-harness:ci python -m evals --fixtures evals/fixtures/synthetic_session --provider stub
+          docker run --rm --env-file .harness.env questboard-harness:ci python -m evals --fixtures evals/fixtures/synthetic_session/eval --provider stub
           --fail-under-coverage 0.5
           --fail-under-beat-validation 0.5
