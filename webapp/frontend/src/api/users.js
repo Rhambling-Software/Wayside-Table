@@ -57,6 +57,19 @@ export const fetchAiCapabilities = () =>
 export const fetchAiUsage = (days = 30) =>
   request(`/api/admin/ai/usage?days=${encodeURIComponent(days)}`);
 
+// How fast this deployment's AI hardware actually is (#353, #354).
+//
+// The POST measures — a /health round trip and one 128-token generation — and
+// stores the result; the GET reads back the last one. Two calls rather than a
+// GET that measures on demand, because the measurement is slow on exactly the
+// hardware it exists to describe, and nobody should pay for it just by opening
+// the Admin page.
+export const runAiPreflight = () =>
+  request("/api/admin/ai/preflight", { method: "POST" });
+
+export const fetchAiPreflight = () =>
+  request("/api/admin/ai/preflight");
+
 export const fetchCampaignAiUsage = (campaignId, days = 30) =>
   request(
     `/api/admin/ai/usage/campaigns/${campaignId}?days=${encodeURIComponent(days)}`,
