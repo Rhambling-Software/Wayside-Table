@@ -100,7 +100,9 @@ async def test_submit_and_poll_return_the_track_id_unchanged(
 
     result = await _complete(provider, job)
     assert result.track_id == _TRACK
-    assert fake is None or fake.requests, "the adapter made no request at all"
+    assert (
+        fake is None or fake.transcribe_requests
+    ), "the adapter made no transcription request at all"
 
 
 async def test_results_are_associated_by_id_and_not_by_order(
@@ -170,22 +172,35 @@ async def test_the_word_timestamp_declaration_matches_the_words(
 ):
     """A provider that cannot measure word spans says so, and every word agrees.
 
-    Both halves matter. Claiming ``word_timestamps=True`` while interpolating
-    presents invented timings as measured ones — the precise thing #358 exists
-    to surface. Claiming ``False`` while measuring costs a degradation badge
-    the operator did not need to see, and hides a real capability from the
-    chunking and citation paths.
+    Both halves matter. Claiming ``word_timestamps=True`` while measuring
+    nothing presents invented timings as measured ones — the precise thing #358
+    exists to surface. Claiming ``False`` while measuring costs a degradation
+    badge the operator did not need to see, and hides a real capability from
+    the chunking and citation paths.
+
+    A provider that *does* measure may still fail to place individual words:
+    forced alignment gives up on a number spoken over laughter, and on a name
+    its phoneme model has never seen (#352). So the declaration is a claim
+    about the endpoint and the ``interpolated`` flag is a fact about each word,
+    and what has to agree is the *result's* degradation code with the words in
+    it — asserted both ways, so an adapter cannot pass by marking everything
+    degraded.
     """
     result, provider, _ = await _transcribe(asr_case, monkeypatch, audio)
     if not result.words:
         pytest.skip("the provider returned no words for this input")
 
+    interpolated = [word for word in result.words if word.interpolated]
+    degraded = DEGRADED_INTERPOLATED_WORDS in result.degraded
+
     if provider.capabilities.word_timestamps:
-        assert all(not word.interpolated for word in result.words)
-        assert DEGRADED_INTERPOLATED_WORDS not in result.degraded
+        assert len(interpolated) < len(
+            result.words
+        ), "declared word timestamps and then measured none of them"
+        assert degraded is bool(interpolated)
     else:
         assert all(word.interpolated for word in result.words)
-        assert DEGRADED_INTERPOLATED_WORDS in result.degraded
+        assert degraded
 
 
 # ── Vocabulary (#355) ─────────────────────────────────────────────────────────
@@ -219,8 +234,12 @@ async def test_vocabulary_reaches_the_request_truncated_to_the_declared_limit(
     and be visible on the wire.
     """
     asr_case.require_capture()
+    # Scripted first, then resolved: the bundled adapter discovers its
+    # vocabulary style from the endpoint (#352), so asking before the server
+    # exists would read the pessimistic declaration and skip.
+    fake = asr_case.install(monkeypatch)
     provider = asr_case.provider()
-    caps = provider.capabilities
+    caps = await asr_case.resolved_capabilities(provider)
     if caps.vocabulary is VocabularyStyle.NONE:
         pytest.skip("adapter declares no vocabulary mechanism")
 
@@ -230,7 +249,6 @@ async def test_vocabulary_reaches_the_request_truncated_to_the_declared_limit(
     ), "an adapter that accepts vocabulary must declare a positive limit or None"
 
     offered = tuple(f"Quillfeather{i}" for i in range((limit or 4) + 50))
-    fake = asr_case.install(monkeypatch)
     job = await provider.submit(track_id=_TRACK, audio_path=audio, vocabulary=offered)
     await _complete(provider, job)
 
@@ -283,8 +301,9 @@ async def test_a_declared_duration_limit_is_enforced_before_any_request(
     assert asr_case.requests_seen(provider, fake) == 0
 
 
-def test_needs_chunking_agrees_with_the_declared_limits(asr_case):
-    caps = asr_case.provider().capabilities
+async def test_needs_chunking_agrees_with_the_declared_limits(asr_case, monkeypatch):
+    asr_case.install(monkeypatch)
+    caps = await asr_case.resolved_capabilities(asr_case.provider())
     expected = caps.max_audio_seconds is not None or caps.max_bytes is not None
     assert caps.needs_chunking is expected
 
@@ -306,7 +325,9 @@ async def test_a_server_error_maps_to_the_typed_provider_error(
     assert not isinstance(excinfo.value, ProviderRateLimitError)
     assert str(status) in str(excinfo.value)
     assert excinfo.value.status_code == status
-    assert fake.requests, "the adapter should have made the request that failed"
+    assert (
+        fake.transcribe_requests
+    ), "the adapter should have made the request that failed"
 
 
 async def test_a_rate_limit_maps_to_its_own_error_and_is_not_swallowed(
@@ -342,3 +363,38 @@ async def test_an_empty_transcript_is_not_an_error(asr_case, monkeypatch, audio)
     assert result.words == ()
     assert result.segments == ()
     assert result.text == ""
+
+
+async def test_a_word_that_could_not_be_placed_is_marked_rather_than_hidden(
+    asr_case, monkeypatch, audio
+):
+    """The half of #352 that decides whether a citation can be trusted.
+
+    An adapter is free to fill a span it could not measure — every consumer
+    reads words, so leaving holes would push the branch downstream. What it may
+    not do is present the filled one as measured, because a GM jumping to a
+    quote has no other way to tell "here" from "somewhere around here".
+    """
+    result, provider, _ = await _transcribe(asr_case, monkeypatch, audio)
+    if not result.words:
+        pytest.skip("the provider returned no words for this input")
+
+    for word in result.words:
+        assert isinstance(word.interpolated, bool)
+        if word.interpolated:
+            # Nothing invented may carry a confidence: a score belongs to a
+            # measurement, and attaching one to a guess would make the guess
+            # look like the most trustworthy thing on the row.
+            assert word.confidence is None
+
+    if not provider.capabilities.word_timestamps:
+        return
+
+    # Every word, measured or filled, still sits inside its own segment and
+    # after the one before it — the ordering the whole pipeline indexes on.
+    for segment in result.segments:
+        for earlier, later in zip(segment.words, segment.words[1:]):
+            assert earlier.end <= later.start + _EPSILON
+        if segment.words:
+            assert segment.words[0].start >= segment.start - _EPSILON
+            assert segment.words[-1].end <= segment.end + _EPSILON

@@ -174,8 +174,38 @@ def install_transport(monkeypatch, handler: Callable[[httpx.Request], httpx.Resp
 
 
 # ── The bundled Whisper server ────────────────────────────────────────────────
+#
+# Two servers wear this name (#352). The pre-#352 build answers /health without
+# an ``api_version`` and returns segments with no ``words``; the VAD-cut
+# forced-alignment build reports ``api_version: 2`` and per-word spans. Both are
+# supported and both are in the suite, because "the adapter still behaves for
+# the server the self-hoster has not upgraded yet" is a property with a real
+# user behind it.
 
-DEFAULT_WHISPER_SEGMENTS: list[dict] = [
+V1_HEALTH: dict = {
+    "status": "ok",
+    "device": "cpu",
+    "model": "small",
+    "model_loaded": True,
+}
+
+V2_HEALTH: dict = {
+    "status": "ok",
+    "device": "cuda",
+    "model": "large-v3-turbo",
+    "model_loaded": True,
+    "api_version": 2,
+    "capabilities": {
+        "word_timestamps": True,
+        "initial_prompt": True,
+        "hotwords": True,
+        "vad": True,
+        "alignment": True,
+        "concurrency_limit": 1,
+    },
+}
+
+V1_WHISPER_SEGMENTS: list[dict] = [
     # A speaker echo is included on purpose: the server sends one and the
     # contract has nowhere to put it, so this is what proves it is dropped
     # rather than merely unused (#342).
@@ -185,26 +215,95 @@ DEFAULT_WHISPER_SEGMENTS: list[dict] = [
     {"start": 5.0, "end": 7.5, "text": "a troll waits below", "speaker": "SPEAKER_01"},
 ]
 
+#: The v1 name, kept because it is the shape the pre-#352 server sends.
+DEFAULT_WHISPER_SEGMENTS = V1_WHISPER_SEGMENTS
+
+
+def _aligned(word: str, start: float, end: float) -> dict:
+    return {"word": word, "start": start, "end": end, "score": 0.91}
+
+
+V2_WHISPER_SEGMENTS: list[dict] = [
+    {
+        "start": 0.0,
+        "end": 2.0,
+        "text": "we open the door",
+        "speaker": "SPEAKER_00",
+        "words": [
+            _aligned("we", 0.0, 0.3),
+            _aligned("open", 0.3, 0.9),
+            _aligned("the", 0.9, 1.2),
+            _aligned("door", 1.2, 2.0),
+        ],
+    },
+    {"start": 2.0, "end": 3.0, "text": "", "speaker": "SPEAKER_00", "words": []},
+    {
+        "start": 5.0,
+        "end": 7.5,
+        "text": "a troll waits below",
+        "speaker": "SPEAKER_01",
+        "words": [
+            _aligned("a", 5.0, 5.2),
+            # Alignment failed on this one word. Real WhisperX does this several
+            # times an evening, and the adapter must place it without pretending
+            # it was measured — or downgrading the words around it.
+            {"word": "troll", "start": None, "end": None, "score": None},
+            _aligned("waits", 6.2, 6.8),
+            _aligned("below", 6.8, 7.5),
+        ],
+    },
+    {
+        # Alignment failed on the whole utterance: the pre-#352 case, one
+        # segment at a time.
+        "start": 9.0,
+        "end": 11.0,
+        "text": "and the bridge gives way",
+        "speaker": "SPEAKER_01",
+        "words": [],
+    },
+]
+
 
 @dataclass
 class WhisperFake:
     """The bundled server's wire format: multipart in, segments out.
 
-    Scriptable in the four ways the conformance cases need — a normal answer, an
-    empty one, a 429, and a 5xx — and it records every request so a case can
-    assert what actually reached it.
+    Scriptable in the ways the conformance cases need — a normal answer, an
+    empty one, a 429, a 5xx, and either API version — and it records every
+    request so a case can assert what actually reached it.
+
+    ``GET /health`` is answered as well as ``POST /transcribe``, because since
+    #352 the adapter's declared capabilities come from the former. A fake that
+    only answered transcription would leave the adapter probing a hostname that
+    does not resolve, and every case would silently test the v1 branch.
     """
 
-    segments: list[dict] = field(default_factory=lambda: list(DEFAULT_WHISPER_SEGMENTS))
+    api_version: int = 2
+    segments: list[dict] | None = None
     language: str = "en"
     status_code: int = 200
     error_body: str = "the model is not loaded"
     retry_after: str | None = None
     requests: list[CapturedRequest] = field(default_factory=list)
 
+    def __post_init__(self) -> None:
+        if self.segments is None:
+            self.segments = list(
+                V2_WHISPER_SEGMENTS if self.api_version >= 2 else V1_WHISPER_SEGMENTS
+            )
+
+    @property
+    def health(self) -> dict:
+        return dict(V2_HEALTH if self.api_version >= 2 else V1_HEALTH)
+
     @property
     def last_request(self) -> CapturedRequest | None:
         return self.requests[-1] if self.requests else None
+
+    @property
+    def transcribe_requests(self) -> list[CapturedRequest]:
+        """Everything except the capability probe."""
+        return [r for r in self.requests if not r.url.endswith("/health")]
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(_capture(request))
@@ -213,9 +312,12 @@ class WhisperFake:
             return httpx.Response(429, json={"detail": "slow down"}, headers=headers)
         if self.status_code != 200:
             return httpx.Response(self.status_code, text=self.error_body)
-        return httpx.Response(
-            200, json={"segments": self.segments, "language": self.language}
-        )
+        if request.url.path.endswith("/health"):
+            return httpx.Response(200, json=self.health)
+        body = {"segments": self.segments, "language": self.language}
+        if self.api_version >= 2:
+            body["api_version"] = self.api_version
+        return httpx.Response(200, json=body)
 
 
 # ── The OpenAI-compatible transcription API ───────────────────────────────────
@@ -304,6 +406,16 @@ class OpenAiTranscriptionFake:
     @property
     def last_request(self) -> CapturedRequest | None:
         return self.requests[-1] if self.requests else None
+
+    @property
+    def transcribe_requests(self) -> list[CapturedRequest]:
+        """All of them: this API has no capability probe to filter out (#352).
+
+        Present so every ASR fake answers the same question — the conformance
+        case that counts requests must not have to know which adapter's fake it
+        is holding.
+        """
+        return list(self.requests)
 
     def body(self) -> dict:
         payload = {
