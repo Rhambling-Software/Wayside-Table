@@ -58,6 +58,10 @@ vi.mock("../api/users.js", () => ({
   // Its own behaviour is covered in AdminAiUsage.test.jsx; here it only has to
   // exist, or every Bot Settings test fails inside an unrelated component.
   fetchAiUsage: vi.fn(),
+  // Likewise the hardware profile panel (#353), which reads the last stored
+  // preflight on mount. Covered in AdminHardwareProfile.test.jsx.
+  fetchAiPreflight: vi.fn(),
+  runAiPreflight: vi.fn(),
   fetchBotSettings: vi.fn(),
   pingBot: vi.fn(),
   regenerateBotApiKey: vi.fn(),
@@ -101,6 +105,9 @@ describe("Admin", () => {
       months: [],
       pricing_as_of: "2026-05-01",
     });
+    // "Nobody has measured this deployment yet" — the empty case, so the panel
+    // renders without making these tests depend on a preflight result.
+    usersApi.fetchAiPreflight.mockResolvedValue({ ran_at: null });
   });
 
   afterEach(() => {
