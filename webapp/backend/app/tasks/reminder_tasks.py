@@ -2181,6 +2181,62 @@ def process_audio(
             get_whisper_config,
         )
 
+        # ── Cost and usage telemetry: setup (#357) ────────────────────────────
+        #
+        # This task is the only place that knows all of it at once — how much
+        # audio was submitted and how much survived VAD, which providers were
+        # configured, how long each phase took, and whether the run succeeded —
+        # and until now it computed most of those, logged some of them, and
+        # threw them all away. One row is written at the end of both the success
+        # and the failure paths.
+        #
+        # `datetime`/`timezone` are imported under aliases: the success path
+        # below does its own `from datetime import datetime, timezone`, which
+        # makes both plain names *locals of this function*, so using them up
+        # here would raise UnboundLocalError.
+        import time as _usage_time
+        from datetime import datetime as _usage_datetime, timezone as _usage_tz
+
+        from app.models.session_usage import (
+            USAGE_STATUS_FAILED,
+            USAGE_STATUS_SUCCEEDED,
+        )
+        from app.services.audio_service import total_track_seconds
+        from app.services.usage_meter import UsageMeter, meter_scope
+        from app.services.usage_service import record_session_usage
+
+        usage_started_at = _usage_datetime.now(_usage_tz.utc)
+        # One meter for the whole run. The LLM phases open scopes onto it; every
+        # call underneath a scope is counted with no parameter threaded through
+        # the pipeline to reach it — see app.services.usage_meter.
+        usage_meter = UsageMeter()
+        usage_asr_seconds = 0.0
+        usage_audio_submitted = 0.0
+        usage_audio_transcribed = 0.0
+
+        async def _record_usage(status: str) -> None:
+            """Write this run's usage row. Never raises — see usage_service."""
+            await record_session_usage(
+                db,
+                session_id=session.id,
+                campaign_id=session.campaign_id,
+                started_at=usage_started_at,
+                finished_at=_usage_datetime.now(_usage_tz.utc),
+                status=status,
+                # Which attempt this was. Retries are separate rows because each
+                # one is separately paid for (#398 made this task retryable).
+                retry_count=int(getattr(self.request, "retries", 0) or 0),
+                audio_seconds_submitted=usage_audio_submitted,
+                audio_seconds_transcribed=usage_audio_transcribed,
+                asr_provider=(whisper_cfg.provider or None) if whisper_cfg else None,
+                asr_seconds=usage_asr_seconds,
+                meter=usage_meter,
+                # Fallbacks only, for a run that died before its first LLM call:
+                # the meter's own provider/model win where it recorded any.
+                llm_provider=(llm_cfg.provider or None) if llm_cfg else None,
+                llm_model=(llm_cfg.model or None) if llm_cfg else None,
+            )
+
         # ── Path traversal guard ──────────────────────────────────────────────
         session_dir = validate_audio_path(
             audio_dir_path,
@@ -2356,6 +2412,8 @@ def process_audio(
                     context=f"session={session_id_str}",
                 )
 
+                # ── Usage telemetry: the ASR phase (#357) ────────────────────
+                _usage_asr_started = _usage_time.monotonic()
                 all_segments, original_s, kept_s = await transcribe_with_optional_vad(
                     tracks,
                     whisper_cfg.endpoint_url,
@@ -2365,6 +2423,19 @@ def process_audio(
                     asr_provider=whisper_cfg.provider,
                     vocabulary=vocabulary,
                 )
+                usage_asr_seconds = _usage_time.monotonic() - _usage_asr_started
+                if original_s is not None:
+                    usage_audio_submitted = float(original_s)
+                    usage_audio_transcribed = float(kept_s or 0.0)
+                else:
+                    # VAD off: nothing was trimmed, so the two are equal — and
+                    # neither exists unless the tracks are measured, because the
+                    # untrimmed path returns (segments, None, None). Without
+                    # this, the deployments not running VAD would be the ones
+                    # with no audio figure at all.
+                    usage_audio_submitted = total_track_seconds(tracks)
+                    usage_audio_transcribed = usage_audio_submitted
+                # ─────────────────────────────────────────────────────────────
                 if original_s is not None:
                     logger.info(
                         "process_audio: VAD trimmed %.1fh -> %.1fh of audio (session=%s)",
@@ -2425,21 +2496,26 @@ def process_audio(
                     # `summarise` tops up the LLM side for every other caller.
                     capability_gaps=_resolve_capability_gaps(whisper_cfg, llm_cfg),
                 )
-                summary = await summarise(
-                    transcript,
-                    campaign_name,
-                    game_system,
-                    llm_cfg,
-                    session.canonical_names or [],
-                    speaker_legend=speaker_legend,
-                    identities=identities,
-                    record=summarisation_record,
-                    # The one-release rollback lever (#334). Defaults to the
-                    # verified path; an operator has to choose otherwise.
-                    use_beats=(
-                        await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
-                    ),
-                )
+                # ── Usage telemetry: the LLM phase (#357) ────────────────────
+                # Everything under this scope is counted — beat extraction, the
+                # critic, every chunk of prose — without any of them knowing.
+                with meter_scope(usage_meter):
+                    summary = await summarise(
+                        transcript,
+                        campaign_name,
+                        game_system,
+                        llm_cfg,
+                        session.canonical_names or [],
+                        speaker_legend=speaker_legend,
+                        identities=identities,
+                        record=summarisation_record,
+                        # The one-release rollback lever (#334). Defaults to the
+                        # verified path; an operator has to choose otherwise.
+                        use_beats=(
+                            await get_summarisation_mode(db) == SUMMARISATION_MODE_BEATS
+                        ),
+                    )
+                # ─────────────────────────────────────────────────────────────
 
                 # The events the summary was built from, kept (#332, #333).
                 # They used to live for the length of this task and then not
@@ -2482,13 +2558,19 @@ def process_audio(
                     max_quotes = (
                         campaign.highlights_max_quotes if campaign is not None else 5
                     )
-                    highlights = await extract_highlights(
-                        transcript,
-                        campaign_name,
-                        game_system,
-                        llm_cfg,
-                        max_quotes=max_quotes,
-                    )
+                    # The run's second LLM phase, metered onto the same meter
+                    # (#357). A separate scope rather than one wrapping both,
+                    # because a stretch of database work sits between them and
+                    # counting it as LLM time would inflate the number a
+                    # self-hoster reads as GPU occupancy.
+                    with meter_scope(usage_meter):
+                        highlights = await extract_highlights(
+                            transcript,
+                            campaign_name,
+                            game_system,
+                            llm_cfg,
+                            max_quotes=max_quotes,
+                        )
                     if not highlights:
                         # Extraction yielded nothing. Deliberately do NOT run the
                         # delete below: extract_highlights returns [] both when
@@ -2618,6 +2700,13 @@ def process_audio(
                     db, session, campaign, session_dir
                 )
 
+                # ── Usage telemetry: the row (#357) ──────────────────────────
+                # Written inside the same transaction as the transcript, but in
+                # its own savepoint, so a telemetry failure cannot take the
+                # summary down with it.
+                await _record_usage(USAGE_STATUS_SUCCEEDED)
+                # ─────────────────────────────────────────────────────────────
+
                 await db.commit()
 
                 # Single fan-out point for "summary is now available": recap
@@ -2675,6 +2764,16 @@ def process_audio(
                 )
                 session.audio_processing_status = AudioProcessingStatus.failed
                 session.audio_processing_error = error_msg
+
+                # ── Usage telemetry: the row (#357) ──────────────────────────
+                # A failed run still cost money. Transcription is the expensive
+                # half and it completes long before most failures do, so
+                # recording only successes would under-report exactly the
+                # deployments that are having trouble — and a retry storm, the
+                # most expensive thing this pipeline can do, would be invisible.
+                await _record_usage(USAGE_STATUS_FAILED)
+                # ─────────────────────────────────────────────────────────────
+
                 await db.commit()
 
                 await _notify_bot_summarised(
