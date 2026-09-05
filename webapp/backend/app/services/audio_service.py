@@ -497,6 +497,32 @@ class Track:
     owner_id: str
 
 
+def words_as_dicts(words) -> list[dict]:
+    """One segment's words in the shape the pipeline and the rows carry (#352).
+
+    Four keys, and the same four for every provider: ``word``, ``start``,
+    ``end``, ``interpolated``. That is what makes the persisted form comparable
+    across adapters — the local server's alignment scores and a managed API's
+    per-word confidence are on different scales and neither has a reader, so
+    keeping them here would only guarantee that two runs of the same session on
+    two providers stored visibly different things for no gain.
+
+    ``interpolated`` is the key that has to survive. It is the difference
+    between "this quote starts here" and "this quote starts somewhere around
+    here", and it is what ``anchor_highlights`` checks before tightening a
+    highlight onto a word.
+    """
+    return [
+        {
+            "word": word.text,
+            "start": word.start,
+            "end": word.end,
+            "interpolated": word.interpolated,
+        }
+        for word in words
+    ]
+
+
 async def transcribe_track(
     track: Track,
     endpoint_url: str,
@@ -539,12 +565,18 @@ async def transcribe_track(
     behind a contract several providers can satisfy, so adding a managed one is
     a registry entry rather than a branch here.
 
-    The dict shape returned is deliberately the same as before. Words exist on
-    the result and are not read yet: on this provider they are interpolated
-    from segments rather than measured, so nothing downstream would gain
-    precision by consuming them, and pushing a new shape through
-    ``merge_attributed_transcript`` and the segment rows is a change worth
-    making when #352 makes the words real.
+    Each segment dict also carries ``"words"`` — ``{word, start, end,
+    interpolated}`` in track-relative seconds (#352). It travels rather than
+    branches: ``merge_attributed_transcript`` and the renderer never look at it,
+    ``anchor_highlights`` tightens a quote's anchor when it is there and
+    measured, and the transcript rows persist it. Every provider fills it —
+    interpolated from segments where the provider has nothing better — so
+    nothing downstream has to know which one ran.
+
+    ``confidence`` is deliberately dropped on the way into the dict. Nothing
+    consumes it, and carrying it would make the persisted shape differ between
+    an adapter that reports scores and one that does not, for a value no reader
+    would then be able to compare.
 
     Speaker identity is stamped here from the ``Track`` we submitted. It cannot
     come from the provider — :class:`TranscriptionResult` has no speaker field
@@ -580,6 +612,7 @@ async def transcribe_track(
             "text": seg.text,
             "speaker": track.label,
             "track_owner_id": track.owner_id,
+            "words": words_as_dicts(seg.words),
         }
         for seg in result.segments
     ]
@@ -988,11 +1021,24 @@ def _offset_segments(segments: list[dict], offset: float) -> list[dict]:
     This is the single most correctness-critical step: a span cut from the track
     is transcribed with timestamps starting at 0, so adding the span's own start
     time restores the original session-relative timeline exactly.
+
+    Word spans are shifted with them (#352). They are in the same span-relative
+    frame as the segment that holds them, and a word left behind at its
+    span-relative time would be a *measured* timestamp pointing two hours away
+    from the words it belongs to — worse than the interpolated one it replaced,
+    because nothing marks it as wrong.
     """
-    return [
-        {**seg, "start": seg["start"] + offset, "end": seg["end"] + offset}
-        for seg in segments
-    ]
+    shifted: list[dict] = []
+    for seg in segments:
+        out = {**seg, "start": seg["start"] + offset, "end": seg["end"] + offset}
+        words = seg.get("words")
+        if words:
+            out["words"] = [
+                {**word, "start": word["start"] + offset, "end": word["end"] + offset}
+                for word in words
+            ]
+        shifted.append(out)
+    return shifted
 
 
 def _run_silencedetect(wav_path: Path, noise_floor_db: int, min_silence_ms: int) -> str:
