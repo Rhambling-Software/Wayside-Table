@@ -40,19 +40,29 @@ def test_the_asr_adapter_declares_a_concurrency_limit(asr_case):
     ``None`` is a legitimate declaration — it means "no client-side cap", which
     is the right answer for a managed API that polices its own rate limits and
     would rather have the parallelism. It is *not* the right answer for a
-    synchronous adapter, which occupies a server slot for the whole duration of
-    a job: an unbounded caller against one of those is how a self-hoster takes
-    down their own transcription box with their own session.
+    synchronous adapter with nothing policing it, which occupies a server slot
+    for the whole duration of a job: an unbounded caller against one of those
+    is how a self-hoster takes down their own transcription box with their own
+    session.
+
+    The condition used to be ``async_completion`` alone, which was a stand-in
+    for "self-hosted" that held only while every adapter was either the bundled
+    server or the stub. The OpenAI-compatible adapter (#128) is the
+    counterexample: transcription has no asynchronous job API anywhere, so it
+    is synchronous, and it is also a managed endpoint that answers an
+    over-quota request with a 429 and a Retry-After. So the rule now reads the
+    declaration that actually decides it.
     """
     caps = asr_case.provider().capabilities
 
     assert caps.concurrency_limit is None or isinstance(caps.concurrency_limit, int)
     assert caps.concurrency_limit is None or caps.concurrency_limit > 0
 
-    if not caps.async_completion:
+    if not caps.async_completion and not caps.enforces_own_rate_limit:
         assert caps.concurrency_limit is not None, (
-            f"{caps.name} completes synchronously, so it holds a slot for the "
-            "whole job — it must declare how many it has"
+            f"{caps.name} completes synchronously and nothing throttles it, so "
+            "it holds a slot for the whole job — it must declare how many it "
+            "has"
         )
 
 
