@@ -43,6 +43,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   keep their empty column — the model a session used last month is not
   recoverable now.
 
+**Internal** (no operator-visible change)
+
+- The synthetic-session harness scored marker detection for its `ic_only`
+  assembly over the whole script's 54 marker occurrences, four of which are
+  only ever spoken in out-of-character lines that assembly does not render —
+  so that leg understated itself by counting markers no transcriber could have
+  returned (#506). Each assembly is now scored against its own script, and the
+  excluded occurrences are reported next to the count. `full` is unchanged.
+  Committed calibration figures are annotated rather than restated: re-deriving
+  them needs a rerun on the GPU box.
+
 ## [4.2.0] — 2026-09-05
 
 _AI Provider Abstraction & BYO-AI. No commitment to any single transcription or
