@@ -271,16 +271,18 @@ def _answered(completion_tokens: int = 128) -> httpx.Response:
     )
 
 
-def _out_of_budget(completion_tokens: int = 128) -> httpx.Response:
+def _out_of_budget(completion_tokens: int | None = 128) -> httpx.Response:
     """What a thinking model returns when the cap ran out during the thinking:
-    an ordinary 200, no visible content, and ``finish_reason='length'``."""
-    return httpx.Response(
-        200,
-        json={
-            "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
-            "usage": {"prompt_tokens": 197, "completion_tokens": completion_tokens},
-        },
-    )
+    an ordinary 200, no visible content, and ``finish_reason='length'``.
+
+    ``completion_tokens=None`` omits the ``usage`` block entirely — an endpoint
+    that reports neither text nor tokens, which is the case that stays a
+    failure because there is nothing in it to measure.
+    """
+    body: dict = {"choices": [{"message": {"content": ""}, "finish_reason": "length"}]}
+    if completion_tokens is not None:
+        body["usage"] = {"prompt_tokens": 197, "completion_tokens": completion_tokens}
+    return httpx.Response(200, json=body)
 
 
 def _budget_recorder(*responses: httpx.Response):
@@ -385,18 +387,119 @@ async def test_a_failure_that_is_not_about_the_budget_is_not_retried(monkeypatch
     assert "refused" in result["error"]
 
 
+# ── An exhausted budget is a rate, not a failure (#507, second attempt) ───────
+#
+# Raising the cap was the wrong lever. Live on the bundled llama.cpp stack the
+# model spent all 2048 tokens thinking too, in 60.9 seconds — which is 33.6
+# tok/s, precisely the figure the whole feature exists to obtain. There is no
+# cap that makes qwen3.5 finish this prompt reliably, and any cap large enough
+# to try is a deadline timeout on a CPU box. So the probe stopped requiring an
+# answer and started keeping the sample.
+
+
 @pytest.mark.asyncio
-async def test_a_reasoning_provider_that_still_runs_out_is_a_finding_not_a_loop(
+async def test_a_thinking_model_that_never_answers_still_measures_its_rate(
     monkeypatch,
 ):
-    """The second failure is something to report, not a budget to keep raising."""
-    handler, budgets = _budget_recorder(_out_of_budget(completion_tokens=2048))
+    """The bundled stack's *normal* successful probe.
+
+    Tokens were decoded, at this endpoint's real speed, over wall clock this
+    process timed. That is the measurement; the sentence was never the point.
+    """
+    import asyncio
+
+    budgets: list = []
+
+    async def _thinks_until_the_cap(request: httpx.Request) -> httpx.Response:
+        budgets.append(json.loads(request.content).get("max_tokens"))
+        # Long enough that the wall clock the rate divides by is not swamped by
+        # the third decimal place ``elapsed_seconds`` is rounded to.
+        await asyncio.sleep(0.25)
+        return _out_of_budget(
+            completion_tokens=preflight_service.PROBE_MAX_TOKENS_REASONING
+        )
+
+    _install_transport(monkeypatch, _thinks_until_the_cap)
+
+    result = await preflight_service.probe_llm(_llm("llamacpp"))
+
+    assert budgets == [preflight_service.PROBE_MAX_TOKENS_REASONING]
+    assert result["ok"] is True
+    assert result["visible_text"] is False
+    assert result["error"] == ""
+    assert result["note"]
+    assert result["completion_tokens"] == preflight_service.PROBE_MAX_TOKENS_REASONING
+    assert result["prompt_tokens"] == 197
+    # The rate is those tokens over the time the probe itself measured, and
+    # nothing else — not the visible text, of which there is none.
+    assert result["tokens_per_second"] == pytest.approx(
+        preflight_service.PROBE_MAX_TOKENS_REASONING / result["elapsed_seconds"],
+        rel=0.02,
+    )
+    assert (
+        preflight_service.classify_profile(result["tokens_per_second"])
+        != preflight_service.PROFILE_UNKNOWN
+    )
+
+
+def test_the_reasoning_budget_is_a_sample_and_not_room_for_an_answer():
+    """512, not 2048: the cap stopped being "enough to finish in" — which is
+    unachievable against unbounded thinking — and became a sample size that
+    still lands inside the 300-second deadline on a CPU-class box (512 tokens
+    at 5 tok/s is about 100 seconds; 2048 would be 400)."""
+    assert preflight_service.PROBE_MAX_TOKENS_REASONING == 512
+    assert preflight_service.PROBE_MAX_TOKENS == 128
+
+
+@pytest.mark.asyncio
+async def test_an_undeclared_thinking_model_that_never_answers_is_still_measured(
+    monkeypatch,
+):
+    """The retry now buys a fairer sample rather than only a chance at prose.
+
+    An OpenAI-adapter deployment pointed at a thinking model runs out of both
+    budgets, and both attempts report tokens. The second is the better sample —
+    128 tokens of decoding is short enough that per-request overhead colours
+    the rate — so it is the one kept, and the probe still stops at two calls.
+    """
+    handler, budgets = _budget_recorder(
+        _out_of_budget(completion_tokens=128),
+        _out_of_budget(completion_tokens=512),
+    )
+    _install_transport(monkeypatch, handler)
+
+    result = await preflight_service.probe_llm(_llm("openai", model="o4-mini"))
+
+    assert budgets == [
+        preflight_service.PROBE_MAX_TOKENS,
+        preflight_service.PROBE_MAX_TOKENS_REASONING,
+    ]
+    assert len(budgets) == 2, "one retry, never a loop"
+    assert result["retried_with_reasoning_budget"] is True
+    assert result["ok"] is True
+    assert result["visible_text"] is False
+    assert result["error"] == ""
+    assert result["completion_tokens"] == 512
+    assert result["tokens_per_second"] > 0
+
+
+@pytest.mark.asyncio
+async def test_an_endpoint_that_reports_neither_text_nor_tokens_is_still_broken(
+    monkeypatch,
+):
+    """The measurement is what rescues an exhausted budget, so an exhausted
+    budget with nothing measurable in it is not rescued. A broken endpoint has
+    to keep reading as broken, or this change would paper over the very failure
+    the panel exists to surface."""
+    handler, budgets = _budget_recorder(_out_of_budget(completion_tokens=None))
     _install_transport(monkeypatch, handler)
 
     result = await preflight_service.probe_llm(_llm("llamacpp"))
 
     assert budgets == [preflight_service.PROBE_MAX_TOKENS_REASONING]
     assert result["ok"] is False
+    assert result["visible_text"] is False
+    assert result["tokens_per_second"] is None
     assert result["retried_with_reasoning_budget"] is False
     assert "output token limit" in result["error"]
 
@@ -613,6 +716,42 @@ async def test_an_unreachable_llm_is_a_finding_not_an_exception(
     assert "refused" in body["llm"]["probe"]["error"]
     # And it does not relax the timeouts on the way past.
     assert body["timeout_profile"] == AI_PROFILE_GPU
+
+
+@pytest.mark.asyncio
+async def test_a_probe_that_never_answered_still_produces_a_profile_band(
+    admin_client, db, monkeypatch
+):
+    """End to end for #507's second attempt.
+
+    The default self-hosted deployment — llama.cpp serving a thinking model —
+    returns no visible text at any budget, and used to reach the panel as
+    "Not measured" beside an endpoint that summarises whole sessions. The band,
+    the extrapolation and the timeout decision are all made of the rate, and
+    the rate is present, so all three follow.
+    """
+    await _configure_providers(db)
+
+    def _thinks_forever(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/health"):
+            return httpx.Response(200, json={"status": "ok", "device": "cuda"})
+        return _out_of_budget(
+            completion_tokens=preflight_service.PROBE_MAX_TOKENS_REASONING
+        )
+
+    _install_transport(monkeypatch, _thinks_forever)
+
+    body = (await admin_client.post("/api/admin/ai/preflight")).json()
+
+    probe = body["llm"]["probe"]
+    assert probe["ok"] is True
+    assert probe["visible_text"] is False
+    assert probe["error"] == ""
+    assert body["tokens_per_second"] == probe["tokens_per_second"]
+    assert body["profile"] != PROFILE_UNKNOWN
+    assert body["profile_label"] != "Not measured"
+    # And the extrapolation the panel is really for follows from it.
+    assert body["expected_session"]["llm_seconds"] is not None
 
 
 @pytest.mark.asyncio

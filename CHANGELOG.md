@@ -10,6 +10,24 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[webapp] The hardware preflight now measures a reasoning model whether or
+  not it finishes its answer** (#507). v4.2.1 gave a thinking model a bigger
+  output budget on the theory that it would finish inside one. On the bundled
+  llama.cpp stack serving qwen3.5 — the default self-hosted configuration — it
+  did not: the model thought for the whole budget, 2048 tokens in 61 seconds,
+  and the panel reported "Not measured" again. Raising the cap further is the
+  wrong lever, because a budget large enough for a workstation GPU to finish
+  inside is a timeout on a CPU box. So the probe stopped asking the model to
+  finish. 2048 tokens in 61 seconds *is* 33.6 tokens per second, which is the
+  only number the preflight exists to obtain, and it is now read off the
+  generation that ran out of room instead of being thrown away with it. A
+  deployment running a local reasoning model gets a generation rate, a profile
+  band and an expected session time, with the panel saying that the rate came
+  from a generation that never reached a visible answer. An endpoint that
+  reports no tokens at all is still reported as broken.
+
 ## [4.2.1] — 2026-09-05
 
 _A patch on v4.2.0 from the first live validation of the release: the hardware preflight now measures reasoning models instead of reporting "Not measured", usage rows name the ASR model that actually served the run, and the synthetic-session harness scores its in-character assembly against the right denominator._
