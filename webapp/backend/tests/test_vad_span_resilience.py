@@ -63,7 +63,7 @@ def _fails_on(indices, text="words"):
     """
 
     async def fake(
-        track, endpoint_url, api_key="", *, language=None, return_language=False
+        track, endpoint_url, api_key="", *, language=None, return_language=False, **_
     ):
         idx = _span_index(track.path)
         if idx in indices:
