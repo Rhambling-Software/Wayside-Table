@@ -1065,13 +1065,31 @@ async def admin_test_llm(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Send a minimal prompt to the configured LLM and return the response (admin only)."""
+    """Probe the configured LLM and report what it can and cannot do (admin only).
+
+    Reachability was the whole answer here, and reachability is the easy half.
+    An endpoint can answer in 300 ms and still be unable to enforce a JSON
+    schema or hold a session in one prompt — the gaps that actually degrade a
+    summary (#358). Both are reported now, on success *and* on failure: a
+    provider guessed wrongly from the URL is a plausible reason for the failure,
+    so hiding the gap list on the error path hides the likeliest explanation.
+    """
     import time
     from app.services.audio_service import test_llm
+    from app.services.capability_service import describe_llm
 
     llm = await settings_service.get_llm_config(db)
     if not llm:
         return {"ok": False, "error": "LLM endpoint not configured"}
+
+    # Resolved from the stored config, not from the response — this is what the
+    # provider *declares*, and it is knowable whether the probe succeeds or not.
+    declared = await describe_llm(db)
+    capabilities = {
+        "provider": declared.get("provider"),
+        "provider_pinned": declared.get("provider_pinned"),
+        "gaps": declared.get("gaps", []),
+    }
 
     start = time.monotonic()
     try:
@@ -1079,9 +1097,14 @@ async def admin_test_llm(
         # button has to probe what generation will actually use (#484).
         response = await test_llm(llm)
         elapsed_ms = int((time.monotonic() - start) * 1000)
-        return {"ok": True, "response": response, "elapsed_ms": elapsed_ms}
+        return {
+            "ok": True,
+            "response": response,
+            "elapsed_ms": elapsed_ms,
+            **capabilities,
+        }
     except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), **capabilities}
 
 
 @router.post("/admin/settings/whisper/test", response_model=dict)
@@ -1103,9 +1126,19 @@ async def admin_test_whisper(
 
     import httpx
 
+    from app.services.capability_service import describe_asr
+
     whisper = await settings_service.get_whisper_config(db)
     if not whisper:
         return {"ok": False, "error": "Whisper endpoint not configured"}
+
+    # Declared, not measured — see the LLM test above for why it is returned on
+    # the failure path too (#358).
+    declared = await describe_asr(db)
+    capabilities = {
+        "provider": declared.get("provider"),
+        "gaps": declared.get("gaps", []),
+    }
 
     # Generate a 1-second silent 16 kHz mono WAV in memory.
     buf = io.BytesIO()
@@ -1134,6 +1167,7 @@ async def admin_test_whisper(
             return {
                 "ok": False,
                 "error": f"Whisper returned HTTP {resp.status_code}: {resp.text[:200]}",
+                **capabilities,
             }
         data = resp.json()
         transcript = " ".join(
@@ -1141,10 +1175,23 @@ async def admin_test_whisper(
             for s in data.get("segments", [])
             if s.get("text", "").strip()
         )
-        return {"ok": True, "transcript": transcript, "elapsed_ms": elapsed_ms}
+        return {
+            "ok": True,
+            "transcript": transcript,
+            "elapsed_ms": elapsed_ms,
+            **capabilities,
+        }
     except httpx.ConnectError:
-        return {"ok": False, "error": "Could not reach Whisper — check Endpoint URL"}
+        return {
+            "ok": False,
+            "error": "Could not reach Whisper — check Endpoint URL",
+            **capabilities,
+        }
     except httpx.TimeoutException:
-        return {"ok": False, "error": "Whisper did not respond within 30 s"}
+        return {
+            "ok": False,
+            "error": "Whisper did not respond within 30 s",
+            **capabilities,
+        }
     except Exception as exc:
-        return {"ok": False, "error": str(exc)}
+        return {"ok": False, "error": str(exc), **capabilities}

@@ -627,3 +627,29 @@ async def set_summarisation_mode_endpoint(
         )
     await set_setting(db, KEY_SUMMARISATION_MODE, {"mode": data.mode})
     return {"mode": data.mode}
+
+
+# ── What the configured AI providers can and cannot do (#358) ────────────────
+
+
+@router.get("/admin/ai/capabilities", response_model=dict)
+async def get_ai_capabilities(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Describe the configured ASR and LLM providers, and the gaps they leave.
+
+    The provider abstraction has declared all of this since #350/#351 and
+    nothing read it, so a self-hoster whose endpoint cannot enforce a JSON
+    schema or return word timestamps saw only the consequences — approximate
+    quote timings, events dropped from a summary — with nothing naming the
+    cause. That reads as "Quest Board is bad at this" rather than "this
+    provider cannot do that, and here is the setting that changes it".
+
+    Describes rather than acts, so an unconfigured side is data: it comes back
+    with ``configured: false`` and a reason, never a 4xx. Someone opening this
+    page to find out what is wrong should not be met with an error.
+    """
+    from app.services.capability_service import describe_ai_configuration
+
+    return await describe_ai_configuration(db)
