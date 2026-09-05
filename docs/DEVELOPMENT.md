@@ -475,6 +475,33 @@ Lint runs separately and is gated in CI:
 npm run lint
 ```
 
+### Synthetic session harness (transcription end to end)
+
+`webapp/backend/evals/synthetic_session/` holds a fully invented 30-minute
+session — six speaker tracks of committed TTS audio, a manifest that is the
+ground truth for every scoreable thing in it, and an assembler that turns the
+two into exactly the directory the bot hands the backend. It is how the
+per-speaker transcription pipeline gets tested end to end without a GPU, a real
+recording, or anybody's voice. Read
+[`evals/synthetic_session/README.md`](../webapp/backend/evals/synthetic_session/README.md)
+before changing anything under it — particularly the re-authoring order, since
+piper has no `--seed` and a re-render changes every committed hash.
+
+```bash
+# Everything that needs no GPU and no LLM (what CI's synthetic-session job runs).
+make synthetic-session
+
+# Or, piecemeal, from webapp/backend:
+python -m evals.synthetic_session verify                      # structural
+pytest tests/test_synthetic_session_manifest.py               # fast
+pytest tests/test_synthetic_session_assembly.py               # ~40 s, needs ffmpeg
+pytest tests/test_synthetic_session_guards.py                 # ~3 min, needs ffmpeg
+```
+
+The audio tests skip when `ffmpeg` is not on `PATH`. In CI that would be a green
+run proving nothing, so the dedicated job sets `QB_SYNTHETIC_REQUIRE_AUDIO=1`,
+which turns the skip into a failure.
+
 ---
 
 ## Pre-commit Hooks

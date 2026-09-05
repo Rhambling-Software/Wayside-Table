@@ -1,6 +1,11 @@
 # Quest Board — convenience targets for common operations
 
+<<<<<<< HEAD
 .PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions conformance conformance-live
+=======
+.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions \
+        synthetic-session
+>>>>>>> 6e39afa (docs: what the synthetic session harness proves, and what it does not (#433))
 
 help:
 	@echo ""
@@ -14,8 +19,12 @@ help:
 	@echo "  make migrate-safe            Preflight DB, take backup, then run migrations"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
 	@echo "  make check-versions          Verify bot/backend version constants agree"
+<<<<<<< HEAD
 	@echo "  make conformance             Run the provider conformance suite (fakes)"
 	@echo "  make conformance-live        Run it against the QB_CONFORMANCE_* providers"
+=======
+	@echo "  make synthetic-session       Run the transcription harness (#433, no GPU)"
+>>>>>>> 6e39afa (docs: what the synthetic session harness proves, and what it does not (#433))
 	@echo ""
 
 up:
@@ -33,6 +42,7 @@ migrate:
 check-versions:
 	python3 scripts/check_version_sync.py
 
+<<<<<<< HEAD
 # Provider conformance (#359). The default run is what CI runs: deterministic
 # fakes, no network, no database.
 conformance:
@@ -51,6 +61,29 @@ conformance-live:
 		-e QB_CONFORMANCE_LLM_PROVIDER \
 		-e QB_CONFORMANCE_API_KEY \
 		backend pytest tests/conformance --live -q -rs
+=======
+# The synthetic-session transcription harness (#433). Everything here runs
+# without a GPU and without an LLM: it decodes the committed Opus clips,
+# assembles both variants of the session, compares every track hash and both
+# golden transcripts, and watches each guard fire. The live legs (the real
+# Whisper server, a real model) are `python -m evals.synthetic_session asr-leg`
+# and `python -m evals --provider live`, run by hand — see
+# webapp/backend/evals/synthetic_session/README.md.
+#
+# QB_SYNTHETIC_REQUIRE_AUDIO turns the audio tests' ffmpeg skip into a failure,
+# for the same reason CI sets it: a run of this target that silently skipped its
+# whole subject would be worse than not running it.
+synthetic-session:
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml exec \
+	  -e QB_SYNTHETIC_REQUIRE_AUDIO=1 backend sh -c '\
+	    python -m evals.synthetic_session verify && \
+	    pytest -q tests/test_synthetic_session_manifest.py \
+	              tests/test_synthetic_session_scorers.py \
+	              tests/test_synthetic_session_assembly.py \
+	              tests/test_synthetic_session_guards.py && \
+	    python -m evals --fixtures evals/fixtures/synthetic_session/eval \
+	              --provider stub'
+>>>>>>> 6e39afa (docs: what the synthetic session harness proves, and what it does not (#433))
 
 backup-now:
 	docker compose exec backend python -m app.cli backup_now

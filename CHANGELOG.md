@@ -57,6 +57,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `QB_LLM_CONCURRENCY_LIMIT` and `QB_ASR_CONCURRENCY_LIMIT` in `.env`. No
   migration, and nothing to change if you leave them alone.
 
+- **[webapp] Transcription is now tested end to end against a session that
+  never happened** (#433). Recording, transcribing and attributing a session is
+  the part of Quest Board with the most ways to go quietly wrong, and until now
+  it was only ever tested against mocks — nothing checked that a real speech
+  server, given six speakers talking over each other for half an hour, gave
+  every line back to the right person. There is now a complete invented session
+  in the repository: six speaker tracks of computer-generated speech, thirty
+  minutes, every word written for the test, and every check that guards your
+  recordings watched actually firing against it. No real voices and no real
+  session content are involved, and none ever will be. This costs the
+  repository about 9 MB of audio; the reasoning for allowing that at all, and
+  the rules it lives under, are in `CLAUDE.md`.
+
 - **[webapp] Transcription is now told your campaign's names before it
   listens** (#355). Your party's character names, your wiki's people, places,
   factions and artifacts, your NPC cards and any alternate names you have
