@@ -198,6 +198,102 @@ right way round.
 
 ---
 
+## AI Concurrency Caps
+
+Session processing is bursty and correlated — most groups play Friday or
+Saturday evening, so a week's recordings arrive within a few hours of each
+other. Every AI endpoint has a limit, and they are not the same limit. Quest
+Board caps how many requests it will have in flight against each one, and
+**queues the rest rather than failing them**.
+
+A burst therefore costs latency, not errors. Nobody needs their recap within
+thirty seconds; what they need is for it to arrive, which is why a session that
+lands in a busy window shows "Queued behind 3 other sessions — about 20 minutes"
+on its page instead of an unexplained spinner.
+
+### The defaults
+
+| Provider | Cap | Why |
+|---|---|---|
+| Ollama | 1 | `OLLAMA_NUM_PARALLEL` defaults to 1 for a model that does not fit twice in VRAM; a second generation halves both rather than doubling throughput |
+| llama.cpp / vLLM | 2 | matches the documented `--parallel 2` |
+| Bundled WhisperX ASR | 1 | one model on one GPU, serialised; a CPU deployment is more serial still |
+| Anthropic | none | published per-account rate limits we cannot know — back off on the 429 instead |
+| OpenAI | none | as above |
+
+The cap is per **endpoint**, not per adapter: two llama.cpp servers on different
+hosts have four slots between them, not two.
+
+### Overriding them
+
+Two optional `.env` settings, both unset by default:
+
+```bash
+QB_LLM_CONCURRENCY_LIMIT=4     # you run llama.cpp with --parallel 4
+QB_ASR_CONCURRENCY_LIMIT=2     # you run two ASR replicas behind one URL
+```
+
+They win over the declared default in both directions — raise it if your
+endpoint really does serve more at once, lower it if you have measured your box
+thrashing. `0` or a negative number is read as *unset* rather than as "never run
+anything", which would stop the pipeline with the queue as its only explanation.
+
+There is deliberately no admin UI for these. The right value is a fact about how
+you started your inference server, not a preference — same class of setting as
+`RESTART_POLICY`. Changing them needs a restart of `backend` and `worker`.
+
+### What "queued" means
+
+- **Transcription** — the whole ASR phase holds one slot. With none free the
+  Celery worker hands itself straight back to the pool and tries again in
+  20-40 s (jittered, never exponential, so a burst drains in roughly the order
+  it arrived). The session stays in `processing`; nothing has failed. After
+  roughly two hours of a permanently full queue it gives up and marks the
+  session failed with a message saying so — at that point the transcriber is
+  down, not busy.
+- **Summarisation and the rest of the LLM work** — each call takes a slot and
+  waits in place for up to 15 minutes if they are all busy. It waits rather than
+  re-queueing because by then the transcription is already paid for.
+- **`/ask` and Admin → Bot Settings → Test LLM** — take a slot and never wait.
+  Somebody is watching a spinner, so a full queue returns an immediate message
+  saying that nothing was sent and the endpoint itself is fine.
+- **A provider that answers 429** — the slot is released (sitting on one through
+  a backoff starves everyone else for nothing), `Retry-After` is honoured when
+  the provider sends it, and the call is retried up to three times before the
+  error surfaces.
+
+If Redis is unreachable the caps are skipped and everything runs uncapped, with
+a warning per call. The cap governs how fast a backlog drains, not whether the
+output is correct, and an outage that also froze every transcription would be
+much worse than a briefly oversubscribed GPU.
+
+### Seeing the queue
+
+```bash
+curl -s -H "Cookie: $ADMIN_SESSION" https://your-host/api/admin/ai/queue | jq
+```
+
+```json
+[
+  {"kind": "asr", "provider": "local_whisper", "host": "whisperbox:9000",
+   "limit": 1, "in_use": 1, "waiting": 3, "estimated_wait_seconds": 1800},
+  {"kind": "llm", "provider": "llamacpp", "host": "qwen35:8080",
+   "limit": 2, "in_use": 2, "waiting": 0, "estimated_wait_seconds": 0}
+]
+```
+
+Admin-only. It answers the question you actually have during a burst — is
+anything stuck, or is it just busy — which used to be indistinguishable from
+outside. `estimated_wait_seconds` is a median of recent hold times against the
+queue length: right to the order of magnitude and no more, which is why the UI
+rounds it to minutes and hedges it with "about". An empty list means nothing has
+run against any provider recently, not that the queue is healthy.
+
+The endpoint reads Redis only and never contacts a provider, so it stays honest
+and instant when a provider is exactly what has gone wrong.
+
+---
+
 ## Cutting a Release
 
 Releases are tagged from `main`. Pushing a `v*.*.*` tag fires

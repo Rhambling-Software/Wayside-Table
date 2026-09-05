@@ -704,6 +704,12 @@ Returns full session details including time slots and transcript data. Requires 
   "transcript_updated_at": "datetime | null",
   "audio_processing_status": "processing | ready | failed | trashed | approved | null",
   "audio_processing_error": "string | null",
+  "processing_wait": {
+    "kind": "asr | llm",
+    "position": 3,
+    "estimated_seconds": 1200,
+    "since": "datetime"
+  },
   "transcript_feedback_counts": {
     "accurate": 0,
     "issues": 0,
@@ -717,6 +723,11 @@ Returns full session details including time slots and transcript data. Requires 
   ]
 }
 ```
+
+`processing_wait` is null except while this session's processing is queued
+behind a provider's concurrency cap (#356) — the ordinary case is null. It is
+set only on the session **detail** endpoint, not in list responses. See
+docs/OPERATIONS.md → "AI Concurrency Caps".
 
 `at_risk` is `true` when this session is `confirmed` and its projected
 attendance (based on member availability and votes/absences) falls below the
@@ -1977,6 +1988,38 @@ Updates bot settings. Blank fields preserve existing stored secrets.
 Generates a new bot API key. The key is returned once in this response only — subsequent `GET /api/admin/settings/bot` calls only confirm whether a key is configured.
 
 **Response `200`:** `{ "api_key": "hex-string" }`
+
+---
+
+### `GET /api/admin/ai/queue`
+
+What is running against each configured AI endpoint right now, and what is
+waiting behind it (#356). Reads Redis only — it never contacts a provider, so it
+still answers when a provider is what has gone wrong.
+
+**Response `200`:**
+```json
+[
+  {
+    "kind": "asr | llm",
+    "provider": "string",
+    "host": "string",
+    "limit": 1,
+    "in_use": 1,
+    "waiting": 3,
+    "estimated_wait_seconds": 1800
+  }
+]
+```
+
+`limit` is null for a provider that declares no cap of its own (Anthropic,
+OpenAI), where rate limiting is the provider's own and a 429 is backed off
+rather than pre-empted. An empty list means nothing has run against any provider
+recently, not that the queue is empty. See docs/OPERATIONS.md → "AI Concurrency
+Caps".
+
+**Error responses:**
+- `503` — Redis is unreachable, so the queue cannot be described
 
 ---
 
