@@ -830,6 +830,45 @@ Optionally, set `SENTRY_DSN` in `.env` to also report exceptions to
 default — `sentry-sdk` is only imported and initialized when a DSN is
 configured, so this is fully opt-in.
 
+### The monthly provider canary
+
+Every provider call in Quest Board happens on a path a GM triggered, so a
+Whisper server that died in April is discovered by a failed session in July,
+with a recording already made. The `provider-canary` Celery beat task closes
+that gap: once every 30 days it makes the smallest possible round trip against
+**whatever is configured** — one second of synthesized silence through the ASR
+adapter, and a "reply with OK" prompt through the LLM — and records the result.
+
+- **Where the result goes:** the `provider_canary` key in the `app_settings`
+  table, as
+  `{ran_at, asr_ok, llm_ok, asr_provider, llm_provider, error}`.
+  `asr_ok`/`llm_ok` are `true`, `false`, or `null` for "nothing configured" —
+  a deployment that never set up transcription is not broken.
+- **What it logs:** a WARNING naming the side that failed and the error, which
+  is picked up by `celery_task_failed_total` only if the task itself raises
+  (it does not — a failed round trip is data, not an exception).
+- **What it costs:** one second of audio and a handful of tokens per month.
+- **What it does not do:** grade quality, retry, or alert. A canary that
+  retried would hide the intermittent failure worth seeing.
+
+To read the last result without waiting for an admin panel:
+
+```bash
+docker compose exec postgres psql -U questboard -d questboard \
+  -c "SELECT value FROM app_settings WHERE key = 'provider_canary';"
+```
+
+To run it now rather than waiting for the schedule:
+
+```bash
+docker compose exec worker python -c \
+  "from app.tasks.canary_tasks import provider_canary; print(provider_canary())"
+```
+
+The developer-side counterpart is the provider conformance suite, which proves
+the adapters themselves are correct against deterministic fakes on every push —
+see [DEVELOPMENT.md](DEVELOPMENT.md#adding-a-provider-adapter).
+
 ---
 
 ## Container Resource Limits
@@ -899,6 +938,11 @@ Useful targets:
 - `make set-admin EMAIL=user@example.com` - grant admin to a user
 - `make check-versions` - verify the bot and backend version constants agree
   (same check CI runs; see "Cutting a Release")
+- `make conformance` - run the provider conformance suite against deterministic
+  fakes (what CI runs)
+- `make conformance-live` - run the same suite against the endpoints named in
+  `QB_CONFORMANCE_*`; useful after changing an AI provider, and before trusting
+  a fallback you have not used in months
 
 ---
 

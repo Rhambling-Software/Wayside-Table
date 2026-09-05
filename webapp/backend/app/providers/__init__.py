@@ -15,6 +15,12 @@ Two contracts live here, deliberately separate because they fail differently:
 :mod:`app.providers.registry` resolves a stored config to a provider. It is the
 piece that replaces guessing the provider from a URL substring.
 
+:mod:`app.providers.errors` carries the three failures a caller acts on
+differently — throttled, input too large, everything else — and
+:mod:`app.providers.stub` is a deterministic ASR adapter that makes the
+conformance suite (#359) a test of the *contract* rather than of the one
+implementation that happens to exist.
+
 Nothing here talks to the database or to settings; a provider is constructed
 from a plain config object so it can be built in a test without either.
 """
@@ -28,9 +34,16 @@ from app.providers.asr import (
     TranscriptionResult,
     VocabularyStyle,
     Word,
+    audio_duration_seconds,
+    enforce_input_limits,
     segments_to_words,
     transcribe_to_completion,
     words_to_segments,
+)
+from app.providers.errors import (
+    ProviderError,
+    ProviderInputTooLargeError,
+    ProviderRateLimitError,
 )
 from app.providers.llm import (
     DEFAULT_CONTEXT_TOKENS,
@@ -48,6 +61,7 @@ from app.providers.registry import (
     resolve_llm_provider,
     sniff_llm_provider,
 )
+from app.providers.stub import StubAsrProvider
 
 __all__ = [
     "ASR_PROVIDERS",
@@ -60,12 +74,18 @@ __all__ = [
     "LlmCapabilities",
     "LlmProvider",
     "LocalWhisperProvider",
+    "ProviderError",
+    "ProviderInputTooLargeError",
+    "ProviderRateLimitError",
     "SchemaEnforcement",
     "Segment",
+    "StubAsrProvider",
     "TranscriptionResult",
     "UnknownProvider",
     "VocabularyStyle",
     "Word",
+    "audio_duration_seconds",
+    "enforce_input_limits",
     "llm_provider_for",
     "resolve_asr_provider",
     "resolve_llm_provider",

@@ -116,6 +116,33 @@ TEST_DATABASE_URL = os.environ["DATABASE_URL"]
 TEST_BOT_KEY = "test-bot-api-key-hex32chars0000"
 
 
+# ── Command-line options ───────────────────────────────────────────────────────
+
+
+def pytest_addoption(parser):
+    """Declare ``--live`` for the provider conformance suite (#359).
+
+    It belongs to ``tests/conformance``, but it has to be declared here: pytest
+    reads ``pytest_addoption`` only from the conftests it loads during startup,
+    and a plain ``pytest`` run (``testpaths = tests``) never loads a conftest
+    from a subdirectory early enough. Declared here, ``--live`` parses whether
+    the run names the conformance directory or not.
+
+    Off by default, so CI — which passes no such flag — never touches a real
+    provider. ``tests/conformance/conftest.py`` refuses the flag outright when
+    ``CI`` is set, in case someone adds it to a workflow.
+    """
+    parser.addoption(
+        "--live",
+        action="store_true",
+        default=False,
+        help=(
+            "Run the provider conformance suite against the live providers "
+            "configured in QB_CONFORMANCE_* environment variables. Never in CI."
+        ),
+    )
+
+
 # ── Rate limiter reset ─────────────────────────────────────────────────────────
 
 

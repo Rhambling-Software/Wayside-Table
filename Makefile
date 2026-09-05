@@ -1,6 +1,6 @@
 # Quest Board — convenience targets for common operations
 
-.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions
+.PHONY: help up down logs migrate migrate-safe backup-now set-admin check-versions conformance conformance-live
 
 help:
 	@echo ""
@@ -14,6 +14,8 @@ help:
 	@echo "  make migrate-safe            Preflight DB, take backup, then run migrations"
 	@echo "  make set-admin EMAIL=x@x.x   Grant admin status to a user by email"
 	@echo "  make check-versions          Verify bot/backend version constants agree"
+	@echo "  make conformance             Run the provider conformance suite (fakes)"
+	@echo "  make conformance-live        Run it against the QB_CONFORMANCE_* providers"
 	@echo ""
 
 up:
@@ -30,6 +32,25 @@ migrate:
 
 check-versions:
 	python3 scripts/check_version_sync.py
+
+# Provider conformance (#359). The default run is what CI runs: deterministic
+# fakes, no network, no database.
+conformance:
+	docker compose exec backend pytest tests/conformance -q -rs
+
+# The same suite against a real endpoint. Reads QB_CONFORMANCE_ASR_URL,
+# QB_CONFORMANCE_LLM_URL, QB_CONFORMANCE_LLM_MODEL, QB_CONFORMANCE_LLM_PROVIDER
+# and QB_CONFORMANCE_API_KEY; anything unset *skips* rather than fails, and the
+# skip names the variable. Never run this from CI — the suite refuses --live
+# when CI is set.
+conformance-live:
+	docker compose exec \
+		-e QB_CONFORMANCE_ASR_URL \
+		-e QB_CONFORMANCE_LLM_URL \
+		-e QB_CONFORMANCE_LLM_MODEL \
+		-e QB_CONFORMANCE_LLM_PROVIDER \
+		-e QB_CONFORMANCE_API_KEY \
+		backend pytest tests/conformance --live -q -rs
 
 backup-now:
 	docker compose exec backend python -m app.cli backup_now

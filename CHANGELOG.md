@@ -52,6 +52,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   marked degraded up front rather than only when its output came back visibly
   broken.
 
+- **[webapp] Quest Board now checks its own AI providers once a month, so a
+  dead endpoint is found before a session needs it** (#359). Every AI call in
+  the product happens because a GM asked for something, which means a Whisper
+  server that stopped answering in April is discovered by a failed
+  transcription in July — with the recording already made. A new monthly
+  background task transcribes one second of silence through whichever ASR you
+  have configured and asks your LLM to reply with "OK", then records
+  `{ran_at, asr_ok, llm_ok, asr_provider, llm_provider, error}` under the
+  `provider_canary` key in `app_settings`, logging a warning when either side
+  fails. It costs a second of audio and a handful of tokens a month; it grades
+  nothing, retries nothing, and treats "not configured" as a blank rather than
+  a fault. There is no admin panel for it yet — read it with the `psql`
+  one-liner in OPERATIONS.md → Alerting. Alongside it, every AI provider
+  adapter now has to pass a shared conformance suite in CI, which is what keeps
+  "swap your AI provider without a rewrite" true as the code moves, and keeps
+  the self-hosted fallback a tested path rather than a hopeful one.
+
 ## [4.1.2] — 2026-09-05
 
 _The AI provider you chose in v4.1.1 is now honoured everywhere, including the
