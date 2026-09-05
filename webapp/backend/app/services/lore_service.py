@@ -1041,11 +1041,7 @@ async def approve_lore_proposal(
                     existing_body,
                     new_body,
                     target.title,
-                    llm_cfg.endpoint_url,
-                    llm_cfg.api_key or "",
-                    llm_cfg.model or "",
-                    context_tokens=llm_cfg.context_tokens,
-                    llm_provider=llm_cfg.provider,
+                    llm_cfg,
                 )
             elif existing_body and new_body:
                 # Degraded merge: a blind append instead of an LLM merge. Better
@@ -1457,11 +1453,7 @@ async def generate_session_lore_proposals(
 
     raw = await audio_service.generate_structured_text(
         "\n\n".join(prompt_parts),
-        llm_cfg.endpoint_url,
-        llm_cfg.api_key,
-        llm_cfg.model,
-        context_tokens=llm_cfg.context_tokens,
-        llm_provider=llm_cfg.provider,
+        llm_cfg,
     )
     payload = audio_service.extract_json_object(raw)
     items = payload.get("proposals")
