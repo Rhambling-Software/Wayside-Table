@@ -2735,14 +2735,35 @@ class SummarisationRecord:
     withheld."""
 
     schema_degraded: bool = False
-    """The extractor's response needed repair, so the schema was not enforced.
+    """The schema was not enforced for this run.
 
     On llama.cpp and Ollama the beat schema compiles to a decoding grammar: a
-    conforming server *cannot* emit malformed JSON. Repair being necessary means
-    the grammar was not applied, and every beat in this run came from the
-    tolerant parser instead — which #332 asks be recorded, because #281 showed a
-    documented request shape being silently ignored while unit tests stayed green
-    the whole time.
+    conforming server *cannot* emit malformed JSON. Two things set this, and
+    the order is the point:
+
+    * **Up front** (#358), when :func:`llm_provider_for` resolves a provider
+      that *declares* ``ADVISORY`` or ``NONE`` schema enforcement. No output has
+      been seen yet; none needs to be. This is the honest reading of #332's
+      "providers without schema enforcement are flagged as degraded".
+    * **At repair time** (#332), when the tolerant parser had to fix what came
+      back. Kept, because it also catches a provider that claims enforcement and
+      does not deliver it — precisely #281, where a documented llama.cpp request
+      shape was silently ignored while unit tests stayed green.
+
+    Repair alone was the original criterion and is too weak on its own: it fires
+    only on the runs where unenforced output happened to be *visibly* broken,
+    and stays False for the runs where it was plausible and wrong.
+    """
+
+    capability_gaps: list[dict] | None = None
+    """What the configured providers could not do, at the time of this run (#358).
+
+    Populated before generation starts, so it describes the configuration rather
+    than the outcome. ``process_audio`` seeds it with both sides (ASR and LLM);
+    :func:`summarise` fills in the LLM side for any other caller, so a record
+    passed in from anywhere carries at least the gaps that could affect the
+    prose. ``None`` means nothing was resolved — never "no gaps", which is
+    ``[]``.
     """
 
     truncated: bool = False
@@ -2759,6 +2780,55 @@ class SummarisationRecord:
     what a GM needs to know is "is what I am reading cut short", and any one of
     those being clipped makes the answer yes.
     """
+
+
+def declare_capability_gaps(
+    record: "SummarisationRecord | None", target: LLMConfig
+) -> None:
+    """Stamp *record* with what *target*'s provider cannot do, before it runs.
+
+    Two things happen here, both from the *declaration* rather than from any
+    output:
+
+    * ``schema_degraded`` is set when the resolved provider does not enforce a
+      schema. #351 built that declaration and nothing read it, so the only way a
+      run got flagged was for the tolerant parser to trip over visibly broken
+      JSON — which is a symptom of the same cause and misses every run where the
+      unenforced output was plausible and wrong.
+    * ``capability_gaps`` gains any LLM-side gap not already recorded.
+      ``process_audio`` seeds the record with both sides first, so in production
+      this adds nothing; for every other caller of :func:`summarise` it is the
+      only thing that records anything at all.
+
+    Never raises. A stored provider name this build does not know
+    (``UnknownProvider``) is a real misconfiguration, but failing a summary over
+    a provenance stamp would be exactly the inversion
+    ``_persist_summarisation_run`` already guards against.
+    """
+    if record is None:
+        return
+    try:
+        from app.services.capability_service import (
+            derive_capability_gaps,
+            gaps_as_dicts,
+        )
+
+        capabilities = llm_provider_for(target).capabilities
+        if not capabilities.enforces_schema:
+            record.schema_degraded = True
+
+        known = {gap.get("code") for gap in (record.capability_gaps or [])}
+        fresh = [
+            gap
+            for gap in gaps_as_dicts(
+                derive_capability_gaps(llm=capabilities, llm_config=target)
+            )
+            if gap["code"] not in known
+        ]
+        if fresh or record.capability_gaps is None:
+            record.capability_gaps = list(record.capability_gaps or []) + fresh
+    except Exception as exc:  # noqa: BLE001 — provenance must not cost a summary
+        log.warning("Could not resolve capability gaps for this run: %s", exc)
 
 
 async def summarise(
@@ -2790,6 +2860,9 @@ async def summarise(
         # The pipeline guards this upstream, but reaching a provider with an
         # empty transcript would spend a call to be told nothing came back.
         raise RuntimeError("Cannot summarise an empty transcript.")
+
+    # Before anything is generated, not after something goes wrong (#358).
+    declare_capability_gaps(record, target)
 
     # Everything downstream of here — window splitting, beat extraction, beat
     # validation, prose chunking — works from the compacted form (#341). It must

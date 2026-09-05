@@ -109,6 +109,9 @@ def to_response(
         used_beats=run.used_beats,
         unsupported_sentences=run.unsupported_sentences,
         schema_degraded=run.schema_degraded,
+        # As stored, never re-derived: the gaps that applied when this summary
+        # was written, not the ones that apply now (#358).
+        capability_gaps=run.capability_gaps,
         # Built here from the stored rows rather than recomputed from the
         # transcript, so an anchor always points at a line this run actually
         # cited — even after a GM edit moved the surrounding text (#334).
