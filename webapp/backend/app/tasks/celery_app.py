@@ -13,8 +13,22 @@ All serialization is JSON to avoid pickle-related security risks.
 from celery import Celery
 from celery.signals import task_failure
 
-from app.config import settings
+from app.config import ai_timeouts, settings
 from app.metrics import celery_task_failed_total
+
+# Resolved once, here, at worker start (#353). The AI tasks are the only ones
+# that can approach these limits, and what they are allowed to take is a
+# property of the hardware the providers run on: on the CPU profile every
+# provider call is six times longer, so a limit sized for a GPU would kill a
+# run that was working exactly as intended.
+#
+# Read at import, which means ``QB_AI_PROFILE=auto`` is resolved against
+# whatever the last preflight told *this* process — nothing, at import — and so
+# yields the GPU figure. That is the documented limitation: a CPU deployment
+# pins ``QB_AI_PROFILE=cpu``, and the admin panel says so when it classifies
+# one. ``auto`` still moves the per-request HTTP timeouts, which are resolved
+# per call.
+_ai_timeouts = ai_timeouts()
 
 celery_app = Celery(
     "quest_board",
@@ -92,8 +106,14 @@ celery_app.conf.update(
     # budget. The soft limit fires first and raises SoftTimeLimitExceeded so a
     # task can still record its own failure; the hard limit is the backstop for
     # one that cannot.
-    task_soft_time_limit=6 * 3600,
-    task_time_limit=6 * 3600 + 600,
+    #
+    # Derived from the AI timeouts rather than written twice (#353). The pair
+    # is still exactly 6 h / 6 h 10 m on the GPU profile — ``task_limits``
+    # scales the same floor — and the derivation is what keeps the invariant
+    # that matters: the limit can never be shorter than the provider calls the
+    # task is allowed to make.
+    task_soft_time_limit=_ai_timeouts.task_soft_time_limit_seconds,
+    task_time_limit=_ai_timeouts.task_time_limit_seconds,
     # With acks_late, a prefetching worker reserves several long tasks at once
     # and redelivers all of them when it dies. One at a time keeps the blast
     # radius of a worker loss to the job actually in flight.

@@ -33,6 +33,18 @@ python -m evals --fixtures evals/fixtures/private --provider stub
 model or prompt change's effect on these numbers over time is visible in
 git history for that one file.
 
+Each record carries **what the scores cost** as well as the scores:
+`wall_seconds`, `llm_calls`, `prompt_tokens`, `completion_tokens` and
+`tokens_per_second` (#353). Tokens come from the same `usage_meter` scope
+production uses, so they mean what they mean on a real run. This is what makes
+the harness able to answer "is the cheap tier good enough?" rather than only
+"is this model accurate?" — two configurations that both score 0.8 are not the
+same deployment if one takes ninety seconds and the other takes fifty minutes.
+The hardware profiles in `docs/OPERATIONS.md` are built from these fields.
+
+They are deliberately **not** in `render_report`, which is documented as
+deterministic: two stub runs over the same fixtures must print identical text.
+
 Any `--fail-under-coverage`, `--fail-under-attribution`,
 `--fail-under-chronology`, or `--fail-under-beat-validation` flag makes the
 run exit non-zero if the **mean** of that metric across every *scored*

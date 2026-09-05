@@ -92,6 +92,7 @@ from app.providers.asr import (
     TranscriptionResult,
     VocabularyStyle,
     Word,
+    _transcribe_timeout,
     enforce_input_limits,
     retry_after_seconds,
     segments_to_words,
@@ -108,6 +109,11 @@ log = logging.getLogger(__name__)
 # Matches ``audio_service._TRANSCRIBE_TIMEOUT``. A managed provider is faster
 # than a self-hosted CPU box, but a 13-minute chunk over a domestic uplink is
 # still an upload before it is a transcription.
+#
+# The GPU-profile baseline. What is used is ``QB_ASR_TIMEOUT_SECONDS`` /
+# ``QB_AI_PROFILE``, resolved per request (#353) — this adapter's deadline is
+# dominated by the *upload*, and an operator on a slow uplink needs the same
+# knob as one on slow silicon.
 _TRANSCRIBE_TIMEOUT = 600.0
 
 #: OpenAI's and Groq's documented per-request cap. Identical on both, which is
@@ -401,7 +407,7 @@ class OpenAiCompatibleAsrProvider:
             len(terms),
         )
 
-        async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=_transcribe_timeout()) as client:
             with audio_path.open("rb") as fh:
                 resp = await client.post(
                     transcription_url(self.endpoint_url),

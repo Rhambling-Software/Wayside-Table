@@ -162,6 +162,50 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   where "$0.00" would imply the run was free. Nothing to configure; it starts
   recording on the next session you process.
 
+- **[webapp] Admin → Bot Settings can now measure your hardware, and the docs
+  say what to expect from three named profiles** (#353, #354). **No migration.**
+  A new panel, "Hardware profile", has a **Run preflight** button: it makes one
+  health round trip to your transcription endpoint and one short generation
+  against your LLM, times them, and reports what it found — a detected profile,
+  tokens per second, transcription speed relative to real time, the gaps in your
+  configuration, and roughly **how long a 3.5-hour, five-player session will
+  take on your hardware**. Until now the only way to learn that was to record
+  one and wait. The result is stored with the date it was taken, so the panel
+  says "as measured on …" rather than pretending to be live, and the
+  transcription speed is read from sessions you have actually processed rather
+  than from a synthetic clip — a deployment that has processed nothing sees
+  "not yet measured" instead of an invented number. `POST` and `GET
+  /api/admin/ai/preflight` are the same thing as JSON. docs/OPERATIONS.md →
+  "Hardware profiles" now carries a table of three profiles — CPU-only, modest
+  GPU, workstation-class GPU — with the model, the hardware, the expected
+  processing time and the **measured accuracy scores** for each, including the
+  command that produced every number, plus
+  `docs/examples/docker-compose.cpu-llm.yml`: a complete, runnable CPU-only LLM
+  service to drop into the stack if you have no GPU.
+
+**Changed**
+
+- **[webapp] Running without a GPU is now a supported configuration rather than
+  a slower version of one** (#353). **No migration.** Every timeout in the AI
+  pipeline used to be a fixed number chosen against a GPU — five minutes for a
+  structured call, ten for a transcription track, thirty seconds for the "Test
+  connection" button. On CPU-only hardware those are not slow budgets, they are
+  impossible ones, so a self-hoster without a GPU saw *failures* rather than
+  patience, with a recording already made and nothing naming the cause. A new
+  `QB_AI_PROFILE` setting (`auto`, `gpu` or `cpu`) scales all of them together,
+  and `QB_LLM_TIMEOUT_SECONDS`, `QB_LLM_PROSE_TIMEOUT_SECONDS` and
+  `QB_ASR_TIMEOUT_SECONDS` set any of the three directly if you have measured
+  your own endpoint — a value you write down is used exactly as written. The
+  Celery time limits are derived from those timeouts rather than configured
+  beside them, so the limit can never be shorter than the provider calls it is
+  supposed to contain. **Nothing changes for an existing deployment**: the
+  default is `auto`, which is the GPU timings unless the new preflight has
+  measured your box as CPU-class, and on the GPU profile the task limits are the
+  same 6 hours they have always been. Two smaller consequences worth knowing:
+  the monthly provider health check and the admin "Test connection" button now
+  scale too, because a thirty-second cap on a CPU endpoint could only ever
+  report a working provider as broken.
+
 ## [4.1.2] — 2026-09-05
 
 _The AI provider you chose in v4.1.1 is now honoured everywhere, including the

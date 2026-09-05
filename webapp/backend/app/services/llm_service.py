@@ -40,6 +40,7 @@ import re
 
 import httpx
 
+from app.config import BASE_LLM_TIMEOUT_SECONDS, ai_timeouts
 from app.providers.llm import (
     DEFAULT_CONTEXT_TOKENS as _PROVIDER_DEFAULT_CONTEXT_TOKENS,
     LLMConfig,
@@ -53,7 +54,12 @@ from app.services.usage_meter import record_llm_call
 
 log = logging.getLogger(__name__)
 
-_LLM_TIMEOUT = 300.0  # 5 minutes
+# The GPU-profile structured-generation deadline, re-exported for the callers
+# that still name a constant. The number that is actually *used* comes from
+# ``ai_timeouts().llm_seconds`` and is resolved per call, because on the CPU
+# profile it is six times this (#353) — a module constant read at import cannot
+# express that, and a five-minute cap on a CPU box turns "slow" into "failed".
+_LLM_TIMEOUT = BASE_LLM_TIMEOUT_SECONDS
 
 # ── Prompt budgeting (#331, #336) ─────────────────────────────────────────────
 #
@@ -479,7 +485,7 @@ async def generate_structured_text(
     system_prompt: str = _LORE_PROPOSAL_SYSTEM_PROMPT,
     max_tokens: int | None = 2048,
     json_mode: bool = True,
-    timeout: float = _LLM_TIMEOUT,
+    timeout: float | None = None,
     json_schema: dict | None = None,
     wait_for_slot: bool = True,
 ) -> str:
@@ -487,7 +493,13 @@ async def generate_structured_text(
 
     By default requests JSON output (json_mode=True) as required by lore
     proposal tasks.  Pass json_mode=False for prose outputs such as the
-    campaign storyline.  Pass timeout=_PROSE_TIMEOUT for long-form prose.
+    campaign storyline.  Pass ``timeout=ai_timeouts().prose_seconds`` for
+    long-form prose.
+
+    ``timeout=None`` (the default) resolves ``ai_timeouts().llm_seconds`` at
+    call time rather than at import, which is what lets the CPU profile apply
+    at all: the value is a property of the hardware the endpoint runs on, and
+    that is not known when this module is loaded (#353).
 
     Pass ``max_tokens=None`` to opt out of an output cap entirely, which is
     useful for prose flows where the model may use reasoning tokens before
@@ -530,6 +542,9 @@ async def generate_structured_text(
     llm = llm_provider_for(target)
     window = llm.capabilities.context_tokens
     name = llm.capabilities.name
+
+    if timeout is None:
+        timeout = ai_timeouts().llm_seconds
 
     preflight_prompt(
         prompt=prompt,
@@ -670,10 +685,12 @@ async def _structured_ollama(
     *,
     system_prompt: str,
     json_mode: bool = True,
-    timeout: float = _LLM_TIMEOUT,
+    timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
 ) -> str:
+    if timeout is None:
+        timeout = ai_timeouts().llm_seconds
     provider = provider or resolve_llm_provider(
         target.endpoint_url,
         provider="ollama",
@@ -750,10 +767,12 @@ async def _structured_llamacpp(
     system_prompt: str,
     max_tokens: int | None,
     json_mode: bool = True,
-    timeout: float = _LLM_TIMEOUT,
+    timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
 ) -> str:
+    if timeout is None:
+        timeout = ai_timeouts().llm_seconds
     provider = provider or resolve_llm_provider(
         target.endpoint_url,
         provider="llamacpp",
@@ -869,10 +888,12 @@ async def _structured_anthropic(
     system_prompt: str,
     max_tokens: int | None,
     json_mode: bool = True,
-    timeout: float = _LLM_TIMEOUT,
+    timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
 ) -> str:
+    if timeout is None:
+        timeout = ai_timeouts().llm_seconds
     provider = provider or resolve_llm_provider(
         target.endpoint_url,
         provider="anthropic",
@@ -938,10 +959,12 @@ async def _structured_openai(
     system_prompt: str,
     max_tokens: int | None,
     json_mode: bool = True,
-    timeout: float = _LLM_TIMEOUT,
+    timeout: float | None = None,
     json_schema: dict | None = None,
     provider: LlmProvider | None = None,
 ) -> str:
+    if timeout is None:
+        timeout = ai_timeouts().llm_seconds
     provider = provider or resolve_llm_provider(
         target.endpoint_url,
         provider="openai",

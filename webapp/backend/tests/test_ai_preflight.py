@@ -1,0 +1,535 @@
+"""The admin hardware preflight (#353, #354).
+
+A self-hoster had no way to learn what hardware they needed or what quality to
+expect except by recording a three-hour session and being disappointed. This
+endpoint is the cheap version of that experiment: one health round trip, one
+128-token generation, and an extrapolation from numbers the deployment has
+already measured about itself.
+
+The tests are about the three things that make it worth trusting:
+
+1. **A measurement of nothing is an absence, not a zero.** A deployment with no
+   ``session_usage`` rows must report "not yet measured" for the real-time
+   factor, not 0.0 — the second reads as "instant transcription".
+2. **The bands mean something.** A classification is only useful if it changes
+   behaviour, so a CPU-class result has to reach ``QB_AI_PROFILE=auto``.
+3. **Nothing here 500s.** An admin opening the panel because something is wrong
+   must be *told* what is wrong. An unconfigured or unreachable provider is the
+   finding.
+
+HTTP is faked at the ``httpx.AsyncClient`` constructor with a
+``MockTransport`` — not by patching ``.post`` — so the transports really build
+a client, enter it and send an encoded body.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+import httpx
+import pytest
+
+from app import config as config_module
+from app.config import AI_PROFILE_AUTO, AI_PROFILE_CPU, AI_PROFILE_GPU
+from app.models.session_usage import USAGE_STATUS_SUCCEEDED, SessionUsage
+from app.services import preflight_service, settings_service
+from app.services.preflight_service import (
+    PREFILL_SPEEDUP,
+    PREFLIGHT_SETTING_KEY,
+    PROFILE_CPU,
+    PROFILE_MODEST,
+    PROFILE_UNKNOWN,
+    PROFILE_WORKSTATION,
+    REPRESENTATIVE_TRACK_SECONDS,
+    classify_profile,
+    estimate_asr_seconds,
+    estimate_llm_seconds,
+    timeout_profile_for,
+)
+
+_WHISPER_URL = "https://whisper.example.test"
+_LLM_URL = "https://llm.example.test"
+
+
+@pytest.fixture(autouse=True)
+def _clean_observed_profile():
+    before = config_module.observed_profile()
+    config_module.set_observed_profile(None)
+    yield
+    config_module.set_observed_profile(before)
+
+
+# ── The pure parts ────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "rate,expected",
+    [
+        # The three configurations actually measured for docs/OPERATIONS.md.
+        (0.3, PROFILE_CPU),  # 6 generic QEMU vCPUs, no AVX2, 3B Q4
+        (15.6, PROFILE_MODEST),  # Ryzen 7 9800X3D, 8 threads, 3B Q4
+        (49.7, PROFILE_WORKSTATION),  # RTX 3090, qwen3.5-9B Q8
+        # The boundaries themselves.
+        (9.99, PROFILE_CPU),
+        (10.0, PROFILE_MODEST),
+        (39.9, PROFILE_MODEST),
+        (40.0, PROFILE_WORKSTATION),
+        (None, PROFILE_UNKNOWN),
+        (0.0, PROFILE_UNKNOWN),
+    ],
+)
+def test_bands(rate, expected):
+    assert classify_profile(rate) == expected
+
+
+def test_only_the_cpu_band_asks_for_the_longer_timeouts():
+    """``unknown`` must not relax anything.
+
+    An endpoint that could not answer a 128-token request has a configuration
+    problem, and quietly sextupling every deadline in the product would delay
+    the moment anyone finds out.
+    """
+    assert timeout_profile_for(PROFILE_CPU) == AI_PROFILE_CPU
+    assert timeout_profile_for(PROFILE_MODEST) == AI_PROFILE_GPU
+    assert timeout_profile_for(PROFILE_WORKSTATION) == AI_PROFILE_GPU
+    assert timeout_profile_for(PROFILE_UNKNOWN) == AI_PROFILE_GPU
+
+
+def test_the_extrapolation_charges_prompt_and_completion_at_different_rates():
+    """Because they *are* different rates, by an order of magnitude.
+
+    Charging 60,000 transcript tokens at the generation rate would put a
+    working CPU deployment at over an hour when it is really a quarter of that,
+    and an estimate that wrong argues against a tier that works.
+    """
+    seconds = estimate_llm_seconds(10.0, prompt_tokens=10_000, completion_tokens=1_000)
+
+    assert seconds == pytest.approx(1_000 / 10.0 + 10_000 / (10.0 * PREFILL_SPEEDUP))
+
+
+def test_the_extrapolation_is_absent_rather_than_zero_when_nothing_was_measured():
+    assert estimate_llm_seconds(None) is None
+    assert estimate_llm_seconds(0.0) is None
+    assert estimate_asr_seconds(None) is None
+
+
+def test_asr_extrapolation_accounts_for_what_vad_removed():
+    """RTF is per second of audio *sent*, so the pre-pass has to be applied.
+
+    A deployment that trims 72% of its audio does 28% of the transcription, and
+    ignoring that over-states a managed bill and a GPU-hour alike by 3.5x.
+    """
+    full = estimate_asr_seconds(0.1, retained_fraction=1.0)
+    trimmed = estimate_asr_seconds(0.1, retained_fraction=0.28)
+
+    assert full == pytest.approx(REPRESENTATIVE_TRACK_SECONDS * 0.1)
+    assert trimmed == pytest.approx(full * 0.28)
+
+
+# ── The probes ────────────────────────────────────────────────────────────────
+
+
+def _install_transport(monkeypatch, handler):
+    class _Mocked(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Mocked)
+
+
+@pytest.mark.asyncio
+async def test_a_health_endpoint_that_answers_404_is_reachable(monkeypatch):
+    """A managed provider serving no /health is not a broken one.
+
+    Reporting it as unreachable would send an operator chasing an endpoint that
+    is working perfectly.
+    """
+    _install_transport(monkeypatch, lambda request: httpx.Response(404, text="nope"))
+
+    result = await preflight_service.probe_asr_health(_WHISPER_URL)
+
+    assert result["reachable"] is True
+    assert result["status_code"] == 404
+    assert result["error"] == "HTTP 404"
+
+
+@pytest.mark.asyncio
+async def test_a_health_endpoint_that_does_not_answer_is_recorded_not_raised(
+    monkeypatch,
+):
+    def _boom(request):
+        raise httpx.ConnectError("connection refused")
+
+    _install_transport(monkeypatch, _boom)
+
+    result = await preflight_service.probe_asr_health(_WHISPER_URL)
+
+    assert result["reachable"] is False
+    assert "connection refused" in result["error"]
+
+
+@pytest.mark.asyncio
+async def test_the_health_probe_keeps_what_the_server_reported(monkeypatch):
+    """The bundled WhisperX server declares its own capabilities there, and
+    they are worth storing beside the ones the adapter declares — a mismatch
+    between the two is a real class of misconfiguration."""
+    reported = {"status": "ok", "device": "cuda", "capabilities": {"vad": True}}
+    _install_transport(monkeypatch, lambda request: httpx.Response(200, json=reported))
+
+    result = await preflight_service.probe_asr_health(_WHISPER_URL)
+
+    assert result["reported"] == reported
+
+
+@pytest.mark.asyncio
+async def test_the_llm_probe_reports_tokens_per_second(monkeypatch):
+    from app.providers.llm import LLMConfig
+
+    def _handler(request):
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "It happened."}, "finish_reason": "stop"}
+                ],
+                "usage": {"prompt_tokens": 197, "completion_tokens": 128},
+            },
+        )
+
+    _install_transport(monkeypatch, _handler)
+
+    result = await preflight_service.probe_llm(
+        LLMConfig(
+            endpoint_url=_LLM_URL,
+            api_key="",
+            model="qwen3.5",
+            context_tokens=32768,
+            provider="llamacpp",
+        )
+    )
+
+    assert result["ok"] is True
+    assert result["completion_tokens"] == 128
+    assert result["tokens_per_second"] > 0
+
+
+@pytest.mark.asyncio
+async def test_a_provider_that_reports_no_tokens_leaves_the_rate_unmeasured(
+    monkeypatch,
+):
+    """Estimating from the response length would be a guess dressed as a
+    measurement, and this whole feature exists to avoid those."""
+    from app.providers.llm import LLMConfig
+
+    _install_transport(
+        monkeypatch,
+        lambda request: httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "It happened."}, "finish_reason": "stop"}
+                ]
+            },
+        ),
+    )
+
+    result = await preflight_service.probe_llm(
+        LLMConfig(
+            endpoint_url=_LLM_URL,
+            api_key="",
+            model="m",
+            context_tokens=32768,
+            provider="llamacpp",
+        )
+    )
+
+    assert result["tokens_per_second"] is None
+
+
+# ── Real-time factor, from rows that exist ────────────────────────────────────
+
+
+def _usage_row(session, campaign, **kwargs) -> SessionUsage:
+    started = datetime.now(timezone.utc) - timedelta(days=1)
+    row = SessionUsage(
+        session_id=session.id,
+        campaign_id=campaign.id,
+        started_at=started,
+        finished_at=started + timedelta(minutes=10),
+        wall_clock_seconds=600.0,
+        status=USAGE_STATUS_SUCCEEDED,
+        audio_seconds_submitted=18_000.0,
+        audio_seconds_transcribed=5_040.0,
+        asr_provider="local_whisper",
+        asr_seconds=504.0,
+        llm_provider="llamacpp",
+        llm_model="qwen3.5",
+        llm_calls=5,
+        llm_prompt_tokens=90_000,
+        llm_completion_tokens=5_000,
+        llm_seconds=180.0,
+    )
+    for key, value in kwargs.items():
+        setattr(row, key, value)
+    return row
+
+
+@pytest.mark.asyncio
+async def test_no_runs_yet_reads_as_not_measured(db):
+    result = await preflight_service.measure_realtime_factor(db)
+
+    assert result["realtime_factor"] is None
+    assert result["runs"] == 0
+    assert result["basis"] == "not yet measured"
+
+
+@pytest.mark.asyncio
+async def test_the_realtime_factor_is_pooled_over_recent_runs(
+    db, campaign, vote_session
+):
+    """Pooled, not a mean of ratios.
+
+    A five-minute test recording and a four-hour session are not equally
+    informative about throughput, and averaging their ratios weights them as
+    though they were.
+    """
+    session = vote_session
+
+    db.add(_usage_row(session, campaign))
+    db.add(
+        _usage_row(
+            session,
+            campaign,
+            asr_seconds=100.0,
+            audio_seconds_transcribed=1_000.0,
+            audio_seconds_submitted=2_000.0,
+        )
+    )
+    await db.flush()
+
+    result = await preflight_service.measure_realtime_factor(db)
+
+    assert result["runs"] == 2
+    # (504 + 100) / (5040 + 1000)
+    assert result["realtime_factor"] == pytest.approx(0.1, abs=1e-4)
+    # (5040 + 1000) / (18000 + 2000)
+    assert result["retained_fraction"] == pytest.approx(0.302, abs=1e-3)
+
+
+# ── The endpoint ──────────────────────────────────────────────────────────────
+
+
+async def _configure_providers(db):
+    await settings_service.set_setting(
+        db, settings_service.KEY_WHISPER, {"endpoint_url": _WHISPER_URL, "api_key": ""}
+    )
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_LLM,
+        {
+            "endpoint_url": _LLM_URL,
+            "api_key": "",
+            "model": "qwen3.5",
+            "provider": "llamacpp",
+            "context_tokens": 32768,
+        },
+    )
+
+
+def _both_providers_handler(completion_tokens: int = 128):
+    def _handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/health"):
+            return httpx.Response(200, json={"status": "ok", "device": "cpu"})
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {"message": {"content": "It happened."}, "finish_reason": "stop"}
+                ],
+                "usage": {"prompt_tokens": 197, "completion_tokens": completion_tokens},
+            },
+        )
+
+    return _handler
+
+
+@pytest.mark.asyncio
+async def test_preflight_requires_an_admin(gm_client):
+    resp = await gm_client.post("/api/admin/ai/preflight")
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_get_before_any_run_is_data_not_a_404(admin_client):
+    resp = await admin_client.get("/api/admin/ai/preflight")
+
+    assert resp.status_code == 200
+    assert resp.json() == {"ran_at": None}
+
+
+@pytest.mark.asyncio
+async def test_preflight_measures_classifies_and_stores(admin_client, db, monkeypatch):
+    await _configure_providers(db)
+    _install_transport(monkeypatch, _both_providers_handler())
+
+    resp = await admin_client.post("/api/admin/ai/preflight")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    # Check the shape before asserting on keys inside it.
+    assert set(body) >= {
+        "ran_at",
+        "profile",
+        "profile_label",
+        "timeout_profile",
+        "tokens_per_second",
+        "asr",
+        "llm",
+        "expected_session",
+        "gaps",
+        "timeouts",
+        "bands",
+    }
+    assert body["ran_at"]
+    assert body["asr"]["health"]["reachable"] is True
+    assert body["asr"]["health"]["reported"]["device"] == "cpu"
+    assert body["llm"]["probe"]["ok"] is True
+    assert body["profile"] in {
+        PROFILE_CPU,
+        PROFILE_MODEST,
+        PROFILE_WORKSTATION,
+        PROFILE_UNKNOWN,
+    }
+    # With no session_usage rows the ASR half is honestly absent, and the LLM
+    # half is still reported — a partial answer beats no answer.
+    assert body["expected_session"]["asr_seconds"] is None
+    assert body["expected_session"]["complete"] is False
+    assert body["asr"]["basis"] == "not yet measured"
+
+    stored = await settings_service.get_setting(db, PREFLIGHT_SETTING_KEY)
+    assert stored["ran_at"] == body["ran_at"]
+
+
+@pytest.mark.asyncio
+async def test_the_stored_result_is_what_a_later_get_returns(
+    admin_client, db, monkeypatch
+):
+    await _configure_providers(db)
+    _install_transport(monkeypatch, _both_providers_handler())
+
+    posted = (await admin_client.post("/api/admin/ai/preflight")).json()
+    fetched = (await admin_client.get("/api/admin/ai/preflight")).json()
+
+    assert fetched["ran_at"] == posted["ran_at"]
+    assert fetched["profile"] == posted["profile"]
+
+
+@pytest.mark.asyncio
+async def test_an_unconfigured_deployment_is_described_not_errored(admin_client):
+    """The state of every fresh install, and the one where an admin most needs
+    to be told something rather than shown a 500."""
+    resp = await admin_client.post("/api/admin/ai/preflight")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["asr"]["configured"] is False
+    assert body["llm"]["configured"] is False
+    assert body["profile"] == PROFILE_UNKNOWN
+    assert body["expected_session"]["total_seconds"] is None
+
+
+@pytest.mark.asyncio
+async def test_an_unreachable_llm_is_a_finding_not_an_exception(
+    admin_client, db, monkeypatch
+):
+    await _configure_providers(db)
+
+    def _refused(request):
+        raise httpx.ConnectError("connection refused")
+
+    _install_transport(monkeypatch, _refused)
+
+    resp = await admin_client.post("/api/admin/ai/preflight")
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["profile"] == PROFILE_UNKNOWN
+    assert body["llm"]["probe"]["ok"] is False
+    assert "refused" in body["llm"]["probe"]["error"]
+    # And it does not relax the timeouts on the way past.
+    assert body["timeout_profile"] == AI_PROFILE_GPU
+
+
+@pytest.mark.asyncio
+async def test_a_cpu_class_measurement_reaches_the_auto_profile(
+    admin_client, db, monkeypatch
+):
+    """The whole point of ``auto``: a slow box gets the longer deadlines
+    without anyone editing .env first."""
+    monkeypatch.setattr(
+        config_module, "settings", _settings_with(ai_profile=AI_PROFILE_AUTO)
+    )
+    await _configure_providers(db)
+
+    # One token, slowly: a rate under the CPU band's boundary whatever the
+    # machine running the test happens to be.
+    async def _slow(request: httpx.Request) -> httpx.Response:
+        import asyncio
+
+        if request.url.path.endswith("/health"):
+            return httpx.Response(200, json={"status": "ok"})
+        await asyncio.sleep(0.3)
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 197, "completion_tokens": 1},
+            },
+        )
+
+    _install_transport(monkeypatch, _slow)
+
+    body = (await admin_client.post("/api/admin/ai/preflight")).json()
+
+    assert body["profile"] == PROFILE_CPU
+    assert body["timeout_profile"] == AI_PROFILE_CPU
+    assert config_module.observed_profile() == AI_PROFILE_CPU
+    assert config_module.ai_timeouts().profile == AI_PROFILE_CPU
+
+
+@pytest.mark.asyncio
+async def test_refresh_reloads_the_stored_profile_into_a_fresh_process(db):
+    """What application startup does.
+
+    ``auto`` is only worth having if it survives a deploy — the profile is held
+    per process, so without this a restart silently drops a CPU-class box back
+    to the GPU timings.
+    """
+    await settings_service.set_setting(
+        db,
+        PREFLIGHT_SETTING_KEY,
+        {"ran_at": "2026-09-04T00:00:00Z", "timeout_profile": AI_PROFILE_CPU},
+    )
+    config_module.set_observed_profile(None)
+
+    resolved = await preflight_service.refresh_ai_profile(db)
+
+    assert config_module.observed_profile() == AI_PROFILE_CPU
+    assert resolved in {AI_PROFILE_CPU, AI_PROFILE_GPU}
+
+
+def _settings_with(**overrides):
+    from app.config import Settings
+
+    kwargs = {
+        "secret_key": "0123456789abcdef0123456789abcdef",
+        "database_url": "postgresql+asyncpg://questboard:s3cure@db:5432/questboard",
+        "database_migrate_url": (
+            "postgresql+asyncpg://questboard:s3cure@db:5432/questboard"
+        ),
+        "oidc_discovery_url": "https://oidc.example.test/.well-known/openid-configuration",
+        "oidc_client_id": "client-id",
+        "oidc_client_secret": "client-secret",
+        "oidc_redirect_uri": "http://localhost:8000/auth/callback",
+    }
+    kwargs.update(overrides)
+    return Settings(**kwargs)

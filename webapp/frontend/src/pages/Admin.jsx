@@ -13,6 +13,7 @@ import { Link, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
 import AdminAiUsage from "../components/AdminAiUsage.jsx";
+import AdminHardwareProfile from "../components/AdminHardwareProfile.jsx";
 import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../api/auth.js";
 import { importCampaign } from "../api/campaigns.js";
 import {
@@ -612,6 +613,10 @@ function BotSettings() {
           wrong should read what their providers cannot do before they read the
           fields (#358). */}
       <AiCapabilityPanel capabilities={capabilities} error={capabilitiesError} />
+
+      {/* What that configuration can do per second, and what a session will
+          therefore cost in wall-clock time (#353, #354). */}
+      <AdminHardwareProfile />
 
       {/* What that configuration has actually consumed (#357). Next to the
           capability panel because they answer adjacent questions — what your

@@ -214,6 +214,12 @@ thousand tokens and **silently truncates** anything longer, which produces a
 confident summary of the first few minutes of a session. On llama.cpp the usable
 figure is `--ctx-size` divided by `--parallel`, not `--ctx-size`.
 
+**What hardware do you need?** See "Hardware profiles" below: three named
+configurations — CPU-only, modest GPU, workstation GPU — with measured accuracy
+scores, measured throughput, and the expected processing time for a 3.5-hour
+session on each. Running without a GPU at all is a supported configuration, and
+`docs/examples/docker-compose.cpu-llm.yml` is a working one.
+
 **A note on Anthropic model ids.** Dated snapshots and current ids do not behave
 identically. Quest Board no longer uses the assistant-prefill trick to force JSON
 — that was removed on Claude 4.6 and the 5-family and returns a 400 — so both
@@ -323,6 +329,193 @@ goes back to reporting the two gaps on the next probe; sessions recorded in
 between keep their word timings. The probe is cached for ten minutes and
 re-taken after a failed transcription, so a swapped server is noticed without a
 restart.
+
+## Hardware profiles
+
+The one question this document could not answer until now: **what hardware do I
+need, and what will I get?** The honest way to find out used to be to record a
+three-hour session and be disappointed. What follows is measured instead —
+against the accuracy harness in `webapp/backend/evals/`, on named hardware, with
+the command that produced every number.
+
+**The headline, because it is not what people expect: a modern desktop CPU runs
+this pipeline fine.** A Ryzen 7 9800X3D with no GPU at all summarises at
+~18 tokens/second and scores *better* on attribution and chronology than the
+GPU does. What it loses is **coverage** — it finds fewer of the events in a
+session — and that is a trade you can look at and decide about, rather than a
+surprise you discover in a summary.
+
+### The three profiles
+
+| | **CPU-only** | **Modest GPU** | **Workstation GPU** |
+|---|---|---|---|
+| Hardware | 8 modern CPU cores, no GPU. Measured on a Ryzen 7 9800X3D (AVX-512), 8 threads, ~4 GB RAM for the model | 8-16 GB VRAM — an RTX 3060 12 GB, 4060 Ti 16 GB or equivalent | 24 GB VRAM. Measured on an RTX 3090 |
+| Model | Qwen2.5-3B-Instruct, Q4_K_M (~2 GB) | A 7-9B instruct model at Q4/Q5 | Qwen3.5-9B, Q8_K_XL |
+| Practical window | **8,192** (`--ctx-size 8192 --parallel 1`) | 16,384-32,768 | **65,536** usable (`--ctx-size 131072 --parallel 2`) |
+| Passes over a 3.5 h session | ~12 | ~3-6 | 1 |
+| Generation rate | **18.0 tok/s** measured in-pipeline (15.6 tok/s on the preflight's short probe) | *not yet measured* — expect 20-35 tok/s | **65.4 tok/s** measured in-pipeline (49.7 tok/s on the short probe) |
+| Summarising 3.5 h / 5 speakers | **~11-13 min** | *not yet measured* | **~2-4 min** |
+| Coverage | **0.50** | *not yet measured* | **0.85** |
+| Attribution | **0.83** | *not yet measured* | **0.73** |
+| Chronology (0-1) | **1.00** | *not yet measured* | **0.98** |
+| Beat validation rate | **0.90** | *not yet measured* | **0.97** |
+| `QB_AI_PROFILE` | `auto` is correct here — this hardware measures in the middle band and does **not** need the longer timeouts. Pin `cpu` on anything slower | `auto` | `auto` |
+
+Scores are the mean over the four synthetic fixtures in
+`webapp/backend/evals/fixtures/synthetic/`, one run each. Both runs are appended
+to `webapp/backend/evals/results/history.jsonl` under the `git_sha` values
+`47c31d7-353-cpu` and `47c31d7-353-gpu`, with their wall times and token counts.
+
+**The modest-GPU row is honestly empty.** No 8-16 GB card was available to
+measure. Filling it in needs one — an RTX 3060 12 GB or a 4060 Ti 16 GB is the
+cheapest thing that would settle it — running a 7-9B model at Q4/Q5 with
+`--ctx-size 16384 --parallel 1`, then the same harness command below. A guessed
+row in a table of measured ones would be worse than a gap.
+
+### The commands that produced those numbers
+
+Both were run from `webapp/backend` inside the backend image, with the repo
+mounted. The `SECRET_KEY` / `DATABASE_URL` / `OIDC_*` values are dummies — the
+harness imports `app.services`, which validates settings at import, but it opens
+no database and needs no real credentials (CI's `evals` job does the same).
+
+```sh
+# Workstation GPU — llama.cpp router, RTX 3090, qwen3.5-9B Q8_K_XL
+QB_EVAL_ENDPOINT=http://10.3.0.28:8090 \
+QB_EVAL_MODEL=qwen3.5 \
+QB_EVAL_PROVIDER=llamacpp \
+QB_EVAL_CONTEXT_TOKENS=131072 \
+QB_EVAL_GIT_SHA=47c31d7-353-gpu \
+python -m evals --provider live --record
+
+# CPU-only — llama.cpp on the CPU, Qwen2.5-3B-Instruct Q4_K_M
+#   docker run -d --name qb-cpu-llm -p 8092:8080 ghcr.io/ggml-org/llama.cpp:server \
+#     -hf bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M \
+#     --host 0.0.0.0 --port 8080 --ctx-size 8192 -np 1 -t 8
+QB_EVAL_ENDPOINT=http://host.docker.internal:8092 \
+QB_EVAL_MODEL=bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M \
+QB_EVAL_PROVIDER=llamacpp \
+QB_EVAL_CONTEXT_TOKENS=8192 \
+QB_EVAL_GIT_SHA=47c31d7-353-cpu \
+python -m evals --provider live --record
+```
+
+The GPU run declares 131,072 because that is what the router advertises;
+`--parallel 2` means 65,536 is the figure to put in Bot Settings. Neither
+window binds on these fixtures — they are five-minute session excerpts — so the
+declaration does not affect the scores. It affects a real session, which is why
+the practical-window row above is the number to configure from.
+
+### What the scores actually say
+
+This is the part worth reading twice, because it is the argument for a CPU tier
+existing at all.
+
+**Coverage falls and nothing else does.** Going from a 9B on a GPU to a 3B on a
+CPU costs coverage — 0.85 to 0.50, so about four of every ten events the big
+model finds, the small one does not. Every other axis holds or improves:
+chronology 0.98 → 1.00, beat validation 0.97 → 0.90, attribution 0.73 → 0.83.
+
+That shape is not luck, it is the architecture. Chronology comes from a
+**code-side sort** of validated beats and attribution from a **code-side
+validator** against the transcript (v4.0.0), and the JSON schema Quest Board
+sends becomes a **decoding grammar** on llama.cpp, so a small model cannot emit
+a malformed or unexpectedly-shaped beat at all. What a weaker model loses, it
+loses to *validation* — a beat that fails the check is dropped, and the beat
+validation rate says so — rather than to plausible invention. A CPU-tier summary
+is **shorter**, not **wronger**.
+
+Attribution rising is the same effect seen from the other side: it is scored
+over the events that *were* covered, and a conservative model that reports less
+gets more of what it does report right. Read it alongside coverage, never alone.
+
+**The pipeline notices, too.** The CPU run made five LLM calls per fixture where
+the GPU made three. The extra two are the dropped-event recovery pass (#423)
+firing: compose left verified events out, the code detected it, and asked again.
+That is the CPU tier costing more calls to reach a lower coverage — visible in
+`llm_calls` in the history file.
+
+One run each, not an average. Beat extraction is greedy (`temperature: 0`) so it
+is deterministic; compose is not, so treat the third decimal place as noise and
+use `--repeat N` if you are deciding something on a small difference.
+
+### The floor: your CPU needs AVX2
+
+The one configuration measured that **does not work**: six generic QEMU vCPUs
+exposing nothing above SSE4.2 — no AVX, no AVX2, no FMA — which is what a VPS
+gives you when the hypervisor is configured for live-migration compatibility
+rather than for performance. The same 3B model, same quantisation, same
+llama.cpp image:
+
+| | Fast desktop CPU (AVX-512) | Generic QEMU vCPU (SSE4.2 only) |
+|---|---|---|
+| Prompt processing | 226 tok/s | **2.2 tok/s** |
+| Generation | 20.8 tok/s | **0.78-0.85 tok/s** |
+
+(Two runs on the slow box, at load average 6.7 and 3.1 on its six vCPUs, gave
+0.785 and 0.848 tok/s. Contention accounts for about 8% of it; the missing
+instruction set accounts for the rest. `grep "^flags" /proc/cpuinfo` on that host
+lists nothing above `sse4_2`.)
+
+That is not "slower", it is a different order of magnitude — roughly **100x** on
+prompt processing, which is the half a summarisation prompt is made of. A
+3.5-hour session would take about **ten hours**, and a single extraction call
+would exceed even the CPU profile's 30-minute timeout, so it would fail rather
+than finish.
+
+Check before you buy: `grep -o -m1 avx2 /proc/cpuinfo` on the host must print
+something. If it does not, no `QB_AI_PROFILE` setting will rescue it — change the
+hypervisor's CPU model (`host-passthrough` on libvirt/Proxmox) or use a managed
+LLM provider.
+
+### Running the CPU-only profile
+
+`docs/examples/docker-compose.cpu-llm.yml` is a complete, runnable overlay: one
+llama.cpp service on the CPU, joined to the stack's network, with the model
+downloaded on first boot.
+
+```sh
+docker compose -f docker-compose.yml -f docs/examples/docker-compose.cpu-llm.yml up -d
+```
+
+Then in `Admin -> Bot Settings -> LLM`:
+
+| Field | Value |
+|---|---|
+| Endpoint URL | `http://llamacpp:8080` |
+| Provider | `llamacpp` |
+| Model | `bartowski/Qwen2.5-3B-Instruct-GGUF:Q4_K_M` |
+| Context tokens | `8192` — must match `--ctx-size`; see the overlay's comments for why over-declaring is the dangerous direction |
+| API key | *(blank)* |
+
+Transcription is configured separately and is usually on different hardware —
+the LLM profile says nothing about it. Whisper on a CPU is viable for a small
+model but is the slower half of the pipeline; if you have one GPU, spend it
+there rather than on the LLM. See "Choosing a transcription provider" above,
+including what changes if you send your audio to a managed one.
+
+Set `QB_AI_PROFILE` in `.env` only if your box is slower than the reference
+above. See ".env.example" for the three timeout settings and what `auto` does.
+
+### Measuring your own deployment
+
+`Admin -> Bot Settings -> Hardware profile` has a **Run preflight** button. It
+makes one `/health` round trip to your transcription endpoint and one 128-token
+generation against your LLM, and reports:
+
+| Reported | Where it comes from |
+|---|---|
+| Detected profile | The measured generation rate, banded: **CPU-class** under 10 tok/s, **modest GPU or fast CPU** 10-40, **workstation-class GPU** above 40. Named for throughput rather than silicon, because a fast desktop CPU lands in the middle band and calling that "CPU-class" would be misleading in both directions. |
+| Generation rate | Completion tokens over wall clock, on a fixed prompt. Lower than the in-pipeline figure above (49.7 vs 65.4 on the same GPU) because a 128-token request does not amortise per-request overhead. Use it to compare deployments, not as a peak. |
+| Transcription real-time factor | ASR seconds per second of audio, pooled over your **last ten processed sessions** (the usage telemetry described below). A deployment that has processed nothing reads "not yet measured" — a synthetic clip's RTF is overhead, not throughput, so nothing is invented in its place. |
+| Expected session time | Extrapolated for 3.5 h / 5 speakers from the rate, the RTF, and your own runs' token counts where they exist. Prompt tokens are charged at ten times the generation rate — measured, and the lowest ratio of the viable configurations — because a summarisation prompt is ten times the size of its answer. Validated against all three configurations above and within ~30% of each. |
+| Capability gaps | The same list as the panel above it. |
+
+Only the bottom band changes behaviour, and only when `QB_AI_PROFILE=auto`: a
+CPU-class measurement switches the per-request timeouts to the longer set. The
+Celery task limits are read once at worker start, so if you want those to move
+too, pin `QB_AI_PROFILE=cpu` and restart the backend and worker. The panel says
+so when it detects the case.
 
 ## AI usage and cost
 

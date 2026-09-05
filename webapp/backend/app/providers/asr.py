@@ -86,6 +86,12 @@ log = logging.getLogger(__name__)
 
 # 10 minutes — matches ``audio_service._TRANSCRIBE_TIMEOUT``; large tracks take
 # a while and a self-hosted CPU box takes considerably longer.
+#
+# The GPU-profile baseline only. "Considerably longer" used to be a comment
+# rather than a behaviour: the same ten minutes applied whether Whisper ran on
+# a 3090 or on four CPU cores, where a forty-minute track does not finish in
+# ten minutes and never could. :func:`_transcribe_timeout` resolves the real
+# figure per request from ``QB_ASR_TIMEOUT_SECONDS`` / ``QB_AI_PROFILE`` (#353).
 _TRANSCRIBE_TIMEOUT = 600.0
 
 # ``GET /health`` answers from memory, so a server that has not replied in five
@@ -104,6 +110,20 @@ _CAPABILITY_TTL_SECONDS = 600.0
 # The API version that carries word timings and honours ``initial_prompt``. A
 # server reporting no ``api_version`` at all is v1 by definition (#352).
 WORD_ALIGNED_API_VERSION = 2
+
+
+def _transcribe_timeout() -> float:
+    """The ASR deadline for this deployment, resolved at request time.
+
+    Imported inside the function on purpose. This package's contract is that a
+    provider can be constructed and reasoned about with no settings, no
+    database and no event loop; importing ``app.config`` at module scope would
+    make merely importing an adapter require a valid environment.
+    """
+    from app.config import ai_timeouts
+
+    return ai_timeouts().asr_seconds
+
 
 # Degradation codes carried on a result. Strings rather than an enum because
 # they travel to the front end (#358) and into stored provenance, where a new
@@ -980,7 +1000,7 @@ class LocalWhisperProvider:
             len(vocabulary),
         )
 
-        async with httpx.AsyncClient(timeout=_TRANSCRIBE_TIMEOUT) as client:
+        async with httpx.AsyncClient(timeout=_transcribe_timeout()) as client:
             with audio_path.open("rb") as fh:
                 resp = await client.post(
                     url,
