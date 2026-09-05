@@ -170,10 +170,16 @@ libopus -b:a {32|64|96}k -vbr on -application voip
 transcribe it back        → verify the clip says its own line
 
 ── assembly (every run) ────────────────────────────────────
-decode                    → bit-exact per RFC 6716
+decode                    → 48 kHz stereo, one transform, no resample
 place at the manifest offset in a zeroed full-length buffer
 convert_to_whisper_wav    → the bot's own command (48k stereo → 16k mono)
 ```
+
+Neither of those two steps is bit-exact across CPUs — see "What is exact, and
+what is banded". Curiously, the one cross-*version* comparison available (ffmpeg
+6.1 and 7.1.5 on the same instruction set) agreed exactly, which is what made the
+CPU the suspect. The harness asserts a tolerance-based fingerprint rather than a
+hash because of it.
 
 | Speaker | Voice | Level | Bitrate | Channel |
 |---|---|---|---|---|
@@ -258,7 +264,10 @@ chosen.
 
 | Assertion | Why not a threshold |
 |---|---|
-| Assembled `track_sha256` matches the manifest | Toolchain drift is an error, not noise |
+| Assembled sample count matches the manifest | A track that is not the full session length is the #320 shape |
+| Every window the manifest calls silence is bit-exact zero | Zeros survive any resampler; see below |
+| The all-zero track's `track_sha256` matches the manifest | Same reason, over the whole track |
+| Assembling twice in one environment is bit-identical | That is what "the assembler is deterministic" means |
 | Golden transcript byte-identical | Format lockstep with `beat_service`'s parser |
 | Foreign markers per track = 0 | ASR error can lose a marker; it cannot manufacture a foreign one — measured, twice |
 | Marker order is a subsequence of the script | ASR can drop, not reorder |
@@ -280,6 +289,102 @@ chosen.
 | `onset_drift_p95` | ≤ 5.0 s | 2.107 s | The tail is Whisper merging utterances into one segment |
 | `onset_unmatched` | ≤ 6 | 1 | Re-segmentation legitimately leaves some utterances without a segment of their own |
 | `vad_kept_ratio` | ≤ 0.15 | 0.0 | Kept seconds are deterministic; any movement means ffmpeg or the audio changed |
+| `track_fingerprint` per-window RMS | ≤ max(4 LSB, 0.5%) | 1 LSB / 0.0438% | Cross-CPU rounding, measured. See below |
+| `track_fingerprint` peak | ≤ max(4 LSB, 0.05%) | **0** | Independent check on gain and clipping that per-window RMS averages away |
+
+---
+
+## What is exact, and what is banded
+
+The assembled audio used to be pinned by an exact PCM hash per track, on the
+reasoning that "toolchain drift is an error, not noise". The reasoning was right
+and the instrument was wrong: **the hash is a property of the CPU, not of the
+audio.**
+
+The evidence, all on this fixture:
+
+- CI failed on all five speech tracks and passed on the all-zero one. An Ubuntu
+  24.04 runner (ffmpeg 6.1) and the Debian 13 backend image (ffmpeg 7.1.5,
+  libopus 1.5.2) produced hashes identical *to each other* and different from
+  the manifest's. Two toolchains agreeing with each other and disagreeing with a
+  third machine is not a toolchain difference.
+- The variable is the instruction set. The manifest is recorded on a Ryzen
+  9800X3D (AVX-512); CI and the dev box are Proxmox guests exposing a QEMU CPU
+  with SSE4.2 and no AVX2 or FMA. The dev box, running the same backend image
+  with byte-identical codec packages, produces a third set of hashes again —
+  three environments, three answers, which is the clearest possible statement
+  that the value being asserted was never a property of the audio.
+- Both halves of the chain are implicated, not just the resampler. sha256 over
+  every clip's *decoded 48 kHz PCM* differs between the two CPUs, and so does the
+  16 kHz resample of a synthetic 997 Hz tone that never went near the decoder.
+  RFC 6716 only makes the **fixed-point reference** decoder bit-exact; libopus's
+  float decoder must stay close to it, not reproduce it, and both it and
+  swresample/soxr pick kernels from the CPU's SIMD features at run time.
+
+So the committed reference is a **fingerprint**: sample count, peak, and one
+`uint16` RMS per 250 ms window (7 200 windows per track), hex-packed into
+`manifest.json`. `0` in that vector means the window is bit-exact digital
+silence — a window with any nonzero sample stores at least 1 — which is what
+lets silence stay an exact assertion.
+
+Measured between the two CPUs — same image, identical `ffmpeg 7:7.1.5-0+deb13u1`,
+`libopus0 1.5.2-2` and `libsoxr0 0.1.3-4+b2`, so the CPU is the only variable —
+over both assemblies (12 tracks, 86 400 windows):
+
+| | |
+|---|---|
+| Windows that are silence in the reference | 77 727 — **none** acquired signal |
+| Non-silent windows compared | 8 673 |
+| Windows whose RMS moved at all | **2** (0.023%), both by exactly 1 LSB |
+| Worst relative deviation | **0.0438%** (2 281 → 2 280, Bryn's `full` track at 664.75 s) |
+| Peak deviation | **0** on all ten speech tracks |
+| All-zero track `track_sha256` | identical |
+| Speech track `track_sha256` | different on all ten |
+
+And at the sample level, on the two tracks compared frame by frame:
+
+| | GM (`…001`) | Rook (`…003`) |
+|---|---|---|
+| Samples that differ at all | 3 645 of 28 800 000 (0.013%) | 189 (0.0007%) |
+| Largest difference | **±1 LSB** | **±1 LSB** |
+| Zero samples that became nonzero | **0** | **0** |
+
+That last table is why the band generalises past the two machines that produced
+it. The difference is ±1 LSB per sample and never ±2, which is what "a float
+value landed either side of an int16 rounding boundary" looks like, and two
+signals that differ by at most *k* LSB per sample differ in window RMS by at most
+*k* — reverse triangle inequality on the L2 norm. Rounding the RMS itself adds
+one more. So the band is `max(4 LSB, 0.5%)` per window: it tolerates any renderer
+whose samples land within 3 LSB of the reference, three times what two CPUs at
+opposite ends of the SIMD range actually do. The relative term is a safety valve
+for loud windows and nothing more; the absolute term is the calibration.
+
+Nothing about this widens what the harness detects. A clip placed at the wrong
+offset, a resampler that changed its filter, a missing utterance or a gain change
+moves a window's RMS by orders of magnitude more than 4 LSB. What it stops is a
+red build that means "your CPU has AVX-512".
+
+Two things keep the exact hash honest rather than discarded:
+
+- It is still asserted for **the all-zero track**, where it is genuinely
+  portable: an FIR filter over an all-zero support emits zeros on every code
+  path. That track matching while the other five do not is the control that says
+  "the CPU rounds differently", not "the audio changed".
+- It is still asserted **against a second assembly in the same environment**
+  (`test_assembling_the_same_session_twice_is_bit_identical`). If the assembler
+  ever picks up a dependence on a temporary path, a dict ordering or a clock,
+  every downstream number becomes unreproducible even on the machine that
+  produced it, and no tolerance-based check would notice.
+
+The exact hash is also still *recorded* in the manifest and printed by
+`assemble`, labelled as informational. On a re-authoring run it is the fastest
+way to see that nothing moved at all.
+
+`python -m evals.synthetic_session fingerprint` prints the measured deviation
+per track whether it passes or not — the number, not just the verdict, because a
+band nobody measures against is a band that has quietly widened to fit whatever
+is happening. `test_the_measured_deviation_from_the_manifest_is_a_last_bit_deviation`
+fails at 2 LSB, well inside the band, for the same reason.
 
 ---
 
@@ -294,6 +399,10 @@ python -m evals.synthetic_session verify
 # Assemble a session directory in the bot's own contract.
 python -m evals.synthetic_session assemble full --out /tmp/session
 python -m evals.synthetic_session assemble ic_only --out /tmp/session-ic
+
+# How far this machine is from the manifest's reference, per track. The
+# diagnostic for a red assembly test, and the way to compare two CPUs.
+python -m evals.synthetic_session fingerprint --out /tmp/fingerprint.json
 
 # The stub eval leg — deterministic, what CI runs.
 python -m evals --fixtures evals/fixtures/synthetic_session/eval --provider stub
@@ -313,9 +422,14 @@ The tests:
 ```sh
 pytest tests/test_synthetic_session_manifest.py   # fast, no audio
 pytest tests/test_synthetic_session_scorers.py    # fast, no audio
-pytest tests/test_synthetic_session_assembly.py   # ~40 s, needs ffmpeg
+pytest tests/test_synthetic_session_assembly.py   # ~80 s, needs ffmpeg
 pytest tests/test_synthetic_session_guards.py     # ~3 min, needs ffmpeg
 ```
+
+The assembly file builds three 30-minute six-track sessions, not two: both
+assemblies for the fingerprint check, and `full` a second time for the
+determinism check. That third build is ~20 s of the ~80 s and it is the only
+thing asserting the exact hash at all.
 
 `make synthetic-session` runs all four in the backend image.
 
@@ -362,10 +476,24 @@ The order matters, and every step after the first invalidates the ones below it.
    because **piper has no `--seed`**.
 4. **Rebuild the manifest** (`build_manifest.py`). Re-lays the timeline from the
    fixed seed and the measured clip durations, re-assembles both variants,
-   records `track_sha256`, and re-derives both golden transcripts.
+   records `track_sha256` and `track_fingerprint`, and re-derives both golden
+   transcripts.
 5. **Rebuild the eval fixture** (`build_fixture.py`).
 6. **Re-run the ASR leg** with `--record` and update the bands and the tables
    above from the new `calibration.json`.
+
+Re-recording only the track measurements — after a deliberate ffmpeg or libopus
+move, say — does not need any of that:
+
+```sh
+python -m evals.synthetic_session.build_manifest --measurements-only
+```
+
+It rewrites `track_sha256`, `track_fingerprint` and the `tracks` block in the
+existing manifest and nothing else. It cannot re-lay the timeline or change what
+anybody says. Run it on the machine you want to be the reference, then check the
+result on a second CPU with `fingerprint` before committing — the numbers in
+"What is exact, and what is banded" came from exactly that.
 
 The authoring container (steps 2–3 need it):
 
@@ -391,7 +519,7 @@ curl -sfLO $B/en/en_GB/alan/medium/en_GB-alan-medium.onnx      # + .onnx.json
 | `scene.py` | The authored script. The only file that needs judgement. |
 | `roster.py` | Who is at the table, their voice profiles, marker candidates. |
 | `script.py` | Fills marker slots from the screened lexicons; structural checks. |
-| `audio_chain.py` | piper → Opus → decode → the bot's resample. Stdlib + ffmpeg. |
+| `audio_chain.py` | piper → Opus → decode → the bot's resample, plus the track fingerprint and its tolerances. Stdlib + ffmpeg. |
 | `screen_markers.py` | Authoring: the marker screening rig. Needs piper. |
 | `render.py` | Authoring: renders clips **and verifies what they say**. Needs piper. |
 | `build_manifest.py` | Authoring: timings, hashes, golden transcripts. Needs ffmpeg. |
