@@ -2617,6 +2617,14 @@ def process_audio(
                             start_seconds=float(seg["start"]),
                             end_seconds=float(seg.get("end", seg["start"])),
                             text=seg["text"],
+                            # One shape for every provider (#352) — measured
+                            # spans from a forced-alignment server, estimated
+                            # ones from a server without it, each word saying
+                            # which it is. ``None`` rather than ``[]`` when
+                            # there are none, so a row from a provider that
+                            # returned no words reads the same as a row written
+                            # before the column existed: not recorded.
+                            words=seg.get("words") or None,
                         )
                     )
                 logger.info(
