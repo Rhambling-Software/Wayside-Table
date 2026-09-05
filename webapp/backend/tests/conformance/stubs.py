@@ -1,0 +1,338 @@
+"""Deterministic in-process fakes for the wire formats the adapters speak (#359).
+
+Every fake here is an :class:`httpx.MockTransport` handler installed by
+replacing ``httpx.AsyncClient`` with a subclass that injects it. That is a
+deliberate choice over monkeypatching ``AsyncClient.post``, which is what the
+older transport tests do:
+
+- the adapter's real request is *built* — httpx encodes the multipart body, sets
+  the boundary, and applies the headers — so "the vocabulary reached the
+  request" is asserted against bytes that actually went to a transport, not
+  against the kwargs the caller passed. A monkeypatched ``post`` cannot tell an
+  adapter that forgot to send a field from one that sent it under the wrong
+  name, because it never encodes anything.
+- the response comes back through httpx's own status/JSON handling, so an
+  adapter that mishandles a 429 body or a non-JSON error page fails here rather
+  than in production.
+
+Nothing in this module talks to a network, sleeps, or depends on wall-clock
+time. If a case needs a specific status code or stop reason, it scripts one.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import struct
+import wave
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import httpx
+
+# ── Audio fixtures ────────────────────────────────────────────────────────────
+
+
+def write_silence_wav(path: Path, seconds: float = 1.0, rate: int = 16000) -> Path:
+    """Write a real 16 kHz mono 16-bit WAV of silence — the pipeline's format.
+
+    Real frames, not a stub file, because the adapters open it and httpx sends
+    it: a zero-byte "wav" would exercise a path no recording ever takes.
+    """
+    frames = int(rate * seconds)
+    with wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(rate)
+        wf.writeframes(struct.pack("<%dh" % frames, *([0] * frames)))
+    return path
+
+
+def write_wav_header_claiming(path: Path, seconds: float, rate: int = 16000) -> Path:
+    """Write a 44-byte WAV header that *declares* *seconds* of audio.
+
+    The payload is absent. This exists so the "declared limit is enforced client
+    side" case can present a 40-minute track without writing 70 MB to disk on
+    every CI run — the check reads the header, which is exactly what a real
+    caller's duration check reads, so nothing about the assertion is weakened.
+    The adapter must refuse this before it ever tries to send it.
+    """
+    data_bytes = int(rate * seconds) * 2
+    header = (
+        b"RIFF"
+        + struct.pack("<I", 36 + data_bytes)
+        + b"WAVEfmt "
+        + struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16)
+        + b"data"
+        + struct.pack("<I", data_bytes)
+    )
+    path.write_bytes(header)
+    return path
+
+
+# ── Request capture ───────────────────────────────────────────────────────────
+
+
+@dataclass
+class CapturedRequest:
+    """One request as the transport saw it."""
+
+    method: str
+    url: str
+    headers: dict
+    content: bytes
+    fields: dict = field(default_factory=dict)
+    files: dict = field(default_factory=dict)
+    json_body: dict | None = None
+
+
+_DISPOSITION_NAME = re.compile(r'name="([^"]*)"')
+_DISPOSITION_FILENAME = re.compile(r'filename="([^"]*)"')
+
+
+def parse_multipart(content: bytes, content_type: str) -> tuple[dict, dict]:
+    """Split a multipart body into ``(fields, files)``.
+
+    Hand-rolled and about twenty lines, because pulling in a parser to read four
+    form fields would be more code than this and would hide the thing being
+    demonstrated: that the field really is on the wire, under that name.
+    """
+    match = re.search(r"boundary=([^;]+)", content_type or "")
+    if not match:
+        return {}, {}
+    boundary = b"--" + match.group(1).strip().encode()
+
+    fields: dict = {}
+    files: dict = {}
+    for part in content.split(boundary):
+        if part.startswith(b"\r\n"):
+            part = part[2:]
+        if part.endswith(b"\r\n"):
+            part = part[:-2]
+        if not part or part == b"--":
+            continue
+        head, _, payload = part.partition(b"\r\n\r\n")
+        headers = head.decode("utf-8", "replace")
+        name_match = _DISPOSITION_NAME.search(headers)
+        if not name_match:
+            continue
+        name = name_match.group(1)
+        filename_match = _DISPOSITION_FILENAME.search(headers)
+        if filename_match:
+            files[name] = {
+                "filename": filename_match.group(1),
+                "size": len(payload),
+                "content": payload,
+            }
+        else:
+            fields[name] = payload.decode("utf-8", "replace")
+    return fields, files
+
+
+def _capture(request: httpx.Request) -> CapturedRequest:
+    content_type = request.headers.get("content-type", "")
+    captured = CapturedRequest(
+        method=request.method,
+        url=str(request.url),
+        headers=dict(request.headers),
+        content=request.content,
+    )
+    if content_type.startswith("multipart/form-data"):
+        captured.fields, captured.files = parse_multipart(request.content, content_type)
+    elif content_type.startswith("application/json"):
+        import json
+
+        try:
+            captured.json_body = json.loads(request.content or b"{}")
+        except ValueError:
+            captured.json_body = None
+    return captured
+
+
+# ── Installing a fake in place of the real client ─────────────────────────────
+
+
+def install_transport(monkeypatch, handler: Callable[[httpx.Request], httpx.Response]):
+    """Point every ``httpx.AsyncClient`` at *handler*.
+
+    Both ``app.providers.asr`` and ``app.services.llm_service`` call
+    ``httpx.AsyncClient(...)`` at request time rather than holding a client, so
+    replacing the attribute on the ``httpx`` module covers both without either
+    module knowing. An adapter that constructs its client some other way — a
+    shared client, a session object — will not be intercepted, and that is
+    intentional: the suite would fail loudly rather than silently test nothing.
+    """
+
+    class _MockedAsyncClient(httpx.AsyncClient):
+        def __init__(self, *args, **kwargs):
+            kwargs["transport"] = httpx.MockTransport(handler)
+            super().__init__(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", _MockedAsyncClient)
+    return _MockedAsyncClient
+
+
+# ── The bundled Whisper server ────────────────────────────────────────────────
+
+DEFAULT_WHISPER_SEGMENTS: list[dict] = [
+    # A speaker echo is included on purpose: the server sends one and the
+    # contract has nowhere to put it, so this is what proves it is dropped
+    # rather than merely unused (#342).
+    {"start": 0.0, "end": 2.0, "text": "we open the door", "speaker": "SPEAKER_00"},
+    # Empty text — real Whisper emits these and they must not become words.
+    {"start": 2.0, "end": 3.0, "text": "", "speaker": "SPEAKER_00"},
+    {"start": 5.0, "end": 7.5, "text": "a troll waits below", "speaker": "SPEAKER_01"},
+]
+
+
+@dataclass
+class WhisperFake:
+    """The bundled server's wire format: multipart in, segments out.
+
+    Scriptable in the four ways the conformance cases need — a normal answer, an
+    empty one, a 429, and a 5xx — and it records every request so a case can
+    assert what actually reached it.
+    """
+
+    segments: list[dict] = field(default_factory=lambda: list(DEFAULT_WHISPER_SEGMENTS))
+    language: str = "en"
+    status_code: int = 200
+    error_body: str = "the model is not loaded"
+    retry_after: str | None = None
+    requests: list[CapturedRequest] = field(default_factory=list)
+
+    @property
+    def last_request(self) -> CapturedRequest | None:
+        return self.requests[-1] if self.requests else None
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(_capture(request))
+        if self.status_code == 429:
+            headers = {"retry-after": self.retry_after} if self.retry_after else {}
+            return httpx.Response(429, json={"detail": "slow down"}, headers=headers)
+        if self.status_code != 200:
+            return httpx.Response(self.status_code, text=self.error_body)
+        return httpx.Response(
+            200, json={"segments": self.segments, "language": self.language}
+        )
+
+
+@dataclass
+class ConcurrencyProbe:
+    """Wraps a fake and records how many requests were in flight at once.
+
+    The handler is a coroutine — ``httpx.MockTransport`` awaits an awaitable
+    result — and sleeps, so concurrent submissions genuinely overlap instead of
+    completing instantly one after another. Without the sleep, "how many at
+    once" would measure the event loop's scheduling rather than the adapter's
+    behaviour, and would read as 1 no matter what the adapter did.
+    """
+
+    fake: WhisperFake
+    delay: float = 0.02
+    in_flight: int = 0
+    max_in_flight: int = 0
+
+    async def handler(self, request: httpx.Request) -> httpx.Response:
+        self.in_flight += 1
+        self.max_in_flight = max(self.max_in_flight, self.in_flight)
+        try:
+            await asyncio.sleep(self.delay)
+            return self.fake.handler(request)
+        finally:
+            self.in_flight -= 1
+
+
+# ── The four LLM wire shapes ──────────────────────────────────────────────────
+
+
+def llm_response_body(
+    provider: str,
+    text: str,
+    *,
+    prompt_tokens: int = 900,
+    completion_tokens: int = 40,
+    truncated: bool = False,
+) -> dict:
+    """A success body in *provider*'s own shape, with its own stop reason.
+
+    Four providers report the same two facts — how many tokens, and why it
+    stopped — in four different places. Building the bodies here, once, is what
+    lets the conformance cases assert ``read_usage`` normalises them without
+    each case knowing which provider it is running against.
+    """
+    if provider == "anthropic":
+        return {
+            "content": [{"type": "text", "text": text}],
+            "usage": {
+                "input_tokens": prompt_tokens,
+                "output_tokens": completion_tokens,
+            },
+            "stop_reason": "max_tokens" if truncated else "end_turn",
+        }
+    if provider == "ollama":
+        return {
+            "response": text,
+            "prompt_eval_count": prompt_tokens,
+            "eval_count": completion_tokens,
+            "done_reason": "length" if truncated else "stop",
+        }
+    # OpenAI and llama.cpp share the Chat Completions shape, which is also what
+    # most gateways in front of either speak.
+    return {
+        "choices": [
+            {
+                "message": {"role": "assistant", "content": text},
+                "finish_reason": "length" if truncated else "stop",
+            }
+        ],
+        "usage": {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": completion_tokens,
+        },
+    }
+
+
+@dataclass
+class LlmFake:
+    """One provider's HTTP endpoint, scripted.
+
+    ``text`` is what the model "returns"; the rest chooses the stop reason, the
+    reported usage, and the status code. Requests are captured with their JSON
+    body so a case can assert the schema was spelled into the request rather
+    than merely accepted by ``apply_schema``.
+    """
+
+    provider: str
+    text: str = '{"ok": true}'
+    prompt_tokens: int = 900
+    completion_tokens: int = 40
+    truncated: bool = False
+    status_code: int = 200
+    error_body: str = "upstream model unavailable"
+    requests: list[CapturedRequest] = field(default_factory=list)
+
+    @property
+    def last_request(self) -> CapturedRequest | None:
+        return self.requests[-1] if self.requests else None
+
+    @property
+    def last_body(self) -> dict:
+        last = self.last_request
+        return (last.json_body if last else None) or {}
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(_capture(request))
+        if self.status_code != 200:
+            return httpx.Response(self.status_code, text=self.error_body)
+        return httpx.Response(
+            200,
+            json=llm_response_body(
+                self.provider,
+                self.text,
+                prompt_tokens=self.prompt_tokens,
+                completion_tokens=self.completion_tokens,
+                truncated=self.truncated,
+            ),
+        )
