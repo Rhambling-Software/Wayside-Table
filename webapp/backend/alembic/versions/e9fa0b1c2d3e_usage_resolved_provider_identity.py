@@ -30,7 +30,7 @@ costs they were priced with, under the ``pricing_as_of`` they were priced
 under, which is the guarantee that column exists for.
 
 Revision ID: e9fa0b1c2d3e
-Revises: c7d8e9fa0b1c
+Revises: d8e9fa0b1c2d
 Create Date: 2026-09-05
 
 """
@@ -40,7 +40,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "e9fa0b1c2d3e"
-down_revision = "c7d8e9fa0b1c"
+down_revision = "d8e9fa0b1c2d"
 branch_labels = None
 depends_on = None
 
