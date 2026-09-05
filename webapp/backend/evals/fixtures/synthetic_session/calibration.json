@@ -1,0 +1,136 @@
+{
+  "endpoint": "http://10.3.0.28:8091",
+  "health": {
+    "status": "ok",
+    "device": "cuda",
+    "model": "large-v3-turbo",
+    "model_loaded": true,
+    "api_version": 2,
+    "capabilities": {
+      "word_timestamps": true,
+      "initial_prompt": true,
+      "hotwords": true,
+      "vad": true,
+      "alignment": true,
+      "concurrency_limit": 1
+    }
+  },
+  "scene_id": "halloway_reach",
+  "scene_version": 1,
+  "legs": [
+    {
+      "assembly": "full",
+      "segments": 367,
+      "markers": {
+        "total": 54,
+        "detected": 39,
+        "session_detection_rate": 0.7222,
+        "detection_rate_by_owner": {
+          "900000000000000001": 0.75,
+          "900000000000000002": 0.5,
+          "900000000000000003": 0.8,
+          "900000000000000004": 0.8,
+          "900000000000000005": 0.8333
+        },
+        "foreign": [],
+        "sequence_ok": {
+          "900000000000000001": true,
+          "900000000000000002": true,
+          "900000000000000004": true,
+          "900000000000000005": true,
+          "900000000000000003": true
+        },
+        "out_of_position": 0
+      },
+      "wer": {
+        "session": 0.0373,
+        "by_owner": {
+          "900000000000000001": 0.0213,
+          "900000000000000002": 0.0401,
+          "900000000000000003": 0.048,
+          "900000000000000004": 0.0577,
+          "900000000000000005": 0.0616
+        }
+      },
+      "onset_drift": {
+        "median": 0.068,
+        "p95_abs": 2.107,
+        "matched": 217,
+        "unmatched": 1
+      },
+      "structure": {
+        "segments_before_late_join": 0,
+        "segments_in_scripted_silence": 0,
+        "label_mismatches": []
+      },
+      "kept_seconds_by_owner": {
+        "900000000000000001": 516.75,
+        "900000000000000002": 253.8,
+        "900000000000000003": 165.64,
+        "900000000000000004": 155.48,
+        "900000000000000005": 70.72
+      },
+      "silent_dropped": [
+        "900000000000000006"
+      ],
+      "elapsed_s": 86.6
+    },
+    {
+      "assembly": "ic_only",
+      "segments": 275,
+      "markers": {
+        "total": 54,
+        "detected": 35,
+        "session_detection_rate": 0.6481,
+        "detection_rate_by_owner": {
+          "900000000000000001": 0.75,
+          "900000000000000002": 0.4167,
+          "900000000000000003": 0.6,
+          "900000000000000004": 0.8,
+          "900000000000000005": 0.6667
+        },
+        "foreign": [],
+        "sequence_ok": {
+          "900000000000000001": true,
+          "900000000000000002": true,
+          "900000000000000004": true,
+          "900000000000000005": true,
+          "900000000000000003": true
+        },
+        "out_of_position": 0
+      },
+      "wer": {
+        "session": 0.0332,
+        "by_owner": {
+          "900000000000000001": 0.0155,
+          "900000000000000002": 0.0445,
+          "900000000000000003": 0.0521,
+          "900000000000000004": 0.0485,
+          "900000000000000005": 0.0556
+        }
+      },
+      "onset_drift": {
+        "median": 0.07,
+        "p95_abs": 0.574,
+        "matched": 154,
+        "unmatched": 1
+      },
+      "structure": {
+        "segments_before_late_join": 0,
+        "segments_in_scripted_silence": 0,
+        "label_mismatches": []
+      },
+      "kept_seconds_by_owner": {
+        "900000000000000001": 440.47,
+        "900000000000000002": 210.01,
+        "900000000000000003": 124.26,
+        "900000000000000004": 105.07,
+        "900000000000000005": 41.15
+      },
+      "silent_dropped": [
+        "900000000000000006"
+      ],
+      "elapsed_s": 63.9
+    }
+  ]
+}

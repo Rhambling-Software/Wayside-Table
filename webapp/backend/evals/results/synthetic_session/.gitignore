@@ -1,0 +1,8 @@
+# Run output from `python -m evals.synthetic_session asr-leg`: the segments and
+# transcript a live Whisper run produced. Kept out of git deliberately — the
+# *committed* record of a measured run is `calibration.json` in the fixture
+# directory, which is small, reviewed, and what the band constants in
+# `scorers.py` cite. These files are the raw material for that, and a new one
+# lands every time anybody points the harness at a server.
+*
+!.gitignore
