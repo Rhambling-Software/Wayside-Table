@@ -618,12 +618,20 @@ async def typical_hold_seconds(kind: str, provider: str, host: str) -> float:
     Median rather than mean: one four-hour session in a window of twenty
     ordinary ones would otherwise quadruple every estimate shown for the rest of
     the evening.
+
+    Non-positive durations are discarded rather than averaged in. A run of
+    instant failures — a provider refusing every request at the socket — would
+    otherwise fill the window with zeroes and have the queue confidently promise
+    a wait of no time at all, which is the least useful thing it could say to
+    someone whose session is not moving.
     """
     try:
         raw = await _redis().lrange(_hold_key(kind, provider, host), 0, -1)
     except Exception:  # noqa: BLE001
         raw = []
-    values = sorted(float(v) for v in raw or [] if _is_number(v))
+    values = sorted(
+        value for value in (float(v) for v in raw or [] if _is_number(v)) if value > 0
+    )
     if not values:
         return _DEFAULT_HOLD_SECONDS.get(kind, 120.0)
     mid = len(values) // 2
