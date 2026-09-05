@@ -412,6 +412,39 @@ function AiCapabilityPanel({ capabilities, error }) {
 
 // ── Bot settings section ───────────────────────────────────────────────────────
 
+// Plain-language names for the registry's ASR provider keys. The *list* still
+// comes from the backend, so a new adapter appears here without a frontend
+// change — it just shows its raw key until someone writes it a label, which is
+// the right way round: a missing label is cosmetic, a missing option is not.
+const ASR_PROVIDER_LABELS = {
+  local_whisper: "Bundled WhisperX (local)",
+  openai: "OpenAI-compatible (OpenAI, Groq, …)",
+};
+
+// What the model field will fall back to for a given endpoint, mirrored from
+// app/providers/asr_openai.py::DEFAULT_MODELS. Shown as a placeholder only —
+// the backend is the authority and rejects a save it cannot resolve, so the
+// worst a drift here can do is show a stale hint.
+const ASR_MODEL_DEFAULTS = [
+  ["api.openai.com", "whisper-1"],
+  ["api.groq.com", "whisper-large-v3-turbo"],
+];
+
+function asrModelHint(endpointUrl) {
+  let host;
+  try {
+    host = new URL(endpointUrl).hostname.toLowerCase();
+  } catch {
+    // Half-typed or empty. The field is edited character by character, so an
+    // unparseable URL is the normal state rather than an error worth reporting.
+    return "e.g. whisper-large-v3-turbo";
+  }
+  for (const [known, model] of ASR_MODEL_DEFAULTS) {
+    if (host === known || host.endsWith(`.${known}`)) return `${model} (default)`;
+  }
+  return "e.g. whisper-large-v3-turbo";
+}
+
 function BotSettings() {
   const [settings, setSettings] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -456,7 +489,8 @@ function BotSettings() {
     // "" posts as "leave unchanged"; the "auto" sentinel clears a pinned
     // provider back to detecting it from the URL (#351).
     llm_provider: "",
-    whisper_provider: "",
+    asr_provider: "",
+    asr_model: "",
     vad_trim_enabled: false,
     vad_min_silence_ms: 2000,
     vad_noise_floor_db: -30,
@@ -503,7 +537,8 @@ function BotSettings() {
           // the select has a value and re-saving does not silently pin the
           // current guess.
           llm_provider: s.llm_provider || "auto",
-          whisper_provider: s.whisper_provider || "auto",
+          asr_provider: s.asr_provider || "auto",
+          asr_model: s.asr_model || "",
           vad_trim_enabled: s.vad_trim_enabled ?? false,
           vad_min_silence_ms: s.vad_min_silence_ms ?? 2000,
           vad_noise_floor_db: s.vad_noise_floor_db ?? -30,
@@ -519,6 +554,8 @@ function BotSettings() {
       .finally(() => setLoading(false));
     refreshCapabilities();
   }, []);
+
+  const asrModelPlaceholder = asrModelHint(form.whisper_endpoint_url);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -762,6 +799,56 @@ function BotSettings() {
               autoComplete="new-password"
               className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
+          </div>
+          <div className="col-span-2">
+            <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">
+              Provider
+            </label>
+            <select
+              value={form.asr_provider}
+              onChange={(e) => setForm((f) => ({ ...f, asr_provider: e.target.value }))}
+              className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="auto">
+                Detect from the URL
+                {settings?.asr_provider_resolved && !settings?.asr_provider
+                  ? ` — currently ${ASR_PROVIDER_LABELS[settings.asr_provider_resolved] ?? settings.asr_provider_resolved}`
+                  : ""}
+              </option>
+              {/* From the registry, never hardcoded: adding an adapter must not
+                  need a matching change here. */}
+              {(settings?.asr_provider_choices ?? []).map((p) => (
+                <option key={p} value={p}>
+                  {ASR_PROVIDER_LABELS[p] ?? p}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+              Which transcription API this endpoint speaks. Detection only
+              recognises <code>api.openai.com</code> and <code>api.groq.com</code>;
+              everything else is treated as the bundled server, so{" "}
+              <strong>
+                set this explicitly if you run your own OpenAI-compatible
+                transcription server
+              </strong>
+              . A managed provider means your session audio leaves your machine —
+              see OPERATIONS.md before switching if that is why you self-host.
+            </p>
+          </div>
+          <div className="col-span-2">
+            <label className="block text-xs text-gray-500 dark:text-gray-500 mb-1">Model</label>
+            <input
+              type="text"
+              value={form.asr_model}
+              onChange={(e) => setForm((f) => ({ ...f, asr_model: e.target.value }))}
+              placeholder={asrModelPlaceholder}
+              className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-500 dark:placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            />
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
+              Only used by the OpenAI-compatible provider — the bundled server
+              loads its own model and ignores this. OpenAI and Groq have defaults;
+              any other host needs one naming the model it serves.
+            </p>
           </div>
         </div>
         {settings?.whisper_configured && (

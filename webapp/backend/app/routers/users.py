@@ -15,9 +15,12 @@ from app.database import get_db
 from app.limiter import limiter
 from app.models.platform_link import PlatformType
 from app.models.user import User
+from app.providers.asr_openai import AsrModelNotConfigured
 from app.providers.registry import (
     ASR_PROVIDERS,
     LLM_PROVIDERS,
+    resolve_asr_provider,
+    sniff_asr_provider,
     sniff_llm_provider,
 )
 from app.schemas.calendar import CalendarFeedResponse
@@ -139,7 +142,14 @@ class BotSettingsRequest(BaseModel):
     # sentinel there would be no way to undo a selection, because blank already
     # means "preserve" throughout this endpoint.
     llm_provider: str = ""
-    whisper_provider: str = ""
+    # Same three-state convention on the ASR side (#128). Named for the job —
+    # the choice is which speech-to-text service, not which Whisper build — and
+    # matching ``ASR_PROVIDERS`` / ``resolve_asr_provider`` rather than the
+    # ``whisper_*`` spelling of the endpoint fields around it.
+    asr_provider: str = ""
+    # The transcription model, for a provider that takes one. Blank preserves,
+    # as everywhere else here; the bundled server ignores it entirely.
+    asr_model: str = ""
     # VAD silence trimming (None = leave existing value untouched).
     vad_trim_enabled: bool | None = None
     vad_min_silence_ms: int | None = None
@@ -162,8 +172,10 @@ class BotSettingsResponse(BaseModel):
     llm_provider: str
     llm_provider_resolved: str
     llm_provider_choices: list[str]
-    whisper_provider: str
-    whisper_provider_choices: list[str]
+    asr_provider: str
+    asr_provider_resolved: str
+    asr_provider_choices: list[str]
+    asr_model: str
     api_key_configured: bool
     vad_trim_enabled: bool
     vad_min_silence_ms: int
@@ -730,6 +742,43 @@ def _resolve_provider_choice(
     return choice
 
 
+def _reject_unusable_asr_model(
+    endpoint_url: str,
+    provider: str,
+    model: str,
+) -> None:
+    """400 if the chosen ASR provider needs a model and cannot infer one.
+
+    Caught here rather than at transcription time on purpose. The alternative
+    is a settings page that saves happily and a session, recorded hours later,
+    that fails in a Celery worker with an error nobody is watching for — and by
+    then the recording exists and the evening is over. This is the one moment
+    the operator is looking at the field the message names.
+
+    The adapter itself is the authority: it is constructed with exactly what
+    would be stored and asked to resolve its model, so the per-host defaults
+    and the error text live in one place rather than being restated here.
+    """
+    if not endpoint_url:
+        return
+    try:
+        adapter = resolve_asr_provider(
+            endpoint_url, provider=provider, model=model, api_key=""
+        )
+    except Exception:
+        # An unknown provider name is already rejected above, and anything else
+        # going wrong while *constructing* an adapter is not this function's
+        # business to turn into a 400 on the model field.
+        return
+    resolve = getattr(adapter, "resolve_model", None)
+    if resolve is None:
+        return
+    try:
+        resolve()
+    except AsrModelNotConfigured as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+
+
 def _build_bot_settings_response(
     bot_raw: dict | None,
     whisper_raw: dict | None,
@@ -762,8 +811,14 @@ def _build_bot_settings_response(
         if not (llm_raw or {}).get("provider")
         else (llm_raw or {}).get("provider", ""),
         llm_provider_choices=sorted(LLM_PROVIDERS),
-        whisper_provider=(whisper_raw or {}).get("provider", "") or "",
-        whisper_provider_choices=sorted(ASR_PROVIDERS),
+        asr_provider=(whisper_raw or {}).get("provider", "") or "",
+        # What the pipeline will actually use. Unlike the LLM sniff this one
+        # matches on the parsed host, so it only ever fires for the two managed
+        # services and every other URL still resolves to the bundled server.
+        asr_provider_resolved=(whisper_raw or {}).get("provider", "")
+        or sniff_asr_provider((whisper_raw or {}).get("endpoint_url", "")),
+        asr_provider_choices=sorted(ASR_PROVIDERS),
+        asr_model=(whisper_raw or {}).get("model", "") or "",
         api_key_configured=bool(api_key_raw and api_key_raw.get("key")),
         vad_trim_enabled=bool(vad.get("enabled", settings_service.VAD_DEFAULT_ENABLED)),
         vad_min_silence_ms=int(
@@ -851,6 +906,14 @@ async def admin_set_bot_settings(
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
+    asr_provider = _resolve_provider_choice(
+        data.asr_provider,
+        (existing_whisper or {}).get("provider", ""),
+        ASR_PROVIDERS,
+        "ASR",
+    )
+    asr_model = data.asr_model.strip() or (existing_whisper or {}).get("model", "")
+    _reject_unusable_asr_model(whisper_endpoint_url, asr_provider, asr_model)
     await settings_service.set_setting(
         db,
         settings_service.KEY_WHISPER,
@@ -859,12 +922,8 @@ async def admin_set_bot_settings(
             "api_key": data.whisper_api_key
             if data.whisper_api_key
             else (existing_whisper or {}).get("api_key", ""),
-            "provider": _resolve_provider_choice(
-                data.whisper_provider,
-                (existing_whisper or {}).get("provider", ""),
-                ASR_PROVIDERS,
-                "ASR",
-            ),
+            "provider": asr_provider,
+            "model": asr_model,
         },
     )
 
@@ -1114,18 +1173,37 @@ async def admin_test_whisper(
     _: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Send a 1-second silent WAV to the configured Whisper endpoint (admin only).
+    """Send a 1-second silent WAV through the configured ASR adapter (admin only).
 
     A successful response (even an empty transcript) confirms the service is
-    reachable and accepting audio.  The generated WAV is never written to disk.
+    reachable and accepting audio.
+
+    ## Through the adapter, not around it
+
+    This used to build the bundled server's request by hand — ``POST
+    /transcribe`` with an ``audio`` part — which tested a wire format rather
+    than the configured provider. On an OpenAI-compatible endpoint (#128) that
+    request 404s, so the button would report "unreachable" for a service that
+    works perfectly, and it would go on reporting success for the bundled
+    server long after the pipeline had been pointed somewhere else. It is the
+    same mistake #488 fixed on the LLM side: a Test button is worth having only
+    if it makes the call the product makes.
+
+    The WAV is now written to a temporary file, because the contract takes a
+    path — an adapter has to be able to stat it to enforce a declared byte
+    limit before uploading. It is one second of silence, it is deleted when the
+    block exits, and no session audio is involved.
     """
-    import io
+    import asyncio
     import struct
+    import tempfile
     import time
     import wave
+    from pathlib import Path
 
     import httpx
 
+    from app.providers.asr import transcribe_to_completion
     from app.services.capability_service import describe_asr
 
     whisper = await settings_service.get_whisper_config(db)
@@ -1140,44 +1218,44 @@ async def admin_test_whisper(
         "gaps": declared.get("gaps", []),
     }
 
-    # Generate a 1-second silent 16 kHz mono WAV in memory.
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as wf:
-        wf.setnchannels(1)
-        wf.setsampwidth(2)
-        wf.setframerate(16000)
-        wf.writeframes(struct.pack("<" + "h" * 16000, *([0] * 16000)))
-    buf.seek(0)
-
-    url = f"{whisper.endpoint_url.rstrip('/')}/transcribe"
-    headers = {}
-    if whisper.api_key:
-        headers["Authorization"] = f"Bearer {whisper.api_key}"
+    try:
+        provider = resolve_asr_provider(
+            whisper.endpoint_url,
+            provider=whisper.provider,
+            api_key=whisper.api_key,
+            model=whisper.model,
+        )
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), **capabilities}
 
     start = time.monotonic()
     try:
-        async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.post(
-                url,
-                headers=headers,
-                files={"audio": ("test.wav", buf, "audio/wav")},
+        with tempfile.TemporaryDirectory(prefix="qb-asr-test-") as tmpdir:
+            wav_path = Path(tmpdir) / "test.wav"
+            with wave.open(str(wav_path), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(struct.pack("<" + "h" * 16000, *([0] * 16000)))
+
+            # Bounded here rather than by the adapter: an adapter's timeout is
+            # sized for a real track (ten minutes, because a self-hosted CPU
+            # box takes that), and an admin who clicked a button and is
+            # watching for an answer should not wait it out.
+            result = await asyncio.wait_for(
+                transcribe_to_completion(
+                    provider,
+                    track_id="connection-test",
+                    audio_path=wav_path,
+                    poll_interval=0.5,
+                    max_polls=60,
+                ),
+                timeout=30.0,
             )
         elapsed_ms = int((time.monotonic() - start) * 1000)
-        if resp.status_code != 200:
-            return {
-                "ok": False,
-                "error": f"Whisper returned HTTP {resp.status_code}: {resp.text[:200]}",
-                **capabilities,
-            }
-        data = resp.json()
-        transcript = " ".join(
-            s["text"].strip()
-            for s in data.get("segments", [])
-            if s.get("text", "").strip()
-        )
         return {
             "ok": True,
-            "transcript": transcript,
+            "transcript": result.text,
             "elapsed_ms": elapsed_ms,
             **capabilities,
         }
@@ -1187,7 +1265,7 @@ async def admin_test_whisper(
             "error": "Could not reach Whisper — check Endpoint URL",
             **capabilities,
         }
-    except httpx.TimeoutException:
+    except (httpx.TimeoutException, TimeoutError):
         return {
             "ok": False,
             "error": "Whisper did not respond within 30 s",

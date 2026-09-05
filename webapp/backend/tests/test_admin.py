@@ -644,7 +644,9 @@ async def test_provider_choices_come_from_the_registry(admin_client: AsyncClient
         "ollama",
         "openai",
     ]
-    assert data["whisper_provider_choices"] == ["local_whisper"]
+    # Two ASR adapters now: the bundled server, and the OpenAI wire shape that
+    # OpenAI, Groq and any compatible server all select (#128).
+    assert data["asr_provider_choices"] == ["local_whisper", "openai"]
 
 
 async def test_an_unknown_asr_provider_is_rejected_too(admin_client: AsyncClient):
@@ -652,8 +654,156 @@ async def test_an_unknown_asr_provider_is_rejected_too(admin_client: AsyncClient
         "/api/admin/settings/bot",
         json={
             "whisper_endpoint_url": "https://whisper.example/v1",
-            "whisper_provider": "assemblyai",
+            "asr_provider": "assemblyai",
         },
     )
     assert resp.status_code == 400
     assert "assemblyai" in resp.json()["detail"]
+
+
+# ── ASR provider and model (#128) ────────────────────────────────────────────
+
+
+async def test_the_asr_provider_and_model_round_trip(admin_client: AsyncClient):
+    """Both stored in the existing ``whisper_config`` JSON — no migration.
+
+    An existing row has neither key and reads back as blank, which is what an
+    upgrade produces and what the sniff then interprets.
+    """
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "whisper_endpoint_url": "https://api.groq.com/openai/v1",
+            "asr_provider": "openai",
+            "asr_model": "whisper-large-v3",
+        },
+    )
+    assert resp.status_code == 200
+
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+    assert data["asr_provider"] == "openai"
+    assert data["asr_provider_resolved"] == "openai"
+    assert data["asr_model"] == "whisper-large-v3"
+
+
+async def test_a_blank_asr_model_preserves_the_stored_one(admin_client: AsyncClient):
+    """Blank means preserve everywhere on this endpoint, and the model is no
+    exception — saving an unrelated field must not silently clear it."""
+    await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "whisper_endpoint_url": "https://api.groq.com/openai/v1",
+            "asr_model": "whisper-large-v3",
+        },
+    )
+    await admin_client.put("/api/admin/settings/bot", json={"bot_url": ""})
+
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+    assert data["asr_model"] == "whisper-large-v3"
+
+
+async def test_auto_clears_the_asr_selection_back_to_the_host_sniff(
+    admin_client: AsyncClient,
+):
+    await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "whisper_endpoint_url": "https://api.openai.com/v1",
+            "asr_provider": "local_whisper",
+        },
+    )
+    await admin_client.put("/api/admin/settings/bot", json={"asr_provider": "auto"})
+
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+    assert data["asr_provider"] == ""
+    assert data["asr_provider_resolved"] == "openai"
+
+
+async def test_an_unset_provider_on_a_self_hosted_url_still_reads_as_bundled(
+    admin_client: AsyncClient,
+):
+    """The upgrade case: every existing deployment has a URL and no provider,
+    and must keep resolving to the server it has been using all along."""
+    await admin_client.put(
+        "/api/admin/settings/bot",
+        json={"whisper_endpoint_url": "http://whisper.lan:9000"},
+    )
+
+    data = (await admin_client.get("/api/admin/settings/bot")).json()
+    assert data["asr_provider"] == ""
+    assert data["asr_provider_resolved"] == "local_whisper"
+
+
+async def test_an_openai_endpoint_with_no_model_and_no_default_is_rejected(
+    admin_client: AsyncClient,
+):
+    """Caught while the operator is looking at the field, not hours later in a
+    Celery worker with the recording already made."""
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "whisper_endpoint_url": "https://asr.example.test/v1",
+            "asr_provider": "openai",
+        },
+    )
+
+    assert resp.status_code == 400
+    detail = resp.json()["detail"]
+    assert "Model" in detail
+    assert "Bot Settings" in detail
+
+
+async def test_a_known_host_needs_no_model_because_it_has_a_default(
+    admin_client: AsyncClient,
+):
+    resp = await admin_client.put(
+        "/api/admin/settings/bot",
+        json={
+            "whisper_endpoint_url": "https://api.openai.com/v1",
+            "asr_provider": "openai",
+        },
+    )
+
+    assert resp.status_code == 200
+    assert resp.json()["asr_model"] == ""
+
+
+async def test_the_test_button_speaks_the_configured_provider_s_dialect(
+    admin_client: AsyncClient, db: AsyncSession
+):
+    """It used to build the bundled server's request by hand.
+
+    That tested a wire format rather than a configuration: on an
+    OpenAI-compatible endpoint ``POST /transcribe`` 404s, so the button would
+    have reported "unreachable" for a service that works. Same mistake #488
+    fixed on the LLM side — a Test button is worth having only if it makes the
+    call the product makes.
+    """
+    from tests.conformance.stubs import OpenAiTranscriptionFake, install_transport
+
+    await settings_service.set_setting(
+        db,
+        settings_service.KEY_WHISPER,
+        {
+            "endpoint_url": "https://api.groq.com/openai/v1",
+            "api_key": "gsk-test",
+            "provider": "openai",
+            "model": "",
+        },
+    )
+
+    fake = OpenAiTranscriptionFake()
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        install_transport(monkeypatch, fake.handler)
+        resp = await admin_client.post("/api/admin/settings/whisper/test")
+
+    body = resp.json()
+    assert body["ok"] is True
+    assert body["provider"] == "openai"
+    # No gaps: this adapter measures word spans and takes vocabulary hints, so
+    # the panel has nothing to warn about (#358).
+    assert body["gaps"] == []
+    assert fake.last_request.url.endswith("/openai/v1/audio/transcriptions")
+    # A second of real silence, through the adapter's own submit path.
+    assert fake.last_request.files["file"]["size"] > 0
+    assert fake.last_request.fields["model"] == "whisper-large-v3-turbo"
