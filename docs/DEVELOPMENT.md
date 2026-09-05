@@ -249,6 +249,78 @@ The `get_db` dependency (in `database.py`) provides a session per request, commi
 3. Implement business logic in `app/services/`.
 4. Register the router in `app/main.py` if it's a new file.
 
+### Adding a provider adapter
+
+Quest Board must run on self-hosted CPU, self-hosted GPU, or any of several
+managed APIs without a rewrite. `app/providers/` is what makes that true, and
+**`webapp/backend/tests/conformance/` is the bar** — an adapter is finished
+when it passes that suite, not when it works once against your endpoint.
+
+1. Write the adapter in `app/providers/`. ASR adapters implement `submit` /
+   `poll` and declare an `AsrCapabilities`; LLM adapters declare an
+   `LlmCapabilities`, spell a JSON schema, and read their own usage shape.
+   Declare honestly: a capability you overstate becomes a silent wrong answer,
+   which is the failure this package exists to prevent.
+2. Register it in `app/providers/registry.py` (`ASR_PROVIDERS` /
+   `LLM_PROVIDERS`). The name you use there is what an admin selects in
+   Admin → Bot Settings.
+3. Add a **case** to `tests/conformance/cases.py` — a factory for your adapter
+   and, if it speaks HTTP, a fake for its wire format in
+   `tests/conformance/stubs.py`. You do not write new tests: every existing
+   conformance test now runs against your adapter too.
+4. Run the suite. Anything your adapter genuinely cannot do should *skip with a
+   reason* (the case's `require_*` guards do this), never be deleted.
+
+What the suite asserts, and why each one is there, is documented in the test
+docstrings. In short: an ASR result comes back under the exact `track_id` it
+was submitted with and carries no speaker field (speaker identity is ours, from
+Discord track ownership — #342); word spans are monotonic and inside their
+segment; an adapter that interpolates word timings says so; declared vocabulary
+and size limits are actually applied client-side; and a 429 is a distinct,
+typed, non-swallowed error. On the LLM side: a positive declared context
+window, the schema spelled the way the transport spells it, usage normalised
+from that provider's own shape, and the deliberate asymmetry where a truncated
+*structured* response raises while truncated *prose* returns flagged.
+
+```bash
+cd webapp/backend
+
+# CI mode — deterministic, no network, no database. This is what runs on every
+# push as part of the ordinary backend job.
+pytest tests/conformance -q
+
+# See which properties are untested for which adapter, and why.
+pytest tests/conformance -q -rs
+```
+
+**Live mode** runs the same suite against a real endpoint. Cases that need a
+scripted response (a 429, a `max_tokens` stop) or that would send a large
+prompt to a metered provider skip themselves with a reason; the rest make real
+requests. It never runs in CI — the flag is opt-in and the suite refuses it
+outright when `CI` is set.
+
+```bash
+export QB_CONFORMANCE_ASR_URL=https://whisper.example.net
+export QB_CONFORMANCE_LLM_URL=https://llm.example.net
+export QB_CONFORMANCE_LLM_MODEL=qwen3-8b
+export QB_CONFORMANCE_LLM_PROVIDER=llamacpp   # or leave unset to sniff the URL
+export QB_CONFORMANCE_API_KEY=...             # optional
+
+make conformance-live
+```
+
+Unset variables *skip* rather than fail, and the skip names the variable — a
+live run that silently tested nothing is the outcome worth avoiding.
+
+**The monthly canary** (`app/tasks/canary_tasks.py`, Celery beat entry
+`provider-canary`) is the deployed half of the same idea. Once every 30 days it
+transcribes one second of synthesized silence through the configured ASR
+adapter and asks the configured LLM to reply with "OK", then writes
+`{ran_at, asr_ok, llm_ok, asr_provider, llm_provider, error}` to the
+`provider_canary` key in `app_settings` and logs at WARNING on failure. It
+grades nothing and retries nothing: it exists so that an endpoint which quietly
+stopped answering in April is not discovered by a GM in July.
+
 ---
 
 ## Frontend Conventions
@@ -354,6 +426,9 @@ pytest --cov=app --cov-report=term-missing
 
 # Run a specific test file
 pytest tests/test_campaigns.py -v
+
+# The provider conformance suite on its own (no database, no network)
+pytest tests/conformance -q -rs
 ```
 
 > **Important:** The backend tests require a live PostgreSQL instance. `TEST_DATABASE_URL` must be
