@@ -155,6 +155,13 @@ a clip because a marker failed. Re-rolling until markers survive would select th
 fixture toward audio the ASR happens to find easy, and the floor — which exists
 to fail when the assertion loses its teeth — would be measuring the retry loop.
 
+The other half of that finding is now measured too: **most of the loss is
+recoverable, and the pipeline already owns the mechanism.** Handing the model the
+same lexicon as vocabulary bias takes `full` from 72.2% to 96.3%, and `Marlgate`
+from 0 of 4 to 2 of 4. What screening does not tell you is not "these words are
+hard" — it is "this session gave the model no reason to expect them". See
+"Vocabulary bias, measured".
+
 ---
 
 ## The signal chain
@@ -211,33 +218,41 @@ perfectly valid audio of entirely the wrong words, at exit 0.
 ## The measured run
 
 `python -m evals.synthetic_session asr-leg --record`, against the production
-Whisper server (`large-v3-turbo` on CUDA), 2026-09-04. Recorded in
-`calibration.json`; every band constant in `scorers.py` comes from here and none
-was chosen in advance.
+Whisper server (`large-v3-turbo` on CUDA), 2026-09-04, re-run 2026-09-05.
+Recorded in `calibration.json`; every band constant in `scorers.py` comes from
+the **control** column and none was chosen in advance.
 
-| | `full` | `ic_only` |
-|---|---|---|
-| Segments returned | 367 (from 218 utterances) | 275 (from 155) |
-| **Session WER** | **3.73%** | **3.32%** |
-| WER, GM (64k, 0 dB) | 2.13% | 1.55% |
-| WER, Ilsa (96k) | 4.01% | 4.45% |
-| WER, Rook (32k) | 4.80% | 5.21% |
-| WER, Corvin (64k, −20 dB) | 5.77% | 4.85% |
-| WER, Petra (32k) | 6.16% | 5.56% |
-| **Marker detection** | **72.2%** (39/54) | **64.8%** (35/54) |
-| worst speaker | 50.0% | 41.7% |
-| best speaker | 83.3% | 80.0% |
-| **Foreign markers** | **0** | **0** |
-| Marker order (subsequence) | ok, all 5 | ok, all 5 |
-| Markers out of position | **0** | **0** |
-| Onset drift, median | 0.068 s | 0.070 s |
-| Onset drift, p95 abs | 2.107 s | 0.574 s |
-| Utterances with no segment | 1 of 218 | 1 of 155 |
-| Segments before the late join | **0** | **0** |
-| Segments inside scripted silence | **0** | **0** |
-| Label mismatches | **0** | **0** |
-| Silent track | dropped | dropped |
-| Wall time | 95 s | 65 s |
+The control is the leg with `--vocabulary none`: the pipeline as a self-hoster
+who has configured nothing gets it. The `+vocab` columns are the same audio with
+`--vocabulary markers`, which is #355's mechanism turned on — see
+"Vocabulary bias" below for what that list is and why it is the ceiling rather
+than the expectation. Nothing else differs between the columns; VAD kept seconds
+are identical to the centisecond, because ffmpeg decides them before a byte is
+sent.
+
+| | `full` | `full` +vocab | `ic_only` | `ic_only` +vocab |
+|---|---|---|---|---|
+| Segments returned | 367 (from 218 utterances) | 303 | 275 (from 155) | 222 |
+| **Session WER** | **3.73%** | **3.70%** | **3.32%** | **2.56%** |
+| WER, GM (64k, 0 dB) | 2.13% | 1.93% | 1.55% | 1.32% |
+| WER, Ilsa (96k) | 4.01% | 2.38% | 4.45% | 2.49% |
+| WER, Rook (32k) | 4.80% | 3.91% | 5.21% | 4.27% |
+| WER, Corvin (64k, −20 dB) | 5.77% | 5.59% | 4.85% | 4.31% |
+| WER, Petra (32k) | 6.16% | 5.69% | 5.56% | 4.76% |
+| **Marker detection** | **72.2%** (39/54) | **96.3%** (52/54) | **64.8%** (35/54) | **88.9%** (48/54) |
+| worst speaker | 50.0% (Ilsa) | 87.5% (GM) | 41.7% (Ilsa) | 80.0% (Rook) |
+| best speaker | 83.3% | 100% (four of five) | 80.0% | 100% (Corvin) |
+| **Foreign markers** | **0** | **0** | **0** | **0** |
+| Marker order (subsequence) | ok, all 5 | ok, all 5 | ok, all 5 | ok, all 5 |
+| Markers out of position | **0** | **0** | **0** | **0** |
+| Onset drift, median | 0.068 s | 0.068 s | 0.070 s | 0.069 s |
+| Onset drift, p95 abs | 2.107 s | 0.574 s | 0.574 s | 0.474 s |
+| Utterances with no segment | 1 of 218 | 4 of 218 | 1 of 155 | 3 of 155 |
+| Segments before the late join | **0** | **0** | **0** | **0** |
+| Segments inside scripted silence | **0** | **0** | **0** | **0** |
+| Label mismatches | **0** | **0** | **0** | **0** |
+| Silent track | dropped | dropped | dropped | dropped |
+| Wall time | 104 s | 108 s | 78 s | 79 s |
 
 VAD kept seconds per track (`full` / `ic_only`):
 
@@ -260,6 +275,74 @@ where that happens. At 20 dB down, the −45 dB floor is trimming his quietest
 edges. That is the floor doing its job under load, and it is why the level was
 chosen.
 
+### Vocabulary bias, measured (#355, #360 §7.3)
+
+Until #502 the ASR leg called `transcribe_with_optional_vad` with four
+positional arguments and stopped, so every figure above the `+vocab` columns was
+measured with vocabulary bias **off** — on a server whose `/health` reports
+`initial_prompt: true`. #355 had shipped the mechanism and nothing had measured
+it. The leg now takes `--asr-provider`, `--asr-model` and `--vocabulary`, and
+three lists have been run against both assemblies:
+
+| Vocabulary | terms | `full` | `ic_only` |
+|---|---|---|---|
+| `none` — the control | 0 | 72.2% (39/54) | 64.8% (35/54) |
+| `markers` — the scene's screened lexicon | 24 | **96.3%** (52/54) | **88.9%** (48/54) |
+| a diluted list, `file:` | 100 | 81.5% (44/54) | 74.1% (40/54) |
+
+`markers` is the union of the manifest's per-speaker marker lists — the union,
+not per-track lists, because that is the only shape production can produce:
+`vocabulary_service` assembles what the wiki knows about the *campaign* and
+cannot know who is about to say what.
+
+**`markers` is a ceiling, not a forecast.** The list names exactly the 24 words
+being scored and nothing else, which no real campaign vocabulary will. The
+diluted run is the honest one: the same 24 markers hidden among 76 campaign
+proper nouns that are never spoken in the scene, interleaved so they are neither
+a prefix nor a suffix of the 100-term list the adapter sends. Roughly **half the
+lift survives** — +9.3 pp against +24.1 pp, in both assemblies, to the decimal.
+Expect something in that range in production, closer to the diluted figure the
+larger the wiki grows.
+
+Four things did **not** happen, each of which was a stated risk:
+
+- **No WER penalty.** The concern was that an `initial_prompt` induces list-like
+  output. Session WER *fell* in five of the six biased legs and was flat in the
+  sixth (`full` + `markers`, 3.73% → 3.70%); no per-speaker figure rose by more
+  than 0.4 pp; and no comma-run of prompted terms appears in any transcript.
+- **Nothing was manufactured.** Foreign markers and out-of-position markers
+  stayed **0** everywhere — and here that is a real result rather than a
+  tautology, because every speaker's markers were in every speaker's prompt, so
+  the model had the opportunity to put Corvin's names on Petra's track and did
+  not take it. This is the third independent confirmation of the asymmetry the
+  `foreign_markers == 0` assertion rests on.
+- **No over-generation.** Counting raw whole-word hits per track rather than
+  scored detections: not one marker appeared *more often than it was scripted*,
+  in any run. Recall rose; invention did not.
+- **No fabricated names.** Of the 76 diluted-list terms that are spoken nowhere
+  in the scene, exactly zero reached a transcript. Biasing a model toward a name
+  does not conjure it.
+
+Two side effects that are worth knowing before anyone turns this on by default
+in the harness:
+
+- Whisper returns **fewer, longer segments** with a prompt: 367 → 303 on `full`,
+  275 → 222 on `ic_only`. That improves onset p95 (2.107 s → 0.574 s) and costs
+  three utterances a segment of their own — `onset_unmatched` goes 1 → 4 against
+  a band of ≤ 6. Real headroom, but noticeably less. The diluted list shows both
+  effects more mildly (unmatched stays at 1).
+- Wall time is unchanged within noise (~3%). The prompt is 24–100 short terms
+  against a 224-token window.
+
+**The residual loss is one word.** With `markers`, the only marker occurrences
+still missed in either assembly are two of the GM's four `Marlgate` — the marker
+named below as the one that passed screening 2/2 and was then lost at all four
+of its occurrences. Bias recovers half of it.
+
+Run-to-run spread: `markers` was run twice and came back **identical on every
+scored field**, as did the control against its 2026-09-04 record. Every run is
+in `../../results/history.jsonl` under its own `QB_EVAL_GIT_SHA`.
+
 ### Exact assertions, and why each earns exactness
 
 | Assertion | Why not a threshold |
@@ -278,6 +361,15 @@ chosen.
 | The silent track is dropped and reported uncaptured | #425 + #432, and the pairing is where the defect was |
 
 ### Bands, and the headroom on each
+
+Every `Measured` figure below is from the **control** — `--vocabulary none`. That
+is deliberate and load-bearing: these floors exist to fail when the pipeline
+breaks, so they have to describe the pipeline as shipped rather than the pipeline
+with a mitigation switched on. Re-recording a `--vocabulary markers` run into
+`calibration.json`'s `legs` would move `session_marker_detection`'s measured
+figure from 64.8% to 88.9% and quietly re-derive the floor from the best case —
+which is why `--record` writes a biased run into `vocabulary_legs`, keyed by
+mode, and never over `legs`.
 
 | Band | Limit | Measured | Rationale |
 |---|---|---|---|
@@ -407,9 +499,23 @@ python -m evals.synthetic_session fingerprint --out /tmp/fingerprint.json
 # The stub eval leg — deterministic, what CI runs.
 python -m evals --fixtures evals/fixtures/synthetic_session/eval --provider stub
 
-# The live ASR leg. Needs the Whisper server; ~95 s per assembly.
+# The live ASR leg. Needs the Whisper server; ~80-110 s per assembly.
 QB_SYNTH_ASR_ENDPOINT=http://10.3.0.28:8091 \
   python -m evals.synthetic_session asr-leg --assembly full
+
+# The same leg with #355's vocabulary bias on, and the A/B it exists for.
+# `--record` writes calibration.json (biased runs into `vocabulary_legs`, keyed
+# by mode; the control into `legs`) and appends a line per assembly to
+# ../../results/history.jsonl.
+python -m evals.synthetic_session asr-leg --vocabulary none    --record
+python -m evals.synthetic_session asr-leg --vocabulary markers --record
+python -m evals.synthetic_session asr-leg --vocabulary file:/tmp/terms.txt
+
+# Which adapter and model to resolve. Blank sniffs from the endpoint URL, which
+# is what the pipeline does with nothing configured; QB_SYNTH_ASR_PROVIDER and
+# QB_SYNTH_ASR_MODEL set the defaults so a container run is a matter of -e.
+python -m evals.synthetic_session asr-leg \
+  --asr-provider local_whisper --asr-model large-v3-turbo
 
 # Seed a dev database with the campaign, members, links and characters.
 python -m evals.synthetic_session.seed_db --print-sql
@@ -554,4 +660,15 @@ truth), `clips/` (218 `.opus`), `golden/` (two transcripts), `screening.json`,
   defect the way the plan intended.
 - **Marker screening is per-carrier, not per-session.** See "What screening does
   not tell you". An in-session screening pass would raise the detection floor
-  materially and is the highest-value follow-on.
+  materially. It is no longer the highest-value follow-on: vocabulary bias
+  recovers most of the same loss without re-authoring anything, and is measured.
+- **The diluted vocabulary list is not committed as a fixture.** The 100-term
+  list used for the honest half of the #355 comparison was generated once into
+  the gitignored results directory; the terms themselves survive in
+  `calibration.json` under `vocabulary_legs["file:..."].run.vocabulary`, so the
+  run is reproducible, but re-running it means rebuilding the file by hand. If a
+  second dilution ratio is ever wanted, that list should become a fixture.
+- **Nothing measures what vocabulary bias buys the *summary*.** Leg 2 improved;
+  whether a transcript that spells `Farrowgate` correctly produces a better
+  summary than one that spells it phonetically is leg 3's question, and leg 3 is
+  not automated (above).

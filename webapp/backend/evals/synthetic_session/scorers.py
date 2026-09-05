@@ -27,7 +27,12 @@ on another speaker's track.
 
 Only two things here are exact, and both are exact for a reason:
 
-* ``foreign_markers == 0`` -- see above.
+* ``foreign_markers == 0`` -- see above. Confirmed a third time under
+  vocabulary bias (#502), which is the strongest form of the test available:
+  every speaker's markers were in *every* speaker's prompt, so the model was
+  offered the chance to place a foreign one and still placed none. Nor did any
+  marker appear more often than it was scripted, nor did any of 76 prompted
+  names that are spoken nowhere in the scene reach a transcript.
 * ``marker_sequence_ok`` -- the observed marker words per speaker must be a
   *subsequence* of the manifest's, because ASR can drop but cannot reorder.
 
@@ -90,7 +95,17 @@ class Band:
 
 CALIBRATION = "2026-09-04, large-v3-turbo on CUDA, scene halloway_reach v1"
 """Which run these came from. Every number below is from ``calibration.json``;
-none was chosen in advance. Re-measure before widening one."""
+none was chosen in advance. Re-measure before widening one.
+
+Specifically, from its ``legs`` -- the run with ``--vocabulary none``, which is
+the pipeline as a self-hoster who has configured nothing gets it. That is not
+an accident of when these were taken: a floor exists to fail when the pipeline
+breaks, so it has to describe the pipeline as shipped and not the pipeline with
+#355's vocabulary bias switched on. Turning bias on moves
+``session_marker_detection`` from 64.8% to 88.9% (#502); recording such a run
+into ``legs`` would re-derive every floor here from the best case. ``--record``
+writes it to ``vocabulary_legs`` instead, keyed by mode. Re-confirmed identical
+on 2026-09-05, the fourth run of this leg to reproduce it field for field."""
 
 BANDS: dict[str, Band] = {
     "session_wer": Band(
@@ -103,7 +118,10 @@ BANDS: dict[str, Band] = {
             "in any absolute sense -- TTS pronunciation is dictionary-correct, "
             "so this is a tripwire against previous runs of this fixture and "
             "never a quality bar. Roughly 2x headroom, because a model swap on "
-            "the ASR server legitimately moves it."
+            "the ASR server legitimately moves it. It is also the tripwire for "
+            "prompt echo: a model reciting its initial_prompt inserts words by "
+            "the dozen. Measured with vocabulary bias on, WER fell rather than "
+            "rose (3.70% / 2.56%), so no allowance is made for it here."
         ),
     ),
     "speaker_wer": Band(
@@ -129,7 +147,9 @@ BANDS: dict[str, Band] = {
             "survival is a property of the *channel* as much as the word, and "
             "because screening in a carrier sentence over-predicts survival in "
             "a full session -- see README.md, 'What screening does not tell "
-            "you'."
+            "you'. With vocabulary bias on the worst speaker is 80.0%, which "
+            "is a reason to keep the floor where it is rather than to raise "
+            "it: the floor has to hold for the un-biased pipeline."
         ),
     ),
     "session_marker_detection": Band(
@@ -139,7 +159,12 @@ BANDS: dict[str, Band] = {
         measured=0.6481,
         rationale=(
             "72.2% (full) and 64.8% (ic_only) of scripted marker occurrences "
-            "came back as whole words on the right track."
+            "came back as whole words on the right track. With #355's "
+            "vocabulary bias on, 96.3% and 88.9% -- the same audio, the same "
+            "server, the 24 screened markers handed to the model as an "
+            "initial_prompt (#502). The floor stays calibrated on the "
+            "un-biased figure because a campaign with an empty wiki gets the "
+            "un-biased pipeline."
         ),
     ),
     "onset_drift_median": Band(
@@ -173,7 +198,10 @@ BANDS: dict[str, Band] = {
         rationale=(
             "One utterance of 218 had no segment starting inside its window. "
             "Whisper re-segments, so a handful of utterances legitimately have "
-            "no segment of their own."
+            "no segment of their own. The headroom here is thinner than it "
+            "looks under vocabulary bias: a prompt makes Whisper return fewer, "
+            "longer segments (367 -> 303 on full), and this measured 4 rather "
+            "than 1 (#502). Still inside, but that is the direction to watch."
         ),
     ),
     "vad_kept_ratio": Band(
