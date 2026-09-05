@@ -39,13 +39,16 @@ conformance:
 	docker compose exec backend pytest tests/conformance -q -rs
 
 # The same suite against a real endpoint. Reads QB_CONFORMANCE_ASR_URL,
-# QB_CONFORMANCE_LLM_URL, QB_CONFORMANCE_LLM_MODEL, QB_CONFORMANCE_LLM_PROVIDER
-# and QB_CONFORMANCE_API_KEY; anything unset *skips* rather than fails, and the
-# skip names the variable. Never run this from CI — the suite refuses --live
-# when CI is set.
+# QB_CONFORMANCE_ASR_PROVIDER, QB_CONFORMANCE_ASR_MODEL, QB_CONFORMANCE_LLM_URL,
+# QB_CONFORMANCE_LLM_MODEL, QB_CONFORMANCE_LLM_PROVIDER and
+# QB_CONFORMANCE_API_KEY; anything unset *skips* rather than fails, and the skip
+# names the variable. An unset _PROVIDER on either side is sniffed from the URL.
+# Never run this from CI — the suite refuses --live when CI is set.
 conformance-live:
 	docker compose exec \
 		-e QB_CONFORMANCE_ASR_URL \
+		-e QB_CONFORMANCE_ASR_PROVIDER \
+		-e QB_CONFORMANCE_ASR_MODEL \
 		-e QB_CONFORMANCE_LLM_URL \
 		-e QB_CONFORMANCE_LLM_MODEL \
 		-e QB_CONFORMANCE_LLM_PROVIDER \

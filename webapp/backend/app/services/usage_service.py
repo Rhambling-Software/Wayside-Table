@@ -63,6 +63,105 @@ log = logging.getLogger(__name__)
 MAX_REPORT_SESSIONS = 200
 
 
+# ── Who actually served a run ─────────────────────────────────────────────────
+#
+# A stored config says what an operator *chose*; these say what ran. The two
+# differ whenever the provider select is left on "Detect from the URL", which
+# is its default, and the difference is not cosmetic: the configured string is
+# empty there, and an empty ASR provider is read as the bundled server, so a
+# managed run against Groq was recorded as free compute (#502).
+#
+# Here rather than in ``process_audio`` for the reason the module docstring
+# gives: "does a run record the right provider" should be a test against a
+# function, not a test that runs a whole Celery task with a fake Whisper.
+#
+# Neither raises. A provider name that does not resolve is a misconfiguration
+# the run itself will report far better than a telemetry helper could, and
+# losing the whole usage row to it would be the tail wagging the dog. The
+# configured string is kept as the fallback in that case: it is wrong for
+# pricing, but it is what the operator typed, and it names the typo.
+
+
+def _host_of(endpoint_url: str | None) -> str | None:
+    """The ``host:port`` of *endpoint_url*, or None if there is nothing to read.
+
+    ``provider_slots.endpoint_host`` deliberately, rather than a second nearly
+    identical parse: the concurrency limiter already treats that string as the
+    identity of a box, and two disagreeing notions of "which endpoint" is how a
+    run gets scheduled against one thing and priced as another. Its
+    ``"unspecified"`` sentinel is mapped to None — useful as a slot key, noise
+    in a column somebody reads.
+    """
+    from app.services import provider_slots
+
+    host = provider_slots.endpoint_host(endpoint_url or "")
+    return None if host == "unspecified" else host
+
+
+def resolve_asr_identity(whisper_cfg) -> tuple[str | None, str | None, str | None]:
+    """``(adapter name, model, host)`` for a Whisper config, resolved.
+
+    The model is the one that will actually be *requested*: the
+    OpenAI-compatible adapter fills a blank from a per-host default
+    (``whisper-1`` on OpenAI, ``whisper-large-v3-turbo`` on Groq), and the
+    invoice is for the resolved id, not the empty field. Read through
+    ``resolve_model()`` where the adapter offers it — duck-typed, like
+    ``asr.resolve_capabilities``, because the bundled adapter has no model to
+    report and should not be made to pretend otherwise.
+    """
+    if whisper_cfg is None:
+        return None, None, None
+
+    from app.providers.registry import resolve_asr_provider
+
+    host = _host_of(getattr(whisper_cfg, "endpoint_url", ""))
+    configured_model = (getattr(whisper_cfg, "model", "") or "").strip() or None
+    try:
+        provider = resolve_asr_provider(
+            whisper_cfg.endpoint_url,
+            provider=whisper_cfg.provider,
+            api_key=getattr(whisper_cfg, "api_key", ""),
+            model=getattr(whisper_cfg, "model", "") or "",
+        )
+    except Exception as exc:  # noqa: BLE001 — telemetry must not cost a session
+        log.warning("Could not resolve the ASR provider for usage telemetry: %s", exc)
+        return (getattr(whisper_cfg, "provider", "") or None), configured_model, host
+
+    resolve_model = getattr(provider, "resolve_model", None)
+    model = configured_model
+    if resolve_model is not None:
+        try:
+            model = resolve_model() or configured_model
+        except Exception:  # noqa: BLE001 — no model configured and no default
+            # ``AsrModelNotConfigured``. The run is about to fail on it and say
+            # so properly; recording the blank is the honest thing here.
+            model = configured_model
+    return provider.capabilities.name, model, host
+
+
+def resolve_llm_identity(llm_cfg) -> tuple[str | None, str | None, str | None]:
+    """``(adapter name, model, host)`` for an LLM config, resolved.
+
+    Only ever a *fallback*: every metered call records
+    ``provider.capabilities.name`` itself, so this is what a run that died
+    before its first LLM call gets. That is precisely the run worth being right
+    about — transcription is the expensive half and it finished long before the
+    failure did.
+    """
+    if llm_cfg is None:
+        return None, None, None
+
+    from app.providers.registry import llm_provider_for
+
+    host = _host_of(getattr(llm_cfg, "endpoint_url", ""))
+    model = (getattr(llm_cfg, "model", "") or "").strip() or None
+    try:
+        return llm_provider_for(llm_cfg).capabilities.name, model, host
+    except Exception as exc:  # noqa: BLE001 — telemetry must not cost a session
+        log.warning("Could not resolve the LLM provider for usage telemetry: %s", exc)
+        return (getattr(llm_cfg, "provider", "") or None), model, host
+
+
 async def record_session_usage(
     db: AsyncSession,
     *,
@@ -75,19 +174,34 @@ async def record_session_usage(
     audio_seconds_submitted: float = 0.0,
     audio_seconds_transcribed: float = 0.0,
     asr_provider: str | None = None,
+    asr_model: str | None = None,
+    asr_endpoint_host: str | None = None,
     asr_seconds: float = 0.0,
     meter: UsageMeter | None = None,
     llm_provider: str | None = None,
     llm_model: str | None = None,
+    llm_endpoint_host: str | None = None,
 ) -> SessionUsage | None:
     """Write one row describing what a processing run consumed.
 
+    *asr_provider* must be the **resolved adapter name**, not the configured
+    provider string (#502). They differ whenever the operator left the select
+    on "Detect from the URL", and the configured value is then empty — which
+    :func:`_is_self_hosted` reads as the bundled server, so a managed run was
+    reported as free compute. Callers resolve it; this function stores what it
+    is given, because it cannot tell the two apart by looking.
+
+    *asr_model* and *asr_endpoint_host* are what make a managed run priceable
+    at all: the adapter name is a wire shape shared by OpenAI, Groq and every
+    compatible self-hosted server, so the rate lives at (host, model). See
+    :data:`~app.services.ai_pricing.ASR_HOURLY_USD`.
+
     *meter* is the :class:`~app.services.usage_meter.UsageMeter` the run's LLM
     phases were metered with; its provider and model win over *llm_provider* /
-    *llm_model*, which are the configured values and are used only as a fallback.
-    That ordering matters on a failed run: a run that died before its first LLM
-    call has an empty meter, and "which provider was configured when this failed"
-    is still worth recording.
+    *llm_model*, which are used only as a fallback. That ordering matters on a
+    failed run: a run that died before its first LLM call has an empty meter,
+    and "which provider would this have used" is still worth recording — which
+    is why the fallback is now resolved rather than configured too.
 
     *status* is ``succeeded`` or ``failed``. Failures are recorded because they
     cost money — transcription is the expensive half and it completes long
@@ -112,9 +226,12 @@ async def record_session_usage(
         audio_seconds_submitted=float(audio_seconds_submitted or 0.0),
         audio_seconds_transcribed=float(audio_seconds_transcribed or 0.0),
         asr_provider=(asr_provider or None),
+        asr_model=(asr_model or None),
+        asr_endpoint_host=(asr_endpoint_host or None),
         asr_seconds=float(asr_seconds or 0.0),
         llm_provider=(meter.provider or llm_provider or None),
         llm_model=(meter.model or llm_model or None),
+        llm_endpoint_host=(llm_endpoint_host or None),
         llm_calls=int(meter.calls),
         llm_prompt_tokens=int(meter.prompt_tokens),
         llm_completion_tokens=int(meter.completion_tokens),
@@ -182,6 +299,14 @@ def _is_self_hosted(row: SessionUsage) -> bool:
     the rate table has never heard of also has no cost, and telling an operator
     that their Claude usage is "self-hosted compute" would be a lie. The two
     cases look identical downstream unless they are separated here.
+
+    Which only works because the columns hold *resolved* adapter names (#502).
+    They used to hold the configured strings, so a sniffed managed endpoint
+    stored ``""`` and landed in ``SELF_HOSTED_ASR`` — the lie above, told about
+    the runs it costs the most to tell it about. ``""`` stays in that set for
+    rows written before the fix and for runs with nothing configured at all;
+    both are genuinely unpriceable, so "compute time" is still the right answer
+    for them.
     """
     asr = (row.asr_provider or "").strip().lower()
     llm = (row.llm_provider or "").strip().lower()
@@ -212,9 +337,12 @@ def serialise_usage_row(
         ),
         "vad_reduction_pct": round(row.vad_reduction_pct, 1),
         "asr_provider": row.asr_provider,
+        "asr_model": row.asr_model,
+        "asr_endpoint_host": row.asr_endpoint_host,
         "asr_seconds": round(float(row.asr_seconds or 0.0), 1),
         "llm_provider": row.llm_provider,
         "llm_model": row.llm_model,
+        "llm_endpoint_host": row.llm_endpoint_host,
         "llm_calls": row.llm_calls,
         "llm_prompt_tokens": row.llm_prompt_tokens,
         "llm_completion_tokens": row.llm_completion_tokens,

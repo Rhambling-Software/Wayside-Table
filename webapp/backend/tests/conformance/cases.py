@@ -27,6 +27,13 @@ tested one.
 intact. When the environment is unset the case still appears and every test on
 it skips naming the missing variable — a live run that silently tested nothing
 is the outcome worth designing against.
+
+Both live cases resolve their adapter through ``app.providers.registry``, the
+way production does: ``QB_CONFORMANCE_ASR_PROVIDER`` / ``QB_CONFORMANCE_ASR_MODEL``
+select the ASR one and ``QB_CONFORMANCE_LLM_PROVIDER`` the LLM one, and an
+unset provider is sniffed from the URL. Hardwiring an adapter here — which the
+ASR case did until #502 — quietly decides that the *other* adapters are only
+ever tested against a fake, which is the opposite of what live mode is for.
 """
 
 from __future__ import annotations
@@ -41,8 +48,9 @@ from app.providers import (
     OpenAiCompatibleAsrProvider,
     StubAsrProvider,
 )
+from app.providers.asr_openai import AsrModelNotConfigured
 from app.providers.llm import LLMConfig
-from app.providers.registry import resolve_llm_provider
+from app.providers.registry import resolve_asr_provider, resolve_llm_provider
 from tests.conformance.stubs import (
     LlmFake,
     OpenAiTranscriptionFake,
@@ -53,10 +61,22 @@ from tests.conformance.stubs import (
 # ── Environment for --live ────────────────────────────────────────────────────
 
 ENV_ASR_URL = "QB_CONFORMANCE_ASR_URL"
+ENV_ASR_PROVIDER = "QB_CONFORMANCE_ASR_PROVIDER"
+ENV_ASR_MODEL = "QB_CONFORMANCE_ASR_MODEL"
 ENV_LLM_URL = "QB_CONFORMANCE_LLM_URL"
 ENV_LLM_MODEL = "QB_CONFORMANCE_LLM_MODEL"
 ENV_LLM_PROVIDER = "QB_CONFORMANCE_LLM_PROVIDER"
 ENV_API_KEY = "QB_CONFORMANCE_API_KEY"
+
+#: Shell-friendly spellings of the registry's ASR provider names.
+#:
+#: ``local_whisper`` is the canonical name — it is what Admin → Bot Settings
+#: stores and what ``registry.ASR_PROVIDERS`` is keyed on, and passing it works.
+#: ``local`` is accepted as well because this is an environment variable typed
+#: by hand, and rejecting the obvious spelling with ``UnknownProvider`` teaches
+#: nothing. Anything not listed here is passed through unchanged, so a genuine
+#: typo still gets the registry's error naming the valid options.
+ASR_PROVIDER_ALIASES = {"local": "local_whisper", "whisper": "local_whisper"}
 
 # Hosts that exist only inside the suite. Nothing resolves them: every request
 # is answered by an httpx.MockTransport installed for the duration of a test,
@@ -277,6 +297,21 @@ class StubCase(AsrCase):
 
 @dataclass
 class LiveWhisperCase(AsrCase):
+    """Whichever ASR adapter ``QB_CONFORMANCE_*`` points at, against a real one.
+
+    It used to construct ``LocalWhisperProvider`` outright, which made the
+    managed adapter the one part of the contract ``--live`` could never reach
+    (#502): the suite proved it against a fake built from the vendors' docs and
+    nothing had ever put a real OpenAI or Groq response through it. A live run
+    is exactly the tool for "is that documentation still accurate", and it was
+    pointed at the one adapter whose server the operator already controls.
+
+    So the provider is resolved the way production resolves it — through
+    ``registry.resolve_asr_provider`` — and the environment says which. Unset
+    means sniff the URL, the same default and the same visible exit the LLM
+    side has had.
+    """
+
     id: str = "live_asr"
     live: bool = True
 
@@ -284,7 +319,29 @@ class LiveWhisperCase(AsrCase):
         url = os.environ.get(ENV_ASR_URL, "").strip()
         if not url:
             pytest.skip(f"{ENV_ASR_URL} is not set")
-        return LocalWhisperProvider(url, os.environ.get(ENV_API_KEY, ""))
+        name = os.environ.get(ENV_ASR_PROVIDER, "").strip().lower()
+        provider = resolve_asr_provider(
+            url,
+            provider=ASR_PROVIDER_ALIASES.get(name, name),
+            api_key=os.environ.get(ENV_API_KEY, ""),
+            model=os.environ.get(ENV_ASR_MODEL, "").strip(),
+        )
+        # A named skip rather than a ProviderError from inside the first case
+        # that happens to submit audio. The OpenAI-compatible adapter needs a
+        # model and only guesses one on the two hosts it knows, so a gateway on
+        # a custom domain reaches here with nothing to send — which is a
+        # missing variable, and this suite's rule for a missing variable is to
+        # skip naming it.
+        resolve_model = getattr(provider, "resolve_model", None)
+        if resolve_model is not None:
+            try:
+                resolve_model()
+            except AsrModelNotConfigured:
+                pytest.skip(
+                    f"{ENV_ASR_MODEL} is not set, and "
+                    f"{ENV_ASR_URL} is not a host with a default model"
+                )
+        return provider
 
 
 def asr_cases(live: bool) -> list[AsrCase]:

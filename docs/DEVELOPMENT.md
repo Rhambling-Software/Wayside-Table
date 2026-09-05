@@ -305,6 +305,8 @@ outright when `CI` is set.
 
 ```bash
 export QB_CONFORMANCE_ASR_URL=https://whisper.example.net
+export QB_CONFORMANCE_ASR_PROVIDER=local      # or `openai`; unset sniffs the URL
+export QB_CONFORMANCE_ASR_MODEL=              # blank on the bundled server
 export QB_CONFORMANCE_LLM_URL=https://llm.example.net
 export QB_CONFORMANCE_LLM_MODEL=qwen3-8b
 export QB_CONFORMANCE_LLM_PROVIDER=llamacpp   # or leave unset to sniff the URL
@@ -312,6 +314,26 @@ export QB_CONFORMANCE_API_KEY=...             # optional
 
 make conformance-live
 ```
+
+Both live cases build their adapter through `app.providers.registry`, exactly
+as the pipeline does, so `--live` can drive the **managed** ASR adapter as well
+as the bundled server — which is the configuration whose wire format Quest
+Board has only ever checked against a fake built from the vendors' docs. To put
+a real Groq or OpenAI response through it:
+
+```bash
+export QB_CONFORMANCE_ASR_URL=https://api.groq.com/openai/v1
+export QB_CONFORMANCE_ASR_PROVIDER=openai     # the wire shape, not the vendor
+export QB_CONFORMANCE_ASR_MODEL=whisper-large-v3-turbo
+export QB_CONFORMANCE_API_KEY=gsk_...
+```
+
+`QB_CONFORMANCE_ASR_PROVIDER` takes the names the settings form stores —
+`local_whisper` for the bundled server and `openai` for anything speaking
+`POST /v1/audio/transcriptions` — and accepts `local` as a shorthand for the
+first. The model may be left blank on OpenAI and Groq, which have per-host
+defaults; on any other host the case skips and says so rather than failing
+mid-suite.
 
 Unset variables *skip* rather than fail, and the skip names the variable — a
 live run that silently tested nothing is the outcome worth avoiding.

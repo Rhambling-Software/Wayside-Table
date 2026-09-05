@@ -42,6 +42,20 @@ real per-provider knowledge in this module:
 
 Getting that backwards double-bills on one provider and under-bills on the
 other, invisibly, because both produce a plausible number.
+
+## Where the numbers came from
+
+The OpenAI and pre-5 Anthropic token rates were read from the vendors' own
+pricing pages. **The Claude 5 family's rates (``claude-sonnet-5``,
+``claude-opus-5``, ``claude-fable-5``) were read from third-party pricing
+aggregators on 2026-09-05, not from Anthropic's page**, and are recorded here
+with that provenance because it changes how much they should be trusted: an
+aggregator lags a price change and can transcribe one wrongly, and neither
+failure announces itself. They are the best figures available for models the
+documentation actively recommends, which beats the alternative — the OPERATIONS
+example model pricing at nothing at all — but an operator quoting a customer
+from them should check the vendor first. The ASR rates below are from OpenAI's
+and Groq's own pricing pages.
 """
 
 from __future__ import annotations
@@ -56,7 +70,7 @@ from decimal import ROUND_HALF_UP, Decimal
 #: behind an operator reading this in production, and it should look it — the
 #: number on screen is only as good as this date, and someone quoting a customer
 #: price from it should re-check first.
-PRICING_AS_OF = date(2026, 5, 1)
+PRICING_AS_OF = date(2026, 9, 5)
 
 _MILLION = Decimal(1_000_000)
 #: Costs are stored in a NUMERIC(12, 6); a session's spend is cents, so six
@@ -90,6 +104,20 @@ def _rates(inp: str, out: str, cached: str) -> TokenRates:
 TOKEN_RATES: dict[str, dict[str, TokenRates]] = {
     "anthropic": {
         # Cache reads are 0.1x input on every current Claude model.
+        #
+        # The 5 family first: these are the ids the documentation recommends
+        # (OPERATIONS.md's Anthropic example is ``claude-opus-5``) and the
+        # table had never heard of any of them, so the models an operator is
+        # most likely to be running were the ones silently priced at nothing.
+        # Read from third-party aggregators — see the module docstring.
+        "claude-fable-5": _rates("10.00", "50.00", "1.00"),
+        "claude-opus-5": _rates("5.00", "25.00", "0.50"),
+        # Sonnet 5 is *cheaper* than Sonnet 4.5, which makes the near-miss
+        # between their ids expensive in both directions. Neither is a prefix
+        # of the other, and the longest-prefix rule keeps a dated snapshot of
+        # each on its own rate rather than on "claude-sonnet-4"'s.
+        "claude-sonnet-5": _rates("2.00", "10.00", "0.20"),
+        "claude-sonnet-4-6": _rates("3.00", "15.00", "0.30"),
         "claude-haiku-4-5": _rates("1.00", "5.00", "0.10"),
         "claude-sonnet-4-5": _rates("3.00", "15.00", "0.30"),
         "claude-sonnet-4": _rates("3.00", "15.00", "0.30"),
@@ -118,15 +146,55 @@ TOKEN_RATES: dict[str, dict[str, TokenRates]] = {
 #: See the module docstring — getting this wrong is invisible in the output.
 PROMPT_TOKENS_INCLUDE_CACHED = {"openai": True, "anthropic": False}
 
-#: Per-hour list rates for managed ASR, by provider name.
+#: Per-hour list rates for managed ASR, keyed on **host then model**.
 #:
-#: Empty, and correctly so: the only bundled ASR adapter is the self-hosted
-#: Whisper server (``app.providers.registry.ASR_PROVIDERS``), which has no list
-#: rate. The hook exists because ASR is the dominant cost in the projection this
-#: milestone is meant to check — roughly two thirds of a managed session — so
-#: the day a managed adapter is added, pricing it must be a line here rather
-#: than a change to :func:`estimate_costs`.
-ASR_HOURLY_USD: dict[str, Decimal] = {}
+#: Not on the adapter name, which is what this used to be and could not work.
+#: ``app.providers.registry.ASR_PROVIDERS`` names its entry ``openai`` for the
+#: *wire shape* — ``POST /v1/audio/transcriptions`` — and OpenAI, Groq and every
+#: compatible self-hosted server select it. One key covering rates that differ
+#: by ninefold, plus an unpriceable local server, is not a key. The host is
+#: what distinguishes a vendor, and the model is what distinguishes a rate
+#: inside one, so both are on the usage row (``asr_endpoint_host``,
+#: ``asr_model``) and both are read here.
+#:
+#: An unknown host or an unknown model gets ``None``, as on the LLM side: a
+#: gateway on a custom domain could be reselling either vendor at any markup,
+#: and a made-up number is indistinguishable on screen from a measured one.
+ASR_HOURLY_USD: dict[str, dict[str, Decimal]] = {
+    "api.openai.com": {
+        # $0.006/minute — the price whisper-1 launched at and gpt-4o-transcribe
+        # matched.
+        "whisper-1": Decimal("0.36"),
+        "gpt-4o-transcribe": Decimal("0.36"),
+        # Half of it, and the reason the model matters as much as the host.
+        # Longest-prefix match keeps this one out of gpt-4o-transcribe's hands.
+        "gpt-4o-mini-transcribe": Decimal("0.18"),
+    },
+    "api.groq.com": {
+        "whisper-large-v3-turbo": Decimal("0.04"),
+        # ``whisper-large-v3`` is deliberately absent. It is a model Groq
+        # serves and prices, but not at a figure confirmed against their
+        # pricing page while this table was written, and an unpriced row says
+        # "compute time" while a wrongly-priced one says a number. Add it here
+        # with the rate, not to :func:`estimate_asr_cost`.
+    },
+}
+
+#: Groq bills a **10-second minimum per request**, and this table cannot see it.
+#:
+#: The VAD pre-pass cuts a track into speech spans and transcribes each one as
+#: its own request (``audio_service.transcribe_with_optional_vad``); the median
+#: span is around five seconds, so a real Groq invoice runs roughly 1.77x the
+#: audio-seconds this module prices. The usage row records no ASR request
+#: count — only seconds — so the correction cannot be applied from here, and
+#: inventing a multiplier from an assumed span length would be a guess wearing
+#: a measurement's clothes.
+#:
+#: So the Groq figure is documented as a **floor**: the real bill is at least
+#: this and plausibly most of twice it. Modelling it properly means recording
+#: the request count on the row, at which point the multiplier becomes
+#: ``max(seconds, 10 * requests) / seconds`` and stops being an assumption.
+GROQ_MINIMUM_BILLED_SECONDS = 10.0
 
 #: ASR adapters that run on the operator's own hardware. Their cost is the
 #: ``asr_seconds`` already on the row.
@@ -134,6 +202,58 @@ SELF_HOSTED_ASR = {"local_whisper", ""}
 
 #: LLM adapters that run on the operator's own hardware, likewise.
 SELF_HOSTED_LLM = {"ollama", "llamacpp"}
+
+
+def _longest_prefix(table: dict, model: str | None):
+    """The value in *table* whose key is the longest prefix of *model*.
+
+    Prefixes rather than exact ids, for the reason :data:`TOKEN_RATES` gives:
+    hosted ids carry dated snapshot suffixes. Longest wins, so ``gpt-4o-mini``
+    is not read as ``gpt-4o`` and ``claude-sonnet-5`` is not read as
+    ``claude-sonnet-4-5`` — and neither is the ASR pair
+    ``gpt-4o-mini-transcribe`` / ``gpt-4o-transcribe``, which is the same trap
+    one table over.
+    """
+    model_id = (model or "").strip().lower()
+    if not model_id:
+        return None
+    match = max(
+        (prefix for prefix in table if model_id.startswith(prefix)),
+        key=len,
+        default=None,
+    )
+    return table[match] if match else None
+
+
+def _normalise_host(host: str | None) -> str:
+    """A stored endpoint host, reduced to something matchable.
+
+    The row stores what ``provider_slots.endpoint_host`` produced, which is a
+    ``host:port`` netloc — the same string the concurrency limiter keys a slot
+    on, deliberately reused rather than a second nearly-identical notion of
+    "which box". A port never distinguishes a *rate*, so it is dropped here.
+    """
+    raw = (host or "").strip().lower()
+    if raw.startswith("["):  # [::1]:9000 — an IPv6 literal, never a vendor
+        return raw[1:].split("]", 1)[0]
+    return raw.split(":", 1)[0]
+
+
+def lookup_asr_hourly_rate(host: str | None, model: str | None) -> Decimal | None:
+    """The per-hour rate for *model* on *host*, or None if nothing covers it.
+
+    Subdomains of a known host count as that host, matching
+    ``registry.sniff_asr_provider``: the two agree about what "this is OpenAI"
+    means, or a run could be routed to an adapter and then priced as though it
+    had not been.
+    """
+    wanted = _normalise_host(host)
+    if not wanted:
+        return None
+    for known, models in ASR_HOURLY_USD.items():
+        if wanted == known or wanted.endswith(f".{known}"):
+            return _longest_prefix(models, model)
+    return None
 
 
 def lookup_token_rates(provider: str | None, model: str | None) -> TokenRates | None:
@@ -147,16 +267,7 @@ def lookup_token_rates(provider: str | None, model: str | None) -> TokenRates | 
     family = TOKEN_RATES.get((provider or "").strip().lower())
     if not family:
         return None
-    model_id = (model or "").strip().lower()
-    if not model_id:
-        return None
-    # Longest prefix wins: "gpt-4o-mini" must not be priced as "gpt-4o".
-    match = max(
-        (prefix for prefix in family if model_id.startswith(prefix)),
-        key=len,
-        default=None,
-    )
-    return family[match] if match else None
+    return _longest_prefix(family, model)
 
 
 def _quantise(value: Decimal) -> Decimal:
@@ -206,15 +317,35 @@ def estimate_llm_cost(
 
 
 def estimate_asr_cost(
-    *, provider: str | None, audio_seconds_transcribed
+    *,
+    provider: str | None,
+    host: str | None = None,
+    model: str | None = None,
+    audio_seconds_transcribed,
 ) -> Decimal | None:
-    """List-rate cost of the audio actually sent to ASR, or None if self-hosted.
+    """List-rate cost of the audio actually sent to ASR, or None if unpriceable.
 
     Priced on what was *transcribed*, not what was recorded: a managed provider
     bills the audio it receives, so the VAD pre-pass is a real discount and must
     show as one — measuring that discount is half the reason this table exists.
+
+    *provider* is the resolved adapter name and is used only to rule a run
+    out. A self-hosted adapter has no list rate whatever its URL says, and
+    checking it first means a local server reachable through a proxy whose
+    hostname happens to match a vendor's cannot be billed at that vendor's
+    rate. Everything else is decided by *host* and *model*.
+
+    **On Groq this is a floor, not an estimate** — see
+    :data:`GROQ_MINIMUM_BILLED_SECONDS`. The per-request 10-second minimum
+    applies to every VAD span, most of which are shorter than that, so the real
+    invoice is materially higher than the number returned here. It is still
+    returned, because "roughly this, and no less" is a great deal more useful
+    to an operator sizing a managed tier than no figure at all, and
+    ``cost_is_estimate`` is already True on every row.
     """
-    rate = ASR_HOURLY_USD.get((provider or "").strip().lower())
+    if (provider or "").strip().lower() in SELF_HOSTED_ASR:
+        return None
+    rate = lookup_asr_hourly_rate(host, model)
     if rate is None:
         return None
     try:
@@ -247,6 +378,12 @@ def estimate_costs(
     """
     asr_cost = estimate_asr_cost(
         provider=getattr(usage_row, "asr_provider", None),
+        # ``getattr`` with a default, like every other column read here: this
+        # is duck-typed on the row rather than typed against it, and a caller
+        # holding a row from before these two columns existed should get an
+        # unpriced ASR side rather than an AttributeError.
+        host=getattr(usage_row, "asr_endpoint_host", None),
+        model=getattr(usage_row, "asr_model", None),
         audio_seconds_transcribed=getattr(usage_row, "audio_seconds_transcribed", 0),
     )
     llm_cost = estimate_llm_cost(

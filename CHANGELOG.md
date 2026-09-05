@@ -230,6 +230,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   scale too, because a thirty-second cap on a CPU endpoint could only ever
   report a working provider as broken.
 
+**Fixed**
+
+- **[webapp] A paid transcription service was being reported as free compute**
+  (#502). **One additive migration** (`e9fa0b1c2d3e`) adds three nullable
+  columns to `session_usage`; nothing existing is touched and nothing is
+  backfilled. Admin → AI Usage recorded the provider you *configured* rather
+  than the one that ran — and "Detect from the URL" is the default, which
+  stores nothing at all. So if you had pasted an OpenAI or Groq endpoint and
+  left that select alone, every one of those runs was filed as self-hosted:
+  the page showed GPU seconds and no dollars for sessions you were being
+  invoiced for, which is the exact opposite of what it is for. Runs now record
+  the transcription service, model and endpoint they actually used, so a
+  managed one is counted as managed from here on. Older rows are left as they
+  are — the endpoint a session used six weeks ago is not recoverable now, and
+  guessing it would be inventing history rather than repairing it. Alongside
+  that: managed transcription can be priced at all for the first time (OpenAI
+  and Groq list rates, per model — the Groq figure is a floor, because their
+  ten-second minimum per request is not visible from what is recorded), the
+  rate table has learned the Claude 5 models the documentation recommends
+  instead of showing no cost for them, and `make conformance-live` can now be
+  pointed at a managed transcription service rather than only at the bundled
+  one.
+
 ## [4.1.2] — 2026-09-05
 
 _The AI provider you chose in v4.1.1 is now honoured everywhere, including the

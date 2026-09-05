@@ -600,6 +600,7 @@ separately paid for. Each row holds:
 | Audio seconds submitted / transcribed | Summed **across per-speaker tracks**, not the length of the session: five players for three hours is fifteen track-hours, and that is what a managed ASR provider bills. The two columns are before and after the VAD pre-pass. |
 | VAD reduction | Derived from those two. ASR dominates a managed session's cost, so this is the biggest lever there is — and it is now measured on your deployment rather than assumed. |
 | ASR / LLM wall seconds | The self-hosted currency. This is the GPU time the run occupied. |
+| Transcription and LLM adapter, model and endpoint host | What **ran**, resolved, not what the settings page stored — those differ whenever you left the provider on "Detect from the URL", which is the default. It is also what makes a managed run priceable: the adapter name is a wire format shared by several vendors, so the rate lives at (host, model). |
 | LLM calls, prompt / completion / cached tokens | Cached prompt tokens are billed at a fraction of the input rate, so a cost that ignores them is several times too high. |
 | Retry count, status | **Failed runs are recorded.** Transcription completes long before most failures do, so a run that transcribed three hours and then fell over has already been paid for. |
 | Estimated cost, and the date of the rates | See below. |
@@ -617,6 +618,21 @@ A model the table does not know gets **no cost at all** rather than a plausible
 guess. If you have pinned a recent model and see no figure, add it to
 `TOKEN_RATES` in that file (per 1M tokens, input / output / cached) and bump
 `PRICING_AS_OF`.
+
+**Transcription is priced by endpoint host *and* model**, in `ASR_HOURLY_USD`,
+not by the provider name you selected. "OpenAI-compatible" is a wire format,
+not a vendor: OpenAI, Groq and a server of your own all speak it, at rates that
+differ by an order of magnitude or do not exist. So each run records the host
+and the model it actually used, and an endpoint the table does not know — your
+own gateway, or a model added since — is priced at nothing rather than at
+somebody else's rate. Add the host and model there if you want the figure.
+
+**On Groq the transcription figure is a floor.** Groq bills a minimum of ten
+seconds per request, and the silence-trimming pre-pass sends one request per
+speech span, most of which are shorter than that. Quest Board records seconds
+rather than request counts, so the correction cannot be applied — expect a real
+Groq invoice to run appreciably above the estimate shown, while OpenAI's, which
+has no per-request minimum, should track it.
 
 **Self-hosters see compute time instead.** Ollama, llama.cpp and the bundled
 Whisper server have no list rate, so their runs show the seconds they occupied

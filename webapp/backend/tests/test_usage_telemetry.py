@@ -37,13 +37,19 @@ from app.models.session_usage import (
 )
 from app.providers.llm import LLMConfig, Usage
 from app.services import ai_pricing, llm_service
+from app.services.settings_service import WhisperConfig
 from app.services.usage_meter import (
     UsageMeter,
     current_meter,
     meter_scope,
     record_llm_call,
 )
-from app.services.usage_service import record_session_usage
+from app.services.usage_service import (
+    record_session_usage,
+    resolve_asr_identity,
+    resolve_llm_identity,
+    serialise_usage_row,
+)
 
 _ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -567,3 +573,281 @@ async def test_usage_is_admin_only(gm_client):
     """A GM has no use for another group's token counts."""
     resp = await gm_client.get("/api/admin/ai/usage")
     assert resp.status_code == 403
+
+
+# ── Which adapter actually ran, and what that costs (#502) ────────────────────
+#
+# The bug the next few are here for. "Detect from the URL" is the default in
+# Admin → Bot Settings, so an operator who pasted a Groq endpoint and left the
+# select alone stored an *empty* provider string — and the empty string is in
+# SELF_HOSTED_ASR, so a metered run was filed as free compute on the one page
+# an operator reads to decide whether they can afford a managed tier. Nothing
+# broke loudly; the number was simply wrong, in the reassuring direction.
+
+
+def _whisper(url: str, *, provider: str = "", model: str = "") -> WhisperConfig:
+    """A real WhisperConfig — the sniffed default unless told otherwise."""
+    return WhisperConfig(endpoint_url=url, api_key="k", provider=provider, model=model)
+
+
+def test_a_sniffed_managed_endpoint_resolves_to_the_adapter_that_will_run():
+    """No provider configured, a Groq URL: the row must say ``openai``.
+
+    And the *model* must be the one that will actually be requested. Groq's
+    per-host default fills a blank field, so the invoice is for
+    ``whisper-large-v3-turbo`` while the stored config says "".
+    """
+    provider, model, host = resolve_asr_identity(
+        _whisper("https://api.groq.com/openai/v1")
+    )
+
+    assert (provider, model, host) == (
+        "openai",
+        "whisper-large-v3-turbo",
+        "api.groq.com",
+    )
+
+
+def test_a_sniffed_bundled_endpoint_still_resolves_to_the_bundled_adapter():
+    """The upgrade half of the same claim: nothing changes for a self-hoster.
+
+    A URL that is not one of the two managed hosts is the bundled server, which
+    is what an unset provider has always meant, and it has no model id to
+    report — the server picks one at startup.
+    """
+    provider, model, host = resolve_asr_identity(_whisper("http://whisper.lan:9000"))
+
+    assert (provider, model, host) == ("local_whisper", None, "whisper.lan:9000")
+
+
+def test_the_llm_fallback_names_the_adapter_rather_than_the_configured_string():
+    """Only ever used by a run that died before its first LLM call — which is
+    exactly the run worth being right about, because ASR has already been paid
+    for by the time most failures happen."""
+    sniffed = resolve_llm_identity(
+        LLMConfig(endpoint_url=_ANTHROPIC_URL, api_key="k", model="claude-opus-5")
+    )
+    assert sniffed == ("anthropic", "claude-opus-5", "api.anthropic.com")
+
+    # An operator who pinned the provider gets the same answer, which is the
+    # point: resolution is the single source of the name either way.
+    pinned = resolve_llm_identity(
+        LLMConfig(
+            endpoint_url="https://llm.example.net",
+            api_key="k",
+            model="qwen3-30b",
+            provider="llamacpp",
+        )
+    )
+    assert pinned == ("llamacpp", "qwen3-30b", "llm.example.net")
+
+
+def test_an_unresolvable_provider_keeps_the_configured_string_rather_than_raising():
+    """A typo'd provider name is a misconfiguration the run itself reports far
+    better than telemetry could. Recording what the operator typed names the
+    typo; raising here would lose the whole usage row to it."""
+    provider, model, host = resolve_asr_identity(
+        _whisper("https://api.groq.com/openai/v1", provider="grock")
+    )
+
+    assert (provider, model, host) == ("grock", None, "api.groq.com")
+
+
+async def test_a_sniffed_managed_run_is_recorded_and_priced_as_managed(
+    db, campaign, ready_audio_session
+):
+    """End to end for the bug: the same config that used to write "free
+    compute" now writes an adapter, a model, a host and a dollar figure.
+
+    Recorded as a *failure* on purpose. Failed runs are where the configured
+    string used to leak through — the meter is empty, so the fallback is all
+    there is — and a run that transcribed an hour before falling over has been
+    billed for that hour.
+    """
+    asr_provider, asr_model, asr_host = resolve_asr_identity(
+        _whisper("https://api.groq.com/openai/v1")
+    )
+    llm_provider, llm_model, llm_host = resolve_llm_identity(
+        LLMConfig(endpoint_url=_ANTHROPIC_URL, api_key="k", model="claude-opus-5")
+    )
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(minutes=20),
+        finished_at=now,
+        status=USAGE_STATUS_FAILED,
+        audio_seconds_submitted=7_200.0,
+        audio_seconds_transcribed=3_600.0,
+        asr_provider=asr_provider,
+        asr_model=asr_model,
+        asr_endpoint_host=asr_host,
+        asr_seconds=300.0,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        llm_endpoint_host=llm_host,
+    )
+
+    assert row is not None
+    assert row.asr_provider == "openai"
+    assert row.asr_model == "whisper-large-v3-turbo"
+    assert row.asr_endpoint_host == "api.groq.com"
+    # One hour of audio actually sent, at Groq's $0.04/hr. A floor, not a
+    # ceiling — see ai_pricing.GROQ_MINIMUM_BILLED_SECONDS.
+    assert row.asr_cost_usd == Decimal("0.040000")
+    assert row.pricing_as_of == ai_pricing.PRICING_AS_OF
+    assert serialise_usage_row(row)["self_hosted"] is False
+
+
+async def test_a_sniffed_bundled_run_is_still_reported_as_compute_time(
+    db, campaign, ready_audio_session
+):
+    """The other side of the same fix, and the one that must not regress: a
+    self-hoster's run has no dollar figure and is not pretended to have one."""
+    asr_provider, asr_model, asr_host = resolve_asr_identity(
+        _whisper("http://whisper.lan:9000")
+    )
+    llm_provider, llm_model, llm_host = resolve_llm_identity(
+        LLMConfig(endpoint_url="http://llm.lan:8080", api_key="", model="qwen3-30b")
+    )
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(minutes=20),
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+        audio_seconds_submitted=7_200.0,
+        audio_seconds_transcribed=3_600.0,
+        asr_provider=asr_provider,
+        asr_model=asr_model,
+        asr_endpoint_host=asr_host,
+        asr_seconds=1_800.0,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        llm_endpoint_host=llm_host,
+    )
+
+    assert row is not None
+    assert row.asr_provider == "local_whisper"
+    assert row.llm_provider == "llamacpp"
+    assert (row.asr_cost_usd, row.llm_cost_usd, row.pricing_as_of) == (None, None, None)
+    assert serialise_usage_row(row)["self_hosted"] is True
+
+
+# ── Managed ASR has a price now (#502) ────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("host", "model", "expected"),
+    [
+        # One hour transcribed, so the figure is the hourly rate itself.
+        ("api.openai.com", "whisper-1", Decimal("0.360000")),
+        ("api.openai.com", "gpt-4o-transcribe", Decimal("0.360000")),
+        # Half the price of the model whose id it extends. Exact matching would
+        # miss a dated snapshot of it and a shortest-prefix match would bill it
+        # at double.
+        ("api.openai.com", "gpt-4o-mini-transcribe", Decimal("0.180000")),
+        ("api.groq.com", "whisper-large-v3-turbo", Decimal("0.040000")),
+        # A host alone is not a rate, and neither is a model alone. The same
+        # adapter serves both of these hosts and a self-hosted server besides,
+        # which is why the old provider-name key could never have worked.
+        ("api.groq.com", "whisper-1", None),
+        ("gateway.example.net", "whisper-1", None),
+        ("api.openai.com", "some-model-published-next-year", None),
+    ],
+)
+def test_managed_asr_is_priced_by_host_and_model(host, model, expected):
+    cost = ai_pricing.estimate_asr_cost(
+        provider="openai",
+        host=host,
+        model=model,
+        audio_seconds_transcribed=3_600.0,
+    )
+    assert cost == expected
+
+
+def test_a_self_hosted_adapter_is_never_priced_whatever_its_url_says():
+    """Checked before the host, deliberately. A bundled server reached through
+    a proxy whose hostname resembles a vendor's must not be billed at that
+    vendor's rate — the adapter that ran is the fact that settles it."""
+    assert (
+        ai_pricing.estimate_asr_cost(
+            provider="local_whisper",
+            host="api.openai.com",
+            model="whisper-1",
+            audio_seconds_transcribed=3_600.0,
+        )
+        is None
+    )
+
+
+def test_managed_asr_pricing_reaches_the_row_through_estimate_costs():
+    """The columns are read by name off the row, so a rename that missed one
+    would silently stop pricing rather than fail."""
+    asr, _llm, _is_estimate, as_of = ai_pricing.estimate_costs(
+        _row(
+            asr_provider="openai",
+            asr_endpoint_host="api.openai.com",
+            asr_model="gpt-4o-mini-transcribe",
+            audio_seconds_transcribed=1_800.0,
+        )
+    )
+
+    assert asr == Decimal("0.090000")  # half an hour at $0.18/hr
+    assert as_of == ai_pricing.PRICING_AS_OF
+
+
+# ── The models the docs recommend now have rates (#502) ───────────────────────
+
+
+def test_the_model_operations_recommends_finally_prices():
+    """OPERATIONS.md's Anthropic example is ``claude-opus-5`` and the rate table
+    had never heard of it, so following the documentation produced a usage page
+    with no costs on it at all."""
+    cost = ai_pricing.estimate_llm_cost(
+        provider="anthropic",
+        model="claude-opus-5-20260201",
+        prompt_tokens=1_000_000,
+        completion_tokens=200_000,
+        cached_tokens=500_000,
+    )
+    # $5.00 uncached input + $0.25 cache reads + $5.00 output. Anthropic's
+    # input_tokens excludes the cached prefix, so the two add.
+    assert cost == Decimal("10.250000")
+
+
+@pytest.mark.parametrize(
+    ("model", "rates"),
+    [
+        ("claude-sonnet-5", ("2.00", "10.00", "0.20")),
+        ("claude-opus-5", ("5.00", "25.00", "0.50")),
+        ("claude-fable-5", ("10.00", "50.00", "1.00")),
+        ("claude-sonnet-4-6", ("3.00", "15.00", "0.30")),
+    ],
+)
+def test_the_claude_5_family_is_in_the_table(model, rates):
+    found = ai_pricing.lookup_token_rates("anthropic", f"{model}-20260201")
+    assert found is not None
+    assert (
+        str(found.input_per_mtok),
+        str(found.output_per_mtok),
+        str(found.cached_input_per_mtok),
+    ) == rates
+
+
+def test_the_claude_5_ids_do_not_collide_with_the_4_family():
+    """Longest-prefix, and the pair that proves it: ``claude-sonnet-5`` is not a
+    prefix of ``claude-sonnet-4-5``, but an exact-or-shortest-prefix table would
+    still hand one of them the other's rate."""
+    five = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-5-20260201")
+    four_five = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-4-5-20251001")
+    four = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-4-20250514")
+
+    assert five.input_per_mtok == Decimal("2.00")
+    assert four_five.input_per_mtok == Decimal("3.00")
+    assert four.input_per_mtok == Decimal("3.00")

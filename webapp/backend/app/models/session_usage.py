@@ -145,6 +145,37 @@ class SessionUsage(Base):
     computable and reads as 0% rather than as missing data."""
 
     asr_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The **resolved** adapter this run used — ``local_whisper`` or ``openai``
+    — never the configured string (#502).
+
+    Those differ exactly when the operator left the provider select on "Detect
+    from the URL", which is the default and therefore the common case. The
+    configured string is then empty, and empty reads as self-hosted, so a
+    managed run pointed at Groq was recorded as free compute. What was billed
+    is decided by the adapter that ran, so that is what is stored.
+    """
+
+    asr_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The transcription model actually requested, after per-host defaults.
+
+    Not the configured string either: a blank model on ``api.openai.com``
+    resolves to ``whisper-1`` and on Groq to ``whisper-large-v3-turbo``
+    (``asr_openai.default_model_for``), and the resolved one is what the
+    invoice is for. NULL on the bundled server, which chooses its own model at
+    startup and exposes no id to record.
+    """
+
+    asr_endpoint_host: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The ``host:port`` this run's transcription went to.
+
+    Stored because the adapter name cannot price the run on its own: ``openai``
+    names a *wire shape*, and OpenAI, Groq and a self-hosted compatible server
+    all wear it at rates differing by an order of magnitude
+    (:data:`~app.services.ai_pricing.ASR_HOURLY_USD` keys on this). It also
+    makes the row answer "which endpoint was this?" for a reader, which the
+    adapter name alone never could.
+    """
+
     asr_seconds: Mapped[float] = mapped_column(
         Float, nullable=False, server_default=text("0")
     )
@@ -152,7 +183,25 @@ class SessionUsage(Base):
     the GPU time the run occupied."""
 
     llm_provider: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The resolved adapter name, for the same reason ``asr_provider`` is.
+
+    Usually the meter's, which has always recorded ``capabilities.name``. The
+    fallback used on a run that died before its first LLM call did not, and
+    that is precisely the run whose provider matters — a failure still costs
+    whatever it spent.
+    """
+
     llm_model: Mapped[str | None] = mapped_column(Text, nullable=True)
+    llm_endpoint_host: Mapped[str | None] = mapped_column(Text, nullable=True)
+    """The ``host:port`` the LLM calls went to.
+
+    Not read by pricing — Anthropic and OpenAI token rates key on the adapter
+    and the model, and both adapters speak to one vendor each. It is here so
+    the row can be read: ``openai`` against ``api.openai.com`` and ``openai``
+    against somebody's own vLLM box are the same string and very different
+    bills, and the ASR side of this table learned that lesson the expensive way.
+    """
+
     llm_calls: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     llm_prompt_tokens: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default="0"
