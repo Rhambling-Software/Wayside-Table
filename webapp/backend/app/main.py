@@ -101,6 +101,21 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Encrypted settings audit failed at startup (continuing)")
 
+    # What the last admin preflight measured about this deployment's AI
+    # hardware (#353). QB_AI_PROFILE=auto resolves against it, and it is held
+    # per process, so without this a restart would silently drop back to the
+    # GPU timings on a CPU-class box — the one deployment that cannot afford
+    # them. Non-fatal for the same reason as the audit above.
+    try:
+        from app.database import AsyncSessionLocal
+        from app.services.preflight_service import refresh_ai_profile
+
+        async with AsyncSessionLocal() as db:
+            profile = await refresh_ai_profile(db)
+        logger.info("AI timeout profile in effect: %s", profile)
+    except Exception:
+        logger.exception("Could not load the stored AI preflight (continuing)")
+
     yield
 
     logger.info("Quest Board shutting down")

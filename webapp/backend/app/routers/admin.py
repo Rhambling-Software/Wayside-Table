@@ -702,6 +702,52 @@ async def get_ai_capabilities(
     return await describe_ai_configuration(db)
 
 
+# ── How fast the configured hardware actually is (#353, #354) ────────────────
+
+
+@router.post("/admin/ai/preflight", response_model=dict)
+async def run_ai_preflight(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Measure the configured providers and classify the deployment.
+
+    POST because it makes outbound calls and writes a row — this is the only
+    endpoint in the AI group that *does* something rather than describing what
+    is already known.
+
+    Deliberately not a background task. It is one health round trip and one
+    128-token generation, so it finishes in seconds on any deployment fast
+    enough to matter and in a couple of minutes on one that is not — and a
+    measurement whose result appears somewhere else, later, is a measurement
+    nobody waits for. The request is bounded by the AI timeouts, which on the
+    CPU profile are the longer ones, which is the case this exists to serve.
+
+    A provider that is unconfigured or unreachable is *recorded*, not raised:
+    "your Whisper endpoint did not answer" is the finding, and an admin who
+    opened this page to find out what is wrong should be told, not 500ed.
+    """
+    from app.services.preflight_service import run_preflight
+
+    return await run_preflight(db)
+
+
+@router.get("/admin/ai/preflight", response_model=dict)
+async def get_ai_preflight(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The last preflight result, or ``{"ran_at": null}`` if none has run.
+
+    Not a 404. "Nobody has measured this deployment yet" is the normal state of
+    a fresh install and is exactly what the panel needs to render its empty
+    case; an error would make the front end treat a new deployment as broken.
+    """
+    from app.services.preflight_service import get_preflight
+
+    return await get_preflight(db) or {"ran_at": None}
+
+
 # ── What the AI pipeline actually consumed (#357) ────────────────────────────
 #
 # Admin-only, and not because the numbers are secret: they are the operator's
