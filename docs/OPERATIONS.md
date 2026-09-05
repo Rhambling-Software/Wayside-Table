@@ -212,11 +212,16 @@ its release notes rather than assuming parity.
 `Admin -> Bot Settings` opens with a panel of that name. It reads what your
 configured transcription and LLM providers *declare* they can do and lists
 anything Quest Board has to work around, with the consequence you will actually
-notice rather than the mechanism. Nothing here is a measurement of your
-endpoint — it is what the provider adapter says about itself, so it is available
-without sending a request, and it appears on the "Test connection" results too:
-an endpoint can answer in 300 ms and still be unable to hold a session in one
-prompt.
+notice rather than the mechanism. It appears on the "Test connection" results
+too: an endpoint can answer in 300 ms and still be unable to hold a session in
+one prompt.
+
+Nothing here measures the *quality* of your endpoint. The LLM side is what the
+adapter says about itself and takes no request at all. The transcription side
+asks the bundled server one cheap question — `GET /health`, cached for ten
+minutes — because two versions of that server exist and they differ in what
+they can do; see below. If the health check does not answer, the panel reports
+the pessimistic answer rather than assuming the better server.
 
 The panel can report:
 
@@ -235,6 +240,76 @@ session detail page shows "Summarised under a limited configuration: …" for a
 summary written before you fixed something. That record is never re-derived —
 changing a setting today does not rewrite the provenance of last month's
 summary.
+
+### Upgrading the bundled transcription server
+
+The transcription server ships alongside Quest Board but is a separate image on
+a separate host — typically the GPU box, not the Docker Compose stack — so it
+does not move when you update the app. Two versions are supported, and Quest
+Board works out which one you are running rather than assuming.
+
+**Which version am I on?** Ask it:
+
+```bash
+curl -s http://<your-asr-host>:8091/health
+```
+
+An older server answers something like:
+
+```json
+{"status": "ok", "device": "cuda", "model": "large-v3", "model_loaded": true}
+```
+
+The current one adds two fields:
+
+```json
+{"status": "ok", "device": "cuda", "model": "large-v3-turbo", "model_loaded": true,
+ "api_version": 2,
+ "capabilities": {"word_timestamps": true, "initial_prompt": true, "hotwords": true,
+                  "vad": true, "alignment": true, "concurrency_limit": 1}}
+```
+
+No `api_version` field means version 1. That is not a broken configuration —
+version 1 is supported and transcribes exactly as it always has — but two
+features are unavailable on it, and the capability panel says so.
+
+**What the panel shows until you update.** Both `No word timestamps` and
+`No vocabulary hints`, with the second naming the fix. The second one is worth
+explaining, because it looks like a regression and is not: a version 1 server
+*accepts* the vocabulary field and silently ignores it. Quest Board used to send
+it anyway. Declaring a capability the server does not have meant assembling a
+list of your campaign's proper nouns on every session for a request nothing
+read — and, worse, it hid the reason your NPC names kept coming back spelled
+phonetically. Saying "this server takes no vocabulary hints" is the honest
+version of the same situation, and it stops the pointless work.
+
+**What changes when you update.** Two things:
+
+- **Word timings become measured.** Quote timestamps on the quote board point at
+  the word the quote starts on rather than at the start of the whole utterance,
+  which matters most in a long turn — a quote thirty seconds into somebody's
+  monologue used to be captioned with the moment they started talking.
+- **Campaign vocabulary reaches the model.** Character, place and NPC names from
+  the campaign wiki are sent as a transcription hint, so invented proper nouns
+  are spelled consistently instead of phonetically.
+
+**Nothing is reprocessed.** Both apply to sessions recorded *after* the update
+only. Existing transcripts keep the segment-level timings they were written
+with, and their stored word column stays empty — the words were never measured
+for those recordings, and Quest Board will not fill the column with estimates
+when its whole purpose is to tell a measured timing from an estimated one.
+Existing quote-board captions are left alone for the same reason.
+
+If you do want an old session upgraded, reprocess it from the session page after
+the new server is live. That re-transcribes the kept audio, so it is only
+possible while the per-session audio directory still exists — audio is retained
+until a GM approves the session, not deleted on success.
+
+**Rolling back is safe.** Point the endpoint at an older server and the panel
+goes back to reporting the two gaps on the next probe; sessions recorded in
+between keep their word timings. The probe is cached for ten minutes and
+re-taken after a failed transcription, so a swapped server is noticed without a
+restart.
 
 ## AI usage and cost
 

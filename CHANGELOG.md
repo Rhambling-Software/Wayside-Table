@@ -12,6 +12,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] Quote timestamps now point at the word, not at the sentence — if
+  your transcription server is current** (#352). **One additive migration**
+  (`c7d8e9fa0b1c`) adds a nullable `words` column to `transcript_segments`;
+  nothing existing is touched and nothing is backfilled. The bundled
+  transcription server used to return one time per sentence, so a quote
+  captioned "[01:12:40]" was really "somewhere in the twenty seconds that
+  started at 01:12:40" — which is fine for a one-line reply and useless for a
+  line thirty seconds into somebody's monologue. The current server aligns
+  every word, and Quest Board now reads those timings and anchors each quote to
+  the word it actually begins on. Alignment is not perfect and is not pretended
+  to be: a word the server could not place is positioned between its neighbours
+  and *marked* as an estimate, and a quote anchored to an estimated word keeps
+  the old sentence-level timestamp rather than a prettier invented one.
+  Because two versions of that server exist and you update it on your own
+  schedule, Quest Board now asks it what it can do — one cached `GET /health`
+  — instead of assuming. On an older server everything behaves exactly as it
+  did before, with one deliberate change: it is now reported as taking no
+  vocabulary hints, because it accepts the campaign-names field and silently
+  ignores it, and Admin → Bot Settings tells you that updating the server is
+  the fix. Word timings and vocabulary bias apply to **new** sessions only —
+  nothing is reprocessed, and older transcripts keep their sentence-level
+  times. See OPERATIONS.md → "Upgrading the bundled transcription server".
+
 - **[webapp] A busy evening now makes you wait instead of making you retry**
   (#356). Groups play on the same two evenings, so a week of recordings lands
   within a few hours of each other — against one transcriber that does one
