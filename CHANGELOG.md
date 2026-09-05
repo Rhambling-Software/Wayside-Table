@@ -74,6 +74,32 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   marked degraded up front rather than only when its output came back visibly
   broken.
 
+- **[webapp] You can now have OpenAI or Groq transcribe your sessions instead
+  of the Whisper server you run yourself** (#128, #350). **No migration**, and
+  nothing changes unless you choose it — the bundled server stays the default
+  and stays a fully tested path. `Admin → Bot Settings` gains a transcription
+  provider select and a model field alongside the endpoint URL; point it at
+  `https://api.groq.com/openai/v1` or `https://api.openai.com/v1` and leave the
+  model blank for that host's default, or name any other server that speaks
+  the same API. **Read this part before you switch: with a managed provider,
+  every per-speaker track of every recording is uploaded to a third party.** If
+  you self-host Quest Board precisely so your table's recordings stay on your
+  own machine, this setting undoes that and no amount of accuracy is worth it.
+  If that is not why you self-host, what you get is worth having: word-level
+  timings that are *measured* rather than estimated across each sentence, so
+  jumping to a quote lands on the word rather than near it; no GPU to own or
+  keep running; and a three-hour session transcribed in minutes on Groq's turbo
+  model. The "What your AI configuration can and cannot do" panel makes the
+  difference concrete — the bundled server lists two gaps there and this lists
+  none. Both services cap one request at 25 MB, which is under fourteen minutes
+  of audio, so tracks are cut into speech spans and stitched back onto the
+  session timeline automatically — including when you have silence trimming
+  switched off, because otherwise every track would be refused unsent. A chunk
+  that is refused anyway is counted, and a track that loses more than a quarter
+  of itself fails the run rather than handing you a transcript quietly missing
+  a third of the evening. See OPERATIONS.md → "Choosing a transcription
+  provider".
+
 - **[webapp] Quest Board now checks its own AI providers once a month, so a
   dead endpoint is found before a session needs it** (#359). Every AI call in
   the product happens because a GM asked for something, which means a Whisper

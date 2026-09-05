@@ -8,7 +8,9 @@ having a provider *object* that declares what it can do.
 Two contracts live here, deliberately separate because they fail differently:
 
 - :mod:`app.providers.asr` — one job per track, word-level timestamps, and no
-  say whatsoever in who was speaking.
+  say whatsoever in who was speaking. :mod:`app.providers.asr_openai` is the
+  second implementation of it, and the reason "swap your provider" is a claim
+  about the code rather than about one adapter.
 - :mod:`app.providers.llm` — a declared context window, declared schema
   enforcement, and reported prompt tokens so truncation is detectable.
 
@@ -36,10 +38,12 @@ from app.providers.asr import (
     Word,
     audio_duration_seconds,
     enforce_input_limits,
+    retry_after_seconds,
     segments_to_words,
     transcribe_to_completion,
     words_to_segments,
 )
+from app.providers.asr_openai import OpenAiCompatibleAsrProvider
 from app.providers.errors import (
     ProviderError,
     ProviderInputTooLargeError,
@@ -59,6 +63,7 @@ from app.providers.registry import (
     llm_provider_for,
     resolve_asr_provider,
     resolve_llm_provider,
+    sniff_asr_provider,
     sniff_llm_provider,
 )
 from app.providers.stub import StubAsrProvider
@@ -74,6 +79,7 @@ __all__ = [
     "LlmCapabilities",
     "LlmProvider",
     "LocalWhisperProvider",
+    "OpenAiCompatibleAsrProvider",
     "ProviderError",
     "ProviderInputTooLargeError",
     "ProviderRateLimitError",
@@ -89,7 +95,9 @@ __all__ = [
     "llm_provider_for",
     "resolve_asr_provider",
     "resolve_llm_provider",
+    "retry_after_seconds",
     "segments_to_words",
+    "sniff_asr_provider",
     "sniff_llm_provider",
     "transcribe_to_completion",
     "words_to_segments",

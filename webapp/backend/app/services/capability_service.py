@@ -391,6 +391,7 @@ def _asr_declaration(caps: AsrCapabilities) -> dict:
         "max_bytes": caps.max_bytes,
         "concurrency_limit": caps.concurrency_limit,
         "async_completion": caps.async_completion,
+        "enforces_own_rate_limit": caps.enforces_own_rate_limit,
     }
 
 

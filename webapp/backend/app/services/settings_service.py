@@ -509,11 +509,28 @@ class WhisperConfig:
     endpoint_url: str
     api_key: str
     provider: str = ""
-    """Which ASR adapter to use, or "" to take the bundled server (#350).
+    """Which ASR adapter to use, or "" to guess it from the URL (#350).
 
-    There is only one implementation today, so this is forward plumbing: it
-    exists now so that adding a managed adapter is a registry entry and a
-    settings value rather than a schema change on every deployment.
+    ``local_whisper`` is the bundled server; ``openai`` is anything speaking
+    ``POST /v1/audio/transcriptions`` — OpenAI, Groq, or a compatible server of
+    your own. An unset value is sniffed from the endpoint's host, which
+    recognises the two managed hosts and takes the bundled server for
+    everything else, so an existing deployment is unaffected.
+    """
+
+    model: str = ""
+    """The transcription model, for providers that take one (#128).
+
+    Blank on every existing row and on the bundled server, which chooses its
+    own model at startup and has no field to override it. On the
+    OpenAI-compatible adapter a blank falls back to a per-host default —
+    ``whisper-1`` on OpenAI, ``whisper-large-v3-turbo`` on Groq — and is a
+    configuration error on any other host, because guessing which model a
+    stranger's gateway serves is not something that can be got right.
+
+    Stored inside the existing ``whisper_config`` JSON rather than in a column:
+    it is one string on one settings row, and a migration to add it would be a
+    rehearsal, a backup and a rollback plan bought for nothing.
     """
 
 
@@ -551,6 +568,7 @@ async def get_whisper_config(db: AsyncSession) -> WhisperConfig | None:
         endpoint_url=endpoint_url,
         api_key=value.get("api_key", ""),
         provider=str(value.get("provider", "") or ""),
+        model=str(value.get("model", "") or ""),
     )
 
 

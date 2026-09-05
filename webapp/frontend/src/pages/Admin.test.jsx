@@ -484,7 +484,10 @@ describe("Admin", () => {
       bot_url: "",
       whisper_configured: true,
       whisper_endpoint_url: "https://whisper.example.test",
-      whisper_provider: "",
+      asr_provider: "",
+      asr_provider_resolved: "local_whisper",
+      asr_provider_choices: ["local_whisper", "openai"],
+      asr_model: "",
       llm_configured: true,
       llm_endpoint_url: "https://llm.example.test/v1",
       llm_model: "qwen3.5",
@@ -628,6 +631,78 @@ describe("Admin", () => {
     );
 
     expect(await screen.findByText(/No gaps/)).toBeInTheDocument();
+  });
+
+  // ── ASR provider select (#128) ───────────────────────────────────────────
+
+  it("round-trips the ASR provider and model through a save", async () => {
+    const user = await openBotSettings();
+    usersApi.saveBotSettings.mockResolvedValue(
+      buildBotSettings({ asr_provider: "openai", asr_model: "whisper-large-v3" })
+    );
+
+    const heading = await screen.findByText(/Whisper \(Transcription\)/);
+    const whisper = within(heading.closest("div"));
+
+    // Unpinned shows as "Detect from the URL", so re-saving cannot silently
+    // pin whatever the sniff happened to land on.
+    const select = whisper.getByRole("combobox");
+    expect(select).toHaveValue("auto");
+    // The options come from the backend's registry list; only their labels are
+    // written here, so adding an adapter needs no frontend change.
+    // Exact names: the "auto" option also mentions the resolved provider by
+    // label, and a loose match there would prove nothing about the list.
+    expect(
+      whisper.getByRole("option", { name: "Bundled WhisperX (local)" })
+    ).toBeInTheDocument();
+    expect(
+      whisper.getByRole("option", { name: "OpenAI-compatible (OpenAI, Groq, …)" })
+    ).toBeInTheDocument();
+
+    await user.selectOptions(select, "openai");
+    await user.type(
+      whisper.getByPlaceholderText(/whisper-large-v3-turbo/),
+      "whisper-large-v3"
+    );
+    await user.click(
+      within(heading.closest("form")).getByRole("button", { name: "Save Settings" })
+    );
+
+    await waitFor(() =>
+      expect(usersApi.saveBotSettings).toHaveBeenCalledWith(
+        expect.objectContaining({
+          asr_provider: "openai",
+          asr_model: "whisper-large-v3",
+        })
+      )
+    );
+  });
+
+  it("names the guessed ASR provider on the auto option rather than leaving it blank", async () => {
+    usersApi.fetchBotSettings.mockResolvedValue(
+      buildBotSettings({
+        whisper_endpoint_url: "https://api.groq.com/openai/v1",
+        asr_provider: "",
+        asr_provider_resolved: "openai",
+      })
+    );
+    usersApi.fetchAiCapabilities.mockResolvedValue(buildCapabilities());
+    const user = userEvent.setup();
+    await renderPage();
+    await user.click(await screen.findByRole("button", { name: "Bot Settings" }));
+
+    const heading = await screen.findByText(/Whisper \(Transcription\)/);
+    const whisper = within(heading.closest("div"));
+    expect(
+      whisper.getByRole("option", {
+        name: /Detect from the URL — currently OpenAI-compatible/,
+      })
+    ).toBeInTheDocument();
+    // And the model field offers that host's default rather than a generic
+    // example, so a blank is visibly a choice rather than an omission.
+    expect(
+      whisper.getByPlaceholderText("whisper-large-v3-turbo (default)")
+    ).toBeInTheDocument();
   });
 
   it("re-reads capabilities after the LLM test button runs, and shows what it found", async () => {

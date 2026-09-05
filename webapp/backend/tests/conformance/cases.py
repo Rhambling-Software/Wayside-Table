@@ -36,10 +36,19 @@ from dataclasses import dataclass, replace
 
 import pytest
 
-from app.providers import LocalWhisperProvider, StubAsrProvider
+from app.providers import (
+    LocalWhisperProvider,
+    OpenAiCompatibleAsrProvider,
+    StubAsrProvider,
+)
 from app.providers.llm import LLMConfig
 from app.providers.registry import resolve_llm_provider
-from tests.conformance.stubs import LlmFake, WhisperFake, install_transport
+from tests.conformance.stubs import (
+    LlmFake,
+    OpenAiTranscriptionFake,
+    WhisperFake,
+    install_transport,
+)
 
 # ── Environment for --live ────────────────────────────────────────────────────
 
@@ -54,6 +63,7 @@ ENV_API_KEY = "QB_CONFORMANCE_API_KEY"
 # and a test that forgets to install one fails on a connection error rather
 # than reaching anything real.
 FAKE_WHISPER_URL = "http://whisper.conformance.invalid:9000"
+FAKE_OPENAI_ASR_URL = "http://asr.conformance.invalid:9100/v1"
 FAKE_LLM_URL = "http://llm.conformance.invalid:8090"
 FAKE_OLLAMA_URL = "http://ollama.conformance.invalid:11434"
 FAKE_ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
@@ -151,6 +161,56 @@ class LocalWhisperCase(AsrCase):
 
 
 @dataclass
+class OpenAiAsrCase(AsrCase):
+    """The OpenAI-compatible adapter — OpenAI, Groq, or a compatible server.
+
+    The model is given explicitly rather than left to the per-host default,
+    because the case's URL is a host that exists only inside this suite. That
+    is the configuration a self-hoster running their own OpenAI-compatible
+    server has, so it is the one worth putting through all fifteen cases; the
+    hosted defaults are covered by ``tests/test_asr_openai.py``.
+
+    There is deliberately **no** case here for a server that omits ``words``.
+    That adapter still declares ``word_timestamps=True`` — it is a statement
+    about the configuration, which #358 reads before anything runs — while
+    marking the individual *result* degraded, and
+    ``test_the_word_timestamp_declaration_matches_the_words`` asserts the
+    stricter per-run correspondence. Making the fallback a conformance case
+    would assert that the declaration is wrong; it is tested where it belongs,
+    as adapter behaviour, in ``tests/test_asr_openai.py``.
+    """
+
+    id: str = "openai"
+
+    def provider(self):
+        return OpenAiCompatibleAsrProvider(
+            FAKE_OPENAI_ASR_URL,
+            "conformance-key",
+            model="whisper-large-v3-turbo",
+        )
+
+    def install(self, monkeypatch, **script) -> OpenAiTranscriptionFake:
+        fake = OpenAiTranscriptionFake(**script)
+        install_transport(monkeypatch, fake.handler)
+        return fake
+
+    def sent_vocabulary(self, provider, fake) -> tuple[str, ...] | None:
+        request = fake.last_request if fake else None
+        if request is None:
+            return None
+        raw = request.fields.get("prompt")
+        if raw is None:
+            return ()
+        return tuple(term.strip() for term in raw.split(","))
+
+    def silent(self, monkeypatch):
+        # Both arrays, not just the segments: this adapter reads ``words``
+        # first, so emptying only the segments would still return a transcript.
+        fake = self.install(monkeypatch, segments=[], words=[])
+        return self.provider(), fake
+
+
+@dataclass
 class StubCase(AsrCase):
     id: str = "stub"
     speaks_http: bool = False
@@ -188,6 +248,13 @@ class LiveWhisperCase(AsrCase):
 def asr_cases(live: bool) -> list[AsrCase]:
     cases: list[AsrCase] = [
         LocalWhisperCase(id="local_whisper"),
+        # The second *real* adapter, and the one that makes this a suite about
+        # the contract rather than about the bundled server plus a stub: it
+        # measures words where the local one interpolates them, caps its input
+        # where the local one declares no limit, and spells vocabulary into a
+        # differently-named field. Every branch the contract allows is now
+        # taken by something that talks to a network.
+        OpenAiAsrCase(id="openai"),
         StubCase(id="stub"),
         # The same adapter in its asynchronous form. Without it nothing in CI
         # ever exercises a ``poll`` that returns ``None`` first, which is how
@@ -335,6 +402,7 @@ __all__ = [
     "LiveWhisperCase",
     "LlmCase",
     "LocalWhisperCase",
+    "OpenAiAsrCase",
     "StubCase",
     "asr_cases",
     "llm_cases",

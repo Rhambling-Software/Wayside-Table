@@ -218,6 +218,121 @@ class WhisperFake:
         )
 
 
+# ── The OpenAI-compatible transcription API ───────────────────────────────────
+#
+# Built from the documented ``verbose_json`` shape rather than from a capture:
+# there are no OpenAI or Groq keys in this repository, so nothing here has been
+# checked against a live response. What the suite therefore proves is that the
+# adapter handles the *documented* body — the monthly canary (#359) is what
+# would catch the documentation and the server disagreeing.
+
+#: Word spans as ``timestamp_granularities[]=word`` returns them: ``word``,
+#: ``start``, ``end``, and no confidence — verbose_json scores segments, not
+#: words. The 3.6 s gap in the middle is wider than ``asr._SEGMENT_GAP_SECONDS``
+#: so the adapter's derived segmentation has two runs to find rather than one.
+DEFAULT_OPENAI_WORDS: list[dict] = [
+    {"word": "we", "start": 0.0, "end": 0.32},
+    {"word": "open", "start": 0.32, "end": 0.71},
+    {"word": "the", "start": 0.71, "end": 0.88},
+    {"word": "door", "start": 0.88, "end": 1.4},
+    {"word": "a", "start": 5.0, "end": 5.12},
+    {"word": "troll", "start": 5.12, "end": 5.6},
+    {"word": "waits", "start": 5.6, "end": 6.1},
+    {"word": "below", "start": 6.1, "end": 6.8},
+]
+
+#: Segments in the same body. Carries the scoring fields the real API returns
+#: so that ignoring them is demonstrated rather than assumed — and a
+#: ``speaker``, which the OpenAI API does not send but several compatible
+#: servers add when diarization is switched on. The contract has nowhere to put
+#: it, and this is what proves it is dropped rather than merely unused.
+DEFAULT_OPENAI_SEGMENTS: list[dict] = [
+    {
+        "id": 0,
+        "seek": 0,
+        "start": 0.0,
+        "end": 2.0,
+        "text": " we open the door",
+        "tokens": [50364, 264, 2853],
+        "temperature": 0.0,
+        "avg_logprob": -0.21,
+        "compression_ratio": 1.1,
+        "no_speech_prob": 0.01,
+        "speaker": "SPEAKER_00",
+    },
+    # Whitespace only. Real Whisper emits these and they must not become words.
+    {"id": 1, "seek": 0, "start": 2.0, "end": 3.0, "text": "   "},
+    {
+        "id": 2,
+        "seek": 0,
+        "start": 5.0,
+        "end": 7.5,
+        "text": " a troll waits below",
+        "tokens": [50364, 291, 1848],
+        "temperature": 0.0,
+        "avg_logprob": -0.33,
+        "compression_ratio": 1.2,
+        "no_speech_prob": 0.02,
+        "speaker": "SPEAKER_01",
+    },
+]
+
+
+@dataclass
+class OpenAiTranscriptionFake:
+    """``POST /v1/audio/transcriptions`` answering with ``verbose_json``.
+
+    ``omit_words`` drops the ``words`` array from the body entirely, which is
+    what a compatible server without word-granularity support does — and what
+    sends the adapter down its interpolation fallback. It is a constructor
+    switch rather than a second fake because the *only* difference is one
+    absent key, and two classes would suggest two wire formats.
+    """
+
+    segments: list[dict] = field(default_factory=lambda: list(DEFAULT_OPENAI_SEGMENTS))
+    words: list[dict] = field(default_factory=lambda: list(DEFAULT_OPENAI_WORDS))
+    omit_words: bool = False
+    # The API reports the detected language as an English name, not a code.
+    # That asymmetry is the adapter's problem to solve, so the fake states it.
+    language: str = "english"
+    duration: float = 7.5
+    status_code: int = 200
+    error_body: str = "the upstream model is overloaded"
+    retry_after: str | None = None
+    requests: list[CapturedRequest] = field(default_factory=list)
+
+    @property
+    def last_request(self) -> CapturedRequest | None:
+        return self.requests[-1] if self.requests else None
+
+    def body(self) -> dict:
+        payload = {
+            "task": "transcribe",
+            "language": self.language,
+            "duration": self.duration,
+            "text": " ".join(
+                (seg.get("text") or "").strip() for seg in self.segments
+            ).strip(),
+            "segments": self.segments,
+        }
+        if not self.omit_words:
+            payload["words"] = self.words
+        return payload
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        self.requests.append(_capture(request))
+        if self.status_code == 429:
+            headers = {"retry-after": self.retry_after} if self.retry_after else {}
+            return httpx.Response(
+                429,
+                json={"error": {"message": "Rate limit reached", "type": "rate_limit"}},
+                headers=headers,
+            )
+        if self.status_code != 200:
+            return httpx.Response(self.status_code, text=self.error_body)
+        return httpx.Response(200, json=self.body())
+
+
 @dataclass
 class ConcurrencyProbe:
     """Wraps a fake and records how many requests were in flight at once.

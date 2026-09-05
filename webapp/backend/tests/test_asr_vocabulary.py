@@ -477,8 +477,8 @@ async def test_a_provider_that_declares_no_vocabulary_support_gets_nothing(
 
     original = LocalWhisperProvider.__init__
 
-    def _mute(self, endpoint_url, api_key=""):
-        original(self, endpoint_url, api_key)
+    def _mute(self, endpoint_url, api_key="", model=""):
+        original(self, endpoint_url, api_key, model)
         self.capabilities = AsrCapabilities(
             name="mute", word_timestamps=True, vocabulary=VocabularyStyle.NONE
         )

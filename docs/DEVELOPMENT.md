@@ -263,7 +263,11 @@ when it passes that suite, not when it works once against your endpoint.
    which is the failure this package exists to prevent.
 2. Register it in `app/providers/registry.py` (`ASR_PROVIDERS` /
    `LLM_PROVIDERS`). The name you use there is what an admin selects in
-   Admin → Bot Settings.
+   Admin → Bot Settings. **Name it for the wire shape, not the vendor** — the
+   ASR `openai` entry is OpenAI, Groq and every self-hostable server speaking
+   `POST /v1/audio/transcriptions`, and three registry entries pointing at one
+   class would imply differences that do not exist and need a fourth the next
+   time somebody ships a clone.
 3. Add a **case** to `tests/conformance/cases.py` — a factory for your adapter
    and, if it speaks HTTP, a fake for its wire format in
    `tests/conformance/stubs.py`. You do not write new tests: every existing

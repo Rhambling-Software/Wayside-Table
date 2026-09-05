@@ -27,8 +27,10 @@ The sniff is a migration path with a visible exit, not a permanent mechanism.
 from __future__ import annotations
 
 import logging
+from urllib.parse import urlparse
 
 from app.providers.asr import AsrProvider, LocalWhisperProvider
+from app.providers.asr_openai import OpenAiCompatibleAsrProvider
 from app.providers.llm import (
     AnthropicProvider,
     LlamaCppProvider,
@@ -60,7 +62,21 @@ LLM_PROVIDERS: dict[str, type] = {
 
 ASR_PROVIDERS: dict[str, type] = {
     "local_whisper": LocalWhisperProvider,
+    # Named for the wire shape, not the vendor: OpenAI, Groq and any server
+    # speaking ``POST /v1/audio/transcriptions`` all select this one. Calling it
+    # "openai" and documenting the rest is better than three registry entries
+    # pointing at the same class, which would imply differences that do not
+    # exist and would need a fourth the next time somebody ships a clone.
+    "openai": OpenAiCompatibleAsrProvider,
 }
+
+#: Hosts known to speak the OpenAI transcription dialect. Matched on the parsed
+#: host rather than as a URL substring — deliberately tighter than
+#: :func:`sniff_llm_provider`, which predates this module and whose substring
+#: form also matches a path or a query string. What is being decided here is
+#: which API an audio file and a key are sent to, so a look-alike match is not
+#: a small error.
+_OPENAI_ASR_HOSTS = ("api.openai.com", "api.groq.com")
 
 #: The provider assumed when nothing is configured and nothing matches. Same
 #: choice the old ``else`` branch made, so upgrade behaviour is unchanged.
@@ -162,23 +178,59 @@ def llm_provider_for(target: LLMConfig) -> LlmProvider:
     )
 
 
+def sniff_asr_provider(endpoint_url: str) -> str:
+    """Guess an ASR provider name from *endpoint_url*.
+
+    Only the two hosts whose dialect is not in question are recognised;
+    everything else is the bundled server, which is what every existing
+    deployment has and what an unset provider has always meant. So an upgrade
+    changes nothing for anybody who was already working, and somebody who
+    pastes an OpenAI or Groq URL into the field is not told their self-hosted
+    Whisper is unreachable.
+
+    A self-hosted OpenAI-compatible server on a custom domain is *not* detected
+    — it cannot be, from a URL — and has to be selected explicitly. That is the
+    same visible exit :func:`sniff_llm_provider` has, and the reason the select
+    exists at all.
+    """
+    host = (urlparse(endpoint_url or "").hostname or "").lower()
+    for known in _OPENAI_ASR_HOSTS:
+        if host == known or host.endswith(f".{known}"):
+            return "openai"
+    return DEFAULT_ASR_PROVIDER
+
+
 def resolve_asr_provider(
     endpoint_url: str,
     *,
     provider: str | None = None,
     api_key: str = "",
+    model: str = "",
 ) -> AsrProvider:
     """Build the ASR provider for a config.
 
-    There is only one implementation today, so there is nothing to sniff — an
-    unset provider takes the bundled server. The signature matches the LLM side
-    so that adding a managed adapter is a registry entry and a config field
-    rather than a change here.
+    *provider* is the configured name and wins outright; an unset one is
+    sniffed from the URL and the guess is logged, exactly as on the LLM side.
+
+    *model* is passed to every adapter, including the bundled one, which has no
+    use for it — the WhisperX server chooses its own model and takes no such
+    parameter. Uniform construction is deliberate: the alternative is the
+    registry knowing which adapters take which arguments, which is the kind of
+    per-provider knowledge this module exists to hold in one table.
     """
-    name = (provider or DEFAULT_ASR_PROVIDER).strip().lower()
-    if name not in ASR_PROVIDERS:
-        raise UnknownProvider(
-            f"Unknown ASR provider {name!r}. "
-            f"Known providers: {', '.join(sorted(ASR_PROVIDERS))}."
-        )
-    return ASR_PROVIDERS[name](endpoint_url, api_key)
+    name = (provider or "").strip().lower()
+    if name:
+        if name not in ASR_PROVIDERS:
+            raise UnknownProvider(
+                f"Unknown ASR provider {name!r}. "
+                f"Known providers: {', '.join(sorted(ASR_PROVIDERS))}."
+            )
+    else:
+        name = sniff_asr_provider(endpoint_url)
+        if name != DEFAULT_ASR_PROVIDER:
+            log.info(
+                "No ASR provider configured; guessed %r from the endpoint "
+                "URL's host. Set it explicitly in Admin → Bot Settings.",
+                name,
+            )
+    return ASR_PROVIDERS[name](endpoint_url, api_key, model)
