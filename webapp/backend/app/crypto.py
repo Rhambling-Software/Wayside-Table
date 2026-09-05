@@ -109,3 +109,41 @@ def decrypt_setting(value: dict | None) -> dict | None:
         # onto a different SECRET_KEY into an opaque failure somewhere unrelated
         # (#430).
         raise UndecryptableSettingError(str(exc) or type(exc).__name__) from exc
+
+
+# ── One secret in one column (#128) ───────────────────────────────────────────
+#
+# ``app_settings`` stores a whole JSON document per key, so encrypting it whole
+# is the natural unit there. Per-campaign AI settings are ordinary columns on an
+# ordinary table, and what needs protecting is a single string per column.
+#
+# These wrap the same primitives rather than reimplementing them: one key
+# derivation, one cipher, one storage format. A campaign's key is protected
+# exactly as well as the instance's key, and rotating SECRET_KEY invalidates
+# both together — which is the only relationship between them an operator
+# should ever have to reason about.
+
+
+def encrypt_secret(plaintext: str) -> str:
+    """Encrypt one string for storage in a Text column.
+
+    Returns the opaque base64 blob — the same bytes that would sit inside
+    ``{"_enc": ...}`` in ``app_settings`` — so nothing but ciphertext ever
+    reaches the column, the dump, or the off-host archive.
+    """
+    return encrypt_setting({"v": plaintext})["_enc"]
+
+
+def decrypt_secret(blob: str | None) -> str:
+    """Reverse :func:`encrypt_secret`. ``None``/empty reads as the empty string.
+
+    Raises ``UndecryptableSettingError`` when the value cannot be read with this
+    host's ``SECRET_KEY``. Unlike ``get_setting``, this does *not* demote that
+    to "not configured" — the caller decides, and for a campaign's own provider
+    credential the right answer is not the same as it is for the instance's
+    (see ``campaign_ai_service.decode_api_key``).
+    """
+    if not blob:
+        return ""
+    value = decrypt_setting({"_enc": blob})
+    return str((value or {}).get("v", ""))
