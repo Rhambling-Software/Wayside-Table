@@ -644,6 +644,59 @@ async def test_a_request_path_fails_fast_rather_than_hanging(redis, clock):
     assert "QB_LLM_CONCURRENCY_LIMIT" in str(exc.value)
 
 
+async def test_a_wait_inside_a_request_becomes_a_fail_fast(redis, clock):
+    """The rule that cannot be forgotten by a call site that does not know it.
+
+    Two of the workbench's generation endpoints run a tool synchronously inside
+    the request, through the same ``generate_structured_text`` a Celery task
+    uses. Threading "do not wait" down from each of them would work today and
+    break the next time somebody adds a third; the flag is set at the boundary
+    instead, so a wait asked for anywhere inside a request is refused.
+    """
+    held = await provider_slots.acquire(
+        KIND_LLM, "llamacpp", "gpu:8080", limit=1, ttl=60.0
+    )
+    assert held is not None
+
+    token = provider_slots.serving_a_request.set(True)
+    try:
+        with pytest.raises(ProviderBusy):
+            # A ceiling long enough that waiting would hang the test outright.
+            await provider_slots.acquire_waiting(
+                KIND_LLM, "llamacpp", "gpu:8080", limit=1, ttl=60.0, wait_seconds=900.0
+            )
+    finally:
+        provider_slots.serving_a_request.reset(token)
+
+
+async def test_the_middleware_sets_request_scope(
+    gm_client, db, ready_audio_session, redis
+):
+    """And the flag really is set, through the real middleware stack.
+
+    Asserted from inside a handler rather than by inspecting the middleware,
+    because the thing that could quietly break is context propagation across
+    Starlette's task boundary — which only a real request exercises.
+    """
+    ready_audio_session.audio_processing_status = AudioProcessingStatus.processing
+    await db.flush()
+
+    seen: list[bool] = []
+    original = provider_slots.read_session_wait
+
+    async def _spy(session_id):
+        seen.append(provider_slots.serving_a_request.get())
+        return await original(session_id)
+
+    with patch.object(provider_slots, "read_session_wait", _spy):
+        resp = await gm_client.get(f"/api/sessions/{ready_audio_session.id}")
+
+    assert resp.status_code == 200
+    assert seen == [True]
+    # ...and it does not leak out of the request it belongs to.
+    assert provider_slots.serving_a_request.get() is False
+
+
 async def test_a_wait_that_never_resolves_gives_up_and_cleans_up(
     redis, ticking_clock, fast_polling
 ):
@@ -758,6 +811,51 @@ async def test_other_failures_are_not_mistaken_for_a_busy_provider(
         )
     assert attempts["n"] == 1
     assert redis.in_use(KIND_LLM, "llamacpp", "gpu:8080") == 0
+
+
+async def test_an_adapters_own_429_type_is_honoured_too(redis, clock, monkeypatch):
+    """Recognised by shape, not by class.
+
+    #359 landed ``ProviderRateLimitError`` under ``app.providers`` with the same
+    ``retry_after``, and more adapters will bring more types. Matching on
+    ``status_code == 429`` means a new one is honoured without being added to a
+    tuple somebody has to remember — forgetting silently converts "wait 30
+    seconds" into a failed session.
+    """
+    monkeypatch.setattr(provider_slots, "asyncio", shim := AsyncioShim())
+
+    class SomeAdaptersOwnError(RuntimeError):
+        status_code = 429
+        retry_after = 4.0
+        provider = "stub_asr"
+
+    attempts = {"n": 0}
+
+    async def _call():
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise SomeAdaptersOwnError("throttled")
+        return "ok"
+
+    assert (
+        await provider_slots.run_with_slot(
+            _call,
+            kind=KIND_ASR,
+            provider="stub_asr",
+            host="asr:9000",
+            limit=1,
+            ttl=60.0,
+            wait_seconds=0.0,
+        )
+        == "ok"
+    )
+    assert shim.slept == [4.0]
+
+    # And a typed provider error that is *not* a 429 is left alone.
+    class NotAThrottle(RuntimeError):
+        status_code = 503
+
+    assert provider_slots.as_rate_limit(NotAThrottle("down")) is None
 
 
 def test_a_429_response_becomes_a_typed_error_with_its_retry_after():

@@ -165,6 +165,21 @@ current_session_id: ContextVar[str | None] = ContextVar(
 )
 
 
+#: True while this code is serving an HTTP request (set by
+#: ``RequestScopeMiddleware``).
+#:
+#: An in-place wait for a slot is right for a Celery task and wrong for a
+#: request: the browser, the reverse proxy and the person all give up long
+#: before fifteen minutes, and the request pins a worker throughout. So a wait
+#: inside a request becomes a fail-fast, wherever in the stack it is asked for.
+#:
+#: A flag at the boundary rather than a ``wait_for_slot=False`` threaded down
+#: from each request-path caller: today's callers would be right and the one
+#: written next month would silently hang, which is the eighteen-call-sites
+#: failure this package exists to prevent.
+serving_a_request: ContextVar[bool] = ContextVar("qb_serving_a_request", default=False)
+
+
 class ProviderBusy(RuntimeError):
     """No slot was free and the caller would not (or could not) wait.
 
@@ -178,11 +193,15 @@ class ProviderBusy(RuntimeError):
 class ProviderRateLimited(RuntimeError):
     """A provider answered 429.
 
-    Carries ``retry_after`` in seconds when the response said so. Defined here
-    rather than in ``app.providers`` deliberately: #359 is adding its own error
-    types under that package and two builds inventing the same class in the same
-    file is a merge conflict for no gain. When #359 lands, this should move
-    there and this name become an alias.
+    Carries ``retry_after`` in seconds when the response said so.
+
+    Defined here rather than in ``app.providers`` deliberately: #359 was in
+    flight against that package at the same time as this, and two builds
+    inventing the same class in the same file is a merge conflict for no gain.
+    Its ``ProviderRateLimitError`` is the same idea with the same
+    ``retry_after``, and these two should become one — see :func:`as_rate_limit`,
+    which is what makes that unification a rename rather than a behaviour
+    change.
     """
 
     def __init__(
@@ -368,6 +387,31 @@ def raise_for_rate_limit(response: httpx.Response, *, provider: str) -> None:
         + (f"; it asked for {retry_after:.0f}s" if retry_after else ""),
         provider=provider,
         retry_after=retry_after,
+    )
+
+
+def as_rate_limit(exc: BaseException) -> ProviderRateLimited | None:
+    """Read *exc* as a rate limit, whoever raised it, or None if it is not one.
+
+    Structural rather than by class, and that is the point. Anything carrying
+    ``status_code == 429`` is a provider saying "too often" no matter which
+    layer built the exception — this module's own type, an adapter's typed
+    error (#359's ``ProviderRateLimitError`` is exactly this shape), or a future
+    one. The alternative is a growing tuple of imported classes that a new
+    adapter has to remember to be added to, and forgetting silently converts a
+    "wait 30 seconds" into a failed session.
+
+    ``retry_after`` and ``provider`` are read the same way, so the provider's
+    own advice survives whichever type carried it.
+    """
+    if isinstance(exc, ProviderRateLimited):
+        return exc
+    if getattr(exc, "status_code", None) != 429:
+        return None
+    return ProviderRateLimited(
+        str(exc),
+        provider=str(getattr(exc, "provider", "") or ""),
+        retry_after=getattr(exc, "retry_after", None),
     )
 
 
@@ -793,6 +837,18 @@ async def acquire_waiting(
     if lease is not None:
         return lease
 
+    if wait_seconds > 0 and serving_a_request.get():
+        # Somebody is watching a spinner. See ``serving_a_request``.
+        log.info(
+            "No %s slot free on %s/%s and this is a request — failing fast "
+            "rather than waiting %.0fs for one.",
+            kind,
+            provider,
+            host,
+            wait_seconds,
+        )
+        wait_seconds = 0.0
+
     if wait_seconds <= 0:
         raise ProviderBusy(_busy_message(kind, provider, host, limit))
 
@@ -860,9 +916,13 @@ async def run_with_slot(
     *different* limit. So the sequence is release → sleep → re-acquire, and the
     re-acquire goes to the back of the queue like anyone else.
 
-    Bounded at :data:`RATE_LIMIT_MAX_ATTEMPTS`, after which the typed error
-    surfaces. Every other exception passes straight through — a provider that is
-    broken should look broken, not like a slow queue.
+    Bounded at :data:`RATE_LIMIT_MAX_ATTEMPTS`, after which the original error
+    surfaces unchanged. Every other exception passes straight through — a
+    provider that is broken should look broken, not like a slow queue.
+
+    What counts as a rate limit is decided by :func:`as_rate_limit`, so an
+    adapter raising its own 429 type is honoured here without this function
+    knowing the class.
     """
     attempts = 0
     delay = 0.0
@@ -878,7 +938,10 @@ async def run_with_slot(
         )
         try:
             return await call()
-        except ProviderRateLimited as exc:
+        except Exception as exc:
+            limited = as_rate_limit(exc)
+            if limited is None:
+                raise
             attempts += 1
             if attempts >= RATE_LIMIT_MAX_ATTEMPTS:
                 log.warning(
@@ -887,7 +950,7 @@ async def run_with_slot(
                     attempts,
                 )
                 raise
-            delay = _rate_limit_delay(exc, attempts)
+            delay = _rate_limit_delay(limited, attempts)
             log.info(
                 "%s returned 429; releasing the %s slot and retrying in %.0fs "
                 "(attempt %d of %d).",
