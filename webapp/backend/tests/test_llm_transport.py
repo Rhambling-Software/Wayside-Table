@@ -515,6 +515,29 @@ async def test_llamacpp_empty_content_at_length_names_the_output_cap():
             )
 
 
+async def test_the_output_cap_failure_is_a_type_and_not_only_a_sentence():
+    """#507: the preflight probe retries this condition with a larger budget,
+    and it has to recognise it without matching the operator-facing wording —
+    which is free to change, and did."""
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+        "usage": {"completion_tokens": 128},
+    }
+    with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+        with pytest.raises(llm_service.OutputBudgetExhausted) as caught:
+            await llm_service.generate_structured_text(
+                "write three sentences",
+                _target(_LLAMACPP_URL, model="qwen3.5"),
+                json_mode=False,
+                max_tokens=128,
+            )
+
+    # Still a RuntimeError, so every existing caller and test is unchanged.
+    assert isinstance(caught.value, RuntimeError)
+    assert caught.value.max_tokens == 128
+    assert caught.value.provider == "llamacpp"
+
+
 async def test_llamacpp_empty_content_at_stop_keeps_the_generic_message():
     """A model that legitimately returns nothing (finish_reason='stop') is a
     different failure — most likely a json_object-mode-incompatible backend —

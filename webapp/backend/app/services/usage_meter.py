@@ -80,12 +80,26 @@ class UsageMeter:
     #: surprising attribution can be recognised rather than guessed at.
     mixed: bool = field(default=False)
 
+    truncated: bool = field(default=False)
+    """True when any call in the scope stopped at its output cap.
+
+    ``Usage`` has carried this per call all along; it was read for the
+    truncation check in ``llm_service._check_usage`` and then dropped. Keeping
+    the disjunction costs one field and gives a caller that made a single
+    metered call — the hardware preflight probe (#507) — a structural way to
+    tell "the endpoint answered with nothing because the budget ran out" from
+    "the endpoint answered with nothing". Only llama.cpp raises on that
+    (:class:`~app.services.llm_service.OutputBudgetExhausted`); the other
+    transports hand back an empty string, and this is how those are recognised.
+    """
+
     def record(self, usage: Usage, *, provider: str = "", model: str = "") -> None:
         """Add one provider response to the totals."""
         self.calls += 1
         self.prompt_tokens += _as_int(usage.prompt_tokens)
         self.completion_tokens += _as_int(usage.completion_tokens)
         self.cached_tokens += _as_int(getattr(usage, "cached_tokens", None))
+        self.truncated = self.truncated or bool(getattr(usage, "truncated", False))
 
         if provider:
             if not self.provider:

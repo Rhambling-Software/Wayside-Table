@@ -216,6 +216,29 @@ async def test_a_summary_is_counted_and_not_only_structured_output():
     assert meter.model == "claude-haiku-4-5-20251001"
 
 
+def test_the_meter_remembers_that_a_call_stopped_at_its_output_cap():
+    """#507. ``Usage`` has always carried this per call; the meter now keeps the
+    disjunction, because a caller that made one metered call needs to tell "the
+    endpoint answered with nothing because the budget ran out" from "the
+    endpoint answered with nothing".
+
+    Only llama.cpp raises on that condition — the other transports hand back an
+    empty string — so the preflight probe reads this flag instead of an error
+    message, which is free to be reworded.
+    """
+    with meter_scope() as clean:
+        record_llm_call(Usage(prompt_tokens=100, completion_tokens=10))
+
+    with meter_scope() as capped:
+        record_llm_call(Usage(prompt_tokens=100, completion_tokens=128, truncated=True))
+        record_llm_call(Usage(prompt_tokens=100, completion_tokens=10))
+
+    assert clean.truncated is False
+    assert capped.truncated is True
+    # One truncated call does not disturb the counting it shares a scope with.
+    assert capped.completion_tokens == 138
+
+
 # ── Pricing ───────────────────────────────────────────────────────────────────
 
 

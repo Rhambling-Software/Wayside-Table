@@ -61,6 +61,35 @@ log = logging.getLogger(__name__)
 # express that, and a five-minute cap on a CPU box turns "slow" into "failed".
 _LLM_TIMEOUT = BASE_LLM_TIMEOUT_SECONDS
 
+
+# ── Running out of output budget before saying anything (#232, #507) ──────────
+
+
+class OutputBudgetExhausted(RuntimeError):
+    """The model spent its whole output cap before emitting any visible text.
+
+    Raised where a provider reports ``finish_reason="length"`` alongside empty
+    content: on a reasoning model that means the entire ``max_tokens`` budget
+    went on hidden thinking, so the request did not fail — it simply never got
+    as far as an answer.
+
+    A ``RuntimeError`` subclass, deliberately. Every caller that already writes
+    ``except RuntimeError`` keeps working unchanged, and so does every test
+    matching on the message. What it adds is a *type*, so a caller that can do
+    something about the condition — the hardware preflight probe, which retries
+    with a budget a thinking model can actually use (#507) — recognises it
+    without matching English prose in a message that exists to be read by an
+    operator and is therefore free to be reworded.
+    """
+
+    def __init__(
+        self, message: str, *, provider: str = "", max_tokens: int | None = None
+    ) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.max_tokens = max_tokens
+
+
 # ── Prompt budgeting (#331, #336) ─────────────────────────────────────────────
 #
 # Nothing here estimated prompt size before sending, and nothing checked
@@ -860,12 +889,18 @@ async def _structured_llamacpp(
             # under json_mode this call already asks the endpoint to disable
             # thinking (chat_template_kwargs above), but not every model
             # honours that, so the operator still needs to be told what to try.
-            raise RuntimeError(
+            #
+            # Typed (#507) so a caller that can retry with a larger budget can
+            # tell this apart from every other RuntimeError this transport
+            # raises, without reading the sentence below.
+            raise OutputBudgetExhausted(
                 "LLM hit its output token limit (max_tokens) before producing "
                 "any visible text (finish_reason='length'). If this is a "
                 "reasoning model, it likely spent the whole budget on hidden "
                 "reasoning — disable thinking at the endpoint, or raise "
-                "max_tokens in Admin → Bot Settings."
+                "max_tokens in Admin → Bot Settings.",
+                provider=provider.capabilities.name,
+                max_tokens=max_tokens,
             )
         raise RuntimeError(
             f"LLM returned an empty response (finish_reason={finish_reason!r}). "
