@@ -34,6 +34,7 @@ import {
   dismissAttendanceProposals,
   fetchAttendance,
   fetchAttendanceProposals,
+  fetchLatestSummarisationRun,
   fetchMyNotes,
   fetchSession,
   fetchVotes,
@@ -136,6 +137,28 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [summaryDraft, setSummaryDraft] = useState("");
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [transcriptDraft, setTranscriptDraft] = useState("");
+  const [summaryRun, setSummaryRun] = useState(null);
+
+  // The run behind the current summary, for its provenance (#358). GM-only —
+  // the endpoint is, because a failed beat can quote transcript content — and
+  // absent for any session summarised before runs were recorded. A rejection
+  // therefore means "no record", never an error worth putting on the page.
+  useEffect(() => {
+    if (!isGm || !session.summary) {
+      setSummaryRun(null);
+      return undefined;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const run = await fetchLatestSummarisationRun(session.id);
+        if (!cancelled) setSummaryRun(run || null);
+      } catch {
+        if (!cancelled) setSummaryRun(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [isGm, session.id, session.summary]);
 
   // #410 — both editors hold their draft in component state, so a tab close or
   // reload discarded it with no prompt. Compared against what the session
@@ -406,6 +429,23 @@ function AudioStatusSection({ session, isGm, onAction }) {
             clock, so the order of events and some action attributions in the
             summary and transcript may be wrong. The original audio is no longer
             available, so it cannot be re-processed.
+          </p>
+        </div>
+      )}
+
+      {/* Written under providers that could not do everything asked of them
+          (#358). Deliberately the same shape as the timeline marker above: both
+          say "this content is real but was produced under a known limitation",
+          and a GM should be able to recognise that at a glance rather than
+          having to read two different-looking notices. The titles only — the
+          consequences are a paragraph each and live in Admin → Bot Settings. */}
+      {summaryRun?.capability_gaps?.length > 0 && session.summary && (
+        <div className="mb-4 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20">
+          <p className="text-xs text-amber-800 dark:text-amber-300">
+            <span className="font-medium">Summarised under a limited configuration:</span>{" "}
+            {summaryRun.capability_gaps.map((gap) => gap.title).join("; ")}. An
+            admin can see what each of these means, and how to close it, under
+            Admin → Bot Settings.
           </p>
         </div>
       )}

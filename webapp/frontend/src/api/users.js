@@ -44,6 +44,12 @@ export const sendTestNotify = (guildId, channelId) =>
     body: JSON.stringify({ guild_id: guildId, channel_id: channelId }),
   });
 
+// What the configured ASR and LLM providers can and cannot do (#358).
+// Describes configuration, so an unconfigured side comes back as data
+// (`configured: false` with a reason) rather than as an error.
+export const fetchAiCapabilities = () =>
+  request("/api/admin/ai/capabilities");
+
 export const testLlm = () =>
   request("/api/admin/settings/llm/test", { method: "POST" });
 
