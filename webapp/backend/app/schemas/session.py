@@ -172,6 +172,16 @@ class SessionResponse(BaseModel):
     # Audio pipeline status (null = no recording ever submitted)
     audio_processing_status: str | None = None
     audio_processing_error: str | None = None
+    # Why "processing" has not finished yet, when the answer is "it is queued"
+    # (#356). Null whenever nothing is waiting, which is almost always. Shaped
+    # {kind, position, estimated_seconds, since} — additive, and read from Redis
+    # rather than the session row, so no migration and nothing to clean up when
+    # the wait ends.
+    #
+    # A burst of Saturday recordings against a one-slot transcriber used to be
+    # indistinguishable from a hung pipeline: same spinner, same silence, for
+    # twenty minutes. This is the difference.
+    processing_wait: dict | None = None
     # When this session's trashed audio becomes eligible for permanent deletion
     # (#402). Null when nothing is pending. Previously computed only on the
     # admin recordings page, so the GM whose recording it is had no way to see
