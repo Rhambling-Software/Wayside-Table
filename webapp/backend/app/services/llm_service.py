@@ -893,6 +893,27 @@ async def _structured_llamacpp(
             # Typed (#507) so a caller that can retry with a larger budget can
             # tell this apart from every other RuntimeError this transport
             # raises, without reading the sentence below.
+            #
+            # Metered before the raise, also #507. The answer is missing but
+            # the *tokens are not*: the model decoded a full budget's worth,
+            # took real wall clock doing it, and on a self-hosted slot occupied
+            # the GPU for all of it. The hardware preflight derives its
+            # generation rate from exactly that — completion tokens over
+            # elapsed time — so throwing the usage away with the exception is
+            # what left the bundled reasoning stack unmeasurable. Every other
+            # transport reaches ``_check_usage`` on this path and records it;
+            # this one is the only one that raises first.
+            #
+            # Recorded directly rather than through ``_check_usage`` on
+            # purpose: under ``json_mode`` that helper *raises* on a truncated
+            # response before it reaches the meter, and its checks are about
+            # whether the returned content can be trusted. There is no content
+            # here to trust — only a measurement to keep.
+            record_llm_call(
+                provider.read_usage(data),
+                provider=provider.capabilities.name,
+                model=target.model or "",
+            )
             raise OutputBudgetExhausted(
                 "LLM hit its output token limit (max_tokens) before producing "
                 "any visible text (finish_reason='length'). If this is a "

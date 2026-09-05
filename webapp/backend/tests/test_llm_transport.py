@@ -15,6 +15,7 @@ import pytest
 
 from app.services import llm_service
 from app.providers.llm import DEFAULT_CONTEXT_TOKENS, LLMConfig
+from app.services.usage_meter import meter_scope
 
 
 def _target(
@@ -536,6 +537,37 @@ async def test_the_output_cap_failure_is_a_type_and_not_only_a_sentence():
     assert isinstance(caught.value, RuntimeError)
     assert caught.value.max_tokens == 128
     assert caught.value.provider == "llamacpp"
+
+
+async def test_the_tokens_survive_the_output_cap_raise():
+    """#507: the answer is missing, the tokens are not.
+
+    The model decoded a full budget's worth and occupied the endpoint for as
+    long as it took. The hardware preflight's generation rate is exactly those
+    tokens over that wall clock, so the usage has to reach the meter — this
+    transport is the only one that raises before ``_check_usage`` records it,
+    which is why the bundled reasoning stack measured nothing.
+    """
+    payload = {
+        "choices": [{"message": {"content": ""}, "finish_reason": "length"}],
+        "usage": {"prompt_tokens": 197, "completion_tokens": 512},
+    }
+    with meter_scope() as meter:
+        with patch.object(httpx.AsyncClient, "post", _capturing_post({}, payload)):
+            with pytest.raises(llm_service.OutputBudgetExhausted):
+                await llm_service.generate_structured_text(
+                    "write three sentences",
+                    _target(_LLAMACPP_URL, model="qwen3.5"),
+                    json_mode=False,
+                    max_tokens=512,
+                )
+
+    assert meter.calls == 1
+    assert meter.completion_tokens == 512
+    assert meter.prompt_tokens == 197
+    # And the normalised flag says *why* there is no text, so a caller need not
+    # read the operator-facing sentence to find out.
+    assert meter.truncated is True
 
 
 async def test_llamacpp_empty_content_at_stop_keeps_the_generic_message():
