@@ -10,6 +10,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] Transcription is now told your campaign's names before it
+  listens** (#355). Your party's character names, your wiki's people, places,
+  factions and artifacts, your NPC cards and any alternate names you have
+  recorded are handed to the speech model as a hint at the start of every
+  recording it transcribes. Invented names are the one thing a general-purpose
+  speech model has never heard, and they are also the words that matter most in
+  a session — and once a name is wrong in the transcript, nothing further down
+  can fix it, because the summary, the highlights and the wiki suggestions all
+  read the transcript rather than the audio. You should see fewer sessions
+  where a character's name is spelled three different ways, or split into two
+  ordinary words. Nothing to configure, and nothing changes for a campaign with
+  an empty wiki. The list is rebuilt from your wiki each time a recording is
+  processed, so a name you add tonight is in effect for tonight's session, and
+  a name you retire stops being suggested. Entries in the wiki trash and
+  suggestions the bot has made but you have not accepted are deliberately left
+  out.
+
 ## [4.1.2] — 2026-09-05
 
 _The AI provider you chose in v4.1.1 is now honoured everywhere, including the
