@@ -200,3 +200,159 @@ def test_counts_report_what_had_to_be_fixed():
     assert stats.timestamp_corrected == 1
     assert stats.dropped == 1
     assert "1 speaker correction(s)" in stats.summary
+
+
+# ── Anchoring onto the word the quote starts on (#352) ────────────────────────
+#
+# A segment is an utterance, not a sentence. "and then — hold on, let me check
+# something — I cast fireball" is one segment, and captioning the fireball line
+# with the segment start sends a reader twenty seconds early. Since the bundled
+# server aligns words, the anchor can be the word itself.
+#
+# Only when that word was measured. An interpolated span is a guess at a
+# position inside a segment whose *bounds* were measured, so preferring it would
+# trade a real number for an invented one.
+
+
+def _word(text, start, end, interpolated=False):
+    return {"word": text, "start": start, "end": end, "interpolated": interpolated}
+
+
+def _spoken(start, speaker, phrase, owner="1", per_word=1.0, interpolated=False):
+    """A segment whose words are laid out one per *per_word* seconds from *start*."""
+    tokens = phrase.split()
+    words = [
+        _word(tok, start + i * per_word, start + (i + 1) * per_word, interpolated)
+        for i, tok in enumerate(tokens)
+    ]
+    return {
+        "start": start,
+        "end": start + len(tokens) * per_word,
+        "speaker": speaker,
+        "text": phrase,
+        "track_owner_id": owner,
+        "words": words,
+    }
+
+
+def test_a_quote_inside_a_long_utterance_anchors_on_its_first_word():
+    segment = _spoken(
+        100, "Kira", "hold on let me check something first I cast fireball", owner="111"
+    )
+    quotes = [_quote("I cast fireball", "Kira", "[00:01:40]")]
+
+    anchored, stats = anchor_highlights(quotes, [segment])
+
+    # "I" is the eighth token, so 100 + 7 = 107 s — not the segment's 100.
+    assert anchored[0]["timestamp_ref"] == "[00:01:47]"
+    assert anchored[0]["speaker"] == "Kira"
+    assert stats.timestamp_corrected == 1
+    assert stats.dropped == 0
+
+
+def test_interpolated_words_fall_back_to_the_segment_start():
+    """Exactly as before #352, which is what a v1 deployment still gets.
+
+    The words are there — every provider fills them — but their positions were
+    invented, so the honest anchor is the one timestamp that was measured.
+    """
+    segment = _spoken(
+        100,
+        "Kira",
+        "hold on let me check something first I cast fireball",
+        owner="111",
+        interpolated=True,
+    )
+    quotes = [_quote("I cast fireball", "Kira", "[00:01:40]")]
+
+    anchored, stats = anchor_highlights(quotes, [segment])
+
+    assert anchored[0]["timestamp_ref"] == "[00:01:40]"
+    assert stats.timestamp_corrected == 0
+
+
+def test_a_segment_with_no_words_at_all_behaves_exactly_as_it_did():
+    """Sessions transcribed before the column existed keep working."""
+    segment = _seg(100, "Kira", "I cast fireball", owner="111")
+    quotes = [_quote("I cast fireball", "Kira", "[00:00:01]")]
+
+    anchored, _ = anchor_highlights(quotes, [segment])
+
+    assert anchored[0]["timestamp_ref"] == "[00:01:40]"
+
+
+def test_a_phrase_spanning_two_segments_of_one_speaker_anchors_on_its_first_word():
+    """The transcript the model reads is compacted (#341).
+
+    Consecutive lines from one speaker render as a single line with their texts
+    joined, so a quote lifted from it can span two segments — and it has exactly
+    one person to credit, so dropping it would discard a real quote.
+    """
+    first = _spoken(200, "Kira", "I have been thinking about this", owner="111")
+    second = _spoken(207, "Kira", "and I cast fireball anyway", owner="111")
+    quotes = [_quote("about this and I cast fireball", "Kira", "[00:03:20]")]
+
+    anchored, stats = anchor_highlights(quotes, [first, second])
+
+    # "about" is the fifth token of the first segment: 200 + 4 = 204 s.
+    assert anchored[0]["timestamp_ref"] == "[00:03:24]"
+    assert anchored[0]["speaker"] == "Kira"
+    assert stats.dropped == 0
+
+
+def test_a_phrase_spanning_two_speakers_is_still_dropped():
+    """One track is one person; two tracks have nobody to credit (#346)."""
+    first = _spoken(200, "Kira", "I have been thinking about this", owner="111")
+    second = _spoken(207, "Bryn", "and I cast fireball anyway", owner="222")
+    quotes = [_quote("about this and I cast fireball", "Kira")]
+
+    anchored, stats = anchor_highlights(quotes, [first, second])
+
+    assert anchored == []
+    assert stats.dropped == 1
+
+
+def test_a_word_anchor_never_precedes_its_segment():
+    """The anchor is a word's own start, so it is inside the segment by
+    construction — asserted because a citation earlier than the utterance it
+    cites would send a GM to the wrong place with no sign anything was wrong."""
+    segment = _spoken(50, "GM", "the corridor ends in a wall of teeth", owner="333")
+    quotes = [_quote("a wall of teeth", "GM")]
+
+    anchored, _ = anchor_highlights(quotes, [segment])
+
+    stamp = anchored[0]["timestamp_ref"].strip("[]")
+    assert stamp >= "00:00:50"
+    assert stamp <= "00:00:58"
+
+
+def test_a_mid_word_substring_does_not_become_an_anchor():
+    """ "art" inside "started" is a coincidence of substrings, not an utterance."""
+    segment = _spoken(10, "Kira", "we started the ritual art of it", owner="111")
+    quotes = [_quote("art of it", "Kira")]
+
+    anchored, _ = anchor_highlights(quotes, [segment])
+
+    # The real "art" is the fifth token: 10 + 4 = 14 s, not inside "started".
+    assert anchored[0]["timestamp_ref"] == "[00:00:14]"
+
+
+def test_words_that_do_not_reconstruct_the_text_fall_back_quietly():
+    """A provider whose words disagree with its own text gets the old answer.
+
+    Falling back is the only safe response: a character offset computed against
+    text the words do not spell would land on an arbitrary word.
+    """
+    segment = {
+        "start": 100,
+        "end": 110,
+        "speaker": "Kira",
+        "text": "I cast fireball at the door",
+        "track_owner_id": "111",
+        "words": [_word("something", 100, 101), _word("else", 101, 102)],
+    }
+    quotes = [_quote("fireball at the door", "Kira")]
+
+    anchored, _ = anchor_highlights(quotes, [segment])
+
+    assert anchored[0]["timestamp_ref"] == "[00:01:40]"
