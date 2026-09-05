@@ -10,6 +10,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.1.1] — 2026-09-04
+
+_A patch on the way to v4.2.0: the AI provider is named rather than guessed
+from its URL, and a `/ask` answer that ran out of room now says so._
+
+**No migrations.** Nothing to rehearse, nothing to back out.
+
+**The bot contract is unchanged (still v1).** The one `/api/bot/*` change is
+an optional field added to the `/ask` response, which the bot tolerates when
+absent, so backend and bot images can be upgraded independently in either
+order.
+
+**One new optional setting** — the AI provider select in Admin → Bot Settings.
+Nothing changes on upgrade unless you set it; see the entry below for who
+should.
+
 **Added**
 
 - **[webapp] Admin → Bot Settings can now name the AI provider explicitly**
