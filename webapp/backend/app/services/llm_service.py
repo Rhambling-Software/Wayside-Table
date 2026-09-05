@@ -512,9 +512,10 @@ async def generate_structured_text(
     without a fixed shape omit it and rely on the tolerant parser as before.
 
     The request holds one of the provider's concurrency slots for its duration
-    (#356), waiting in place if they are all busy. ``wait_for_slot=False`` turns
-    that wait off for a caller with a person watching a spinner: a user-facing
-    request would rather be told the queue is full than hang on it.
+    (#356), waiting in place if they are all busy. Anything running inside an
+    HTTP request already skips that wait automatically — see
+    ``provider_slots.serving_a_request`` — so ``wait_for_slot=False`` is only
+    for a caller outside one that still must not block, such as a probe.
     """
     # Resolved once, here, rather than in each provider function: every path
     # below budgets against the same number, and a caller that declared nothing

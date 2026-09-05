@@ -27,6 +27,7 @@ from app.version import APP_VERSION
 from app.logging_config import configure_logging
 from app.metrics import PrometheusMiddleware, router as metrics_router
 from app.middleware.request_id import RequestIDMiddleware
+from app.middleware.request_scope import RequestScopeMiddleware
 from app.middleware.security import SecurityHeadersMiddleware
 from app.routers import (
     admin,
@@ -123,6 +124,8 @@ app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
 # add_middleware() call here becomes the outermost (first to see requests).
 app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(RequestIDMiddleware)
+# Marks request scope so no handler can block on a provider queue (#356).
+app.add_middleware(RequestScopeMiddleware)
 app.add_middleware(PrometheusMiddleware)
 app.add_middleware(
     CORSMiddleware,
