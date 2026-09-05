@@ -657,7 +657,7 @@ async def test_a_sniffed_managed_run_is_recorded_and_priced_as_managed(
     db, campaign, ready_audio_session
 ):
     """End to end for the bug: the same config that used to write "free
-    compute" now writes the adapter, the model and the endpoint that ran.
+    compute" now writes an adapter, a model, a host and a dollar figure.
 
     Recorded as a *failure* on purpose. Failed runs are where the configured
     string used to leak through — the meter is empty, so the fallback is all
@@ -694,6 +694,10 @@ async def test_a_sniffed_managed_run_is_recorded_and_priced_as_managed(
     assert row.asr_provider == "openai"
     assert row.asr_model == "whisper-large-v3-turbo"
     assert row.asr_endpoint_host == "api.groq.com"
+    # One hour of audio actually sent, at Groq's $0.04/hr. A floor, not a
+    # ceiling — see ai_pricing.GROQ_MINIMUM_BILLED_SECONDS.
+    assert row.asr_cost_usd == Decimal("0.040000")
+    assert row.pricing_as_of == ai_pricing.PRICING_AS_OF
     assert serialise_usage_row(row)["self_hosted"] is False
 
 
@@ -734,3 +738,116 @@ async def test_a_sniffed_bundled_run_is_still_reported_as_compute_time(
     assert (row.asr_cost_usd, row.llm_cost_usd, row.pricing_as_of) == (None, None, None)
     assert serialise_usage_row(row)["self_hosted"] is True
 
+
+# ── Managed ASR has a price now (#502) ────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    ("host", "model", "expected"),
+    [
+        # One hour transcribed, so the figure is the hourly rate itself.
+        ("api.openai.com", "whisper-1", Decimal("0.360000")),
+        ("api.openai.com", "gpt-4o-transcribe", Decimal("0.360000")),
+        # Half the price of the model whose id it extends. Exact matching would
+        # miss a dated snapshot of it and a shortest-prefix match would bill it
+        # at double.
+        ("api.openai.com", "gpt-4o-mini-transcribe", Decimal("0.180000")),
+        ("api.groq.com", "whisper-large-v3-turbo", Decimal("0.040000")),
+        # A host alone is not a rate, and neither is a model alone. The same
+        # adapter serves both of these hosts and a self-hosted server besides,
+        # which is why the old provider-name key could never have worked.
+        ("api.groq.com", "whisper-1", None),
+        ("gateway.example.net", "whisper-1", None),
+        ("api.openai.com", "some-model-published-next-year", None),
+    ],
+)
+def test_managed_asr_is_priced_by_host_and_model(host, model, expected):
+    cost = ai_pricing.estimate_asr_cost(
+        provider="openai",
+        host=host,
+        model=model,
+        audio_seconds_transcribed=3_600.0,
+    )
+    assert cost == expected
+
+
+def test_a_self_hosted_adapter_is_never_priced_whatever_its_url_says():
+    """Checked before the host, deliberately. A bundled server reached through
+    a proxy whose hostname resembles a vendor's must not be billed at that
+    vendor's rate — the adapter that ran is the fact that settles it."""
+    assert (
+        ai_pricing.estimate_asr_cost(
+            provider="local_whisper",
+            host="api.openai.com",
+            model="whisper-1",
+            audio_seconds_transcribed=3_600.0,
+        )
+        is None
+    )
+
+
+def test_managed_asr_pricing_reaches_the_row_through_estimate_costs():
+    """The columns are read by name off the row, so a rename that missed one
+    would silently stop pricing rather than fail."""
+    asr, _llm, _is_estimate, as_of = ai_pricing.estimate_costs(
+        _row(
+            asr_provider="openai",
+            asr_endpoint_host="api.openai.com",
+            asr_model="gpt-4o-mini-transcribe",
+            audio_seconds_transcribed=1_800.0,
+        )
+    )
+
+    assert asr == Decimal("0.090000")  # half an hour at $0.18/hr
+    assert as_of == ai_pricing.PRICING_AS_OF
+
+
+# ── The models the docs recommend now have rates (#502) ───────────────────────
+
+
+def test_the_model_operations_recommends_finally_prices():
+    """OPERATIONS.md's Anthropic example is ``claude-opus-5`` and the rate table
+    had never heard of it, so following the documentation produced a usage page
+    with no costs on it at all."""
+    cost = ai_pricing.estimate_llm_cost(
+        provider="anthropic",
+        model="claude-opus-5-20260201",
+        prompt_tokens=1_000_000,
+        completion_tokens=200_000,
+        cached_tokens=500_000,
+    )
+    # $5.00 uncached input + $0.25 cache reads + $5.00 output. Anthropic's
+    # input_tokens excludes the cached prefix, so the two add.
+    assert cost == Decimal("10.250000")
+
+
+@pytest.mark.parametrize(
+    ("model", "rates"),
+    [
+        ("claude-sonnet-5", ("2.00", "10.00", "0.20")),
+        ("claude-opus-5", ("5.00", "25.00", "0.50")),
+        ("claude-fable-5", ("10.00", "50.00", "1.00")),
+        ("claude-sonnet-4-6", ("3.00", "15.00", "0.30")),
+    ],
+)
+def test_the_claude_5_family_is_in_the_table(model, rates):
+    found = ai_pricing.lookup_token_rates("anthropic", f"{model}-20260201")
+    assert found is not None
+    assert (
+        str(found.input_per_mtok),
+        str(found.output_per_mtok),
+        str(found.cached_input_per_mtok),
+    ) == rates
+
+
+def test_the_claude_5_ids_do_not_collide_with_the_4_family():
+    """Longest-prefix, and the pair that proves it: ``claude-sonnet-5`` is not a
+    prefix of ``claude-sonnet-4-5``, but an exact-or-shortest-prefix table would
+    still hand one of them the other's rate."""
+    five = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-5-20260201")
+    four_five = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-4-5-20251001")
+    four = ai_pricing.lookup_token_rates("anthropic", "claude-sonnet-4-20250514")
+
+    assert five.input_per_mtok == Decimal("2.00")
+    assert four_five.input_per_mtok == Decimal("3.00")
+    assert four.input_per_mtok == Decimal("3.00")
