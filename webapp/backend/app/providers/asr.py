@@ -111,6 +111,7 @@ _CAPABILITY_TTL_SECONDS = 600.0
 # server reporting no ``api_version`` at all is v1 by definition (#352).
 WORD_ALIGNED_API_VERSION = 2
 
+
 def _transcribe_timeout() -> float:
     """The ASR deadline for this deployment, resolved at request time.
 
