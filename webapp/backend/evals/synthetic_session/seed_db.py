@@ -37,7 +37,13 @@ Usage::
 
     python -m evals.synthetic_session.seed_db --print-sql
     DATABASE_URL=postgresql+asyncpg://... \\
-      python -m evals.synthetic_session.seed_db --i-know-this-writes
+      python -m evals.synthetic_session.seed_db --i-know-this-writes --verify
+
+``--print-sql`` opens no connection, but it does still need the app's settings
+to *import* (``app.config.Settings()`` validates on import, so ``SECRET_KEY``,
+``DATABASE_URL``, ``DATABASE_MIGRATE_URL`` and the four ``OIDC_*`` values must be
+present even though nothing reads them). The same is true of the eval harness's
+own CI job, which is why it sets dummy values.
 """
 
 from __future__ import annotations
@@ -160,7 +166,7 @@ def render_sql(seed: SeedPlan) -> str:
     lines.append(
         f"INSERT INTO sessions (id, campaign_id, title, scheduling_mode, status, "
         f"created_by) VALUES ('{seed.session_id}', '{seed.campaign_id}', "
-        f"'{SESSION_TITLE}', 'fixed', 'completed', '{seed.users[0][0]}');"
+        f"'{SESSION_TITLE}', 'direct', 'completed', '{seed.users[0][0]}');"
     )
     for discord in seed.unlinked:
         lines.append(
@@ -245,7 +251,7 @@ async def seed(database_url: str | None = None) -> SeedPlan:
                     id=SESSION_ID,
                     campaign_id=CAMPAIGN_ID,
                     title=SESSION_TITLE,
-                    scheduling_mode=SchedulingMode.fixed,
+                    scheduling_mode=SchedulingMode.direct,
                     status=SessionStatus.completed,
                     created_by=seed_plan.users[0][0],
                     confirmed_time=datetime.now(timezone.utc) - timedelta(hours=2),

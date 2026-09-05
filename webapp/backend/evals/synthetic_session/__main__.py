@@ -1,9 +1,10 @@
 """``python -m evals.synthetic_session <command>``.
 
-    assemble   manifest + clips -> a session directory in the bot's contract
-    verify     structural checks that need no network and no GPU
-    asr-leg    the live transcription leg (needs the Whisper server)
-    calibrate  run the ASR leg and record the numbers the bands are set from
+    assemble          manifest + clips -> a session directory in the bot's contract
+    verify            structural checks that need no network and no GPU
+    asr-leg           the live transcription leg (needs the Whisper server)
+    asr-leg --record  the same, writing calibration.json — the record the band
+                      constants in scorers.py cite
 
 The authoring commands live in their own modules, because they need piper and
 its voice models and nothing else should be able to import them by accident:
@@ -95,6 +96,7 @@ def _cmd_asr_leg(args: argparse.Namespace) -> int:
     out = args.out or asr_leg.default_out_dir()
     out.mkdir(parents=True, exist_ok=True)
     records = []
+    failures: list[str] = []
     for name in args.assembly:
         leg = asr_leg.run(name, out, manifest=manifest, endpoint=args.endpoint)
         score = scorers.score_asr_leg(manifest, leg.segments, name)
@@ -106,6 +108,15 @@ def _cmd_asr_leg(args: argparse.Namespace) -> int:
         record["elapsed_s"] = round(leg.elapsed_s, 1)
         records.append(record)
         print(json.dumps(record, indent=2))
+        # Checked here as well as in the tests, because this is the command
+        # somebody actually runs against a server they have just changed. A
+        # scorer whose thresholds are only ever consulted by CI is a scorer
+        # nobody reads at the moment it would have told them something.
+        failures.extend(
+            f"[{name}] {problem}" for problem in scorers.check(score, leg.kept_seconds)
+        )
+    # Recorded before reporting failures on purpose: a run that broke a band is
+    # exactly the run whose numbers you want written down.
     if args.record:
         paths.CALIBRATION_PATH.write_text(
             json.dumps(
@@ -122,7 +133,16 @@ def _cmd_asr_leg(args: argparse.Namespace) -> int:
             encoding="utf-8",
         )
         print(f"recorded {paths.CALIBRATION_PATH}")
-    return 0
+    for failure in failures:
+        print(f"  {failure}")
+    if failures:
+        print(
+            f"\n{len(failures)} assertion(s) failed. `EXACT` means attribution "
+            "or timing is wrong; `BAND` means the measurement moved past a "
+            "threshold set from a previous measured run — widen one only with a "
+            "new measurement in hand and the reason written down."
+        )
+    return 1 if failures else 0
 
 
 def main(argv: list[str] | None = None) -> int:
