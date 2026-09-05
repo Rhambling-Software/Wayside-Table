@@ -510,13 +510,13 @@ above. See ".env.example" for the three timeout settings and what `auto` does.
 ### Measuring your own deployment
 
 `Admin -> Bot Settings -> Hardware profile` has a **Run preflight** button. It
-makes one `/health` round trip to your transcription endpoint and one 128-token
+makes one `/health` round trip to your transcription endpoint and one short
 generation against your LLM, and reports:
 
 | Reported | Where it comes from |
 |---|---|
 | Detected profile | The measured generation rate, banded: **CPU-class** under 10 tok/s, **modest GPU or fast CPU** 10-40, **workstation-class GPU** above 40. Named for throughput rather than silicon, because a fast desktop CPU lands in the middle band and calling that "CPU-class" would be misleading in both directions. |
-| Generation rate | Completion tokens over wall clock, on a fixed prompt. Lower than the in-pipeline figure above (49.7 vs 65.4 on the same GPU) because a 128-token request does not amortise per-request overhead. Use it to compare deployments, not as a peak. |
+| Generation rate | Completion tokens over wall clock, on a fixed prompt. Lower than the in-pipeline figure above (49.7 vs 65.4 on the same GPU) because a short request does not amortise per-request overhead. Use it to compare deployments, not as a peak. The request is capped at 128 tokens, or 2048 for a model that reasons before it answers — hidden thinking comes out of the same budget, and 128 buys such a model no visible output at all (#507). The rate counts those reasoning tokens: they are decoded at the same speed as the rest, and a real summarisation run pays for them too. |
 | Transcription real-time factor | ASR seconds per second of audio, pooled over your **last ten processed sessions** (the usage telemetry described below). A deployment that has processed nothing reads "not yet measured" — a synthetic clip's RTF is overhead, not throughput, so nothing is invented in its place. |
 | Expected session time | Extrapolated for 3.5 h / 5 speakers from the rate, the RTF, and your own runs' token counts where they exist. Prompt tokens are charged at ten times the generation rate — measured, and the lowest ratio of the viable configurations — because a summarisation prompt is ten times the size of its answer. Validated against all three configurations above and within ~30% of each. |
 | Capability gaps | The same list as the panel above it. |

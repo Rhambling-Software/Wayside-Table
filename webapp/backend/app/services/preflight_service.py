@@ -25,10 +25,14 @@ the LLM. That is deliberately the smallest thing that yields a number:
   own recordings. With no runs yet, this says "not yet measured" rather than
   inventing a figure. A measurement of nothing is worse than an absence.
 
-- **The LLM** gets a fixed ~300-token prompt and a 128-token cap, and the rate
-  is completion tokens over wall clock. Wall clock, not the provider's own
+- **The LLM** gets a fixed ~300-token prompt and a small output cap, and the
+  rate is completion tokens over wall clock. Wall clock, not the provider's own
   ``timings`` block, because wall clock is what a GM waits and because three of
-  the four providers do not report timings at all.
+  the four providers do not report timings at all. The cap is a capability
+  question rather than a constant: a reasoning model spends its whole budget
+  thinking before it writes anything, so a provider that declares ``reasoning``
+  gets :data:`PROBE_MAX_TOKENS_REASONING` and one that turns out to need it
+  anyway is retried once with the same (#507).
 
 ## The bands are throughput, not silicon
 
@@ -131,8 +135,8 @@ def timeout_profile_for(profile: str) -> str:
 
     Only the bottom band asks for the longer deadlines. ``unknown`` maps to
     ``gpu`` so a failed probe never silently relaxes every timeout in the
-    product — an endpoint that could not answer a 128-token request is a
-    configuration problem, not a slow one.
+    product — an endpoint that could not answer the probe's small request at
+    all is a configuration problem, not a slow one.
     """
     return AI_PROFILE_CPU if profile == PROFILE_CPU else AI_PROFILE_GPU
 
@@ -256,6 +260,24 @@ PROBE_PROMPT = (
 #: provider, large enough that per-request overhead does not dominate the rate.
 PROBE_MAX_TOKENS = 128
 
+#: Output cap for the probe when the provider declares reasoning (#507).
+#:
+#: 128 tokens is not a *short* answer for a thinking model, it is no answer at
+#: all: the whole budget goes on hidden reasoning and the endpoint returns
+#: ``finish_reason='length'`` with empty content. That is what the bundled
+#: llama.cpp stack does with qwen3.5 — the default self-hosted configuration —
+#: so the panel reported "Not measured" on a deployment whose LLM summarises
+#: full sessions perfectly well.
+#:
+#: A bounded budget rather than ``max_tokens=None``, which is what the prose
+#: paths in ``audio_service`` pass. Those are doing work worth waiting for;
+#: this one is a measurement, and an uncapped generation is unbounded in time
+#: on exactly the slow hardware this module exists to describe. 2048 is inside
+#: the structured-generation deadline at the slowest rate still classified as
+#: viable (10 tok/s → ~205s against a 300s timeout) and is several times what a
+#: thinking model spends before answering a three-sentence question.
+PROBE_MAX_TOKENS_REASONING = 2048
+
 #: Seconds allowed for the ``/health`` round trip. This one is not scaled by
 #: the profile: a health endpoint that takes more than ten seconds to answer is
 #: not a slow GPU, it is a problem.
@@ -312,8 +334,29 @@ async def probe_asr_health(endpoint_url: str, api_key: str = "") -> dict:
     }
 
 
-async def probe_llm(llm_config) -> dict:
-    """One fixed prose generation, timed.
+def _declares_reasoning(llm_config) -> bool:
+    """Whether the provider configured for *llm_config* emits reasoning tokens.
+
+    Resolved through the registry, the same way every generation path resolves
+    it (#484), and never sniffed from the URL here: an operator who has pinned a
+    provider must be probed with the adapter a real request would use, and the
+    same endpoint can be a thinking model or not depending on what is behind it.
+
+    A config the registry cannot resolve — an unknown provider name — is not
+    this function's problem to report. It answers False and lets the generation
+    call raise the real error, which is the one an operator can act on.
+    """
+    from app.providers.registry import llm_provider_for
+
+    try:
+        return bool(llm_provider_for(llm_config).capabilities.reasoning)
+    except Exception as exc:  # noqa: BLE001 — the probe never raises
+        log.debug("Could not resolve LLM capabilities for the preflight probe: %s", exc)
+        return False
+
+
+async def _probe_llm_once(llm_config, *, max_tokens: int) -> tuple[dict, bool]:
+    """One timed generation. Returns ``(result, ran_out_of_output_budget)``.
 
     Goes through :func:`~app.services.llm_service.generate_structured_text` and
     not a hand-rolled request, so what is measured is the path a session
@@ -321,8 +364,19 @@ async def probe_llm(llm_config) -> dict:
     quirks — rather than a simplified stand-in that could be fast for reasons
     the real path is not.
     """
-    from app.services.llm_service import generate_structured_text
+    from app.services.llm_service import OutputBudgetExhausted, generate_structured_text
     from app.services.usage_meter import meter_scope
+
+    def _failed(exc) -> dict:
+        return {
+            "ok": False,
+            "elapsed_seconds": round(time.monotonic() - started, 3),
+            "prompt_tokens": None,
+            "completion_tokens": None,
+            "tokens_per_second": None,
+            "max_tokens": max_tokens,
+            "error": _truncate(exc),
+        }
 
     started = time.monotonic()
     with meter_scope() as meter:
@@ -332,17 +386,12 @@ async def probe_llm(llm_config) -> dict:
                 llm_config,
                 system_prompt=PROBE_SYSTEM_PROMPT,
                 json_mode=False,
-                max_tokens=PROBE_MAX_TOKENS,
+                max_tokens=max_tokens,
             )
+        except OutputBudgetExhausted as exc:
+            return _failed(exc), True
         except Exception as exc:
-            return {
-                "ok": False,
-                "elapsed_seconds": round(time.monotonic() - started, 3),
-                "prompt_tokens": None,
-                "completion_tokens": None,
-                "tokens_per_second": None,
-                "error": _truncate(exc),
-            }
+            return _failed(exc), False
     elapsed = max(time.monotonic() - started, 1e-6)
 
     completion = int(getattr(meter, "completion_tokens", 0) or 0)
@@ -350,15 +399,75 @@ async def probe_llm(llm_config) -> dict:
     # A provider that reports no completion tokens leaves the rate unmeasurable
     # rather than zero. Estimating from the response length would be a guess
     # dressed as a measurement, and this whole module exists to avoid those.
+    #
+    # On a thinking model these tokens include the hidden reasoning, and that is
+    # the figure to extrapolate from rather than a "visible tokens" one: they
+    # are decoded at the same rate as the rest, and a real summarisation run
+    # pays for them too — ``measure_llm_tokens_per_run`` counts them the same
+    # way, because they come from the same meter. What is being measured is
+    # throughput, not eloquence.
     rate = round(completion / elapsed, 2) if completion > 0 else None
+    answered = bool((text or "").strip())
+    # The same condition as OutputBudgetExhausted above, arriving as a return
+    # value instead of a raise: llama.cpp is the only transport that raises on
+    # an empty completion at the cap (#232), while Ollama and OpenAI hand back
+    # an empty string. Read off the meter's normalised truncation flag rather
+    # than an error message, so this cannot rot when the wording changes.
+    exhausted = not answered and bool(getattr(meter, "truncated", False))
     return {
-        "ok": bool((text or "").strip()),
+        "ok": answered,
         "elapsed_seconds": round(elapsed, 3),
         "prompt_tokens": prompt_tokens or None,
         "completion_tokens": completion or None,
         "tokens_per_second": rate,
-        "error": "" if (text or "").strip() else "provider returned an empty response",
-    }
+        "max_tokens": max_tokens,
+        "error": "" if answered else "provider returned an empty response",
+    }, exhausted
+
+
+async def probe_llm(llm_config) -> dict:
+    """One fixed prose generation, timed — with a budget the model can answer in.
+
+    The output cap is a capability question, not a constant (#507). A reasoning
+    model spends hidden thinking tokens out of the same budget as its answer, so
+    128 tokens buys a thinking model no visible output at all and the probe
+    measures nothing on a deployment that summarises sessions perfectly well.
+    Providers declare that (``LlmCapabilities.reasoning``), so the declaration
+    chooses the budget.
+
+    A provider that declared *no* reasoning and ran out of budget anyway is
+    retried exactly once with the larger one, and the result says so. The
+    declaration is per adapter and the model is the operator's choice, so
+    "llama.cpp is a thinking model and OpenAI is not" is true of the common case
+    and not of every case — a self-hoster who has pointed the OpenAI adapter at
+    an o-series model, or Ollama at qwen3, is exactly who this catches. One
+    retry, never a loop: the second failure is a finding to report, not a budget
+    to keep raising.
+
+    Never raises, and stays bounded: at worst two capped generations.
+    """
+    reasoning = _declares_reasoning(llm_config)
+    budget = PROBE_MAX_TOKENS_REASONING if reasoning else PROBE_MAX_TOKENS
+    result, exhausted = await _probe_llm_once(llm_config, max_tokens=budget)
+    retried = False
+    # Only the small budget is worth raising: a declared reasoning provider has
+    # already had the large one, and re-sending it would cost another wait for
+    # the same answer.
+    if exhausted and not reasoning:
+        log.info(
+            "AI preflight: the LLM used its whole %d-token probe budget before "
+            "producing visible text; retrying once with %d in case it is a "
+            "reasoning model the provider does not declare as one.",
+            budget,
+            PROBE_MAX_TOKENS_REASONING,
+        )
+        result, _ = await _probe_llm_once(
+            llm_config, max_tokens=PROBE_MAX_TOKENS_REASONING
+        )
+        retried = True
+    result["reasoning"] = reasoning
+    result["retried_with_reasoning_budget"] = retried
+    return result
 
 
 # ── Real-time factor, from runs that already happened ────────────────────────

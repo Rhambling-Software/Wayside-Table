@@ -139,8 +139,9 @@ export default function AdminHardwareProfile() {
 
       {running && (
         <p className="text-xs text-gray-500 dark:text-gray-500">
-          One health check and one short generation. On a CPU-only deployment this can
-          take a couple of minutes — that is the measurement, not a hang.
+          One health check and one short generation — two, if the model turns out to
+          think before it answers. On a CPU-only deployment this can take a couple of
+          minutes — that is the measurement, not a hang.
         </p>
       )}
 
@@ -203,6 +204,18 @@ export default function AdminHardwareProfile() {
               missing="no transcription endpoint set"
             />
           </div>
+
+          {result.llm?.probe?.retried_with_reasoning_budget && (
+            <p
+              data-testid="reasoning-retry-note"
+              className="text-[11px] text-gray-500 dark:text-gray-500"
+            >
+              The first attempt spent its whole output budget thinking before it wrote
+              anything, so the probe was measured again with a larger one — which is why
+              it took longer than usual. The rate counts those reasoning tokens, because
+              a real summarisation pays for them too.
+            </p>
+          )}
 
           {(expected?.asr_seconds !== null && expected?.asr_seconds !== undefined) ||
           (expected?.llm_seconds !== null && expected?.llm_seconds !== undefined) ? (

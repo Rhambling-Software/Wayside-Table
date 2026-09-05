@@ -717,7 +717,7 @@ async def run_ai_preflight(
     is already known.
 
     Deliberately not a background task. It is one health round trip and one
-    128-token generation, so it finishes in seconds on any deployment fast
+    short generation, so it finishes in seconds on any deployment fast
     enough to matter and in a couple of minutes on one that is not — and a
     measurement whose result appears somewhere else, later, is a measurement
     nobody waits for. The request is bounded by the AI timeouts, which on the
