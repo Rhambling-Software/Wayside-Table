@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import NavBar from "../components/NavBar.jsx";
+import AdminAiUsage from "../components/AdminAiUsage.jsx";
 import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../api/auth.js";
 import { importCampaign } from "../api/campaigns.js";
 import {
@@ -574,6 +575,11 @@ function BotSettings() {
           wrong should read what their providers cannot do before they read the
           fields (#358). */}
       <AiCapabilityPanel capabilities={capabilities} error={capabilitiesError} />
+
+      {/* What that configuration has actually consumed (#357). Next to the
+          capability panel because they answer adjacent questions — what your
+          providers can do, and what they are costing you to do it. */}
+      <AdminAiUsage />
 
       {/* Bot API key */}
       <div>

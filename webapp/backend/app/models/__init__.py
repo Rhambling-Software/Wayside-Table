@@ -85,3 +85,4 @@ from app.models.session_beat import (
     SessionBeat as SessionBeat,
     SummarisationRun as SummarisationRun,
 )  # noqa: F401
+from app.models.session_usage import SessionUsage as SessionUsage  # noqa: F401

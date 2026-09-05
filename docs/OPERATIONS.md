@@ -149,6 +149,53 @@ summary written before you fixed something. That record is never re-derived —
 changing a setting today does not rewrite the provenance of last month's
 summary.
 
+## AI usage and cost
+
+Below the capability panel, `Admin -> Bot Settings` shows what the pipeline has
+actually consumed: a per-campaign rollup, a line per calendar month, and the
+individual runs behind them. `GET /api/admin/ai/usage?days=30` is the same data
+if you would rather have it as JSON, and
+`/api/admin/ai/usage/campaigns/{id}?days=…` narrows it to one group.
+
+**What is recorded.** One row per *processing run* of a session — a retry, an
+admin reprocess and an erasure regenerate are separate rows, because each one is
+separately paid for. Each row holds:
+
+| Recorded | Why it is the number that matters |
+|---|---|
+| Audio seconds submitted / transcribed | Summed **across per-speaker tracks**, not the length of the session: five players for three hours is fifteen track-hours, and that is what a managed ASR provider bills. The two columns are before and after the VAD pre-pass. |
+| VAD reduction | Derived from those two. ASR dominates a managed session's cost, so this is the biggest lever there is — and it is now measured on your deployment rather than assumed. |
+| ASR / LLM wall seconds | The self-hosted currency. This is the GPU time the run occupied. |
+| LLM calls, prompt / completion / cached tokens | Cached prompt tokens are billed at a fraction of the input rate, so a cost that ignores them is several times too high. |
+| Retry count, status | **Failed runs are recorded.** Transcription completes long before most failures do, so a run that transcribed three hours and then fell over has already been paid for. |
+| Estimated cost, and the date of the rates | See below. |
+
+**The dollar figures are estimates, and dated.** No provider Quest Board bundles
+reports what it actually charged — they return token counts, not prices. So
+costs are computed from a small table of published **list rates** held in
+`webapp/backend/app/services/ai_pricing.py`, and every row stores the date of
+the table it was priced against. That date is shown on the panel and every
+figure carries an "est." badge. List rates ignore volume discounts, committed
+use, batch mode and free tiers, so treat these as a scale, not an invoice —
+and re-check the published prices before quoting anyone.
+
+A model the table does not know gets **no cost at all** rather than a plausible
+guess. If you have pinned a recent model and see no figure, add it to
+`TOKEN_RATES` in that file (per 1M tokens, input / output / cached) and bump
+`PRICING_AS_OF`.
+
+**Self-hosters see compute time instead.** Ollama, llama.cpp and the bundled
+Whisper server have no list rate, so their runs show the seconds they occupied
+rather than a price. That is deliberate and not a gap: `$0.00` would say the run
+was free, and it was not — you paid for it in electricity and in a GPU that
+could have been doing something else. Those seconds are the figure to size
+hardware against and to compare with a managed API before moving.
+
+Usage rows are deleted with their session and their campaign (`ON DELETE
+CASCADE`), so an account deletion or a campaign purge takes the telemetry with
+it. Historical rollups therefore change when a campaign is purged, which is the
+right way round.
+
 ---
 
 ## Cutting a Release

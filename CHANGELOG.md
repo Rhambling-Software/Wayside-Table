@@ -69,6 +69,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "swap your AI provider without a rewrite" true as the code moves, and keeps
   the self-hosted fallback a tested path rather than a hopeful one.
 
+- **[webapp] Quest Board now records what each session costs to process, in
+  dollars or in GPU minutes depending on what you run** (#357). **One additive
+  migration** (`b6c7d8e9fa0b`) adds a new `session_usage` table; nothing
+  existing is touched and nothing is backfilled, because there is nothing to
+  backfill from — none of this was ever recorded. A new panel in Admin → Bot
+  Settings shows the last 30 days by campaign, by month, and run by run: how
+  many hours of per-speaker audio went in, how much of it the silence pre-pass
+  removed before transcription, how long each phase took, how many tokens the
+  model read and wrote, and what it is estimated to have cost. Every processing
+  run gets a row, including the ones that failed — transcription is the
+  expensive half and it finishes long before most failures do, so a run that
+  transcribed three hours and then fell over has already been paid for, and a
+  retry is a second row rather than a replacement for the first. **Dollar
+  figures are estimates from published list rates on a stated date**, marked as
+  such on every number: no provider tells us what it actually charged, and a
+  model our rate table has never heard of gets no figure rather than a
+  plausible-looking guess. If you self-host your transcription or your LLM there
+  is no bill to estimate, so those runs show the **compute time** they occupied
+  instead — which is the number to size a GPU against, and the honest answer
+  where "$0.00" would imply the run was free. Nothing to configure; it starts
+  recording on the next session you process.
+
 ## [4.1.2] — 2026-09-05
 
 _The AI provider you chose in v4.1.1 is now honoured everywhere, including the
