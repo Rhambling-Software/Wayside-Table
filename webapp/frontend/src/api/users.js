@@ -50,6 +50,18 @@ export const sendTestNotify = (guildId, channelId) =>
 export const fetchAiCapabilities = () =>
   request("/api/admin/ai/capabilities");
 
+// What the AI pipeline actually consumed, per session / campaign / month (#357).
+// Every dollar figure in the response is a list-rate estimate — the rows carry
+// `cost_is_estimate` and `pricing_as_of` so the UI can say so — and a
+// self-hosted run carries `est_cost_usd: null` with `compute_seconds` instead.
+export const fetchAiUsage = (days = 30) =>
+  request(`/api/admin/ai/usage?days=${encodeURIComponent(days)}`);
+
+export const fetchCampaignAiUsage = (campaignId, days = 30) =>
+  request(
+    `/api/admin/ai/usage/campaigns/${campaignId}?days=${encodeURIComponent(days)}`,
+  );
+
 export const testLlm = () =>
   request("/api/admin/settings/llm/test", { method: "POST" });
 

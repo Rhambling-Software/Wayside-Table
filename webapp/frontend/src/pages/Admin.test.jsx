@@ -54,6 +54,10 @@ vi.mock("../api/sessions.js", () => ({
 
 vi.mock("../api/users.js", () => ({
   fetchAiCapabilities: vi.fn(),
+  // Bot Settings mounts the AI usage panel (#357), which reads this on mount.
+  // Its own behaviour is covered in AdminAiUsage.test.jsx; here it only has to
+  // exist, or every Bot Settings test fails inside an unrelated component.
+  fetchAiUsage: vi.fn(),
   fetchBotSettings: vi.fn(),
   pingBot: vi.fn(),
   regenerateBotApiKey: vi.fn(),
@@ -90,6 +94,13 @@ describe("Admin", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockUser = { id: "admin-1", display_name: "Admin", is_admin: true };
+    usersApi.fetchAiUsage.mockResolvedValue({
+      days: 30,
+      sessions: [],
+      campaigns: [],
+      months: [],
+      pricing_as_of: "2026-05-01",
+    });
   });
 
   afterEach(() => {
