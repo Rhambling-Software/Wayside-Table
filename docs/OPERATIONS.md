@@ -89,6 +89,93 @@ After first sign-in:
 
 ---
 
+## Choosing a transcription provider
+
+`Admin -> Bot Settings -> Whisper (Transcription)` picks what listens to your
+recordings. There are two options and the difference between them is not
+mainly about quality.
+
+| Provider | What it is | Model field |
+|---|---|---|
+| **Bundled WhisperX (local)** | The transcription server you run yourself, on your own hardware. The default, and what every deployment before v4.2.0 used. | Ignored — the server loads one model at startup. |
+| **OpenAI-compatible (OpenAI, Groq, …)** | Anything speaking `POST /v1/audio/transcriptions`: OpenAI, Groq, or a compatible server of your own (faster-whisper-server, speaches, LiteLLM, a gateway). | `whisper-1` on `api.openai.com`, `whisper-large-v3-turbo` on `api.groq.com`, **required** on any other host. |
+
+The provider is detected from the endpoint's **host**, and only
+`api.openai.com` and `api.groq.com` are recognised — everything else is treated
+as the bundled server, which is what an unset provider has always meant, so
+**nothing changes for an existing deployment on upgrade**. If you run your own
+OpenAI-compatible transcription server on your own domain, select the provider
+explicitly; no URL can tell us that.
+
+### The thing to decide before you switch
+
+**With a managed provider, your session audio leaves your machine.** Every
+per-speaker track of every recording is uploaded to a third party, who
+transcribes it under their own retention and training policies. If you
+self-host Quest Board *because* your table's recordings should not go to a
+cloud service, this is the setting that undoes that, and no amount of
+transcription accuracy is worth it. Nothing forces the change: the bundled
+server remains the default and is a fully tested path.
+
+What you get in exchange is real: measured word-level timestamps rather than
+timings interpolated across each sentence (so jumping to a quote lands on the
+word), no GPU to own or keep running, and — on Groq's turbo model — a session
+transcribed in a fraction of the time. `Admin -> Bot Settings` will show the
+difference in the "What your AI configuration can and cannot do" panel: the
+bundled server lists two gaps there, the OpenAI-compatible one lists none.
+
+### The 25 MB limit and what the pipeline does about it
+
+OpenAI and Groq both accept at most 25 MB in one request. That is about
+**13.6 minutes** of the 16 kHz mono audio the bot writes, so a per-speaker
+track from a three-hour session is far too large to send whole.
+
+Quest Board handles this itself, and you do not need to configure anything:
+
+- Each track is cut into its **speech spans** — the same silence-trimming
+  machinery as the VAD option — and each span is transcribed on its own, with
+  its timestamps mapped back onto the session timeline. This happens **even if
+  you have silence trimming switched off**, because otherwise every track would
+  be refused unsent; you will see a warning in the worker log saying so, and
+  the default thresholds are used. Turn trimming on yourself if you would
+  rather choose them.
+- A span that is *still* too long — which is what you get if your noise floor
+  is set so high that no silence is detected at all, and the whole track comes
+  back as one span — is cut again into fixed windows that overlap by two
+  seconds, so the model hears a word straddling a cut from both sides. Each
+  window keeps only the half of the overlap nearer to it, so nothing is
+  transcribed into the transcript twice and nothing is dropped at a seam.
+- If a chunk is refused anyway, that span is skipped and counted, and a track
+  that loses more than a quarter of its spans **fails the run** rather than
+  producing a transcript that is quietly missing a third of the evening.
+
+**ffmpeg is required on this path**, which it was not when trimming was off. It
+is present in the worker image; this only matters if you run the worker
+somewhere custom.
+
+### Pointing at Groq
+
+Groq's base URL contains its own `/openai/v1`, and Quest Board appends the rest
+of the path itself:
+
+- **Endpoint URL:** `https://api.groq.com/openai/v1`
+- **API Key:** your Groq key
+- **Provider:** leave on "Detect from the URL" (the host is recognised) or set
+  `openai` explicitly
+- **Model:** blank for `whisper-large-v3-turbo`, or name another
+
+For OpenAI, use `https://api.openai.com/v1` and leave the model blank for
+`whisper-1`. For your own server, give the full base URL and **name the model** —
+there is no way to guess what a private endpoint serves, and a save without one
+is rejected with a message saying so rather than failing hours later on a
+recording that has already been made.
+
+Use "Test connection" after saving. It now sends a second of silence through
+the provider you actually configured, so it tests the endpoint the pipeline
+will use rather than a wire format it might not speak.
+
+---
+
 ## Choosing an LLM
 
 The summarisation and lore pipelines talk to whatever endpoint you set in
