@@ -524,3 +524,359 @@ def test_the_asr_client_speaks_the_same_wire_format_as_the_provider():
     assert f'"{asr_client.FORM_SPEAKER_FIELD}"' in source
     assert f'"{asr_client.RESPONSE_SEGMENTS_FIELD}"' in source
     assert "/transcribe" in source
+
+
+# -- The ASR leg's configuration (#502) ---------------------------------------
+#
+# The leg used to call ``transcribe_with_optional_vad`` with four positional
+# arguments and nothing else, so every number in ``calibration.json`` was
+# measured with vocabulary bias off against a server that honours it -- and
+# nothing said so. These tests pin the two halves of the fix: the terms are
+# assembled from the manifest rather than typed out, and they actually reach
+# the production call.
+
+
+def test_the_marker_vocabulary_is_every_screened_marker_exactly_once(manifest):
+    """The union across speakers, deduplicated, in manifest order.
+
+    Per-speaker lists would be a pipeline nobody can build: the wiki knows the
+    campaign's proper nouns, not who is about to say which. Handing every
+    speaker every marker is also what makes ``foreign_markers == 0`` worth
+    asserting on a biased run -- the model is now *offered* the chance to put
+    Corvin's names on Petra's track.
+    """
+    from evals.synthetic_session import asr_leg
+
+    terms = asr_leg.marker_vocabulary(manifest)
+    flat = [m for s in manifest["speakers"] for m in (s.get("markers") or [])]
+
+    assert terms == list(dict.fromkeys(flat))
+    assert len(terms) == len(set(terms)) == len(flat), "markers are private per speaker"
+    assert terms == sorted(terms, key=flat.index)
+
+
+def test_the_whole_marker_list_fits_inside_what_the_adapter_will_send(manifest):
+    """A truncated list would make the comparison a lie about which terms lost.
+
+    ``LocalWhisperProvider.submit`` slices to ``max_vocabulary_terms`` before
+    joining, so a fixture with more markers than the cap would bias the model
+    toward a prefix while the report claimed the whole lexicon.
+    """
+    from app.providers.asr import _LOCAL_MAX_VOCABULARY_TERMS
+
+    from evals.synthetic_session import asr_leg
+
+    assert len(asr_leg.marker_vocabulary(manifest)) <= _LOCAL_MAX_VOCABULARY_TERMS
+
+
+def test_resolve_vocabulary_covers_its_three_modes(manifest, tmp_path):
+    from evals.synthetic_session import asr_leg
+
+    assert asr_leg.resolve_vocabulary("none", manifest) == ("none", [])
+    mode, terms = asr_leg.resolve_vocabulary("markers", manifest)
+    assert mode == "markers"
+    assert terms == asr_leg.marker_vocabulary(manifest)
+
+    listing = tmp_path / "terms.txt"
+    listing.write_text(
+        "# a comment\nGreymarch\n\n  Ashen Covenant  \nGreymarch\n", encoding="utf-8"
+    )
+    mode, terms = asr_leg.resolve_vocabulary(f"file:{listing}", manifest)
+    assert mode == "file:terms.txt"
+    assert terms == ["Greymarch", "Ashen Covenant"]
+
+    with pytest.raises(ValueError):
+        asr_leg.resolve_vocabulary("markers-ish", manifest)
+
+
+def _stub_the_audio_path(monkeypatch, captured):
+    """Everything ``run_leg`` calls except the one call under test."""
+    from app.services import audio_service
+
+    from evals.synthetic_session import asr_leg
+
+    async def fake_transcribe(tracks, endpoint, api_key, cfg, *args, **kwargs):
+        captured.update(kwargs)
+        return [], 0.0, 0.0
+
+    monkeypatch.setattr(audio_service, "transcribe_with_optional_vad", fake_transcribe)
+    monkeypatch.setattr(
+        audio_service, "drop_silent_tracks", lambda tracks: (tracks, [])
+    )
+    monkeypatch.setattr(audio_service, "derive_session_duration", lambda d: 1800.0)
+    monkeypatch.setattr(
+        audio_service, "check_tracks_cover_session", lambda *a, **k: None
+    )
+    monkeypatch.setattr(
+        audio_service, "check_transcript_covers_session", lambda *a, **k: None
+    )
+    monkeypatch.setattr(audio_service, "merge_attributed_transcript", lambda segs: "")
+    monkeypatch.setattr(asr_leg, "measure_vad_kept", lambda path, cfg: 0.0)
+
+
+def test_the_leg_hands_provider_model_and_vocabulary_to_the_production_call(
+    manifest, monkeypatch, tmp_path
+):
+    """This is #502 itself: the three settings the caller settles, forwarded.
+
+    Asserted on the keyword arguments of the real function rather than on the
+    transcript, because a leg that silently dropped them produced perfectly
+    plausible output -- 72.2% marker detection -- and the only visible symptom
+    was a number nobody could reproduce with bias on.
+    """
+    import asyncio
+
+    from evals.synthetic_session import asr_leg
+
+    captured: dict = {}
+    _stub_the_audio_path(monkeypatch, captured)
+
+    leg = asyncio.run(
+        asr_leg.run_leg(
+            tmp_path,
+            manifest,
+            "full",
+            endpoint="http://asr.invalid",
+            asr_provider="local_whisper",
+            asr_model="large-v3-turbo",
+            vocabulary=asr_leg.marker_vocabulary(manifest),
+            vocabulary_mode="markers",
+        )
+    )
+
+    assert captured["asr_provider"] == "local_whisper"
+    assert captured["asr_model"] == "large-v3-turbo"
+    assert captured["vocabulary"] == tuple(asr_leg.marker_vocabulary(manifest))
+    assert leg.vocabulary_mode == "markers"
+    assert leg.vocabulary == tuple(asr_leg.marker_vocabulary(manifest))
+
+
+def test_the_leg_defaults_to_no_bias_and_no_named_provider(
+    manifest, monkeypatch, tmp_path
+):
+    """The control has to be the pipeline with nothing configured.
+
+    ``asr_provider=None`` is what makes ``resolve_asr_provider`` sniff, which
+    is what a self-hoster who has set nothing gets. Passing ``""`` instead
+    would still sniff, but only by accident of a falsy check.
+    """
+    import asyncio
+
+    from evals.synthetic_session import asr_leg
+
+    captured: dict = {}
+    _stub_the_audio_path(monkeypatch, captured)
+
+    leg = asyncio.run(asr_leg.run_leg(tmp_path, manifest, "full", endpoint="http://x"))
+
+    assert captured["vocabulary"] == ()
+    assert captured["asr_provider"] is None
+    assert captured["asr_model"] == ""
+    assert leg.vocabulary_mode == "none"
+
+
+def test_the_artifact_stem_keeps_a_biased_run_off_the_controls_files():
+    from evals.synthetic_session import asr_leg
+
+    assert asr_leg.artifact_stem("full", "none") == "full"
+    assert asr_leg.artifact_stem("full", "markers") == "full.vocab-markers"
+    assert asr_leg.artifact_stem("ic_only", "file:t.txt") == "ic_only.vocab-file_t.txt"
+
+
+def test_the_cli_passes_its_three_new_flags_through_to_the_leg(monkeypatch):
+    """CLI plumbing, with no server and no audio.
+
+    Both directions are asserted: the flags that were given, and the default,
+    which has to stay exactly what the calibration run measured or the control
+    stops being a control.
+    """
+    from evals.synthetic_session import __main__ as cli
+    from evals.synthetic_session import asr_client, asr_leg, scorers
+
+    calls: list[dict] = []
+
+    def fake_run(assembly, out, **kwargs):
+        calls.append({"assembly": assembly, **kwargs})
+        return asr_leg.LegResult(
+            assembly=assembly,
+            segments=[],
+            transcript="",
+            kept_seconds={},
+            original_seconds=0.0,
+            total_kept_seconds=0.0,
+            silent_dropped=[],
+            elapsed_s=0.0,
+            asr_provider=kwargs.get("asr_provider") or "",
+            asr_model=kwargs.get("asr_model") or "",
+            vocabulary_mode=kwargs.get("vocabulary_mode", "none"),
+            vocabulary=tuple(kwargs.get("vocabulary") or ()),
+        )
+
+    monkeypatch.setattr(asr_client, "is_reachable", lambda endpoint: True)
+    monkeypatch.setattr(asr_leg, "run", fake_run)
+    monkeypatch.setattr(scorers, "check", lambda score, kept=None: [])
+    monkeypatch.delenv("QB_SYNTH_ASR_PROVIDER", raising=False)
+    monkeypatch.delenv("QB_SYNTH_ASR_MODEL", raising=False)
+
+    assert (
+        cli.main(
+            [
+                "asr-leg",
+                "--assembly",
+                "full",
+                "--vocabulary",
+                "markers",
+                "--asr-provider",
+                "local_whisper",
+                "--asr-model",
+                "large-v3-turbo",
+            ]
+        )
+        == 0
+    )
+    assert calls[-1]["asr_provider"] == "local_whisper"
+    assert calls[-1]["asr_model"] == "large-v3-turbo"
+    assert calls[-1]["vocabulary_mode"] == "markers"
+    assert len(calls[-1]["vocabulary"]) == 24
+
+    calls.clear()
+    assert cli.main(["asr-leg", "--assembly", "ic_only"]) == 0
+    assert calls[-1]["vocabulary"] == []
+    assert calls[-1]["vocabulary_mode"] == "none"
+    assert calls[-1]["asr_provider"] == ""
+    assert calls[-1]["asr_model"] == ""
+
+
+def test_the_cli_reads_its_provider_and_model_defaults_from_the_environment(
+    monkeypatch,
+):
+    """So the docker run in README.md is a matter of -e flags."""
+    from evals.synthetic_session import __main__ as cli
+
+    monkeypatch.setenv("QB_SYNTH_ASR_PROVIDER", "openai")
+    monkeypatch.setenv("QB_SYNTH_ASR_MODEL", "whisper-1")
+    parser = cli.build_parser()
+    args = parser.parse_args(["asr-leg"])
+    assert (args.asr_provider, args.asr_model) == ("openai", "whisper-1")
+    assert args.vocabulary == "none"
+
+
+def test_an_unreadable_vocabulary_file_stops_the_run_rather_than_biasing_nothing(
+    monkeypatch, tmp_path
+):
+    """Falling back to no bias would silently turn the experiment into the
+    control and record it under the wrong name."""
+    from evals.synthetic_session import __main__ as cli
+    from evals.synthetic_session import asr_client, asr_leg
+
+    monkeypatch.setattr(asr_client, "is_reachable", lambda endpoint: True)
+    monkeypatch.setattr(
+        asr_leg, "run", lambda *a, **k: pytest.fail("the leg should not have run")
+    )
+    missing = tmp_path / "nope.txt"
+    assert (
+        cli.main(["asr-leg", "--assembly", "full", f"--vocabulary=file:{missing}"]) == 2
+    )
+
+
+def test_history_lines_carry_the_configuration_that_produced_the_numbers():
+    """A marker-detection figure with no vocabulary mode next to it is not a
+    measurement anybody can compare against another one."""
+    from evals.synthetic_session import __main__ as cli
+
+    record = {
+        "assembly": "full",
+        "segments": 367,
+        "markers": {
+            "total": 54,
+            "detected": 39,
+            "session_detection_rate": 0.7222,
+            "detection_rate_by_owner": {"1": 0.75},
+            "foreign": [],
+            "sequence_ok": {"1": True},
+            "out_of_position": 0,
+        },
+        "wer": {"session": 0.0373, "by_owner": {"1": 0.0213, "2": 0.0616}},
+        "onset_drift": {
+            "median": 0.068,
+            "p95_abs": 2.107,
+            "matched": 217,
+            "unmatched": 1,
+        },
+        "structure": {
+            "segments_before_late_join": 0,
+            "segments_in_scripted_silence": 0,
+            "label_mismatches": [],
+        },
+        "elapsed_s": 86.6,
+        "run": {
+            "vocabulary_mode": "markers",
+            "vocabulary_terms": 24,
+            "vocabulary": ["Halloway"],
+            "asr_provider": "local_whisper",
+            "asr_model": "(whatever the server has loaded)",
+        },
+    }
+    (line,) = cli.asr_history_records([record], git_sha="abc1234", timestamp="t")
+
+    assert line["leg"] == "asr"
+    assert line["fixture_id"] == "synthetic-session-asr-full"
+    assert line["vocabulary_mode"] == "markers"
+    assert line["vocabulary_terms"] == 24
+    assert line["provider"] == "local_whisper"
+    assert line["marker_detection"] == 0.7222
+    assert line["markers_detected"] == 39
+    assert line["foreign_markers"] == 0
+    assert line["worst_speaker_wer"] == 0.0616
+    assert line["git_sha"] == "abc1234"
+
+
+def test_a_biased_run_is_recorded_beside_the_control_not_over_it(monkeypatch, tmp_path):
+    """``legs`` is what every band constant cites and what
+    ``scorers._calibrated_kept`` reads. Recording an experiment into it would
+    re-derive the thresholds from the experiment."""
+    import json
+
+    from evals.synthetic_session import __main__ as cli
+    from evals.synthetic_session import paths
+
+    target = tmp_path / "calibration.json"
+    monkeypatch.setattr(paths, "CALIBRATION_PATH", target)
+
+    manifest = {"scene_id": "s", "scene_version": 1}
+    cli._record_calibration(
+        [{"assembly": "full", "control": True}],
+        endpoint="http://asr",
+        health={},
+        manifest=manifest,
+        vocabulary_mode="none",
+    )
+    cli._record_calibration(
+        [{"assembly": "full", "control": False}],
+        endpoint="http://asr",
+        health={},
+        manifest=manifest,
+        vocabulary_mode="markers",
+    )
+
+    cli._record_calibration(
+        [{"assembly": "full", "control": False, "diluted": True}],
+        endpoint="http://asr",
+        health={},
+        manifest=manifest,
+        vocabulary_mode="file:realistic.txt",
+    )
+
+    payload = json.loads(target.read_text(encoding="utf-8"))
+    assert payload["legs"] == [{"assembly": "full", "control": True}]
+    # Keyed by mode: two different lists are two different questions, and the
+    # second must not answer over the first.
+    assert payload["vocabulary_legs"] == {
+        "markers": [{"assembly": "full", "control": False}],
+        "file:realistic.txt": [{"assembly": "full", "control": False, "diluted": True}],
+    }
+    assert set(payload["recorded_at"]) == {
+        "legs",
+        "vocabulary_legs.markers",
+        "vocabulary_legs.file:realistic.txt",
+    }
