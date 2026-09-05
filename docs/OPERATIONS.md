@@ -127,8 +127,8 @@ bundled server lists two gaps there, the OpenAI-compatible one lists none.
 **The numbers behind that trade** — published list rates per hour of audio for
 every candidate transcription and summarisation provider, what a 3.5-hour
 five-player session costs on each, and a side-by-side of what each one keeps and
-for how long — are in `docs/.internal/ai-provider-evaluation-2026-09.md` (#360),
-an internal working document that is not part of the published tree. Two
+for how long — are in the provider evaluation attached to issue #360 (an internal working
+document, kept out of the published tree). Two
 findings from it are worth knowing even without the file: ASR dominates a
 managed session's bill, so the silence-trimming pre-pass is the biggest cost
 lever you have; and every managed provider evaluated keeps your audio or its
