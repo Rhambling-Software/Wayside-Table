@@ -178,6 +178,20 @@ class AsrCapabilities:
     #: still implements submit/poll — it simply resolves on submit — so no
     #: caller needs two code paths.
     async_completion: bool = False
+    #: True when the provider enforces its own rate limit and says so — HTTP
+    #: 429 with a ``Retry-After`` this adapter carries through as
+    #: :class:`~app.providers.errors.ProviderRateLimitError`.
+    #:
+    #: This is what makes ``concurrency_limit=None`` an honest declaration
+    #: rather than an omission. A self-hosted server has a small fixed number
+    #: of slots, no way to tell a caller it is full, and nothing but a queue
+    #: behind it — so an adapter for one must name a number, or an unbounded
+    #: caller takes the box down with its own session. A managed API knows the
+    #: caller's real quota, which varies by account tier and by model and
+    #: cannot be guessed from in here, and would rather have the parallelism
+    #: than a number somebody invented. #356's scheduler is the consumer: it
+    #: pre-throttles on the first kind and reacts to 429 on the second.
+    enforces_own_rate_limit: bool = False
 
     @property
     def needs_chunking(self) -> bool:
@@ -323,7 +337,7 @@ def segments_to_words(
     return tuple(out_words), tuple(out_segments)
 
 
-def _retry_after_seconds(header_value: str | None) -> float | None:
+def retry_after_seconds(header_value: str | None) -> float | None:
     """Parse a ``Retry-After`` header, tolerating anything that is not seconds.
 
     The HTTP-date form is legal and some providers send it; nothing here acts
@@ -459,9 +473,16 @@ class LocalWhisperProvider:
     provider's keyterms.
     """
 
-    def __init__(self, endpoint_url: str, api_key: str = "") -> None:
+    def __init__(self, endpoint_url: str, api_key: str = "", model: str = "") -> None:
         self.endpoint_url = endpoint_url.rstrip("/")
         self.api_key = api_key
+        #: Accepted and unused. The bundled server loads one model at startup
+        #: and its ``/transcribe`` form has no field to override it, so there is
+        #: nowhere to send this. Kept on the signature so every ASR adapter is
+        #: constructed the same way by the registry, and kept as an attribute so
+        #: it is visible in a debugger rather than silently dropped on the
+        #: floor. Admin → Bot Settings says which providers read it.
+        self.model = model
         self.capabilities = AsrCapabilities(
             name="local_whisper",
             word_timestamps=False,
@@ -538,7 +559,7 @@ class LocalWhisperProvider:
                 f"{self.capabilities.name} rate-limited the request (429). "
                 "Reduce concurrency or retry after a delay.",
                 provider=self.capabilities.name,
-                retry_after=_retry_after_seconds(resp.headers.get("retry-after")),
+                retry_after=retry_after_seconds(resp.headers.get("retry-after")),
             )
         if resp.status_code != 200:
             raise ProviderError(
