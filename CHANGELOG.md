@@ -29,6 +29,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   suggestions the bot has made but you have not accepted are deliberately left
   out.
 
+- **[webapp] Admin → Bot Settings now tells you what your AI providers cannot
+  do, instead of quietly working around it** (#358). **One additive migration**
+  (`a5b6c7d8e9fa`) adds a nullable column to `summarisation_runs`; nothing is
+  backfilled and nothing existing changes. A new panel, "What your AI
+  configuration can and cannot do", names the resolved provider on each side and
+  lists every gap in plain language with the consequence you would otherwise
+  just experience: an endpoint that cannot enforce a JSON schema (the big one —
+  events can be dropped or mis-attributed from a summary with nothing failing),
+  a context window too small to hold a session in one prompt and how many passes
+  it will take instead, a provider that does not report prompt tokens so an
+  over-long transcript cannot be detected, an endpoint that silently discards
+  the *start* of an over-long prompt, a provider guessed from its URL rather
+  than configured, and transcription without word-level timestamps so quote
+  timings are estimated. The "Test connection" buttons report the same thing
+  alongside reachability, because an endpoint can answer in 300 ms and still be
+  unable to do any of this. Quest Board has known all of it since v4.1.1 and
+  told nobody, which meant a limitation of the endpoint you picked read as a
+  limitation of Quest Board. Summaries also now record the gaps that applied
+  when they were written — shown on the session as "Summarised under a limited
+  configuration" — and a run on a provider that cannot enforce a schema is
+  marked degraded up front rather than only when its output came back visibly
+  broken.
+
 ## [4.1.2] — 2026-09-05
 
 _The AI provider you chose in v4.1.1 is now honoured everywhere, including the
