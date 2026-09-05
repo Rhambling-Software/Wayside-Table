@@ -11,6 +11,7 @@ is a meaningful thing to score at all.
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,7 @@ from app.services import beat_service
 from app.services import audio_service
 from app.services.audio_service import compact_transcript
 from app.services.speaker_service import format_legend
+from app.services.usage_meter import UsageMeter, meter_scope
 
 from evals import scoring
 from evals.fixtures import Fixture
@@ -43,6 +45,30 @@ class FixtureRunResult:
     attribution: scoring.AttributionResult | None
     chronology: scoring.ChronologyResult | None
     beat_validation: scoring.BeatValidationResult | None
+
+    wall_seconds: float | None = None
+    """How long this fixture took, end to end (#353).
+
+    A score with no cost attached cannot answer the question a self-hoster
+    actually has, which is not "is this model accurate?" but "is this model
+    accurate *enough* for what it costs me in wall time?". Two configurations
+    that both score 0.8 are not the same deployment if one takes ninety seconds
+    and the other takes fifty minutes.
+
+    Deliberately absent from :func:`render_report`, which is documented as
+    deterministic — two stub runs over the same fixtures must render identical
+    text — and lands only in the history record, where variation is the point.
+    """
+
+    llm_calls: int = 0
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    """What the run consumed, from the same meter production uses (#357).
+
+    ``completion_tokens / wall_seconds`` is the tokens-per-second figure
+    docs/OPERATIONS.md quotes per hardware profile, measured on the real
+    pipeline rather than on a synthetic probe.
+    """
 
     coverage_in_beats: scoring.CoverageResult | None = None
     """Coverage scored against the *verified beats*, before compose ran.
@@ -103,11 +129,19 @@ async def run_fixture(
     """
     header = _build_header(fixture)
 
+    # The same meter the pipeline uses in production (#357), so tokens and wall
+    # time here mean exactly what they mean on a real run. The stub provider
+    # makes no LLM calls and records zeros, which is correct rather than
+    # missing.
+    started = time.monotonic()
+    meter = UsageMeter()
+
     try:
-        transcript = compact_transcript(fixture.transcript)
-        validations = await _gather_beats(
-            provider, header, transcript, context_tokens, list(fixture.identities)
-        )
+        with meter_scope(meter):
+            transcript = compact_transcript(fixture.transcript)
+            validations = await _gather_beats(
+                provider, header, transcript, context_tokens, list(fixture.identities)
+            )
     except NoStubBeatsError as exc:
         return FixtureRunResult(
             fixture_id=fixture.id,
@@ -124,7 +158,8 @@ async def run_fixture(
     rendered = beat_service.render_beats_for_compose(validations)
 
     compose_prompt = f"{header}Verified events, in order:\n{rendered}\n\nWrite the session summary now."
-    summary = await provider.compose(compose_prompt)
+    with meter_scope(meter):
+        summary = await provider.compose(compose_prompt)
     if summary is None:
         summary = rendered
     else:
@@ -134,12 +169,13 @@ async def run_fixture(
         # — because it never ran it (#423). Anything the pipeline does to a
         # summary after composing it has to be reached from here or this stops
         # measuring the product.
-        summary = await audio_service.recover_dropped_events(
-            summary,
-            validations=validations,
-            compose_prompt=compose_prompt,
-            compose=provider.compose,
-        )
+        with meter_scope(meter):
+            summary = await audio_service.recover_dropped_events(
+                summary,
+                validations=validations,
+                compose_prompt=compose_prompt,
+                compose=provider.compose,
+            )
 
     return FixtureRunResult(
         fixture_id=fixture.id,
@@ -147,6 +183,10 @@ async def run_fixture(
         model=provider.model_name,
         summary=summary,
         skipped_reason=None,
+        wall_seconds=round(time.monotonic() - started, 2),
+        llm_calls=meter.calls,
+        prompt_tokens=meter.prompt_tokens,
+        completion_tokens=meter.completion_tokens,
         coverage=scoring.score_coverage(fixture.events, summary),
         attribution=scoring.score_attribution(fixture.events, summary),
         chronology=scoring.score_chronology(fixture.events, summary),
@@ -344,6 +384,19 @@ def to_history_records(
                 "beat_validation_rate": r.beat_validation.rate
                 if r.beat_validation
                 else None,
+                # What the scores cost (#353). A history line that records
+                # accuracy but not wall time cannot answer "is the cheap tier
+                # good enough", which is the question the hardware profiles in
+                # docs/OPERATIONS.md exist to settle.
+                "wall_seconds": r.wall_seconds,
+                "llm_calls": r.llm_calls,
+                "prompt_tokens": r.prompt_tokens,
+                "completion_tokens": r.completion_tokens,
+                "tokens_per_second": (
+                    round(r.completion_tokens / r.wall_seconds, 2)
+                    if r.wall_seconds and r.completion_tokens
+                    else None
+                ),
             }
         )
     return records
