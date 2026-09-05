@@ -1,0 +1,936 @@
+"""Provider-aware concurrency caps for the queue (#356).
+
+Session processing is bursty and correlated: most groups play Friday or
+Saturday evening, so a week's recordings arrive inside a few hours of each
+other. Every provider has a limit and they are not the same limit — llama.cpp
+serves ``--parallel`` slots, the bundled WhisperX server serialises on one GPU,
+a CPU deployment is effectively serial, and a managed API publishes a rate limit
+that changes without notice.
+
+Before this module the pipeline had exactly one control: the worker's
+``--concurrency=2``. That is a cap on *tasks*, not on provider requests, and the
+two are unrelated — one task makes dozens of LLM calls, and two tasks against a
+one-slot Whisper box is one too many. Exceeding a limit produced rate-limit
+errors on hosted providers and, on self-hosted ones, something worse: llama.cpp
+does not refuse an oversubscribed request, it queues it internally and slows
+every in-flight request down together, so a burst became a pile of requests all
+reaching their timeout at once.
+
+**A burst should cost latency, not failures.** Nobody needs their recap within
+thirty seconds. What a GM does need is to be told that the wait is a queue and
+roughly how long it is, which is what :func:`record_session_wait` is for.
+
+## The lease
+
+A slot is a *lease*, not a lock, because the holder is a Celery worker that can
+be OOM-killed mid-transcription. A lock would then be held forever by a process
+that no longer exists, and the only recovery would be an operator flushing a
+Redis key. A lease expires on its own.
+
+Three keys per ``{kind, provider, host}``:
+
+``qb:slot:{kind}:{provider}:{host}``
+    ZSET of lease ids scored by expiry. Pruned by score on every acquire, which
+    is what makes a crashed holder's slot free itself.
+
+``qb:slotorder:{kind}:{provider}:{host}``
+    ZSET of the same lease ids scored by a monotonic counter. **Rank is taken
+    from here, never from the expiry set.** Renewing a lease pushes its expiry
+    forward; if rank came from expiry, a long-running holder would be re-sorted
+    behind a newcomer and both would believe they held the same slot. Scoring
+    admission separately from expiry is what makes "the first N ids in" the
+    holders, stably, under renewal. (This is the fair-semaphore shape from
+    *Redis in Action* ch. 6, for the same reason it gives.)
+
+``qb:slotwait:{kind}:{provider}:{host}``
+    ZSET of waiters scored by *when their wait times out*. Because every waiter
+    uses the same ceiling, expiry order is arrival order, so one ZSET gives both
+    the pruning and the queue position with no second key.
+
+Acquire is ``prune → INCR → ZADD both → ZRANK order``: if the rank is below the
+limit the slot is ours, otherwise we remove ourselves and report no slot. It is
+not a single atomic operation and does not need to be — every process derives
+the same ordering from the same monotonic counter, so two racing acquirers get
+two distinct ranks and exactly one of them can be under the limit.
+
+## Why not a Lua script, or a Redis list as a token bucket
+
+A Lua script would make acquire atomic in one round trip. It would also be
+untestable without a real Redis, and this suite has none (see
+``tests/conftest.py`` — external services are mocked). A BLPOP token list is
+simpler still, but a token popped by a worker that then dies is gone until
+someone notices; recovering it needs exactly the expiry bookkeeping above.
+
+## Failing open
+
+If Redis is unreachable the pipeline runs **uncapped** rather than stopping.
+The cap is an optimisation over how fast work drains, not a correctness
+guarantee, and a Redis outage that also froze every transcription would be a far
+worse failure than a briefly oversubscribed GPU. Every such lease is marked
+``degraded`` and logged.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import math
+import random
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any, TypeVar
+from urllib.parse import urlparse
+
+import httpx
+import redis.asyncio as aioredis
+
+from app.config import settings
+
+log = logging.getLogger(__name__)
+
+T = TypeVar("T")
+
+KIND_ASR = "asr"
+KIND_LLM = "llm"
+
+# ── Key namespaces (Redis DB 0 — the app's own; never DB 1/2, Celery's) ───────
+_SLOT_PREFIX = "qb:slot:"
+_ORDER_PREFIX = "qb:slotorder:"
+_SEQ_PREFIX = "qb:slotseq:"
+_WAIT_PREFIX = "qb:slotwait:"
+_HOLD_PREFIX = "qb:slothold:"
+_META_PREFIX = "qb:slotmeta:"
+SESSION_WAIT_PREFIX = "qb:session_wait:"
+
+# The admission counter must outlive every lease that references it. If it
+# expired while holders were still in the order set, the next acquire would come
+# back with sequence 1, rank 0, and take a slot somebody else is using.
+_SEQ_TTL_SECONDS = 24 * 3600
+
+# Slack added to a lease TTL beyond the work it covers, so an operation that
+# finishes right on its timeout still owns its slot when it releases.
+_LEASE_SLACK_SECONDS = 90.0
+
+# A lease held across a whole ASR phase is renewed rather than given a huge TTL:
+# the TTL is the *recovery* time after a worker dies, and hours of it would pin a
+# GPU behind a process that no longer exists.
+ASR_LEASE_TTL_SECONDS = 300.0
+ASR_RENEW_SECONDS = 90.0
+
+# Rolling window of recent hold durations, per key, behind the wait estimate.
+_HOLD_WINDOW = 20
+_HOLD_TTL_SECONDS = 7 * 24 * 3600
+
+# What to assume before that window has anything in it. Deliberately generous:
+# an estimate that is too low reads as a broken product ("it said two minutes
+# twenty minutes ago"), one that is too high reads as a slow one.
+_DEFAULT_HOLD_SECONDS = {KIND_ASR: 600.0, KIND_LLM: 60.0}
+
+# How long an in-task LLM wait may last before the task gives up. Retrying the
+# whole task is not an option here — the transcription is already done and
+# re-running it would cost far more than the wait — so the wait happens in
+# place, and this is the bound that keeps a wedged provider from holding a
+# worker forever.
+LLM_WAIT_CEILING_SECONDS = 900.0
+_LLM_POLL_MIN = 2.0
+_LLM_POLL_MAX = 5.0
+
+# Queue retries for the ASR slot in ``process_audio``. Short, jittered and flat
+# — never exponential. Exponential backoff is right for a failing dependency and
+# wrong for a queue: it reorders a burst so that whoever waited longest waits
+# longest again, and it idles the provider while every waiter sleeps.
+ASR_RETRY_MIN_SECONDS = 20
+ASR_RETRY_MAX_SECONDS = 40
+ASR_QUEUE_MAX_RETRIES = 240
+
+# How many times a 429 is honoured before the error is surfaced.
+RATE_LIMIT_MAX_ATTEMPTS = 3
+_RATE_LIMIT_BACKOFF_SECONDS = (5.0, 15.0, 45.0)
+_RATE_LIMIT_MAX_SLEEP = 120.0
+
+#: The session whose processing this code is running for, if any.
+#:
+#: A context variable rather than a parameter because the LLM wait happens
+#: inside ``generate_structured_text``, eighteen call sites deep, and threading
+#: a session id through all of them to reach one Redis write would be a much
+#: larger and more fragile change than the feature justifies. Each Celery task
+#: runs its own ``asyncio.run``, so the value cannot leak between sessions.
+current_session_id: ContextVar[str | None] = ContextVar(
+    "qb_provider_slot_session_id", default=None
+)
+
+
+class ProviderBusy(RuntimeError):
+    """No slot was free and the caller would not (or could not) wait.
+
+    Raised at the request paths — ``/ask``, the admin Test button — where
+    hanging for fifteen minutes is worse than saying so. The message names the
+    cap explicitly, because "busy" that could mean *our* queue or *their*
+    outage is a support ticket.
+    """
+
+
+class ProviderRateLimited(RuntimeError):
+    """A provider answered 429.
+
+    Carries ``retry_after`` in seconds when the response said so. Defined here
+    rather than in ``app.providers`` deliberately: #359 is adding its own error
+    types under that package and two builds inventing the same class in the same
+    file is a merge conflict for no gain. When #359 lands, this should move
+    there and this name become an alias.
+    """
+
+    def __init__(
+        self, message: str, *, provider: str = "", retry_after: float | None = None
+    ) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.retry_after = retry_after
+
+
+@dataclass
+class Lease:
+    """One held slot.
+
+    ``degraded`` marks a lease that was granted without Redis agreeing to it —
+    see the module docstring on failing open. It is still released and still
+    contributes a hold duration; it simply never bounded anything.
+    """
+
+    kind: str
+    provider: str
+    host: str
+    lease_id: str
+    limit: int | None
+    ttl: float
+    acquired_at: float
+    degraded: bool = False
+    released: bool = False
+    _renewer: asyncio.Task | None = field(default=None, repr=False)
+
+    @property
+    def key(self) -> str:
+        return slot_key(self.kind, self.provider, self.host)
+
+
+# ── Naming ────────────────────────────────────────────────────────────────────
+
+
+def endpoint_host(url: str) -> str:
+    """Return the ``host:port`` a URL points at, for use in a slot key.
+
+    The host is part of the key because the limit belongs to the *box*, not to
+    the adapter: two campaigns pointed at two llama.cpp servers have four slots
+    between them, not two, and one server serving both the LLM and (via a
+    different adapter) something else still only has its own.
+    """
+    raw = (url or "").strip()
+    if not raw:
+        return "unspecified"
+    if "://" not in raw:
+        raw = f"//{raw}"
+    return urlparse(raw).netloc.lower() or "unspecified"
+
+
+def slot_key(kind: str, provider: str, host: str) -> str:
+    return f"{_SLOT_PREFIX}{kind}:{provider}:{host}"
+
+
+def _order_key(kind: str, provider: str, host: str) -> str:
+    return f"{_ORDER_PREFIX}{kind}:{provider}:{host}"
+
+
+def _seq_key(kind: str, provider: str, host: str) -> str:
+    return f"{_SEQ_PREFIX}{kind}:{provider}:{host}"
+
+
+def _wait_key(kind: str, provider: str, host: str) -> str:
+    return f"{_WAIT_PREFIX}{kind}:{provider}:{host}"
+
+
+def _hold_key(kind: str, provider: str, host: str) -> str:
+    return f"{_HOLD_PREFIX}{kind}:{provider}:{host}"
+
+
+def _meta_key(kind: str, provider: str, host: str) -> str:
+    return f"{_META_PREFIX}{kind}:{provider}:{host}"
+
+
+def session_wait_key(session_id: str) -> str:
+    return f"{SESSION_WAIT_PREFIX}{session_id}"
+
+
+# ── Redis client ──────────────────────────────────────────────────────────────
+
+_pool: aioredis.ConnectionPool | None = None
+
+
+def _redis() -> aioredis.Redis:
+    """Return a pool-backed async client for Redis DB 0.
+
+    The pool is built on first use rather than at import so that a Celery worker
+    forking before it ever touches a slot does not inherit a connection, and so
+    that importing this module in a test costs nothing.
+    """
+    global _pool
+    if _pool is None:
+        _pool = aioredis.ConnectionPool.from_url(
+            settings.redis_url, decode_responses=True
+        )
+    return aioredis.Redis(connection_pool=_pool)
+
+
+# ── Limits ────────────────────────────────────────────────────────────────────
+
+
+def resolve_limit(kind: str, declared: int | None) -> int | None:
+    """Return the cap in force: the operator's override, else *declared*.
+
+    The override wins outright and in both directions. A self-hoster running
+    ``--parallel 4`` needs to be able to say so, and one who has learned their
+    box thrashes at 2 needs to be able to say that too — neither is something an
+    adapter's class default can know.
+
+    ``0`` and negatives are read as *unset*. Taken literally, ``0`` would mean
+    "never run anything", which no operator typing it into a ``.env`` means, and
+    the pipeline would simply stop with the queue as its explanation.
+    """
+    raw = (
+        settings.qb_llm_concurrency_limit
+        if kind == KIND_LLM
+        else settings.qb_asr_concurrency_limit
+    )
+    try:
+        override = int(raw) if raw is not None else 0
+    except (TypeError, ValueError):
+        override = 0
+    if override > 0:
+        return override
+    if declared is not None and declared > 0:
+        return declared
+    return None
+
+
+# ── Rate-limit detection ──────────────────────────────────────────────────────
+
+
+def parse_retry_after(value: str | None) -> float | None:
+    """Read a ``Retry-After`` header: delta-seconds, or an HTTP date."""
+    if not value:
+        return None
+    raw = value.strip()
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+
+        when = parsedate_to_datetime(raw)
+    except (TypeError, ValueError):
+        return None
+    if when is None:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return max(0.0, (when - datetime.now(timezone.utc)).total_seconds())
+
+
+def raise_for_rate_limit(response: httpx.Response, *, provider: str) -> None:
+    """Turn a 429 into :class:`ProviderRateLimited`, leaving everything else.
+
+    Called before each transport's own status check so that "the provider is
+    rate limiting us" stops being indistinguishable from "the provider is
+    broken". The two want opposite handling: one is a wait, the other is a
+    failure to show the GM.
+    """
+    if response.status_code != 429:
+        return
+    retry_after = parse_retry_after(response.headers.get("retry-after"))
+    raise ProviderRateLimited(
+        f"{provider} rate-limited the request (HTTP 429)"
+        + (f"; it asked for {retry_after:.0f}s" if retry_after else ""),
+        provider=provider,
+        retry_after=retry_after,
+    )
+
+
+def _rate_limit_delay(exc: ProviderRateLimited, attempt: int) -> float:
+    """How long to wait after a 429. The provider's own answer wins."""
+    if exc.retry_after is not None:
+        return min(exc.retry_after, _RATE_LIMIT_MAX_SLEEP)
+    idx = min(attempt - 1, len(_RATE_LIMIT_BACKOFF_SECONDS) - 1)
+    base = _RATE_LIMIT_BACKOFF_SECONDS[idx]
+    return min(base * (0.75 + random.random() * 0.5), _RATE_LIMIT_MAX_SLEEP)
+
+
+# ── Acquire / release ─────────────────────────────────────────────────────────
+
+
+async def acquire(
+    kind: str,
+    provider: str,
+    host: str,
+    *,
+    limit: int | None,
+    ttl: float,
+    renew_every: float | None = None,
+) -> Lease | None:
+    """Take a slot, or return None if every slot is in use.
+
+    A ``limit`` of None still takes (and records) a lease — the count is what
+    the admin queue view reads — but never refuses one.
+    """
+    lease_id = uuid.uuid4().hex
+    now = time.time()
+    try:
+        client = _redis()
+        skey = slot_key(kind, provider, host)
+        okey = _order_key(kind, provider, host)
+        expiry_window = int(ttl) + int(_LEASE_SLACK_SECONDS)
+
+        expired = await client.zrangebyscore(skey, "-inf", now)
+        if expired:
+            await client.zrem(skey, *expired)
+            await client.zrem(okey, *expired)
+            log.info(
+                "Reclaimed %d expired %s slot lease(s) on %s/%s — a worker "
+                "holding one did not release it.",
+                len(expired),
+                kind,
+                provider,
+                host,
+            )
+
+        seq = await client.incr(_seq_key(kind, provider, host))
+        await client.expire(_seq_key(kind, provider, host), _SEQ_TTL_SECONDS)
+        await client.zadd(skey, {lease_id: now + ttl})
+        await client.zadd(okey, {lease_id: seq})
+        await client.expire(skey, expiry_window)
+        await client.expire(okey, expiry_window)
+        await _write_meta(client, kind, provider, host, limit)
+
+        if limit is not None:
+            rank = await client.zrank(okey, lease_id)
+            if rank is None or rank >= limit:
+                await client.zrem(skey, lease_id)
+                await client.zrem(okey, lease_id)
+                return None
+    except Exception as exc:  # noqa: BLE001 — see "Failing open" in the docstring
+        log.warning(
+            "Could not reach Redis to take a %s slot on %s/%s (%s: %s); running "
+            "without a concurrency cap for this call.",
+            kind,
+            provider,
+            host,
+            type(exc).__name__,
+            exc,
+        )
+        return Lease(
+            kind=kind,
+            provider=provider,
+            host=host,
+            lease_id=lease_id,
+            limit=limit,
+            ttl=ttl,
+            acquired_at=now,
+            degraded=True,
+        )
+
+    lease = Lease(
+        kind=kind,
+        provider=provider,
+        host=host,
+        lease_id=lease_id,
+        limit=limit,
+        ttl=ttl,
+        acquired_at=now,
+    )
+    if renew_every:
+        lease._renewer = asyncio.create_task(_renew_forever(lease, renew_every))
+    return lease
+
+
+async def release(lease: Lease | None) -> None:
+    """Give the slot back and record how long it was held.
+
+    Idempotent: a caller that releases in a ``finally`` and again on a retry
+    path must not double-count a hold duration into the wait estimate.
+    """
+    if lease is None or lease.released:
+        return
+    lease.released = True
+
+    renewer = lease._renewer
+    lease._renewer = None
+    if renewer is not None:
+        renewer.cancel()
+        try:
+            await renewer
+        except asyncio.CancelledError:
+            pass
+        except Exception as exc:  # noqa: BLE001
+            log.debug("Lease renewer ended with %s", exc)
+
+    if lease.degraded:
+        return
+
+    held = max(0.0, time.time() - lease.acquired_at)
+    try:
+        client = _redis()
+        await client.zrem(
+            slot_key(lease.kind, lease.provider, lease.host), lease.lease_id
+        )
+        await client.zrem(
+            _order_key(lease.kind, lease.provider, lease.host), lease.lease_id
+        )
+        hkey = _hold_key(lease.kind, lease.provider, lease.host)
+        await client.lpush(hkey, f"{held:.3f}")
+        await client.ltrim(hkey, 0, _HOLD_WINDOW - 1)
+        await client.expire(hkey, _HOLD_TTL_SECONDS)
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "Could not release the %s slot on %s/%s (%s: %s); it will expire on "
+            "its own in %.0fs.",
+            lease.kind,
+            lease.provider,
+            lease.host,
+            type(exc).__name__,
+            exc,
+            lease.ttl,
+        )
+
+
+async def renew(lease: Lease) -> bool:
+    """Push a held lease's expiry forward. False when the slot was already lost.
+
+    ``ZADD XX`` rather than a plain add: if the lease expired while we were
+    working, somebody else may now hold the slot, and re-adding ourselves would
+    quietly put two workers on a one-slot GPU. Losing it is worth a warning, not
+    a silent repair.
+    """
+    if lease.degraded or lease.released:
+        return False
+    client = _redis()
+    skey = slot_key(lease.kind, lease.provider, lease.host)
+    changed = await client.zadd(
+        skey, {lease.lease_id: time.time() + lease.ttl}, xx=True, ch=True
+    )
+    if not changed:
+        return False
+    await client.expire(skey, int(lease.ttl) + int(_LEASE_SLACK_SECONDS))
+    return True
+
+
+async def _renew_forever(lease: Lease, every: float) -> None:
+    """Keep *lease* alive while its holder works."""
+    while True:
+        try:
+            await asyncio.sleep(every)
+            if not await renew(lease):
+                log.warning(
+                    "Lost the %s slot on %s/%s — the lease expired before the "
+                    "work finished. Another worker may now be running against "
+                    "the same endpoint.",
+                    lease.kind,
+                    lease.provider,
+                    lease.host,
+                )
+                return
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            log.warning("Could not renew a %s lease: %s", lease.kind, exc)
+
+
+async def _write_meta(
+    client: Any, kind: str, provider: str, host: str, limit: int | None
+) -> None:
+    """Record what this key is, so the admin view can describe a key it finds.
+
+    The limit is not derivable from the lease sets, and the admin endpoint has
+    no way to resolve every provider a worker might have used — it may not even
+    share the deployment's ``.env``. Written on every acquire so it tracks a
+    changed override without a restart, and kept for a day so an idle provider
+    still appears in the list at zero.
+    """
+    payload = json.dumps(
+        {"kind": kind, "provider": provider, "host": host, "limit": limit}
+    )
+    await client.set(_meta_key(kind, provider, host), payload, ex=_SEQ_TTL_SECONDS)
+
+
+# ── Waiting ───────────────────────────────────────────────────────────────────
+
+
+async def _enter_queue(
+    kind: str, provider: str, host: str, ceiling: float
+) -> tuple[str, int]:
+    """Register as waiting and return ``(waiter_id, 1-based position)``."""
+    waiter_id = uuid.uuid4().hex
+    now = time.time()
+    client = _redis()
+    wkey = _wait_key(kind, provider, host)
+    await client.zremrangebyscore(wkey, "-inf", now)
+    # Scored by when this wait gives up, never refreshed. Every waiter uses the
+    # same ceiling, so expiry order is arrival order and one ZSET answers both
+    # "who is stale" and "who is next" — a position that shuffled on each poll
+    # would be worse than none.
+    await client.zadd(wkey, {waiter_id: now + ceiling})
+    await client.expire(wkey, int(ceiling) + 60)
+    rank = await client.zrank(wkey, waiter_id)
+    return waiter_id, (rank or 0) + 1
+
+
+async def _leave_queue(kind: str, provider: str, host: str, waiter_id: str) -> None:
+    try:
+        await _redis().zrem(_wait_key(kind, provider, host), waiter_id)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not clear a queue marker: %s", exc)
+
+
+async def waiting_count(kind: str, provider: str, host: str) -> int:
+    client = _redis()
+    wkey = _wait_key(kind, provider, host)
+    await client.zremrangebyscore(wkey, "-inf", time.time())
+    return int(await client.zcard(wkey) or 0)
+
+
+async def typical_hold_seconds(kind: str, provider: str, host: str) -> float:
+    """Median of the recent hold durations for this key.
+
+    Median rather than mean: one four-hour session in a window of twenty
+    ordinary ones would otherwise quadruple every estimate shown for the rest of
+    the evening.
+    """
+    try:
+        raw = await _redis().lrange(_hold_key(kind, provider, host), 0, -1)
+    except Exception:  # noqa: BLE001
+        raw = []
+    values = sorted(float(v) for v in raw or [] if _is_number(v))
+    if not values:
+        return _DEFAULT_HOLD_SECONDS.get(kind, 120.0)
+    mid = len(values) // 2
+    if len(values) % 2:
+        return values[mid]
+    return (values[mid - 1] + values[mid]) / 2
+
+
+def _is_number(value: Any) -> bool:
+    try:
+        float(value)
+    except (TypeError, ValueError):
+        return False
+    return True
+
+
+def estimate_wait_seconds(*, position: int, limit: int | None, typical: float) -> int:
+    """How long a waiter in *position* should expect to wait.
+
+    ``ceil(position / lanes)`` rounds of the typical hold. Crude on purpose: the
+    honest input is "how long one of these usually takes", and dressing it up
+    with arrival rates would produce a more precise number that is no more
+    accurate. It is shown to a GM rounded to minutes.
+    """
+    lanes = max(1, limit or 1)
+    rounds = max(1, math.ceil(max(1, position) / lanes))
+    return int(typical * rounds)
+
+
+# ── The per-session "you are queued" record ───────────────────────────────────
+
+
+async def record_session_wait(
+    session_id: str | None,
+    *,
+    kind: str,
+    position: int,
+    estimated_seconds: int,
+    ttl: int = 3600,
+) -> None:
+    """Note that this session's processing is waiting on a provider slot.
+
+    ``since`` is preserved across updates. Each ``process_audio`` retry is a
+    fresh process, so re-stamping it would reset the clock on every poll and the
+    GM would never see the wait grow.
+    """
+    if not session_id:
+        return
+    try:
+        client = _redis()
+        key = session_wait_key(session_id)
+        since = None
+        existing = await client.get(key)
+        if existing:
+            try:
+                since = json.loads(existing).get("since")
+            except (ValueError, AttributeError):
+                since = None
+        payload = {
+            "kind": kind,
+            "position": int(position),
+            "estimated_seconds": int(estimated_seconds),
+            "since": since or datetime.now(timezone.utc).isoformat(),
+        }
+        await client.set(key, json.dumps(payload), ex=ttl)
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not record the queue position for %s: %s", session_id, exc)
+
+
+async def clear_session_wait(session_id: str | None) -> None:
+    if not session_id:
+        return
+    try:
+        await _redis().delete(session_wait_key(session_id))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not clear the queue position for %s: %s", session_id, exc)
+
+
+async def read_session_wait(session_id: str) -> dict | None:
+    """Return the stored wait for a session, or None. Never raises.
+
+    Read from the session detail request path, where a Redis hiccup must cost
+    an absent note and not a 500 on the whole page.
+    """
+    try:
+        raw = await _redis().get(session_wait_key(session_id))
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not read the queue position for %s: %s", session_id, exc)
+        return None
+    if not raw:
+        return None
+    try:
+        value = json.loads(raw)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+# ── The two shapes callers use ────────────────────────────────────────────────
+
+
+async def acquire_now(
+    kind: str,
+    provider: str,
+    host: str,
+    *,
+    limit: int | None,
+    ttl: float,
+    renew_every: float | None = None,
+    session_id: str | None = None,
+) -> Lease | None:
+    """One attempt, no waiting. Records the session's queue position on failure.
+
+    This is the ``process_audio`` shape: a worker with no slot should go back to
+    the pool and let Celery hand it other work, not sleep holding a process.
+    """
+    lease = await acquire(
+        kind, provider, host, limit=limit, ttl=ttl, renew_every=renew_every
+    )
+    if lease is not None:
+        await clear_session_wait(session_id)
+        return lease
+
+    try:
+        waiting = await waiting_count(kind, provider, host)
+        typical = await typical_hold_seconds(kind, provider, host)
+        position = waiting + 1
+        await record_session_wait(
+            session_id,
+            kind=kind,
+            position=position,
+            estimated_seconds=estimate_wait_seconds(
+                position=position, limit=limit, typical=typical
+            ),
+        )
+    except Exception as exc:  # noqa: BLE001
+        log.debug("Could not describe the %s queue: %s", kind, exc)
+    return None
+
+
+async def acquire_waiting(
+    kind: str,
+    provider: str,
+    host: str,
+    *,
+    limit: int | None,
+    ttl: float,
+    wait_seconds: float,
+    session_id: str | None = None,
+) -> Lease:
+    """Poll until a slot frees, up to *wait_seconds*. Raises :class:`ProviderBusy`.
+
+    The in-task shape: used where the task has already paid for expensive work
+    (a transcription) and giving the whole task back to the queue would repeat
+    it. ``wait_seconds=0`` is the request-path shape — one attempt, then a clear
+    error rather than a hung page.
+    """
+    lease = await acquire(kind, provider, host, limit=limit, ttl=ttl)
+    if lease is not None:
+        return lease
+
+    if wait_seconds <= 0:
+        raise ProviderBusy(_busy_message(kind, provider, host, limit))
+
+    deadline = time.time() + wait_seconds
+    waiter_id, position = await _enter_queue(kind, provider, host, wait_seconds)
+    try:
+        typical = await typical_hold_seconds(kind, provider, host)
+        await record_session_wait(
+            session_id or current_session_id.get(),
+            kind=kind,
+            position=position,
+            estimated_seconds=estimate_wait_seconds(
+                position=position, limit=limit, typical=typical
+            ),
+        )
+        log.info(
+            "Waiting for a %s slot on %s/%s: position %d, cap %s, up to %.0fs.",
+            kind,
+            provider,
+            host,
+            position,
+            limit,
+            wait_seconds,
+        )
+        while time.time() < deadline:
+            await asyncio.sleep(random.uniform(_LLM_POLL_MIN, _LLM_POLL_MAX))
+            lease = await acquire(kind, provider, host, limit=limit, ttl=ttl)
+            if lease is not None:
+                return lease
+        raise ProviderBusy(
+            _busy_message(kind, provider, host, limit)
+            + f" Waited {wait_seconds:.0f}s for a free slot."
+        )
+    finally:
+        await _leave_queue(kind, provider, host, waiter_id)
+        await clear_session_wait(session_id or current_session_id.get())
+
+
+def _busy_message(kind: str, provider: str, host: str, limit: int | None) -> str:
+    return (
+        f"Every {kind.upper()} slot for {provider} at {host} is in use "
+        f"(Quest Board's own cap is {limit}). The endpoint was not contacted — "
+        f"this is a queue here, not a fault there. Try again shortly, or raise "
+        f"QB_{kind.upper()}_CONCURRENCY_LIMIT if your endpoint really does serve "
+        f"more than {limit} at once."
+    )
+
+
+async def run_with_slot(
+    call: Callable[[], Awaitable[T]],
+    *,
+    kind: str,
+    provider: str,
+    host: str,
+    limit: int | None,
+    ttl: float,
+    wait_seconds: float,
+    session_id: str | None = None,
+) -> T:
+    """Run *call* holding a slot, honouring a 429 by giving the slot back.
+
+    Holding the slot through a rate-limit backoff would be exactly wrong: the
+    provider has told us to stop for a while, and sitting on a slot for that
+    while starves every other caller that could have used it against a
+    *different* limit. So the sequence is release → sleep → re-acquire, and the
+    re-acquire goes to the back of the queue like anyone else.
+
+    Bounded at :data:`RATE_LIMIT_MAX_ATTEMPTS`, after which the typed error
+    surfaces. Every other exception passes straight through — a provider that is
+    broken should look broken, not like a slow queue.
+    """
+    attempts = 0
+    delay = 0.0
+    while True:
+        lease = await acquire_waiting(
+            kind,
+            provider,
+            host,
+            limit=limit,
+            ttl=ttl,
+            wait_seconds=wait_seconds,
+            session_id=session_id,
+        )
+        try:
+            return await call()
+        except ProviderRateLimited as exc:
+            attempts += 1
+            if attempts >= RATE_LIMIT_MAX_ATTEMPTS:
+                log.warning(
+                    "%s rate-limited us %d times; giving up and surfacing it.",
+                    provider,
+                    attempts,
+                )
+                raise
+            delay = _rate_limit_delay(exc, attempts)
+            log.info(
+                "%s returned 429; releasing the %s slot and retrying in %.0fs "
+                "(attempt %d of %d).",
+                provider,
+                kind,
+                delay,
+                attempts + 1,
+                RATE_LIMIT_MAX_ATTEMPTS,
+            )
+        finally:
+            await release(lease)
+        await asyncio.sleep(delay)
+
+
+# ── Observability ─────────────────────────────────────────────────────────────
+
+
+async def queue_snapshot() -> list[dict]:
+    """Describe every provider slot key Redis knows about.
+
+    Driven off the metadata keys rather than the lease sets, so a provider that
+    is configured and momentarily idle still appears at ``in_use: 0`` — "nothing
+    is queued" and "I cannot see anything" must not look the same on an admin
+    page.
+    """
+    client = _redis()
+    rows: list[dict] = []
+    now = time.time()
+    async for key in client.scan_iter(match=f"{_META_PREFIX}*", count=100):
+        raw = await client.get(key)
+        if not raw:
+            continue
+        try:
+            meta = json.loads(raw)
+        except ValueError:
+            continue
+        kind = meta.get("kind") or ""
+        provider = meta.get("provider") or ""
+        host = meta.get("host") or ""
+        limit = meta.get("limit")
+
+        skey = slot_key(kind, provider, host)
+        await client.zremrangebyscore(skey, "-inf", now)
+        in_use = int(await client.zcard(skey) or 0)
+        waiting = await waiting_count(kind, provider, host)
+        typical = await typical_hold_seconds(kind, provider, host)
+        rows.append(
+            {
+                "kind": kind,
+                "provider": provider,
+                "host": host,
+                "limit": limit,
+                "in_use": in_use,
+                "waiting": waiting,
+                "estimated_wait_seconds": (
+                    estimate_wait_seconds(
+                        position=waiting + 1, limit=limit, typical=typical
+                    )
+                    if waiting
+                    else 0
+                ),
+            }
+        )
+    rows.sort(key=lambda r: (r["kind"], r["provider"], r["host"]))
+    return rows
