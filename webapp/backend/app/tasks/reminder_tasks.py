@@ -36,6 +36,61 @@ SERIES_MATERIALIZE_WINDOW_DAYS = 28
 # arbitrarily, because a dropped entry becomes a duplicate wiki page.
 _LORE_MATCH_MAX_EXISTING = 60
 
+# How many proper nouns to send an ASR provider that supports vocabulary bias
+# but declares no limit of its own (#355). Nothing declares that today — the
+# bundled Whisper adapter caps itself at 100 — so this only ever applies to a
+# future adapter, and a bounded list is the right default for one whose limit
+# nobody has measured yet.
+_UNCAPPED_VOCABULARY_LIMIT = 200
+
+
+async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str = ""):
+    """Return the campaign proper nouns to bias this transcription with (#355).
+
+    The provider is resolved first so the *limit* comes from the adapter that
+    will actually run: the bundled Whisper server takes 100 terms as an
+    ``initial_prompt``, and a managed provider with keyterms will declare its
+    own. A provider that declares :attr:`VocabularyStyle.NONE` gets an empty
+    tuple and the wiki is not queried at all — there is no point assembling a
+    list nothing will read.
+
+    Kept out of ``process_audio`` so this decision can be tested against a real
+    campaign without running a whole transcription.
+    """
+    from app.providers.asr import VocabularyStyle
+    from app.providers.registry import resolve_asr_provider
+    from app.services.vocabulary_service import campaign_vocabulary
+
+    caps = resolve_asr_provider(
+        whisper_cfg.endpoint_url,
+        provider=whisper_cfg.provider,
+        api_key=whisper_cfg.api_key,
+    ).capabilities
+
+    vocabulary: tuple[str, ...] = ()
+    if caps.vocabulary is not VocabularyStyle.NONE:
+        vocabulary = tuple(
+            await campaign_vocabulary(
+                db,
+                campaign_id,
+                # A provider that declares no cap still gets a bounded list. An
+                # unbounded prompt is not something to discover in production.
+                limit=caps.max_vocabulary_terms or _UNCAPPED_VOCABULARY_LIMIT,
+            )
+        )
+
+    # Counts only. The terms are the campaign's character and place names —
+    # content the GM wrote, which does not belong in a log file.
+    logger.info(
+        "ASR vocabulary: %d term(s), provider=%s style=%s limit=%s%s",
+        len(vocabulary),
+        caps.name,
+        caps.vocabulary.value,
+        caps.max_vocabulary_terms,
+        f" ({context})" if context else "",
+    )
+    return vocabulary
+
 
 def lore_match_chunk_index(entry_type: str) -> int:
     """Return the synthetic lore_extract_cache chunk_index for an entry type.
@@ -2282,12 +2337,33 @@ def process_audio(
                     else "will be detected from the audio",
                     session_id_str,
                 )
+
+                # ── Vocabulary bias (#355) ────────────────────────────────────
+                # The campaign's own proper nouns, handed to the model before it
+                # listens. A name the ASR never heard cannot be repaired
+                # downstream — the summariser, the beat extractor and the wiki
+                # proposer all read the transcript rather than the audio — so
+                # this is the only point in the pipeline where "Quillfeather"
+                # can stop becoming "quill feather".
+                #
+                # Computed here, per session, from the database as it stands
+                # right now: a name added to the wiki last night is in the list
+                # tonight, with no cache to invalidate.
+                vocabulary = await resolve_asr_vocabulary(
+                    db,
+                    session.campaign_id,
+                    whisper_cfg,
+                    context=f"session={session_id_str}",
+                )
+
                 all_segments, original_s, kept_s = await transcribe_with_optional_vad(
                     tracks,
                     whisper_cfg.endpoint_url,
                     whisper_cfg.api_key,
                     vad_cfg,
                     language=configured_language,
+                    asr_provider=whisper_cfg.provider,
+                    vocabulary=vocabulary,
                 )
                 if original_s is not None:
                     logger.info(
