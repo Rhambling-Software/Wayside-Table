@@ -2260,7 +2260,11 @@ def process_audio(
         )
         from app.services.audio_service import total_track_seconds
         from app.services.usage_meter import UsageMeter, meter_scope
-        from app.services.usage_service import record_session_usage
+        from app.services.usage_service import (
+            record_session_usage,
+            resolve_asr_identity,
+            resolve_llm_identity,
+        )
 
         usage_started_at = _usage_datetime.now(_usage_tz.utc)
         # One meter for the whole run. The LLM phases open scopes onto it; every
@@ -2270,6 +2274,15 @@ def process_audio(
         usage_asr_seconds = 0.0
         usage_audio_submitted = 0.0
         usage_audio_transcribed = 0.0
+        # Who actually served this run, resolved rather than as configured
+        # (#502). Filled in once the configs are read, below; None until then,
+        # which is what a run that failed before reading them should record.
+        usage_asr_provider: str | None = None
+        usage_asr_model: str | None = None
+        usage_asr_host: str | None = None
+        usage_llm_provider: str | None = None
+        usage_llm_model: str | None = None
+        usage_llm_host: str | None = None
 
         async def _record_usage(status: str) -> None:
             """Write this run's usage row. Never raises — see usage_service."""
@@ -2285,13 +2298,24 @@ def process_audio(
                 retry_count=int(getattr(self.request, "retries", 0) or 0),
                 audio_seconds_submitted=usage_audio_submitted,
                 audio_seconds_transcribed=usage_audio_transcribed,
-                asr_provider=(whisper_cfg.provider or None) if whisper_cfg else None,
+                # The resolved adapter, model and host — never the configured
+                # provider string (#502). "Detect from the URL" is the default
+                # in Admin → Bot Settings, so the configured string is empty on
+                # most deployments, and an empty ASR provider is read as the
+                # bundled server: a run against Groq was filed as free compute.
+                asr_provider=usage_asr_provider,
+                asr_model=usage_asr_model,
+                asr_endpoint_host=usage_asr_host,
                 asr_seconds=usage_asr_seconds,
                 meter=usage_meter,
                 # Fallbacks only, for a run that died before its first LLM call:
-                # the meter's own provider/model win where it recorded any.
-                llm_provider=(llm_cfg.provider or None) if llm_cfg else None,
-                llm_model=(llm_cfg.model or None) if llm_cfg else None,
+                # the meter's own provider/model win where it recorded any. The
+                # meter has always recorded ``capabilities.name``; these now
+                # agree with it rather than reintroducing the configured string
+                # on exactly the runs the meter could not answer for.
+                llm_provider=usage_llm_provider,
+                llm_model=usage_llm_model,
+                llm_endpoint_host=usage_llm_host,
             )
 
         # ── Path traversal guard ──────────────────────────────────────────────
@@ -2429,6 +2453,23 @@ def process_audio(
             whisper_cfg = await get_whisper_config(db, campaign_id=session.campaign_id)
             llm_cfg = await get_llm_config(db, campaign_id=session.campaign_id)
             vad_cfg = await get_vad_config(db)
+
+            # ── Usage telemetry: who is about to serve this (#502) ────────────
+            #
+            # Captured here, next to the configs, so the failure paths below
+            # record it too — a run that dies in transcription has already been
+            # billed for the transcription. Resolution is free: constructing an
+            # adapter reads no network and touches no database.
+            (
+                usage_asr_provider,
+                usage_asr_model,
+                usage_asr_host,
+            ) = resolve_asr_identity(whisper_cfg)
+            (
+                usage_llm_provider,
+                usage_llm_model,
+                usage_llm_host,
+            ) = resolve_llm_identity(llm_cfg)
 
             # ── Wait for a turn on the transcriber (#356) ─────────────────────
             #

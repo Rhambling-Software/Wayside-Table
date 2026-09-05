@@ -37,13 +37,19 @@ from app.models.session_usage import (
 )
 from app.providers.llm import LLMConfig, Usage
 from app.services import ai_pricing, llm_service
+from app.services.settings_service import WhisperConfig
 from app.services.usage_meter import (
     UsageMeter,
     current_meter,
     meter_scope,
     record_llm_call,
 )
-from app.services.usage_service import record_session_usage
+from app.services.usage_service import (
+    record_session_usage,
+    resolve_asr_identity,
+    resolve_llm_identity,
+    serialise_usage_row,
+)
 
 _ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
 _OPENAI_URL = "https://api.openai.com/v1/chat/completions"
@@ -567,3 +573,164 @@ async def test_usage_is_admin_only(gm_client):
     """A GM has no use for another group's token counts."""
     resp = await gm_client.get("/api/admin/ai/usage")
     assert resp.status_code == 403
+
+
+# ── Which adapter actually ran, and what that costs (#502) ────────────────────
+#
+# The bug the next few are here for. "Detect from the URL" is the default in
+# Admin → Bot Settings, so an operator who pasted a Groq endpoint and left the
+# select alone stored an *empty* provider string — and the empty string is in
+# SELF_HOSTED_ASR, so a metered run was filed as free compute on the one page
+# an operator reads to decide whether they can afford a managed tier. Nothing
+# broke loudly; the number was simply wrong, in the reassuring direction.
+
+
+def _whisper(url: str, *, provider: str = "", model: str = "") -> WhisperConfig:
+    """A real WhisperConfig — the sniffed default unless told otherwise."""
+    return WhisperConfig(endpoint_url=url, api_key="k", provider=provider, model=model)
+
+
+def test_a_sniffed_managed_endpoint_resolves_to_the_adapter_that_will_run():
+    """No provider configured, a Groq URL: the row must say ``openai``.
+
+    And the *model* must be the one that will actually be requested. Groq's
+    per-host default fills a blank field, so the invoice is for
+    ``whisper-large-v3-turbo`` while the stored config says "".
+    """
+    provider, model, host = resolve_asr_identity(
+        _whisper("https://api.groq.com/openai/v1")
+    )
+
+    assert (provider, model, host) == (
+        "openai",
+        "whisper-large-v3-turbo",
+        "api.groq.com",
+    )
+
+
+def test_a_sniffed_bundled_endpoint_still_resolves_to_the_bundled_adapter():
+    """The upgrade half of the same claim: nothing changes for a self-hoster.
+
+    A URL that is not one of the two managed hosts is the bundled server, which
+    is what an unset provider has always meant, and it has no model id to
+    report — the server picks one at startup.
+    """
+    provider, model, host = resolve_asr_identity(_whisper("http://whisper.lan:9000"))
+
+    assert (provider, model, host) == ("local_whisper", None, "whisper.lan:9000")
+
+
+def test_the_llm_fallback_names_the_adapter_rather_than_the_configured_string():
+    """Only ever used by a run that died before its first LLM call — which is
+    exactly the run worth being right about, because ASR has already been paid
+    for by the time most failures happen."""
+    sniffed = resolve_llm_identity(
+        LLMConfig(endpoint_url=_ANTHROPIC_URL, api_key="k", model="claude-opus-5")
+    )
+    assert sniffed == ("anthropic", "claude-opus-5", "api.anthropic.com")
+
+    # An operator who pinned the provider gets the same answer, which is the
+    # point: resolution is the single source of the name either way.
+    pinned = resolve_llm_identity(
+        LLMConfig(
+            endpoint_url="https://llm.example.net",
+            api_key="k",
+            model="qwen3-30b",
+            provider="llamacpp",
+        )
+    )
+    assert pinned == ("llamacpp", "qwen3-30b", "llm.example.net")
+
+
+def test_an_unresolvable_provider_keeps_the_configured_string_rather_than_raising():
+    """A typo'd provider name is a misconfiguration the run itself reports far
+    better than telemetry could. Recording what the operator typed names the
+    typo; raising here would lose the whole usage row to it."""
+    provider, model, host = resolve_asr_identity(
+        _whisper("https://api.groq.com/openai/v1", provider="grock")
+    )
+
+    assert (provider, model, host) == ("grock", None, "api.groq.com")
+
+
+async def test_a_sniffed_managed_run_is_recorded_and_priced_as_managed(
+    db, campaign, ready_audio_session
+):
+    """End to end for the bug: the same config that used to write "free
+    compute" now writes the adapter, the model and the endpoint that ran.
+
+    Recorded as a *failure* on purpose. Failed runs are where the configured
+    string used to leak through — the meter is empty, so the fallback is all
+    there is — and a run that transcribed an hour before falling over has been
+    billed for that hour.
+    """
+    asr_provider, asr_model, asr_host = resolve_asr_identity(
+        _whisper("https://api.groq.com/openai/v1")
+    )
+    llm_provider, llm_model, llm_host = resolve_llm_identity(
+        LLMConfig(endpoint_url=_ANTHROPIC_URL, api_key="k", model="claude-opus-5")
+    )
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(minutes=20),
+        finished_at=now,
+        status=USAGE_STATUS_FAILED,
+        audio_seconds_submitted=7_200.0,
+        audio_seconds_transcribed=3_600.0,
+        asr_provider=asr_provider,
+        asr_model=asr_model,
+        asr_endpoint_host=asr_host,
+        asr_seconds=300.0,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        llm_endpoint_host=llm_host,
+    )
+
+    assert row is not None
+    assert row.asr_provider == "openai"
+    assert row.asr_model == "whisper-large-v3-turbo"
+    assert row.asr_endpoint_host == "api.groq.com"
+    assert serialise_usage_row(row)["self_hosted"] is False
+
+
+async def test_a_sniffed_bundled_run_is_still_reported_as_compute_time(
+    db, campaign, ready_audio_session
+):
+    """The other side of the same fix, and the one that must not regress: a
+    self-hoster's run has no dollar figure and is not pretended to have one."""
+    asr_provider, asr_model, asr_host = resolve_asr_identity(
+        _whisper("http://whisper.lan:9000")
+    )
+    llm_provider, llm_model, llm_host = resolve_llm_identity(
+        LLMConfig(endpoint_url="http://llm.lan:8080", api_key="", model="qwen3-30b")
+    )
+    now = datetime.now(timezone.utc)
+
+    row = await record_session_usage(
+        db,
+        session_id=ready_audio_session.id,
+        campaign_id=campaign.id,
+        started_at=now - timedelta(minutes=20),
+        finished_at=now,
+        status=USAGE_STATUS_SUCCEEDED,
+        audio_seconds_submitted=7_200.0,
+        audio_seconds_transcribed=3_600.0,
+        asr_provider=asr_provider,
+        asr_model=asr_model,
+        asr_endpoint_host=asr_host,
+        asr_seconds=1_800.0,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
+        llm_endpoint_host=llm_host,
+    )
+
+    assert row is not None
+    assert row.asr_provider == "local_whisper"
+    assert row.llm_provider == "llamacpp"
+    assert (row.asr_cost_usd, row.llm_cost_usd, row.pricing_as_of) == (None, None, None)
+    assert serialise_usage_row(row)["self_hosted"] is True
+
