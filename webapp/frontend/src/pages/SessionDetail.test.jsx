@@ -74,7 +74,6 @@ const COLD_OPEN_EMPTY = {
 
 vi.mock("../api/sessions.js", () => ({
   applyAttendanceProposals: vi.fn(),
-  approveAudio: vi.fn(),
   approveSessionContent: vi.fn(),
   cancelSession: vi.fn(),
   completeSession: vi.fn(),
@@ -89,6 +88,13 @@ vi.mock("../api/sessions.js", () => ({
   // #332 returns. The provenance note is opt-in per test (#358).
   fetchLatestSummarisationRun: vi.fn().mockResolvedValue(null),
   fetchMyNotes: vi.fn(),
+  // RecordingPanel (#386) mounts on every GM session page and asks the server
+  // once on mount. Default to a definite "nothing is recording" so the panel
+  // settles into its Idle state instead of the "Unknown" one a rejected read
+  // would leave it in.
+  fetchRecordingLive: vi.fn().mockResolvedValue({ active: false }),
+  startRecording: vi.fn(),
+  stopRecording: vi.fn(),
   // The RSVP panel (#370) mounts on confirmed/tentative sessions, so like the
   // proposals read above it needs a resolved default or every confirmed-session
   // test in this file explodes on an undefined promise.
@@ -147,6 +153,10 @@ async function renderPage(status, overrides = {}, myNotes = [], votes = []) {
   campaignsApi.fetchCampaign.mockResolvedValue({
     id: "campaign-1",
     timezone: "America/Chicago",
+    // RecordingPanel disables Start without one, which is the truth about a
+    // campaign with no Discord server but not what most of these tests are
+    // about (#386).
+    guild_id: "guild-1",
   });
   sessionsApi.fetchSession.mockResolvedValue(buildSession(status, overrides));
   sessionsApi.fetchVotes.mockResolvedValue(votes);
@@ -227,10 +237,14 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("heading", { name: "Are you in?" })).not.toBeInTheDocument();
   });
 
-  it("shows the recording entry point for in-progress sessions", async () => {
+  it("puts the recording controls on the session page itself", async () => {
     await renderPage("in_progress");
 
-    expect(await screen.findByRole("link", { name: "Recording →" })).toBeInTheDocument();
+    // No "Recording →" link to a second screen any more (#386) — the controls
+    // are here.
+    expect(await screen.findByRole("heading", { name: "Recording" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "▶ Start Recording" })).toBeEnabled();
+    expect(screen.queryByRole("link", { name: "Recording →" })).not.toBeInTheDocument();
   });
 
   // ── Cancel / reschedule controls ───────────────────────────────────────────

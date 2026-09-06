@@ -1413,6 +1413,16 @@ export default function SessionShelf() {
           >
             Table view
           </Link>
+          {/* The shelf is what a GM has open during play, and until now it was
+              the one session surface with no way to reach the recording
+              controls at all (#386). */}
+          <Link
+            to={`/sessions/${sessionId}#recording`}
+            title="Start or stop the recording, and see who the bot can hear"
+            className="hidden sm:flex items-center gap-1.5 rounded border border-gray-300 dark:border-gray-700 px-2 py-1 text-xs text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+          >
+            Recording
+          </Link>
           <button
             type="button"
             onClick={() => setSweepOpen(true)}

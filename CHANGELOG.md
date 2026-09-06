@@ -142,6 +142,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Changed**
 
+- **[webapp] One screen for a live session** (#386). Running a session meant
+  keeping two pages open that described the same recording and disagreed about
+  it. The session page had a "Recording & Transcript" section; a separate
+  Recording page had the live picture — the clock, who the bot could hear, who
+  was in the voice channel and silent, and Start and Stop — plus a second copy
+  of the summary you could not edit and a second attendance list whose toggle
+  said "✓ Here" where the session page said "Present". Worse, the link to that
+  page only appeared once a session had a confirmed time, so the one moment you
+  most want to check the bot can hear the table — before committing to a date —
+  was the one moment the controls were out of reach. All of it is now on the
+  session page: a **Recording** panel with the live clock, per-speaker capture,
+  who is present but not captured yet, Start and Stop, and the "connection
+  lost, showing the last reading from … ago" honesty added in #377. It is there
+  from the moment a session is proposed, and the shelf — the screen a GM
+  actually has open during play — now has a Recording link straight to it. The
+  summary is editable in one place and read-only in none, attendance says
+  "Present" or "Absent" wherever you meet it, and the roster is available from
+  the moment a session is under way rather than only after it is over. The old
+  `/sessions/…/recording` address still works: it takes you to the panel, so
+  bookmarks and older Discord links are unaffected.
+
 - **[webapp] One name per thing, across the whole app** (#379). The same concept
   answered to a different name on almost every screen, which made two screens
   about the same thing look like two different features. The GM prep workspace
