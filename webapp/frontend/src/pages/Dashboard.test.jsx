@@ -433,3 +433,30 @@ describe("Dashboard - campaign trash (#405)", () => {
     expect(screen.getByText("Stubborn")).toBeInTheDocument();
   });
 });
+
+describe("Dashboard - the help line (#390)", () => {
+  beforeEach(() => {
+    clearApiCache();
+    campaignsApi.fetchCampaigns.mockResolvedValue([]);
+    campaignsApi.fetchNextSession.mockResolvedValue(null);
+    campaignsApi.listCampaignTrash.mockResolvedValue([]);
+    gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
+    usersApi.fetchAttention.mockResolvedValue({ items: [] });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("links to both end-user guides", async () => {
+    renderDashboard();
+
+    expect(
+      await screen.findByRole("link", { name: "Running your first campaign" }),
+    ).toHaveAttribute("href", "/help/gm");
+    expect(screen.getByRole("link", { name: "Joining a campaign" })).toHaveAttribute(
+      "href",
+      "/help/player",
+    );
+  });
+});

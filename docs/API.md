@@ -91,7 +91,7 @@ Initiates the OIDC PKCE authorization flow. Redirects the browser to the identit
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
 | `invite_code` | string | No | Required for first-time registration if `INVITE_CODE` is set in config |
-| `next` | string | No | Path to redirect to after login (must start with `/auth/`). Used by the Discord linking flow to return the user to `/auth/link?token=…` after authenticating. |
+| `next` | string | No | Path to redirect to after login. Allowlisted, not merely same-origin checked: either a path starting with `/auth/` (the Discord linking flow, returning to `/auth/link?token=…`) or exactly `/join/<code>` (the invite link, returning to the acceptance page). Anything else is dropped and login falls back to `/dashboard`. |
 
 **Response:** `302 Redirect` to the provider's authorization endpoint.
 
@@ -407,9 +407,43 @@ Deletes the campaign and all associated data. Requires GM role.
 
 ---
 
+### `GET /api/invites/{code}`
+
+Resolves an invite code to the campaign it opens, so a `/join/<code>` link can
+say what it is an invite *to* before the visitor signs in.
+
+**No authentication.** The only unauthenticated route under `/api` — the code is
+the secret, exactly as the public analytics share token is. Rate limited to 30
+requests/minute per IP so the code space cannot be walked.
+
+**Response `200`:**
+```json
+{
+  "campaign_id": "uuid",
+  "campaign_name": "string",
+  "gm_display_name": "string | null",
+  "member_count": 0,
+  "archived": false
+}
+```
+
+Nothing else is exposed: no member list, no session history, no Discord IDs.
+`gm_display_name` is the founding GM, not any co-GM added later.
+
+An archived campaign resolves with `archived: true` rather than 404 — the link
+is real, and the join that follows will refuse it for a reason worth stating.
+
+**Error responses:**
+- `404` — no such code, **or** the campaign has been soft-deleted. The two are
+  deliberately indistinguishable, so an old link cannot confirm that a campaign
+  once existed.
+
+---
+
 ### `POST /api/campaigns/join`
 
 Joins a campaign using its invite code. The joining user becomes a player.
+This is the authenticated half of the `/join/<code>` flow above.
 
 **Request body:**
 ```json

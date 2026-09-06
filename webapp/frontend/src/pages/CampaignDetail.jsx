@@ -56,6 +56,8 @@ import QuestLog from "../components/QuestLog.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import GameSystemSelect from "../components/GameSystemSelect.jsx";
 import CampaignAiSettings from "../components/CampaignAiSettings.jsx";
+import FirstRunChecklist from "../components/FirstRunChecklist.jsx";
+import InvitePanel from "../components/InvitePanel.jsx";
 import {
   formatSessionTime,
   formatZoned,
@@ -335,6 +337,12 @@ export default function CampaignDetail() {
   // ── UI state ───────────────────────────────────────────────────────────────
   const [sessionTab, setSessionTab]   = useState("upcoming"); // upcoming | completed | cancelled
   const [showInvite, setShowInvite]   = useState(false);
+  // The first-run checklist deep-links into controls that live inside collapsed
+  // forms further down the page (#387) — a checklist item that only scrolls you
+  // near the thing has the same problem the checklist exists to fix.
+  const inviteSectionRef  = useRef(null);
+  const timezoneSelectRef = useRef(null);
+  const newSessionRef     = useRef(null);
 
   // ── Campaign edit ──────────────────────────────────────────────────────────
   const [editing, setEditing]   = useState(false);
@@ -745,6 +753,36 @@ export default function CampaignDetail() {
       channelIdInputRef.current?.scrollIntoView({ block: "center" });
       channelIdInputRef.current?.focus();
     }, 0);
+  };
+
+  // Each first-run checklist item has to land on the control that completes it,
+  // not near it (#387). Three of the four live behind a disclosure, so opening
+  // the disclosure is part of the navigation; the focus/scroll runs on the next
+  // tick because the target does not exist until that render.
+  const revealAfterRender = (ref) => {
+    window.setTimeout(() => {
+      // Optional calls, not just optional chaining on the ref: jsdom has no
+      // scrollIntoView at all, so an unguarded call throws out of a timer with
+      // nobody to catch it.
+      ref.current?.scrollIntoView?.({ block: "center" });
+      ref.current?.focus?.();
+    }, 0);
+  };
+
+  const handleFirstRunAction = (itemId) => {
+    if (itemId === "timezone") {
+      setEditing(true);
+      revealAfterRender(timezoneSelectRef);
+    } else if (itemId === "invite") {
+      setShowInvite(true);
+      revealAfterRender(inviteSectionRef);
+    } else if (itemId === "discord") {
+      handleGoToChannelField();
+    } else if (itemId === "session") {
+      setSessionTab("upcoming");
+      setShowNewSession(true);
+      revealAfterRender(newSessionRef);
+    }
   };
 
   // Suggested registry match for the campaign's free-text game system (#135).
@@ -1513,6 +1551,24 @@ export default function CampaignDetail() {
           </section>
         )}
 
+        {/* What a brand-new campaign still needs (#387). GM only — every item
+            is a GM action — and never on an archived campaign, where "schedule
+            your first session" is not advice. Renders nothing once the four
+            are done, or once dismissed on this device. */}
+        {isGm && !campaign.is_archived && (
+          <FirstRunChecklist
+            // Keyed by campaign: this page is not remounted when the route
+            // param changes, and the dismissal is read once into state, so
+            // without this the checklist would carry one campaign's "dismissed"
+            // over to the next one you switch to.
+            key={campaign.id}
+            campaign={campaign}
+            memberCount={members.length}
+            sessionCount={sessionsTotal || sessions.length}
+            onAction={handleFirstRunAction}
+          />
+        )}
+
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[320px_minmax(0,1fr)_300px] items-start">
 
           {/* ══ LEFT RAIL: Campaign info + members ══════════════════════════ */}
@@ -1602,39 +1658,6 @@ export default function CampaignDetail() {
                     )}
                   </div>
 
-                  {/* Invite code (collapsible) */}
-                  {campaign.invite_code && (
-                    <div className="mt-4 border-t border-gray-200 dark:border-gray-800 pt-3">
-                      <button
-                        onClick={() => setShowInvite((v) => !v)}
-                        className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
-                      >
-                        {showInvite ? "▲ Hide invite code" : "▼ Show invite code"}
-                      </button>
-                      {showInvite && (
-                        <div className="flex items-center gap-2 mt-2">
-                          <code className="flex-1 rounded bg-gray-100 dark:bg-gray-800 px-3 py-1.5 font-mono text-xs tracking-widest truncate">
-                            {campaign.invite_code}
-                          </code>
-                          <button
-                            onClick={handleCopyCode}
-                            className="rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs hover:border-gray-400 dark:hover:border-gray-500 transition shrink-0"
-                          >
-                            {copied ? "Copied!" : "Copy"}
-                          </button>
-                          {isGm && (
-                            <button
-                              onClick={handleRegenerate}
-                              className="rounded border border-gray-300 dark:border-gray-700 px-2.5 py-1 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 transition shrink-0"
-                            >
-                              Regenerate
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-
                   {/* Members */}
                   <div className="mt-4 border-t border-gray-200 dark:border-gray-800 pt-3">
                     <div className="flex items-center justify-between mb-2">
@@ -1642,8 +1665,25 @@ export default function CampaignDetail() {
                         Members ({members.length})
                       </p>
                       <div className="flex items-center gap-2">
+                        {/* Inviting is what you came to the member list to do
+                            (#387). It used to be a "▼ Show invite code"
+                            disclosure below the Archive/Delete row, nowhere
+                            near the members, offering a bare code with no
+                            instructions and no link. */}
+                        {isGm && campaign.invite_code && (
+                          <button
+                            ref={inviteSectionRef}
+                            onClick={() => setShowInvite((v) => !v)}
+                            className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                          >
+                            {showInvite ? "Hide invite" : "Invite players"}
+                          </button>
+                        )}
                         {isGm && (
                           <button
+                            // "+ Add" on its own is meaningless read aloud, and
+                            // the milestone rail has a button by the same name.
+                            aria-label="Add a member"
                             onClick={() => { setShowAddMember((v) => !v); setAddMemberQuery(""); setAddMemberResults([]); }}
                             className="text-xs text-indigo-400 hover:text-indigo-300 transition"
                           >
@@ -1660,6 +1700,12 @@ export default function CampaignDetail() {
                         )}
                       </div>
                     </div>
+
+                    {isGm && showInvite && campaign.invite_code && (
+                      <div className="mb-3 rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950/40 p-3">
+                        <InvitePanel code={campaign.invite_code} onRegenerate={handleRegenerate} />
+                      </div>
+                    )}
 
                     {/* Add member search (GM only) */}
                     {isGm && showAddMember && (
@@ -1696,8 +1742,20 @@ export default function CampaignDetail() {
                             ))}
                           </ul>
                         )}
+                        {/* "No users found." was a dead end (#387): this search
+                            only ever matches people who already have an
+                            account, which is exactly what a player being
+                            invited for the first time does not have. */}
                         {!addMemberLoading && addMemberQuery.trim() && addMemberResults.length === 0 && (
-                          <p className="mt-1 text-xs text-gray-500">No users found.</p>
+                          <div className="mt-2 space-y-2">
+                            <p className="text-xs text-gray-500">
+                              No account found. Share the invite link instead — it works for
+                              people who haven&apos;t signed up yet.
+                            </p>
+                            {campaign.invite_code && (
+                              <InvitePanel code={campaign.invite_code} compact />
+                            )}
+                          </div>
                         )}
                       </div>
                     )}
@@ -2179,6 +2237,8 @@ export default function CampaignDetail() {
                   <div>
                     <label className="text-xs text-gray-600 dark:text-gray-400 block mb-1">Campaign timezone</label>
                     <select
+                      ref={timezoneSelectRef}
+                      aria-label="Campaign timezone"
                       value={editForm.timezone}
                       onChange={(e) => setEditForm((f) => ({ ...f, timezone: e.target.value }))}
                       className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
@@ -2611,6 +2671,7 @@ export default function CampaignDetail() {
                 {/* New-session form */}
                 {showNewSession && sessionTab === "upcoming" && (
                   <form
+                    ref={newSessionRef}
                     onSubmit={makeRecurring ? handleCreateSeries : handleCreateSession}
                     className="rounded-xl border border-gray-300 dark:border-gray-700 bg-gray-200/40 dark:bg-gray-800/50 p-4 space-y-3"
                   >

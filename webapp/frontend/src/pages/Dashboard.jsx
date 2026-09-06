@@ -545,6 +545,20 @@ export default function Dashboard() {
             </ul>
           </section>
         )}
+
+        {/* The one in-app entry point to the end-user guides (#390). Quiet and
+            at the bottom on purpose: it is for the first week, not every day,
+            and the dashboard already has three buttons competing at the top. */}
+        <p className="mt-10 border-t border-gray-200 dark:border-gray-800 pt-4 text-xs text-gray-500 dark:text-gray-500">
+          Help:{" "}
+          <Link to="/help/gm" className="text-indigo-500 hover:underline">
+            Running your first campaign
+          </Link>
+          {" · "}
+          <Link to="/help/player" className="text-indigo-500 hover:underline">
+            Joining a campaign
+          </Link>
+        </p>
       </main>
     </div>
   );

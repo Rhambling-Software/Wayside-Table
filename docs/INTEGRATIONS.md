@@ -2,6 +2,12 @@
 
 This guide covers OIDC authentication setup, the Discord bot, and webhook-only Discord notifications.
 
+It is written for whoever runs the deployment. The guides for the people *using*
+Quest Board live in the app itself, at `/help/gm` ("Running your first campaign")
+and `/help/player` ("Joining a campaign") — both public routes, so you can send a
+player the link before they have an account. Their source is
+`webapp/frontend/src/help/`.
+
 ---
 
 ## OIDC Setup
@@ -120,7 +126,8 @@ After linking:
 | `/record start <session>` | Start voice recording (GM; the session argument autocompletes) |
 | `/record stop` | Stop recording and upload processing results (GM) |
 
-Some commands require a linked account.
+Some commands require a linked account. This table is checked against the bot's
+own `/help` list by the bot test suite, so the two cannot drift apart.
 
 Slash commands are registered **globally**, and Discord propagates a global command
 set on its own schedule — up to an hour after the bot starts. A freshly invited

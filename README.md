@@ -11,6 +11,11 @@ Quest Board is a self-hosted TTRPG campaign hub for groups who want scheduling, 
 - [Roadmap](https://git.rhoving.com/rbrooks/Quest-Board/milestones) — open work is tracked in Forgejo milestones and issues
 - [Completed Roadmap Work](docs/ROADMAP-COMPLETED.md)
 
+Everything above is for whoever runs the deployment. The guides for GMs and
+players ship **inside the app**, at `/help/gm` and `/help/player` — public
+routes, so a link works before the reader has an account. Their source is
+[`webapp/frontend/src/help/`](webapp/frontend/src/help/).
+
 ## What It Does
 
 - OIDC sign-in with providers like Authentik, Keycloak, and Google

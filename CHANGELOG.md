@@ -80,6 +80,42 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   so "the innkeeper with the limp" finds the innkeeper even when nobody at the
   table remembers his name.
 
+- **[webapp] An invite link you can actually send someone** (#387). Inviting a
+  player used to mean finding a 12-pixel "▼ Show invite code" disclosure under
+  the Archive and Delete buttons, copying eleven characters out of it, and
+  hoping the recipient worked out that they had to create an account, find the
+  Join button on their own dashboard, and paste it in. There is now an **Invite
+  players** control in the member list, which gives you a link — paste it into
+  your group chat and whoever opens it sees which campaign they have been
+  invited to and who invited them, signs in if they need to, comes straight back
+  to the invite, and joins. It works for somebody who has never heard of Quest
+  Board. The code is still there underneath for when a link will not survive the
+  trip, and the "+ Add" member search now says so too, instead of ending at "No
+  users found." — which it always did for the one person you were most likely to
+  be looking for.
+
+- **[webapp] A first-run checklist on a new campaign** (#387). A campaign you
+  had just created looked exactly like one you had finished setting up: an Edit
+  form, a member list of one, and an empty session list. Four things actually
+  need doing — set the timezone, invite the players, connect Discord, schedule
+  the first session — and each was discoverable on its own but not as a set.
+  They now appear as a short card at the top of the campaign page, each with a
+  button that takes you to the control that does it rather than near it. Items
+  tick themselves off from the campaign's own state, so a GM who did all four
+  last year never sees it, and Dismiss makes it go away for good on that
+  campaign.
+
+- **[webapp] Guides for GMs and players, one click from where you are** (#390).
+  Everything written down about Quest Board was for whoever installs it. A GM
+  running their first campaign, or a player handed an invite link, had the
+  interface and nothing else. There are now two guides — "Running your first
+  campaign" and "Joining a campaign" — that live in the app, linked from the
+  bottom of your dashboard, from the invite page and from the sign-in page. They
+  are readable without an account, on purpose: the reader who needs "Joining a
+  campaign" most has not signed up yet. The sign-in page also stops describing
+  the product as scheduling, which it has not only been for a long time, and its
+  button says "Sign in" rather than "Sign in with SSO".
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept

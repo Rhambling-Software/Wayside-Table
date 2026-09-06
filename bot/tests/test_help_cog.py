@@ -60,6 +60,29 @@ async def test_every_command_has_a_one_line_description():
         assert "\n" not in description, name
 
 
+def test_the_integrations_doc_lists_the_same_commands():
+    """docs/INTEGRATIONS.md is hand-maintained too, and drifted once (#390).
+
+    It documented six commands long after there were eleven, which is worse
+    than no list: a self-hoster reading it concludes the other five do not
+    exist. `COMMANDS` above is already the single source of truth the `/help`
+    embed is built from, so the doc is checked against it rather than against
+    a second hand-written list.
+    """
+    import re
+    from pathlib import Path
+
+    doc = Path(__file__).resolve().parents[2] / "docs" / "INTEGRATIONS.md"
+    if not doc.is_file():  # pragma: no cover - bot image without the repo docs
+        pytest.skip("docs/INTEGRATIONS.md is not present in this checkout")
+
+    text = doc.read_text(encoding="utf-8")
+    section = text.split("## Discord Commands", 1)[1].split("\n## ", 1)[0]
+    documented = set(re.findall(r"^\|\s*`(/[a-z]+)", section, flags=re.MULTILINE))
+
+    assert documented == {name.split()[0] for name, _ in COMMANDS}
+
+
 async def test_help_is_ephemeral(cog, interaction):
     await cog.help_command(interaction)
     assert interaction.response.send_message.call_args.kwargs.get("ephemeral") is True
