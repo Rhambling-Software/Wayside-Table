@@ -10,6 +10,8 @@
  *   - Cancel any session that hasn't completed (proposed, confirmed, or in progress)
  *   - Reschedule a confirmed session directly, or reopen it for a fresh vote
  *   - Add/edit post-session notes
+ *   - Start and stop the live recording, and watch what the bot is capturing
+ *     (RecordingPanel, #386 — formerly a separate "Recording Dashboard" page)
  *
  * Data is loaded sequentially: session first, then members + votes in parallel
  * (because the member list requires the campaign_id from the session).
@@ -56,6 +58,7 @@ import VotingGrid from "../components/VotingGrid.jsx";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
+import RecordingPanel from "../components/RecordingPanel.jsx";
 import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import SessionRsvp from "../components/SessionRsvp.jsx";
@@ -269,16 +272,8 @@ function AudioStatusSection({ session, isGm, onAction }) {
   return (
     <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-4">
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Recording & Transcript</h3>
+        <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Transcript &amp; Summary</h3>
         <div className="flex items-center gap-2 flex-wrap">
-          {isGm && (
-            <Link
-              to={`/sessions/${session.id}/recording`}
-              className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-            >
-              Recording →
-            </Link>
-          )}
           {statusMeta && (
             <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${statusMeta.cls}`}>
               {statusMeta.label}
@@ -1324,6 +1319,18 @@ export default function SessionDetail() {
               </section>
             )}
 
+            {/* Everything true *now* about the recording (#386): is the bot
+                capturing, for how long, who it can hear, and Start/Stop. It
+                used to be a separate page a GM had to leave this one for, and
+                one that could not be reached at all before a session was
+                confirmed. GM-only — every endpoint behind it is. */}
+            <RecordingPanel
+              session={session}
+              isGm={isGm}
+              campaign={campaign}
+              onSessionChange={() => fetchSession(id).then(setSession).catch(() => {})}
+            />
+
             <AudioStatusSection
               session={session}
               isGm={isGm}
@@ -1779,8 +1786,12 @@ export default function SessionDetail() {
                 </section>
               )}
 
-            {/* Attendance — GM only, completed sessions */}
-            {isGm && session.status === "completed" && (
+            {/* Attendance — GM only. Available from the moment a session is
+                under way, not only once it is completed: the recording page
+                that folded into this one (#386) showed a roster of its own
+                during play, and marking someone off as they arrive is the
+                natural time to do it. */}
+            {isGm && ["in_progress", "completed"].includes(session.status) && (
               <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
                 <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Attendance</h3>
                 {/* The auto-fill banner above only exists when there are
