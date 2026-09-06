@@ -10,6 +10,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.3.0] — 2026-09-06
+
+_Product Surface: Navigation, Attention & Feedback. The features Quest Board already had are now findable, acknowledged and self-diagnosing: a navigation bar on every page, one name for each thing, a "Needs you" list on the dashboard, RSVP on the web, a session page that shows every post-session task, a Prep workspace with a front door and a sheet that looks forward, a wiki you can search and review from one place, a Discord bot that answers back and explains itself, and an invite link you can paste. Structural fixes, not a redesign; that is v4.4.0._
+
+**Three migrations**, applied in this order by the migrate container: `f0ab1c2d3e4f` (a delivery-status column on campaigns, #369), `fa0b1c2d3e4f` (an RSVP status on session attendance, #370), `0b1c2d3e4f5a` (post-session task status on sessions, #380). All are additive; nothing is backfilled. Head after upgrade: `0b1c2d3e4f5a`.
+
+**Bot API contract v1, unchanged.** Everything new on `/api/bot/*` is additive: `POST /bot/campaigns/{id}/delivery-status`, `GET /bot/guilds/{id}/campaigns`, `GET /bot/guilds/{id}/sessions/recordable`, a `state` field on `link-status`, a `reason` field on `/ask`, and a link field in every notification payload. An older bot works against this backend; an older backend leaves a newer bot's new features quietly off. Deploy both images together as usual. `BOT_EXPECTED_APP_VERSION` is bumped so the bot's startup log matches.
+
+**One new public route on the backend**: `GET /api/invites/{code}` resolves an invite code to a campaign preview so `/join/<code>` links work before sign-in. The code is the secret; the route is rate-limited and a wrong code is an ordinary 404. Nothing else on `/api` is unauthenticated.
+
+**Two HTML pages served by the backend** (the account-linking outcomes) carry a slightly relaxed Content-Security-Policy that allows inline styles for `text/html` responses only; JSON responses keep the strict policy.
+
+**No new settings.** Nothing to add to `.env`. Operator notes carried from the patch releases: the Message Content toggle in the Discord Developer Portal can be turned off; if a campaign's notification channel is misconfigured the campaign page now says so, and the per-field "Test" buttons on the Edit form prove a fix. The old `/sessions/<id>/recording` address redirects to the session page, which is now the one live-session screen.
+
 **Added**
 
 - **[webapp] You can now RSVP to a session in Quest Board** (#370). Saying whether
