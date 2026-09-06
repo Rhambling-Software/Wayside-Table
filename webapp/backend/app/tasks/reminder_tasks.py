@@ -6190,7 +6190,7 @@ async def _materialize_session_series_async() -> None:
     from sqlalchemy.dialects.postgresql import insert as pg_insert
 
     from app.database import task_session
-    from app.models.campaign import CampaignMember, MemberRole
+    from app.models.campaign import Campaign, CampaignMember, MemberRole
     from app.models.session import SchedulingMode, Session, SessionStatus
     from app.models.session_series import SessionSeries
     from app.services.series_service import (
@@ -6202,18 +6202,36 @@ async def _materialize_session_series_async() -> None:
     window_end = today + timedelta(days=SERIES_MATERIALIZE_WINDOW_DAYS)
 
     async with task_session() as db:
-        series_list = (
-            (
-                await db.execute(
-                    select(SessionSeries).where(SessionSeries.active.is_(True))
-                )
+        # Joined to the campaign rather than selecting series alone, because
+        # this is the root of #479: an archived campaign with an active series
+        # kept minting confirmed sessions 28 days out, every hour, and the
+        # reminder poller then correctly reminded everybody about them. The
+        # series is not deactivated — un-archiving resumes materialisation from
+        # the current window with nothing to backfill, because the window is
+        # rolling and ON CONFLICT DO NOTHING makes a re-run free.
+        #
+        # The campaign is filtered in Python, not in the WHERE clause, so the
+        # skip can be counted and logged; an operator asking why a group's
+        # recurring game stopped appearing gets an answer from the task's own
+        # log rather than from reading this function.
+        rows = (
+            await db.execute(
+                select(SessionSeries, Campaign)
+                .join(Campaign, Campaign.id == SessionSeries.campaign_id)
+                .where(SessionSeries.active.is_(True))
             )
-            .scalars()
-            .all()
-        )
+        ).all()
 
         inserted = 0
-        for series in series_list:
+        skipped = 0
+        for series, campaign in rows:
+            # Trashed as well as archived: a campaign on its way to permanent
+            # deletion (#405) has even less business growing new sessions, and
+            # the previous code would have materialised into it happily — the
+            # `get_live_campaign` call below it only ever fed the timezone.
+            if campaign.deleted_at is not None or campaign.is_archived:
+                skipped += 1
+                continue
             # sessions.created_by is NOT NULL, but series.created_by is SET NULL
             # when the creator deletes their account. Rather than let the group's
             # recurring game silently stop, fall back to a current GM of the
@@ -6237,8 +6255,7 @@ async def _materialize_session_series_async() -> None:
                         series.id,
                     )
                     continue
-            campaign = await campaign_service.get_live_campaign(db, series.campaign_id)
-            tz_name = campaign.timezone if campaign else None
+            tz_name = campaign.timezone
             # Rolling window: never materialize before today or the series start.
             window_start = max(series.start_date, today)
 
@@ -6276,8 +6293,14 @@ async def _materialize_session_series_async() -> None:
         logger.info(
             "materialize_session_series: inserted %d occurrence(s) across %d series",
             inserted,
-            len(series_list),
+            len(rows) - skipped,
         )
+        if skipped:
+            logger.info(
+                "materialize_session_series: skipped %d active series in archived "
+                "or trashed campaigns",
+                skipped,
+            )
 
 
 try:
