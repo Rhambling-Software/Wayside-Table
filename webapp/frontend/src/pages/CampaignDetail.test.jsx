@@ -611,6 +611,35 @@ describe("CampaignDetail - characters (#330)", () => {
     expect(screen.getAllByRole("button", { name: "+ Add character" })).toHaveLength(1);
   });
 
+  it("lets a player with no character yet set one on their own row (#383)", async () => {
+    const user = userEvent.setup();
+    mockUser = { id: "user-2", is_admin: false, display_name: "Player Two" };
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two" },
+    ]);
+
+    await screen.findByText("Player Two");
+    // No character exists yet, so the row must not silently hide the action —
+    // the player still gets a way to set their own character name.
+    expect(screen.queryByRole("button", { name: "Edit character" })).not.toBeInTheDocument();
+    const addButton = screen.getByRole("button", { name: "+ Add character" });
+
+    await user.click(addButton);
+    expect(await screen.findByPlaceholderText("Character name")).toBeInTheDocument();
+  });
+
+  it("shows Edit character instead once the player's own row has one", async () => {
+    mockUser = { id: "user-2", is_admin: false, display_name: "Player Two" };
+    await renderPage({}, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "user-2", role: "player", display_name: "Player Two", characters: [buildCharacter({ id: "char-p2", name: "Zara" })] },
+    ]);
+
+    await screen.findByText("Zara");
+    expect(screen.getByRole("button", { name: "Edit character" })).toBeInTheDocument();
+  });
+
   it("lets a GM manage every member's characters", async () => {
     await renderPage({}, [
       { user_id: "user-1", role: "gm", display_name: "GM" },
