@@ -11,30 +11,23 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { PREP, toolLabel } from "../vocabulary.js";
+import { PREP, QUESTS, TOOL_LABELS, toolLabel } from "../vocabulary.js";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
+import BeatNotesEditor from "../components/BeatNotesEditor.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
 import { defaultSessionId as defaultShelfSessionId } from "../components/AddToShelf.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
-import { fetchSession, fetchSessions, generateNameOptions } from "../api/sessions.js";
-import { formatZoned } from "../utils/datetime.js";
-import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
-
-/** A session's calendar date in the campaign zone, for title-fallback labels. */
-function sessionDateLabel(iso, timeZone) {
-  return formatZoned(iso, timeZone, {
-    year: "numeric",
-    month: "numeric",
-    day: "numeric",
-  });
-}
+import { fetchSessions, generateNameOptions } from "../api/sessions.js";
+// One label for a session in a picker, shared with AddToShelf and the tool
+// configs — an untitled session reads as its date, not as "Untitled" (#374).
+import { sessionPickerLabel } from "../utils/datetime.js";
+import { soonestFirst } from "../utils/sessionOrder.js";
 import {
   triggerNamePrefetch, getCachedNameOptions, saveCanonicalName,
   fetchArcs, createArc, updateArc, deleteArc,
-  updateBeatNotes,
   fetchThreads, createThread, updateThread, deleteThread,
 } from "../api/planning.js";
 
@@ -248,59 +241,23 @@ function ArcBoard({ campaignId }) {
 
 // ── Beat Planner ─────────────────────────────────────────────────────────────
 
-function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
+function BeatPlanner({ campaignId, sessions, campaignTimeZone, refreshToken = 0 }) {
   const [selectedId, setSelectedId] = useState("");
-  const [draft, setDraft] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  // Concurrency token (#403), from the same fetch that loads the notes.
-  const [updatedAt, setUpdatedAt] = useState(null);
-  // #454 — beat_notes is readable only from the session detail endpoint, and
-  // only by a GM. Reading it off `sessions` (the campaign list) is what made
-  // this editor open blank no matter what was stored.
-  const [loadingNotes, setLoadingNotes] = useState(false);
-  // What was last loaded or saved, so an edit can be told from a reload (#410).
-  const [committed, setCommitted] = useState("");
+  // Reported up by the editor so this component can guard its own dropdown
+  // (#410) without owning the draft.
+  const [dirty, setDirty] = useState(false);
 
-  const isDirty = !loadingNotes && draft !== committed;
-  useUnsavedChangesWarning(isDirty);
-
-  const activeSessions = sessions.filter(
-    (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
+  // Soonest-first, and defaulted to the session a GM is about to run rather
+  // than the furthest-out occurrence the API happens to list first (#302).
+  const activeSessions = soonestFirst(
+    sessions.filter((s) => ["proposed", "confirmed", "in_progress"].includes(s.status))
   );
 
   useEffect(() => {
     if (activeSessions.length > 0 && !selectedId) {
-      setSelectedId(activeSessions[0].id);
-      loadNotes(activeSessions[0].id);
+      setSelectedId(defaultShelfSessionId(activeSessions) || activeSessions[0].id);
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** Load a session's stored prep notes (`beat_notes`) and its concurrency
-   *  token together.
-   *
-   * On failure the draft is left empty and the error shown, rather than
-   * silently presenting a blank box that would replace the stored notes on
-   * the next save (#454).
-   */
-  async function loadNotes(id) {
-    setLoadingNotes(true);
-    setError(null);
-    try {
-      const full = await fetchSession(id);
-      setDraft(full.beat_notes || "");
-      setCommitted(full.beat_notes || "");
-      setUpdatedAt(full.updated_at ?? null);
-    } catch (e) {
-      setDraft("");
-      setCommitted("");
-      setUpdatedAt(null);
-      setError(`Couldn't load this session's prep notes: ${e.message}`);
-    } finally {
-      setLoadingNotes(false);
-    }
-  }
 
   const handleSessionChange = (id) => {
     // #410 — this used to overwrite the draft unconditionally. Switching
@@ -308,7 +265,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     // GM was mid-typing; not an external navigation they might expect to cost
     // them something, but the tool's own control.
     if (
-      isDirty &&
+      dirty &&
       !confirm(
         "You have unsaved prep notes for the current session. " +
           "Switching sessions will discard them. Continue?"
@@ -317,23 +274,6 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
       return;
     }
     setSelectedId(id);
-    setSaved(false);
-    loadNotes(id);
-  };
-
-  const handleSave = async () => {
-    if (!selectedId) return;
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      const result = await updateBeatNotes(campaignId, selectedId, draft || null, updatedAt);
-      setUpdatedAt(result.updated_at);
-      // The draft is now what the server holds, so it is no longer unsaved.
-      setCommitted(draft);
-      setSaved(true);
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
   };
 
   return (
@@ -341,7 +281,6 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
       title="Beat Planner"
       description="GM-only notes for an upcoming session — intended outcome, planned encounters, hooks to introduce."
     >
-      <InlineError msg={error} />
       {activeSessions.length === 0 ? (
         <p className="text-xs text-gray-500 dark:text-gray-600">No upcoming sessions.</p>
       ) : (
@@ -349,35 +288,28 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
           <select
             value={selectedId}
             onChange={(e) => handleSessionChange(e.target.value)}
+            aria-label="Session"
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             {activeSessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled session")}
+                {sessionPickerLabel(s, campaignTimeZone)}
                 {" "}({s.status})
               </option>
             ))}
           </select>
-          <textarea
-            rows={6}
-            value={draft}
-            onChange={(e) => { setDraft(e.target.value); setSaved(false); }}
-            disabled={loadingNotes}
-            placeholder={loadingNotes ? "Loading…" : "Intended outcome, planned encounters, hooks to introduce…"}
-            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
-          />
-          <div className="flex items-center justify-between">
-            {saved && <span className="text-xs text-emerald-400">Saved.</span>}
-            <button
-              onClick={handleSave}
-              // Saving mid-load would write the empty draft over the stored
-              // notes — the shape of the bug this fixes (#454).
-              disabled={busy || loadingNotes}
-              className="ml-auto rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-            >
-              {busy ? "Saving…" : "Save Notes"}
-            </button>
-          </div>
+          {/* The editor owns load/dirty/save; keying it by session means a
+              switch starts from a clean load rather than the previous
+              session's draft. */}
+          {selectedId && (
+            <BeatNotesEditor
+              key={selectedId}
+              campaignId={campaignId}
+              sessionId={selectedId}
+              refreshToken={refreshToken}
+              onDirtyChange={setDirty}
+            />
+          )}
         </div>
       )}
     </SectionCard>
@@ -457,7 +389,7 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
   const sessionLabel = (id) => {
     const s = sessions.find((s) => s.id === id);
     if (!s) return id?.slice(0, 8);
-    return s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled");
+    return sessionPickerLabel(s, campaignTimeZone);
   };
 
   return (
@@ -595,7 +527,7 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
                     <option value="">No session linked</option>
                     {sessions.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled")}
+                        {sessionPickerLabel(s, campaignTimeZone)}
                       </option>
                     ))}
                   </select>
@@ -634,7 +566,7 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
           <option value="">Introduced in session (optional)…</option>
           {sessions.map((s) => (
             <option key={s.id} value={s.id}>
-              {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled")}
+              {sessionPickerLabel(s, campaignTimeZone)}
             </option>
           ))}
         </select>
@@ -673,13 +605,14 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
   const [isCached, setIsCached] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState("");
 
-  const activeSessions = sessions.filter(
-    (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
+  // Same picker rule as everywhere else (#302).
+  const activeSessions = soonestFirst(
+    sessions.filter((s) => ["proposed", "confirmed", "in_progress"].includes(s.status))
   );
 
   useEffect(() => {
     if (activeSessions.length > 0 && !selectedSessionId) {
-      setSelectedSessionId(activeSessions[0].id);
+      setSelectedSessionId(defaultShelfSessionId(activeSessions) || activeSessions[0].id);
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -769,7 +702,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
           >
             {activeSessions.map((s) => (
               <option key={s.id} value={s.id}>
-                {s.title || (s.confirmed_time ? sessionDateLabel(s.confirmed_time, campaignTimeZone) : "Untitled")}
+                {sessionPickerLabel(s, campaignTimeZone)}
               </option>
             ))}
           </select>
@@ -874,6 +807,44 @@ const WORKBENCH_REOPEN_TOOL_IDS = new Set([
   "session_prep", "instant_npc", "npc_voice", "series_titles", "arc_suggester",
 ]);
 
+/**
+ * The palette: six top-level entries, thirteen tools (#374).
+ *
+ * A flat list of thirteen sibling generators asked the GM to choose between
+ * "Rumor Mill", "Random Table" and "Series Titles" as if those were comparable
+ * decisions, and buried the one tool most of them came for. Each entry here is
+ * a *job* — prep the next session, run the arcs, keep the quests — and the
+ * tools that serve it sit behind sub-tabs inside it. Nothing was dropped:
+ *
+ *   Session Prep  session_prep + the Beat Planner for the same session's
+ *                 notes, and Series Titles, which titles the very session you
+ *                 are prepping.
+ *   Story Arcs    the Arc Board and the suggester that fills it.
+ *   Quests        the tracker and the Rumor Mill, whose only action is
+ *                 "add as a plot thread".
+ *   NPCs          conjure one, then get voice cues for one.
+ *   Names         on its own — it is a different question from "invent an NPC".
+ *   At the Table  the three improv aids you reach for mid-session.
+ *
+ * `activeToolId` stays a *leaf* id throughout, so `?tool=`, `handleReopen`'s
+ * `tool_id` matching and Generation History's labels are all unaffected.
+ */
+const PALETTE = [
+  { id: "prep", label: "Session Prep", tools: ["session_prep", "beats", "series_titles"] },
+  { id: "arcs", label: "Story Arcs", tools: ["arcs", "arc_suggester"] },
+  { id: "quests", label: QUESTS, tools: ["threads", "rumor"] },
+  { id: "npcs", label: "NPCs", tools: ["instant_npc", "npc_voice"] },
+  { id: "names", label: TOOL_LABELS.names, tools: ["names"] },
+  { id: "table", label: "At the Table", tools: ["description", "random_table", "loot_parcel"] },
+];
+
+const ALL_TOOL_IDS = new Set(PALETTE.flatMap((g) => g.tools));
+
+// Session Prep, not the Beat Planner (#374). Prep exists to answer "what am I
+// running on Tuesday"; opening on an empty notes box put the GM one more click
+// from the thing they came for.
+const DEFAULT_TOOL_ID = "session_prep";
+
 // ── Page shell ────────────────────────────────────────────────────────────────
 
 export default function CampaignPlanning() {
@@ -888,8 +859,28 @@ export default function CampaignPlanning() {
   const [prefetchStatus, setPrefetchStatus] = useState("idle");
   // Default to the primary planning organizer so the page opens on familiar
   // ground; the palette reaches every generator from there.
-  const [activeToolId, setActiveToolId] = useState("beats");
+  // `?tool=` and `?session=` are how "Prep this session" arrives from a session
+  // or campaign page (#374). Read once into state: the link is the entry point,
+  // not a live binding, and the URL stays as it was so it can be bookmarked or
+  // shared.
+  const [searchParams] = useSearchParams();
+  const [activeToolId, setActiveToolId] = useState(() => {
+    const asked = searchParams.get("tool");
+    return asked && ALL_TOOL_IDS.has(asked) ? asked : DEFAULT_TOOL_ID;
+  });
+  const [requestedSessionId] = useState(() => searchParams.get("session") || null);
+  // Bumped when a tool writes a session's prep notes (#303), so an editor
+  // showing those notes re-reads instead of sitting on a copy that is now a
+  // revision behind.
+  const [prepNotesVersion, setPrepNotesVersion] = useState(0);
+  // Bumped when a run starts or finishes, so Generation History refetches (#374).
+  const [historyVersion, setHistoryVersion] = useState(0);
+  // The history row a "Re-open" is currently showing, if any (#304).
+  const [reopenRun, setReopenRun] = useState(null);
   const prefetchFiredRef = useRef(false);
+
+  const handleWrote = useCallback(() => setPrepNotesVersion((v) => v + 1), []);
+  const handleRunComplete = useCallback(() => setHistoryVersion((v) => v + 1), []);
 
   useEffect(() => {
     Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId), fetchSessions(campaignId)])
@@ -910,12 +901,22 @@ export default function CampaignPlanning() {
       .finally(() => setLoading(false));
   }, [campaignId, user?.id, navigate]);
 
-  // "Re-open" from the history rail switches the active workbench tool to
-  // match the run's tool_id, when that tool_id maps onto a palette entry.
+  // "Re-open" from Generation History switches to the run's tool *and* hands
+  // the run itself to the panel, which seeds its inputs and its result sheet
+  // from it (#304). Switching the tool alone was the bug: the row said
+  // "Re-open" and delivered an empty panel, with the output it had just
+  // promised sitting in the row it came from.
   const handleReopen = useCallback((result) => {
-    if (result?.tool_id && WORKBENCH_REOPEN_TOOL_IDS.has(result.tool_id)) {
-      setActiveToolId(result.tool_id);
-    }
+    if (!result?.tool_id || !WORKBENCH_REOPEN_TOOL_IDS.has(result.tool_id)) return;
+    setActiveToolId(result.tool_id);
+    setReopenRun(result.status === "ready" && result.output ? result : null);
+  }, []);
+
+  // Any change the GM makes in a panel is theirs, not the reopened run's, so
+  // the run stops being the panel's seed as soon as they leave it.
+  const selectTool = useCallback((toolId) => {
+    setActiveToolId(toolId);
+    setReopenRun(null);
   }, []);
 
   if (loading) {
@@ -936,58 +937,57 @@ export default function CampaignPlanning() {
 
   const campaignTimeZone = campaign?.timezone;
 
-  // Every generative tool is one config-driven GeneratorPanel (#234). key={id}
-  // so switching tools in the palette remounts with fresh state.
+  // Every generative tool is one config-driven GeneratorPanel (#234). The key
+  // carries the reopened run's id as well as the tool id, so re-opening a
+  // second run of the same tool remounts the panel and re-seeds it (#304)
+  // instead of leaving the first run's sheet on screen.
+  const run = reopenRun?.tool_id === activeToolId ? reopenRun : null;
   const genPanel = (id) => (
     <GeneratorPanel
-      key={id}
+      key={`${id}:${run?.id ?? "new"}`}
       config={WORKBENCH_TOOL_CONFIGS[id]}
       campaignId={campaignId}
       sessions={sessions}
+      timeZone={campaignTimeZone}
+      preselectSessionId={requestedSessionId}
+      onWrote={handleWrote}
+      onRunComplete={handleRunComplete}
+      initialRun={run}
     />
   );
 
-  // Labels come from the shared vocabulary (#379) so the palette and the
-  // generation history rail cannot drift apart on what a tool is called.
-  const WORKBENCH_TOOLS = [
-    { id: "arcs", group: "Campaign structure",
-      render: () => <ArcBoard campaignId={campaignId} /> },
-    { id: "beats", group: "Campaign structure",
-      render: () => <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
-    { id: "threads", group: "Campaign structure",
-      render: () => <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
-    { id: "arc_suggester", group: "Campaign structure",
-      render: () => genPanel("arc_suggester") },
-    { id: "names", group: "Entities",
-      render: () => <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
-    { id: "instant_npc", group: "Entities",
-      render: () => genPanel("instant_npc") },
-    { id: "npc_voice", group: "Entities",
-      render: () => genPanel("npc_voice") },
-    { id: "description", group: "Story",
-      render: () => genPanel("description") },
-    { id: "rumor", group: "Story",
-      render: () => genPanel("rumor") },
-    { id: "random_table", group: "Story",
-      render: () => genPanel("random_table") },
-    { id: "session_prep", group: "Story",
-      render: () => genPanel("session_prep") },
-    { id: "series_titles", group: "Story",
-      render: () => genPanel("series_titles") },
-    { id: "loot_parcel", group: "Loot",
-      render: () => genPanel("loot_parcel") },
-  ].map((tool) => ({ ...tool, label: toolLabel(tool.id) }));
+  // The four tools that are bespoke components rather than GeneratorPanel
+  // configs. Everything else in PALETTE resolves to genPanel().
+  const renderTool = {
+    arcs: () => <ArcBoard campaignId={campaignId} />,
+    beats: () => (
+      <BeatPlanner
+        campaignId={campaignId}
+        sessions={sessions}
+        campaignTimeZone={campaignTimeZone}
+        refreshToken={prepNotesVersion}
+      />
+    ),
+    threads: () => (
+      <ThreadTracker
+        campaignId={campaignId}
+        sessions={sessions}
+        campaignTimeZone={campaignTimeZone}
+      />
+    ),
+    names: () => (
+      <NameGeneratorPanel
+        campaignId={campaignId}
+        sessions={sessions}
+        campaignTimeZone={campaignTimeZone}
+      />
+    ),
+  };
+  const renderLeaf = (id) => (renderTool[id] ?? (() => genPanel(id)))();
 
-  // Group tools by their `group` field, preserving registry order — used by
-  // both the desktop palette (headed sublists) and the mobile <optgroup>s.
-  const toolGroups = [];
-  for (const tool of WORKBENCH_TOOLS) {
-    const current = toolGroups[toolGroups.length - 1];
-    if (current && current[0] === tool.group) current[1].push(tool);
-    else toolGroups.push([tool.group, [tool]]);
-  }
-
-  const activeTool = WORKBENCH_TOOLS.find((t) => t.id === activeToolId) ?? WORKBENCH_TOOLS[0];
+  const activeGroup =
+    PALETTE.find((g) => g.tools.includes(activeToolId)) ?? PALETTE[0];
+  const leaves = activeGroup.tools.map((id) => ({ id, label: toolLabel(id) }));
 
   // Same "which session" rule as AddToShelf: prefer in-progress, else the
   // earliest upcoming session; hidden entirely if there's nowhere to send it.
@@ -1025,32 +1025,28 @@ export default function CampaignPlanning() {
 
       <main className="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 gap-8 md:grid-cols-[210px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[210px_minmax(0,1fr)_320px] lg:gap-6">
         {/* Left rail: tool palette (md and up — mobile uses the <select> below). */}
-        <nav aria-label="Prep tools" className="hidden md:block space-y-4">
-          {toolGroups.map(([group, tools]) => (
-            <div key={group}>
-              <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
-                {group}
-              </h3>
-              <ul className="mt-1 space-y-0.5">
-                {tools.map((tool) => (
-                  <li key={tool.id}>
-                    <button
-                      type="button"
-                      onClick={() => setActiveToolId(tool.id)}
-                      aria-current={activeToolId === tool.id ? "true" : undefined}
-                      className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition ${
-                        activeToolId === tool.id
-                          ? "bg-indigo-600 text-white"
-                          : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
-                      }`}
-                    >
-                      {tool.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+        <nav aria-label="Prep tools" className="hidden md:block">
+          <ul className="space-y-0.5">
+            {PALETTE.map((group) => {
+              const active = group.tools.includes(activeToolId);
+              return (
+                <li key={group.id}>
+                  <button
+                    type="button"
+                    onClick={() => selectTool(group.tools[0])}
+                    aria-current={active ? "true" : undefined}
+                    className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition ${
+                      active
+                        ? "bg-indigo-600 text-white"
+                        : "text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white"
+                    }`}
+                  >
+                    {group.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
         </nav>
 
         {/* Center: active tool's panel. Below md, a <select> stands in for the palette. */}
@@ -1058,25 +1054,57 @@ export default function CampaignPlanning() {
           <select
             aria-label="Prep tool"
             value={activeToolId}
-            onChange={(e) => setActiveToolId(e.target.value)}
+            onChange={(e) => selectTool(e.target.value)}
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 md:hidden"
           >
-            {toolGroups.map(([group, tools]) => (
-              <optgroup key={group} label={group}>
-                {tools.map((tool) => (
-                  <option key={tool.id} value={tool.id}>{tool.label}</option>
+            {PALETTE.map((group) => (
+              <optgroup key={group.id} label={group.label}>
+                {group.tools.map((id) => (
+                  <option key={id} value={id}>{toolLabel(id)}</option>
                 ))}
               </optgroup>
             ))}
           </select>
 
-          {activeTool.render()}
+          {/* Sub-tabs, only where a top-level entry has more than one tool
+              under it. This is the whole of the fold: nothing was removed, the
+              rail just stopped being a flat list of thirteen. */}
+          {leaves.length > 1 && (
+            <div
+              role="tablist"
+              aria-label={`${activeGroup.label} tools`}
+              className="hidden md:flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-800 pb-2"
+            >
+              {leaves.map((leaf) => (
+                <button
+                  key={leaf.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeToolId === leaf.id}
+                  onClick={() => selectTool(leaf.id)}
+                  className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
+                    activeToolId === leaf.id
+                      ? "bg-gray-200 dark:bg-gray-800 text-gray-900 dark:text-white"
+                      : "text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                  }`}
+                >
+                  {leaf.label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {renderLeaf(activeToolId)}
         </div>
 
         {/* Right rail: persistent generation history/scratchpad (#138). Full
             width below the palette+center row at md, its own column at lg. */}
         <aside className="min-w-0 md:col-span-2 lg:col-span-1">
-          <GenerationHistory campaignId={campaignId} onReopen={handleReopen} />
+          <GenerationHistory
+            campaignId={campaignId}
+            onReopen={handleReopen}
+            refreshKey={historyVersion}
+          />
         </aside>
       </main>
     </div>

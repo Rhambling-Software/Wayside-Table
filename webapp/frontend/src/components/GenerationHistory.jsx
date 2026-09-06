@@ -29,7 +29,7 @@ function StatusBadge({ status }) {
   return <span className={`text-xs ${opt.color}`}>{opt.label}</span>;
 }
 
-export default function GenerationHistory({ campaignId, onReopen }) {
+export default function GenerationHistory({ campaignId, onReopen, refreshKey = 0 }) {
   const [results, setResults] = useState([]);
   const [toolFilter, setToolFilter] = useState("");
   const [error, setError] = useState(null);
@@ -40,7 +40,10 @@ export default function GenerationHistory({ campaignId, onReopen }) {
       .then((data) => { if (!aborted) setResults(data ?? []); })
       .catch((e) => { if (!aborted) setError(e.message); });
     return () => { aborted = true; };
-  }, [campaignId]);
+    // `refreshKey` is bumped by the page when a run starts or finishes (#374).
+    // This used to fetch once per mount, so the rail sat next to a panel the GM
+    // had just watched produce a sheet and claimed there were no generations.
+  }, [campaignId, refreshKey]);
 
   // Sorted by the label the GM reads, not by the id underneath it.
   const tools = useMemo(

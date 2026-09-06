@@ -19,9 +19,11 @@ import * as campaignsApi from "../api/campaigns.js";
 import * as planningApi from "../api/planning.js";
 import * as lootApi from "../api/loot.js";
 import * as sessionsApi from "../api/sessions.js";
+import * as shelfApi from "../api/shelf.js";
 
 vi.mock("../api/workbench.js", () => ({
   generateWorkbenchTool: vi.fn(),
+  fetchWorkbenchHistory: vi.fn(),
   fetchWorkbenchResult: vi.fn(),
   drawWorkbenchItem: vi.fn(),
   triggerWorkbenchPrefetch: vi.fn(),
@@ -35,11 +37,16 @@ vi.mock("../api/campaigns.js", () => ({
 
 vi.mock("../api/planning.js", () => ({
   createThread: vi.fn(),
+  fetchBeatNotes: vi.fn(),
   updateBeatNotes: vi.fn(),
 }));
 
 vi.mock("../api/loot.js", () => ({
   createLoot: vi.fn(),
+}));
+
+vi.mock("../api/shelf.js", () => ({
+  addShelfCard: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -51,6 +58,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   campaignsApi.fetchLoreEntries.mockResolvedValue([]);
   workbenchApi.triggerWorkbenchPrefetch.mockResolvedValue({});
+  // No stored runs unless a test says so (#304).
+  workbenchApi.fetchWorkbenchHistory.mockResolvedValue([]);
 });
 
 // ── description ──────────────────────────────────────────────────────────────
@@ -463,6 +472,9 @@ describe("session_prep", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    // PrepResult reads the session's stored notes as soon as it mounts, so it
+    // knows whether "Append" has anything safe to append to (#303).
+    planningApi.fetchBeatNotes.mockResolvedValue({ beat_notes: null, updated_at: null });
   });
 
   afterEach(() => {
@@ -501,8 +513,8 @@ describe("session_prep", () => {
   // the feature was broken: the campaign session list has never returned that
   // field, so in production `current` was always "" and Append silently
   // replaced the GM's prep (#454). The composition logic was right; the test
-  // fabricated a source shape that did not exist. Notes now come from
-  // fetchSession, which is the only place beat_notes is readable.
+  // fabricated a source shape that did not exist. Notes now come from the
+  // GM-only beat-notes endpoint that mirrors the write (#303).
   it("appends to the prep notes the server actually holds", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
@@ -511,8 +523,7 @@ describe("session_prep", () => {
       status: "ready",
       output: OUTPUT,
     });
-    sessionsApi.fetchSession.mockResolvedValue({
-      id: "s1",
+    planningApi.fetchBeatNotes.mockResolvedValue({
       beat_notes: "Existing notes.",
       updated_at: "2026-05-02T15:30:00Z",
     });
@@ -525,7 +536,7 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Append to prep notes" }));
+    await user.click(await screen.findByRole("button", { name: "Save to this session" }));
 
     const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
@@ -536,10 +547,19 @@ describe("session_prep", () => {
         "2026-05-02T15:30:00Z",
       ),
     );
-    expect(await screen.findByText("Appended to prep notes.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Added to The Salt Marsh Job's prep notes/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the session/ })).toHaveAttribute(
+      "href",
+      "/sessions/s1",
+    );
   });
 
-  it("refuses to append when the current notes cannot be read", async () => {
+  it("reads the notes again at the moment of the append, not when the sheet arrived", async () => {
+    // The window that matters: the GM generates a sheet, edits their notes in
+    // another tab, then clicks Append. Composing against the copy fetched when
+    // the panel opened would drop the newer edit.
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({
@@ -547,31 +567,9 @@ describe("session_prep", () => {
       status: "ready",
       output: OUTPUT,
     });
-    sessionsApi.fetchSession.mockRejectedValue(new Error("Network error"));
-    renderPanel();
-
-    await user.click(screen.getByRole("button", { name: "Generate" }));
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1600);
-    });
-    await screen.findByText(OUTPUT.strong_start);
-
-    await user.click(screen.getByRole("button", { name: "Append to prep notes" }));
-
-    // Failing loudly is the point. Composing against "" when the real value is
-    // unknown is precisely how a button labelled Append came to replace.
-    await screen.findByText("Network error");
-    expect(planningApi.updateBeatNotes).not.toHaveBeenCalled();
-  });
-
-  it("replaces the prep notes, which is what that button says", async () => {
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
-    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
-      id: "r1",
-      status: "ready",
-      output: OUTPUT,
-    });
+    planningApi.fetchBeatNotes
+      .mockResolvedValueOnce({ beat_notes: "Old.", updated_at: "2026-05-02T15:30:00Z" })
+      .mockResolvedValue({ beat_notes: "Newer.", updated_at: "2026-05-02T16:00:00Z" });
     planningApi.updateBeatNotes.mockResolvedValue({});
     renderPanel();
 
@@ -581,13 +579,230 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Replace prep notes" }));
+    await user.click(await screen.findByRole("button", { name: "Save to this session" }));
 
     const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
-      expect(planningApi.updateBeatNotes).toHaveBeenLastCalledWith("c1", "s1", formatted),
+      expect(planningApi.updateBeatNotes).toHaveBeenCalledWith(
+        "c1",
+        "s1",
+        "Newer." + "\n\n" + formatted,
+        "2026-05-02T16:00:00Z",
+      ),
     );
-    expect(await screen.findByText("Beat notes replaced.")).toBeInTheDocument();
+  });
+
+  it("will not offer Append at all when the current notes cannot be read", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    planningApi.fetchBeatNotes.mockRejectedValue(new Error("Network error"));
+    renderPanel();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await screen.findByText(OUTPUT.strong_start);
+
+    // Failing closed is the point. A button offering to add to a value it
+    // cannot read is precisely how "Append" came to mean "replace".
+    const save = await screen.findByRole("button", { name: "Save to this session" });
+    await waitFor(() => expect(save).toBeDisabled());
+    await user.click(save);
+    expect(planningApi.updateBeatNotes).not.toHaveBeenCalled();
+  });
+
+  // #374 — "Replace prep notes" is gone. It sat next to "Append to prep
+  // notes", wrote the same field destructively, and named no destination; the
+  // two are now one primary "Save to this session" and one secondary shelf
+  // action, each of which says where its output went and links there.
+  it("adds the sheet to this session's shelf, and links to it", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    shelfApi.addShelfCard.mockResolvedValue({ id: "card1" });
+    renderPanel();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await screen.findByText(OUTPUT.strong_start);
+
+    await user.click(screen.getByRole("button", { name: "Add to shelf" }));
+
+    // This session's shelf — not a picker asking which, when the sheet is
+    // already about one session.
+    await waitFor(() =>
+      expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s1", {
+        card_kind: "generation",
+        generation_result_id: "r1",
+      }),
+    );
+    expect(
+      await screen.findByText(/Added to The Salt Marsh Job's shelf/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the shelf/ })).toHaveAttribute(
+      "href",
+      "/sessions/s1/shelf",
+    );
+  });
+
+  it("there is exactly one shelf control, not two", () => {
+    // The generic AddToShelf picker used to render underneath these buttons as
+    // well, so a GM was offered "add to shelf" twice with different semantics.
+    render(
+      <MemoryRouter>
+        <GeneratorPanel
+          config={sessionPrepConfig}
+          campaignId="c1"
+          sessions={SESSIONS}
+          initialRun={{ id: "r7", params: { session_id: "s1" }, output: OUTPUT }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByLabelText("Session shelf")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add to shelf" })).toHaveLength(1);
+  });
+
+  // ── the forward-looking inputs (#305) ─────────────────────────────────────
+
+  it("puts the selected session's stored notes in the panel, editable", async () => {
+    planningApi.fetchBeatNotes.mockResolvedValue({
+      beat_notes: "They are heading for the vault.",
+      updated_at: "t0",
+    });
+    renderPanel();
+
+    expect(
+      await screen.findByDisplayValue("They are heading for the vault."),
+    ).toBeInTheDocument();
+    expect(planningApi.fetchBeatNotes).toHaveBeenCalledWith("c1", "s1");
+  });
+
+  it("sends the one-shot steer as `direction`, and omits it when blank", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    // Resolve inline so the panel is not left polling between the two clicks.
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    renderPanel();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() =>
+      expect(workbenchApi.generateWorkbenchTool).toHaveBeenLastCalledWith(
+        "c1",
+        "session_prep",
+        { session_id: "s1" },
+      ),
+    );
+
+    await user.type(
+      screen.getByLabelText("What I want from this session (this sheet only)"),
+      "  They finally meet the Duchess.  ",
+    );
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    await waitFor(() =>
+      expect(workbenchApi.generateWorkbenchTool).toHaveBeenLastCalledWith(
+        "c1",
+        "session_prep",
+        { session_id: "s1", direction: "They finally meet the Duchess." },
+      ),
+    );
+  });
+
+  it("re-reads the notes box after the sheet writes to it", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    planningApi.fetchBeatNotes.mockResolvedValue({ beat_notes: "Before.", updated_at: "t0" });
+    planningApi.updateBeatNotes.mockResolvedValue({});
+    renderPanel();
+
+    await screen.findByDisplayValue("Before.");
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await screen.findByText(OUTPUT.strong_start);
+
+    // (One line, no newlines: findByDisplayValue normalises whitespace, so a
+    // multi-line expectation could never match.)
+    planningApi.fetchBeatNotes.mockResolvedValue({
+      beat_notes: "Before. And the sheet.",
+      updated_at: "t1",
+    });
+    await user.click(await screen.findByRole("button", { name: "Save to this session" }));
+
+    // The box the GM is looking at must show what was just written to it.
+    expect(
+      await screen.findByDisplayValue("Before. And the sheet."),
+    ).toBeInTheDocument();
+  });
+
+  it("re-opens a stored run onto its own session, sheet and all (#304)", async () => {
+    render(
+      <MemoryRouter>
+        <GeneratorPanel
+          config={sessionPrepConfig}
+          campaignId="c1"
+          sessions={SESSIONS}
+          initialRun={{ id: "r7", params: { session_id: "s2" }, output: OUTPUT }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByLabelText("Session")).toHaveValue("s2");
+    expect(screen.getByText(OUTPUT.strong_start)).toBeInTheDocument();
+    // Let the sheet's own beat-notes probe settle before the test ends.
+    await screen.findByRole("button", { name: "Save to this session" });
+  });
+
+  it("refuses to re-open a run whose session is no longer upcoming", async () => {
+    // Every action on a prep sheet writes to the session it names. Showing one
+    // against a session that has been played is worse than showing nothing.
+    render(
+      <MemoryRouter>
+        <GeneratorPanel
+          config={sessionPrepConfig}
+          campaignId="c1"
+          sessions={[...SESSIONS, { id: "s3", title: "Last week", status: "completed" }]}
+          initialRun={{ id: "r7", params: { session_id: "s3" }, output: OUTPUT }}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(OUTPUT.strong_start)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("Session")).toHaveValue("s1");
+  });
+
+  it("does not resurrect the last run when it was for another session", async () => {
+    workbenchApi.fetchWorkbenchHistory.mockResolvedValue([
+      { id: "r7", status: "ready", params: { session_id: "s2" }, output: OUTPUT },
+    ]);
+    renderPanel();
+
+    await waitFor(() => expect(workbenchApi.fetchWorkbenchHistory).toHaveBeenCalled());
+    expect(screen.queryByText(OUTPUT.strong_start)).not.toBeInTheDocument();
   });
 
   it("links an NPC whose name matches an existing wiki article", async () => {

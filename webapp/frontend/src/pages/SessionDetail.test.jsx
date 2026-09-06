@@ -958,4 +958,49 @@ describe("SessionDetail", () => {
     ).toBeInTheDocument();
   });
 
+  it("gives the GM a way into Prep that carries this session with it (#374)", async () => {
+    await renderPage("confirmed");
+
+    // Prep was reachable only from the campaign page and the nav bar, and
+    // landed on a picker that had already defaulted to some other session.
+    expect(screen.getByRole("link", { name: "Prep this session" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/planning?tool=session_prep&session=session-1",
+    );
+  });
+
+  it("does not offer Prep to players", async () => {
+    mockUser = { id: "user-9", display_name: "Player", is_admin: false };
+    await renderPage("confirmed");
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(
+      screen.queryByRole("link", { name: "Prep this session" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("puts a clock and a typical duration on 'Processing…' (#381)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-05T12:00:00Z"));
+
+    await renderPage("completed", {
+      audio_processing_status: "processing",
+      updated_at: "2026-09-05T11:58:00Z",
+    });
+
+    // A spinner with no clock is indistinguishable from a hang, and the
+    // elapsed number only means something next to what normal looks like.
+    const timer = screen.getByTestId("elapsed-timer");
+    expect(timer).toHaveTextContent("Elapsed 2m 00s");
+    expect(timer).toHaveTextContent("usually 2–5 minutes for a 3-hour session");
+
+    vi.useRealTimers();
+  });
+
+  it("shows no clock once processing has finished", async () => {
+    await renderPage("completed", { audio_processing_status: "ready" });
+
+    expect(screen.queryByTestId("elapsed-timer")).not.toBeInTheDocument();
+  });
+
 });

@@ -2840,6 +2840,22 @@ export default function CampaignDetail() {
                               {s.status === "in_progress" ? "In Progress" : s.status}
                             </span>
                           </Link>
+                          {/* Prep, carrying the session with it (#374). The
+                              campaign-level Prep link opened a picker that had
+                              already chosen a session, usually the wrong one. */}
+                          {sessionTab === "upcoming" && isGm && (
+                            <Link
+                              to={`/campaigns/${id}/planning?tool=session_prep&session=${s.id}`}
+                              title="Open Prep for this session"
+                              // Named per row, so a screen reader (and a test)
+                              // can tell these apart from each other and from
+                              // the campaign-wide Prep link above.
+                              aria-label={`Prep ${s.title ?? "this session"}`}
+                              className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-500 transition shrink-0"
+                            >
+                              Prep
+                            </Link>
+                          )}
                           {sessionTab === "upcoming" && isGm && s.status === "in_progress" && (
                             <button
                               onClick={() => handleEndSession(s.id)}

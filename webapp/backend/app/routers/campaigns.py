@@ -5277,6 +5277,40 @@ class BeatNotesUpdate(BaseModel):
     expected_updated_at: datetime | None = None
 
 
+@router.get("/{campaign_id}/planning/sessions/{session_id}/beat-notes")
+async def get_beat_notes(
+    campaign_id: uuid.UUID,
+    session_id: uuid.UUID,
+    _user: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Read a session's beat notes and its concurrency token (GM only, #303).
+
+    The mirror of the PATCH below, and the read Prep uses. Beat notes are also
+    on ``SessionResponse`` (GM-gated, #454), but that is a large member-readable
+    payload reached by a session-scoped route; this one is campaign-scoped and
+    GM-only at the routing layer, exactly like the write it pairs with. A read
+    whose only job is to be the *current* value before a full-replace write
+    should not be a field on a response that also serves players.
+
+    Returns the same body as the PATCH — ``{beat_notes, updated_at}`` — so a
+    caller can read, compose, and write back with the token it just received.
+    """
+    from app.models.session import Session as SessionModel
+
+    session = await db.scalar(
+        sel(SessionModel).where(
+            SessionModel.id == session_id,
+            SessionModel.campaign_id == campaign_id,
+        )
+    )
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found."
+        )
+    return {"beat_notes": session.beat_notes, "updated_at": session.updated_at}
+
+
 @router.patch("/{campaign_id}/planning/sessions/{session_id}/beat-notes")
 async def update_beat_notes(
     campaign_id: uuid.UUID,

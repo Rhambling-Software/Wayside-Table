@@ -54,6 +54,7 @@ import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
+import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import SessionRsvp from "../components/SessionRsvp.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
@@ -296,6 +297,15 @@ function AudioStatusSection({ session, isGm, onAction }) {
         <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
           {actionError}
         </p>
+      )}
+
+      {/* "Processing…" and nothing else, indefinitely, is indistinguishable
+          from a hang (#381). `updated_at` is the closest thing the session
+          carries to a start stamp — the pipeline sets the status and nothing
+          else writes while it runs; an unrelated edit resets it, so this can
+          under-report but never over-report. */}
+      {status === "processing" && (
+        <ElapsedTimer since={session.updated_at} hint={AUDIO_PIPELINE_HINT} />
       )}
 
       <ProcessingQueueNote wait={session.processing_wait} />
@@ -1050,6 +1060,19 @@ export default function SessionDetail() {
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">{session.title ?? "Untitled Session"}</span>
+          {/* Prep's way in from the session it is about (#374). Prep was
+              reachable only from the campaign page and the nav bar, and landed
+              on a campaign-wide picker that had already defaulted to the wrong
+              session — so the GM looking at Tuesday had to find Tuesday again.
+              This carries the session with it. */}
+          {isGm && (
+            <Link
+              to={`/campaigns/${session.campaign_id}/planning?tool=session_prep&session=${session.id}`}
+              className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 transition"
+            >
+              Prep this session
+            </Link>
+          )}
           {isGm && (
             <Link
               to={`/sessions/${session.id}/shelf`}

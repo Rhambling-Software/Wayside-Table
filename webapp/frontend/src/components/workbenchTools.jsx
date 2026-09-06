@@ -17,15 +17,41 @@
  * Any renderer that needs its own busy/status state (per-item actions,
  * multi-step forms) gets a small local component defined in this file —
  * GeneratorPanel itself only tracks generate-level busy/error/result.
+ *
+ * ── `restore` (#304) ─────────────────────────────────────────────────────────
+ *
+ * `restore.toValues(params, ctx)` turns a persisted run's params back into
+ * input values so "Re-open" brings the whole sheet back, not just the tool.
+ * One rule applies throughout: **wiki-article pickers are not restored.** A
+ * run records `entry_id`/`entry_ids`, but a LorePicker's value is the entry
+ * *object* (it renders the title), and there is nothing to hydrate it from at
+ * mount. So a run that was grounded in wiki articles reopens with its output
+ * intact and the grounding cleared — re-generating from there would not repeat
+ * it. Where the picker is the tool's only input (`npc_voice`) there is nothing
+ * left worth restoring, so those tools declare no `restore` and "Re-open"
+ * just switches to the tool.
+ *
+ * `restore.matches(params, values)` is only declared for the session-keyed
+ * tools. It gates the on-mount restore, and "the current selection" has to
+ * mean something for that to be safe: a free-text tool has no selection to
+ * compare against, and silently resurrecting its last output would be a
+ * stale sheet, not a restored one.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { createLoreEntry } from "../api/campaigns.js";
 import { createLoot } from "../api/loot.js";
-import { createArc, createThread, updateBeatNotes } from "../api/planning.js";
-import { fetchSession, updateSession } from "../api/sessions.js";
+import {
+  createArc,
+  createThread,
+  fetchBeatNotes,
+  updateBeatNotes,
+} from "../api/planning.js";
+import { updateSession } from "../api/sessions.js";
+import { addShelfCard } from "../api/shelf.js";
 import WorkbenchResultActions from "./WorkbenchResultActions.jsx";
+import { sessionPickerLabel } from "../utils/datetime.js";
 import { TOOL_LABELS } from "../vocabulary.js";
 
 // ── description ──────────────────────────────────────────────────────────────
@@ -84,6 +110,13 @@ export const descriptionConfig = {
     if (values.entry) params.entry_id = values.entry.id;
     if (values.tone) params.tone = values.tone;
     return params;
+  },
+  restore: {
+    toValues: (p) => ({
+      subject: p.subject ?? "",
+      entry: null,
+      tone: p.tone ?? "",
+    }),
   },
   renderResult: (output, { campaignId, values }) => {
     const saveTitle = values.subject?.trim() || values.entry?.title || "";
@@ -248,6 +281,9 @@ export const rumorConfig = {
     if (ids.length > 0) params.entry_ids = ids;
     return params;
   },
+  restore: {
+    toValues: (p) => ({ count: p.count ?? RUMOR_DEFAULT_COUNT, entries: [] }),
+  },
   renderResult: (output, { campaignId }) => (
     <RumorResult output={output} campaignId={campaignId} />
   ),
@@ -306,6 +342,13 @@ export const randomTableConfig = {
     const ids = (values.entries || []).map((e) => e.id);
     if (ids.length > 0) params.entry_ids = ids;
     return params;
+  },
+  restore: {
+    toValues: (p) => ({
+      prompt: p.prompt ?? "",
+      die_size: p.die_size ?? DEFAULT_DIE_SIZE,
+      entries: [],
+    }),
   },
   renderResult: (output, { campaignId, values }) => (
     <div className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4 space-y-3">
@@ -497,6 +540,9 @@ export const lootParcelConfig = {
     if (values.party_level?.trim()) params.party_level = values.party_level.trim();
     return params;
   },
+  restore: {
+    toValues: (p) => ({ source: p.source ?? "", party_level: p.party_level ?? "" }),
+  },
   renderResult: (output, { campaignId }) => (
     <LootResult output={output} campaignId={campaignId} />
   ),
@@ -532,25 +578,62 @@ function formatPrepSheet(output) {
   return sections.join("\n\n");
 }
 
-function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
-  const [saveBusy, setSaveBusy] = useState(null); // "append" | "replace" | null
-  const [saveStatus, setSaveStatus] = useState(null); // { kind, msg } | null
+function PrepResult({
+  output,
+  campaignId,
+  sessionId,
+  sessionLabel,
+  resultId,
+  loreEntries = [],
+  onNotesWritten,
+}) {
+  const [saveBusy, setSaveBusy] = useState(null); // "notes" | "shelf" | null
+  // { kind, msg, link?, linkLabel? } | null
+  const [saveStatus, setSaveStatus] = useState(null);
+  // Whether this session's stored notes are readable at all (#303). Append is
+  // held until the answer is known: a button that appends to a value it cannot
+  // read is the bug, and offering it while the answer is outstanding invites
+  // exactly the click that used to lose the GM's prep.
+  const [notesReadable, setNotesReadable] = useState(null); // null = unknown
 
-  const handleAppend = async () => {
-    setSaveBusy("append");
+  useEffect(() => {
+    let aborted = false;
+    setNotesReadable(null);
+    fetchBeatNotes(campaignId, sessionId)
+      .then(() => { if (!aborted) setNotesReadable(true); })
+      .catch(() => { if (!aborted) setNotesReadable(false); });
+    return () => { aborted = true; };
+  }, [campaignId, sessionId]);
+
+  // #374 — this used to be three buttons that named no destination: "Append
+  // to prep notes", "Replace prep notes", and a generic session-picker "Add to
+  // shelf" beneath them. Two of the three wrote to the same field, one of them
+  // destructively, and none of them said what would happen or where to go
+  // afterwards. It is now one primary destination and one secondary, each
+  // naming the session and each ending in a link to it.
+  const handleSaveToSession = async () => {
+    setSaveBusy("notes");
     setSaveStatus(null);
     try {
       const formatted = formatPrepSheet(output);
-      // #454 — this used to read `beat_notes` off the campaign session list,
-      // which has never carried that field. `current` was therefore always
-      // "", so Append composed the sheet alone and replaced the GM's prep,
-      // then reported "Appended". Fetch the session, which is the only place
-      // beat_notes is readable, and which returns it to GMs only.
-      const full = await fetchSession(sessionId);
-      const current = full.beat_notes || "";
-      const next = current ? `${current}\n\n${formatted}` : formatted;
-      await updateBeatNotes(campaignId, sessionId, next, full.updated_at);
-      setSaveStatus({ kind: "ok", msg: "Appended to prep notes." });
+      // #454/#303 — this used to read `beat_notes` off the campaign session
+      // list, which has never carried that field. `current` was therefore
+      // always "", so Append composed the sheet alone and replaced the GM's
+      // prep, then reported "Appended". The read happens here, immediately
+      // before the write, and against the GM-only beat-notes endpoint that
+      // mirrors the PATCH — no cache, no stale copy held since the panel
+      // opened. If it fails, nothing is written.
+      const current = await fetchBeatNotes(campaignId, sessionId);
+      const existing = current.beat_notes || "";
+      const next = existing ? `${existing}\n\n${formatted}` : formatted;
+      await updateBeatNotes(campaignId, sessionId, next, current.updated_at);
+      setSaveStatus({
+        kind: "ok",
+        msg: `Added to ${sessionLabel}'s prep notes — the notes box above now shows it.`,
+        link: `/sessions/${sessionId}`,
+        linkLabel: "Open the session",
+      });
+      onNotesWritten?.();
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
     } finally {
@@ -558,13 +641,25 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
     }
   };
 
-  const handleReplace = async () => {
-    setSaveBusy("replace");
+  const handleAddToShelf = async () => {
+    setSaveBusy("shelf");
     setSaveStatus(null);
     try {
-      const formatted = formatPrepSheet(output);
-      await updateBeatNotes(campaignId, sessionId, formatted);
-      setSaveStatus({ kind: "ok", msg: "Beat notes replaced." });
+      // This sheet is *about* one session, so it goes on that session's shelf.
+      // The generic picker asked which shelf, which is a question the tool
+      // already knows the answer to.
+      await addShelfCard(sessionId, {
+        card_kind: "generation",
+        ...(resultId
+          ? { generation_result_id: resultId }
+          : { generation_tool_id: "session_prep", generation_output: output }),
+      });
+      setSaveStatus({
+        kind: "ok",
+        msg: `Added to ${sessionLabel}'s shelf.`,
+        link: `/sessions/${sessionId}/shelf`,
+        linkLabel: "Open the shelf",
+      });
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
     } finally {
@@ -654,22 +749,31 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
       </div>
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleAppend}
-            disabled={saveBusy !== null}
-            className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+            onClick={handleSaveToSession}
+            disabled={saveBusy !== null || notesReadable !== true}
+            title={
+              notesReadable === false
+                ? "This session's existing prep notes could not be read, so there is nothing safe to add to."
+                : undefined
+            }
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
           >
-            {saveBusy === "append" ? "Appending…" : "Append to prep notes"}
+            {saveBusy === "notes"
+              ? "Saving…"
+              : notesReadable === null
+                ? "Checking prep notes…"
+                : "Save to this session"}
           </button>
           <button
             type="button"
-            onClick={handleReplace}
+            onClick={handleAddToShelf}
             disabled={saveBusy !== null}
-            className="text-xs font-medium text-gray-500 hover:text-gray-300 disabled:opacity-50 transition"
+            className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white disabled:opacity-50 transition"
           >
-            {saveBusy === "replace" ? "Replacing…" : "Replace prep notes"}
+            {saveBusy === "shelf" ? "Adding…" : "Add to shelf"}
           </button>
         </div>
         {saveStatus && (
@@ -679,6 +783,14 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
             }`}
           >
             {saveStatus.msg}
+            {saveStatus.link && (
+              <>
+                {" "}
+                <Link to={saveStatus.link} className="underline hover:text-emerald-200">
+                  {saveStatus.linkLabel} →
+                </Link>
+              </>
+            )}
           </p>
         )}
       </div>
@@ -693,6 +805,9 @@ export const sessionPrepConfig = {
     "Generate a structured prep sheet for an upcoming session — a strong start, scenes, secrets & clues, NPCs, and open quests — grounded in the session's prep notes and the campaign wiki.",
   generateLabel: "Generate",
   busyLabel: "Generating…",
+  // Async and prose-heavy: it reads the notes, the last two summaries, the
+  // open quests and the wiki before it writes anything (#381).
+  busyHint: "usually under a minute on a warm model",
   mode: "async",
   needsLoreEntries: true,
   inputs: [
@@ -703,10 +818,33 @@ export const sessionPrepConfig = {
       autoSelectFirst: true,
       clearsResultOnChange: true,
       filter: (sessions) => sessions.filter((s) => UPCOMING_SESSION_STATUSES.includes(s.status)),
-      // Matches SessionPrepGenerator.jsx's option label exactly (falls back
-      // to "Untitled session" rather than GeneratorPanel's default of the
-      // raw session id).
-      optionLabel: (s) => s.title || "Untitled session",
+      // An untitled session still has a date, and four identical "Untitled
+      // session" rows is not a picker (#374).
+      optionLabel: (s, ctx) => sessionPickerLabel(s, ctx.timeZone),
+    },
+    // The prep sheet's only forward-looking input used to be `beat_notes`,
+    // which was almost always empty because nothing readable ever loaded it
+    // (#302, #303) — so the sheet reasoned from recent summaries alone and
+    // handed back a recap. Putting the notes editor here, in the tool that
+    // consumes them, is what makes them get written (#305).
+    {
+      name: "beat_notes",
+      control: "beatNotes",
+      sessionField: "session_id",
+      label: "Notes for this session",
+      hint: "Saved to the session, and the main thing this sheet is built from.",
+      rows: 4,
+      placeholder:
+        "Where you want the evening to go, who they should meet, what is waiting…",
+    },
+    {
+      name: "direction",
+      control: "textarea",
+      rows: 2,
+      default: "",
+      label: "What I want from this session (this sheet only)",
+      placeholder:
+        "e.g. they finally meet the Duchess; keep it in the sewers; no combat. Steers this one sheet — not saved.",
     },
   ],
   emptyState: (ctx) => {
@@ -715,13 +853,46 @@ export const sessionPrepConfig = {
     );
     return upcoming.length === 0 ? "No upcoming sessions." : null;
   },
-  buildParams: (values) => ({ session_id: values.session_id }),
-  renderResult: (output, { campaignId, values, loreEntries }) => (
+  buildParams: (values) => {
+    const params = { session_id: values.session_id };
+    if (values.direction?.trim()) params.direction = values.direction.trim();
+    return params;
+  },
+  restore: {
+    // Only if that session is still one this panel would offer. A prep sheet
+    // shown against a session that has since been played or cancelled is worse
+    // than no sheet: every action on it writes somewhere.
+    toValues: (p, ctx) =>
+      (ctx.sessions || []).some(
+        (s) => s.id === p.session_id && UPCOMING_SESSION_STATUSES.includes(s.status),
+      )
+        ? { session_id: p.session_id, direction: p.direction ?? "" }
+        : null,
+    // The steer counts: a sheet written to a specific instruction is not the
+    // sheet an empty panel would produce, so it is not what an untouched panel
+    // should silently show (#305).
+    matches: (p, values) =>
+      Boolean(p.session_id) &&
+      p.session_id === values.session_id &&
+      (p.direction ?? "") === (values.direction ?? "").trim(),
+  },
+  // The sheet is about one named session, so it renders its own two
+  // destinations rather than the generic which-shelf picker (#374).
+  ownsSaveActions: true,
+  renderResult: (output, { campaignId, values, ctx, loreEntries, resultId, onWrote }) => (
     <PrepResult
       output={output}
       campaignId={campaignId}
       sessionId={values.session_id}
+      sessionLabel={
+        sessionPickerLabel(
+          (ctx.sessions || []).find((s) => s.id === values.session_id),
+          ctx.timeZone,
+        ) || "this session"
+      }
+      resultId={resultId}
       loreEntries={loreEntries || []}
+      onNotesWritten={onWrote}
     />
   ),
 };
@@ -823,6 +994,9 @@ export const instantNpcConfig = {
   // we reproduce the bespoke panel's "Conjure another" label after a draw.
   generateLabel: (result) => (result ? "Conjure another" : "Conjure an NPC"),
   busyLabel: "Conjuring…",
+  // Drawn from a pool warmed in the background, so this is a fetch, not a
+  // generation — unless the pool is cold, which is the case worth naming.
+  busyHint: "instant from the warm pool; a few seconds if it has run dry",
   mode: "draw",
   inputs: [],
   emptyDrawMessage: "No NPC available yet — try again in a moment.",
@@ -883,8 +1057,8 @@ export const npcVoiceConfig = {
 
 const SERIES_UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
-function seriesOccurrenceLabel(s) {
-  const title = s.title || "Untitled session";
+function seriesOccurrenceLabel(s, ctx) {
+  const title = sessionPickerLabel(s, ctx?.timeZone);
   return s.series_occurrence_date ? `${title} — ${s.series_occurrence_date}` : title;
 }
 
@@ -1060,6 +1234,18 @@ export const seriesTitlesConfig = {
     return upcoming.length === 0 ? "No upcoming recurring-series sessions to title." : null;
   },
   buildParams: (values) => ({ session_id: values.session_id }),
+  restore: {
+    toValues: (p, ctx) =>
+      (ctx.sessions || []).some(
+        (s) =>
+          s.id === p.session_id &&
+          s.series_id &&
+          SERIES_UPCOMING_STATUSES.includes(s.status),
+      )
+        ? { session_id: p.session_id }
+        : null,
+    matches: (p, values) => Boolean(p.session_id) && p.session_id === values.session_id,
+  },
   // NOTE: unlike the bespoke SeriesTitleSuggester, which shared one
   // confirmation banner between "Use this title" and the manual form (they
   // were one component), renderResult and renderFooter are two independent
@@ -1161,6 +1347,7 @@ export const arcSuggesterConfig = {
     "Propose candidate story arcs grounded in recent sessions, existing arcs, open plot threads, and the campaign wiki.",
   generateLabel: "Suggest arcs",
   busyLabel: "Suggesting…",
+  busyHint: "usually under a minute on a warm model",
   mode: "async",
   inputs: [
     {
@@ -1173,6 +1360,9 @@ export const arcSuggesterConfig = {
     },
   ],
   buildParams: (values) => ({ count: Number(values.count) }),
+  restore: {
+    toValues: (p) => ({ count: p.count ?? ARC_SUGGESTER_DEFAULT_COUNT }),
+  },
   renderResult: (output, { campaignId }) => (
     <ArcSuggestionsResult output={output} campaignId={campaignId} />
   ),

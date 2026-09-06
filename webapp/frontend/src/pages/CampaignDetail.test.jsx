@@ -328,6 +328,64 @@ describe("CampaignDetail", () => {
     );
   });
 
+  it("gives each upcoming session its own way into Prep (#374)", async () => {
+    // The campaign-level Prep link lands on a picker that has already chosen a
+    // session for you, and it is rarely the one whose row you were reading.
+    await renderPage(
+      {},
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+      [],
+      [],
+      [],
+      {
+        items: [
+          {
+            id: "s1",
+            title: "The Salt Marsh Job",
+            status: "confirmed",
+            scheduling_mode: "direct",
+            confirmed_time: "2026-09-17T18:00:00Z",
+          },
+        ],
+        total: 1,
+      },
+    );
+
+    expect(
+      await screen.findByRole("link", { name: "Prep The Salt Marsh Job" }),
+    ).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/planning?tool=session_prep&session=s1",
+    );
+  });
+
+  it("does not offer players a way into Prep from a session row", async () => {
+    await renderPage(
+      {},
+      [{ user_id: "user-1", role: "player", display_name: "Player" }],
+      [],
+      [],
+      [],
+      {
+        items: [
+          {
+            id: "s1",
+            title: "The Salt Marsh Job",
+            status: "confirmed",
+            scheduling_mode: "direct",
+            confirmed_time: "2026-09-17T18:00:00Z",
+          },
+        ],
+        total: 1,
+      },
+    );
+
+    await screen.findByText("The Salt Marsh Job");
+    expect(
+      screen.queryByRole("link", { name: "Prep The Salt Marsh Job" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("allows GMs to add an optional fourth reminder", async () => {
     const user = userEvent.setup();
     await renderPage(

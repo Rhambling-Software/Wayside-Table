@@ -50,7 +50,7 @@ export const SUGGESTED_WIKI_UPDATES = "Suggested wiki updates";
  * The first ten are the backend's generation tools (see
  * `generation_service.py`); the last three are panels that only exist in the
  * Prep palette. They share one map so a tool cannot end up named one thing in
- * the palette and another in the history rail.
+ * the palette and another in Generation History.
  */
 export const TOOL_LABELS = {
   names: "Names",

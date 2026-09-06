@@ -1006,12 +1006,29 @@ def _parse_loot_parcel_output(raw: str) -> dict:
 # GenerationResult and lets the GM append/replace it into ``beat_notes`` after
 # review (never auto-writes).
 
+# The framing sentence (#305). Recent session summaries used to be the only
+# substantial block in this prompt — beat notes were almost always empty (#302,
+# #303) — so the model, given a pile of what already happened and told to write
+# a prep sheet, wrote back what already happened. This names what the summaries
+# are *for*, and it is asserted on in the tests: a mocked transport cannot tell
+# a good prompt from a bad one, so the prompt text is the thing under test.
+SESSION_PREP_FRAMING = (
+    "Recent session summaries are supplied so you know what the group has "
+    "already played: build on them and do not repeat them."
+)
+
 _SESSION_PREP_SYSTEM_PROMPT = (
     "You are a Game Master's session-prep assistant for a tabletop RPG. Using "
-    "the supplied campaign context — the GM's existing beat notes for the "
-    "upcoming session, recent session summaries, open plot threads, and the "
-    "campaign wiki — you draft a concise, structured prep sheet for the next "
-    "session. Stay grounded in what the context establishes; do not contradict "
+    "the supplied campaign context — the GM's notes for the upcoming session, "
+    "what the GM says they want from it, recent session summaries, open plot "
+    "threads, and the campaign wiki — you draft a concise, structured prep "
+    "sheet for the session that has not happened yet. "
+    f"{SESSION_PREP_FRAMING} "
+    "Never propose a scene that re-runs something the summaries show the "
+    "group has already done. If the GM has said what they want from this "
+    "session, that is the strongest signal in the context: shape the whole "
+    "sheet around it. "
+    "Stay grounded in what the context establishes; do not contradict "
     "canon or invent major new facts. When you name NPCs who are likely to "
     "appear, prefer names that already exist in the supplied wiki entries so "
     "they can be linked. "
@@ -1019,12 +1036,16 @@ _SESSION_PREP_SYSTEM_PROMPT = (
     '{"strong_start": "...", "scenes": ["..."], "secrets_and_clues": ["..."], '
     '"npcs": [{"name": "...", "note": "..."}], "loose_ends": ["..."]}. '
     '"strong_start" is one or two sentences to open the session with real '
-    'momentum. "scenes" is 3 to 5 potential scenes or encounters. '
-    '"secrets_and_clues" is information the players might uncover. "npcs" are '
-    "the characters likely to appear, each with a one-line note on their role "
-    'this session. "loose_ends" are unresolved threads carried from recent '
-    "sessions. Keep every entry short and playable. Do not include markdown, "
-    "headings, or any keys other than these five."
+    'momentum, from a situation the group has not been in before. "scenes" is '
+    "3 to 5 potential scenes or encounters, every one of which must move the "
+    "story past where the recent summaries leave it — new situations, not "
+    'recaps. "secrets_and_clues" is information the players have NOT already '
+    "uncovered, each item advancing a thread rather than restating what they "
+    'know. "npcs" are the characters likely to appear, each with a one-line '
+    'note on their role this session. "loose_ends" is the one backward-looking '
+    "section: unresolved threads carried in from recent sessions that this "
+    "session could pick up. Keep every entry short and playable. Do not "
+    "include markdown, headings, or any keys other than these five."
 )
 
 
@@ -1035,9 +1056,22 @@ class SessionPrepParams(BaseModel):
     str-typed/UUID-validated so it round-trips through the JSONB params column
     and is available to the context builders when the async Celery worker runs
     the tool (the worker passes ``row.params`` to :func:`run_tool`).
+
+    ``direction`` is the GM's steer for *this run only* (#305): "I want them to
+    finally meet the Duchess", "keep it in the sewers", "no combat". It is
+    deliberately not stored on the session — beat notes are the durable plan,
+    this is a one-shot instruction — but it does travel in the run's params, so
+    re-opening a run shows what steered it.
     """
 
     session_id: str = Field(min_length=1, max_length=64)
+    direction: str | None = Field(default=None, max_length=2000)
+
+    @field_validator("direction")
+    @classmethod
+    def _normalise_direction(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        return v or None
 
     @field_validator("session_id")
     @classmethod
@@ -1103,8 +1137,31 @@ async def _session_prep_lore_context(
     return await lore_context(db, campaign.id)
 
 
+async def _session_prep_direction_context(
+    db: AsyncSession, campaign: Campaign | None, params: dict
+) -> str:
+    """The GM's one-shot steer for this run (#305).
+
+    Registered last so it sits closest to the closing instruction, which is
+    where a model weights hardest. It is also labelled as an instruction rather
+    than as background: everything else in this prompt is material to reason
+    over, and it is the one block that says what the answer should be like.
+    """
+    direction = (params.get("direction") or "").strip()
+    if not direction:
+        return ""
+    return (
+        "What the GM wants from this session (their instruction for this "
+        "prep sheet — treat it as the strongest signal here):\n"
+        f"{_truncate(direction, 2000)}"
+    )
+
+
 def _build_session_prep_prompt(params: dict, context_text: str) -> str:
-    lines = ["Draft a prep sheet for the group's next session."]
+    lines = [
+        "Draft a prep sheet for the session the group has not played yet — "
+        "what happens next, not a recap of what already happened."
+    ]
     if context_text:
         lines.append("")
         lines.append("Campaign context:")
@@ -1114,7 +1171,8 @@ def _build_session_prep_prompt(params: dict, context_text: str) -> str:
         "Write the prep sheet now as a JSON object "
         '{"strong_start": "...", "scenes": ["..."], '
         '"secrets_and_clues": ["..."], "npcs": [{"name": "...", "note": "..."}], '
-        '"loose_ends": ["..."]}.'
+        '"loose_ends": ["..."]}. Every scene and every secret must advance the '
+        "story beyond the recent summaries; only loose_ends looks backwards."
     )
     return "\n".join(lines)
 
@@ -1617,6 +1675,9 @@ GENERATOR_TOOLS: dict[str, ToolDef] = {
             _session_prep_recent_context,
             _session_prep_threads_context,
             _session_prep_lore_context,
+            # Last, so the GM's steer is the final thing before the closing
+            # instruction rather than buried behind the wiki dump (#305).
+            _session_prep_direction_context,
         ),
         build_prompt=_build_session_prep_prompt,
         parse_output=_parse_session_prep_output,

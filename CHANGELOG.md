@@ -126,6 +126,79 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Prep's session pickers open on your next session, not the one
+  furthest away** (#302). Every session dropdown in Prep — Session Prep, Beat
+  Planner, the Name Generator's session context, Series Titles, "Add to shelf"
+  — was seeded from whichever session the API happened to list first, which is
+  the most recently *created* one. For a weekly game that is the last occurrence
+  on the calendar, so a GM who opened Prep to plan Tuesday was silently pointed
+  at a session three months out, and notes saved there landed on the wrong
+  night. Those lists are now ordered by when the session actually is, soonest
+  first (undated ones last), and default to the session in progress if there is
+  one, otherwise the next one up.
+
+- **[webapp] Prep notes can no longer be wiped by a button you did not mean to
+  press** (#303). "Save Notes" in the Beat Planner is now inert until you have
+  actually changed something, so an editor you opened and did not type in
+  cannot write an empty note over what was stored — and if the notes fail to
+  load at all, the box and the Save button are both disabled and say why,
+  rather than presenting a blank page you could save. "Append to prep notes" on
+  a generated prep sheet re-reads the stored notes at the moment you click it,
+  so notes you edited in another tab since the sheet appeared are kept, and the
+  button is not offered at all when those notes cannot be read. Notes written
+  by the prep sheet also show up in the Beat Planner without a reload, and if
+  you had unsaved typing when that happened, your typing wins and you are told.
+
+- **[webapp] Prep no longer throws away what it just generated** (#304). Switching
+  tools in Prep wiped the sheet you were reading, and "Re-open" in Generation
+  History only moved you to the right tool and then showed you an empty panel —
+  even though every run had been saved on the server the whole time. Re-open now
+  brings the run back: its output, and the inputs it was made with. Opening a
+  tool also brings back its last run when that run is still about what you are
+  looking at — the same session, say — and deliberately shows nothing when it is
+  not, rather than handing you a prep sheet for a session that already happened.
+
+- **[webapp] The generated prep sheet stops handing you back last session**
+  (#305). The only forward-looking thing the prep prompt had to work with was
+  your notes for the upcoming session — which were almost always empty, because
+  nothing in Prep ever loaded them (#302, #303). Left with a pile of recent
+  summaries and asked for a prep sheet, the model wrote a recap. Three changes:
+  the notes box for the selected session is now in the Session Prep panel
+  itself, so writing down where you want the evening to go is part of asking
+  for a sheet; a "What I want from this session" box steers one sheet without
+  being saved anywhere ("they finally meet the Duchess", "keep it in the
+  sewers", "no combat"); and the prompt now says what the recent summaries are
+  *for* — build on them, do not repeat them — with every scene and secret
+  required to move past where they left off, and only "loose ends" allowed to
+  look backwards.
+
+- **[webapp] Prep has a front door, opens on the right tool, and its output
+  goes somewhere you can find** (#374). You could only reach Prep from the
+  campaign page or the nav bar, and it opened on the Beat Planner with a
+  campaign-wide picker that had already chosen a session — usually not yours.
+  Every upcoming session row on the campaign page, and every session page you
+  run, now has a **Prep this session** button that takes you straight to the
+  prep sheet for *that* session. Prep opens on Session Prep. Untitled sessions
+  read as their date in every picker instead of four identical rows saying
+  "Untitled session". The three unlabelled buttons under a generated sheet
+  ("Append to prep notes", "Replace prep notes", and a second shelf picker) are
+  now one **Save to this session** and one **Add to shelf**, each of which names
+  the session it wrote to and links there. Generation History refreshes when a
+  run finishes, instead of insisting there were no generations while one sat on
+  the screen beside it. And the tool palette is six entries — Session Prep,
+  Story Arcs, Quests, NPCs, Names, At the Table — instead of thirteen siblings:
+  nothing was removed, the smaller tools now sit inside the job they serve.
+
+- **[webapp] "Processing…" now tells you how long it has been, and how long it
+  usually takes** (#381). A spinner with no clock is indistinguishable from a
+  hang after about ninety seconds — which is roughly when a GM decides the thing
+  is broken and hits Retry, adding a second job to the queue that was the delay.
+  The session page, the recording page and every Prep tool now count the time
+  elapsed and say what normal looks like beside it ("usually 2–5 minutes for a
+  3-hour session, longer when other recordings are queued"). A Prep run that
+  overruns also points at "Generation History" by its actual name, instead of
+  telling you to check "the history rail", which is not a thing on the page.
+
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
   the ways linking can fail answered the browser with raw JSON — literally
   `{"detail":"Link token is invalid or expired"}` on a blank page — and one of

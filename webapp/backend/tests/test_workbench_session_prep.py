@@ -113,6 +113,140 @@ async def test_session_prep_core_ready_and_grounds_in_beat_notes(
     assert "confront the smugglers at the docks" in user_prompt
 
 
+# ── The prompt itself (#305) ───────────────────────────────────────────────────
+#
+# A mocked `generate_structured_text` returns whatever it is told to, so it can
+# never catch a prompt that asks for the wrong thing — and asking for the wrong
+# thing was the entire bug: with beat notes almost always empty (#302/#303),
+# recent session summaries were the only real content in this prompt and the
+# sheet came back as a recap of them. The prompt text is therefore what these
+# tests assert on.
+
+
+@patch(
+    "app.services.generation_service.generate_structured_text", new_callable=AsyncMock
+)
+@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
+async def test_the_prompt_says_what_the_recent_summaries_are_for(
+    mock_llm_config,
+    mock_generate,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user,
+):
+    from app.tasks.reminder_tasks import run_workbench_generation_core
+
+    mock_llm_config.return_value = _LLM_CFG
+    mock_generate.return_value = _PREP
+
+    session = await _make_session(db, campaign, gm_user.id)
+    row = await results_svc.create_result(
+        db,
+        campaign_id=campaign.id,
+        tool_id="session_prep",
+        params={"session_id": str(session.id)},
+    )
+    await run_workbench_generation_core(db, row.id)
+
+    system_prompt = mock_generate.call_args.kwargs["system_prompt"]
+    assert gen_svc.SESSION_PREP_FRAMING in system_prompt
+    # The three sections that must look forwards, and the one that may not.
+    assert "new situations, not recaps" in system_prompt
+    assert "have NOT already" in system_prompt
+    assert "the one backward-looking" in system_prompt
+
+    user_prompt = mock_generate.call_args.args[0]
+    assert "not a recap of what already happened" in user_prompt
+
+
+@patch(
+    "app.services.generation_service.generate_structured_text", new_callable=AsyncMock
+)
+@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
+async def test_the_gms_steer_reaches_the_prompt_as_its_own_block(
+    mock_llm_config,
+    mock_generate,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user,
+):
+    from app.tasks.reminder_tasks import run_workbench_generation_core
+
+    mock_llm_config.return_value = _LLM_CFG
+    mock_generate.return_value = _PREP
+
+    session = await _make_session(db, campaign, gm_user.id)
+    row = await results_svc.create_result(
+        db,
+        campaign_id=campaign.id,
+        tool_id="session_prep",
+        params={
+            "session_id": str(session.id),
+            "direction": "I want them to finally meet the Duchess.",
+        },
+    )
+    await run_workbench_generation_core(db, row.id)
+
+    user_prompt = mock_generate.call_args.args[0]
+    assert "What the GM wants from this session" in user_prompt
+    assert "finally meet the Duchess" in user_prompt
+    # Last block before the closing instruction: a steer buried behind the wiki
+    # dump is a steer the model has already forgotten by the time it answers.
+    assert user_prompt.index("finally meet the Duchess") > user_prompt.index(
+        "confront the smugglers at the docks"
+    )
+
+
+@patch(
+    "app.services.generation_service.generate_structured_text", new_callable=AsyncMock
+)
+@patch("app.services.settings_service.get_llm_config", new_callable=AsyncMock)
+async def test_no_steer_means_no_empty_block(
+    mock_llm_config,
+    mock_generate,
+    db: AsyncSession,
+    campaign: Campaign,
+    gm_user,
+):
+    from app.tasks.reminder_tasks import run_workbench_generation_core
+
+    mock_llm_config.return_value = _LLM_CFG
+    mock_generate.return_value = _PREP
+
+    session = await _make_session(db, campaign, gm_user.id)
+    row = await results_svc.create_result(
+        db,
+        campaign_id=campaign.id,
+        tool_id="session_prep",
+        params={"session_id": str(session.id), "direction": None},
+    )
+    await run_workbench_generation_core(db, row.id)
+
+    assert "What the GM wants from this session" not in mock_generate.call_args.args[0]
+
+
+async def test_the_steer_is_accepted_and_normalised_by_the_endpoint(
+    gm_client: AsyncClient, campaign: Campaign, db: AsyncSession, gm_user
+):
+    """Whitespace-only is not a steer, and must not become an empty block."""
+    with (
+        patch("app.tasks.reminder_tasks.run_workbench_generation.delay"),
+        patch(
+            "app.services.settings_service.get_llm_config", new_callable=AsyncMock
+        ) as cfg,
+    ):
+        cfg.return_value = _LLM_CFG
+        session = await _make_session(db, campaign, gm_user.id)
+
+        resp = await gm_client.post(
+            f"/api/campaigns/{campaign.id}/workbench/session_prep/generate",
+            json={"session_id": str(session.id), "direction": "   "},
+        )
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["params"]["direction"] is None
+
+
 # ── Endpoint: async dispatch returns pending + enqueues the task ────────────────
 
 

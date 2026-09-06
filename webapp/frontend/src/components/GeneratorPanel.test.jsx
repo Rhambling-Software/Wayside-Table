@@ -6,6 +6,7 @@ import * as campaignsApi from "../api/campaigns.js";
 
 vi.mock("../api/workbench.js", () => ({
   generateWorkbenchTool: vi.fn(),
+  fetchWorkbenchHistory: vi.fn(),
   fetchWorkbenchResult: vi.fn(),
   drawWorkbenchItem: vi.fn(),
   triggerWorkbenchPrefetch: vi.fn(),
@@ -74,11 +75,39 @@ const NUMBER_CONFIG = {
   renderResult: (output) => <p>{output.text}</p>,
 };
 
+const SESSION_SELECT_CONFIG = {
+  toolId: "session_tool",
+  title: "Session Tool",
+  generateLabel: "Generate",
+  mode: "sync",
+  inputs: [
+    {
+      name: "session_id",
+      label: "Session",
+      control: "sessionSelect",
+      autoSelectFirst: true,
+      optionLabel: (s) => s.title,
+    },
+  ],
+  buildParams: (values) => ({ session_id: values.session_id }),
+  restore: {
+    toValues: (p, ctx) =>
+      (ctx.sessions || []).some((s) => s.id === p.session_id)
+        ? { session_id: p.session_id }
+        : null,
+    matches: (p, values) => p.session_id === values.session_id,
+  },
+  renderResult: (output) => <p>{output.text}</p>,
+};
+
 describe("GeneratorPanel", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.clearAllMocks();
     workbenchApi.triggerWorkbenchPrefetch.mockResolvedValue({});
+    // No stored runs unless a test says so — the on-mount restore (#304) reads
+    // this for every config that declares `restore.matches`.
+    workbenchApi.fetchWorkbenchHistory.mockResolvedValue([]);
     // None of this file's fixture configs set needsLoreEntries, but
     // GeneratorPanel imports fetchLoreEntries unconditionally — default it so
     // an accidental call never rejects.
@@ -196,6 +225,226 @@ describe("GeneratorPanel", () => {
     expect(screen.getByText("Empty Tool")).toBeInTheDocument();
     expect(screen.getByText("Nothing to show.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
+  });
+
+  // ── sessionSelect ordering (#302) ──────────────────────────────────────────
+  //
+  // The API lists sessions newest-*created* first, and a recurring series
+  // materialises its occurrences in date order — so the raw first element is
+  // the occurrence months away, which is what these pickers used to default to.
+
+  const SERIES_IN_API_ORDER = [
+    { id: "week3", title: "Week 3", status: "confirmed", confirmed_time: "2026-10-01T18:00:00Z" },
+    { id: "week2", title: "Week 2", status: "confirmed", confirmed_time: "2026-09-24T18:00:00Z" },
+    { id: "week1", title: "Week 1", status: "confirmed", confirmed_time: "2026-09-17T18:00:00Z" },
+  ];
+
+  it("sessionSelect lists options soonest-first, not in API order", () => {
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={SERIES_IN_API_ORDER}
+      />,
+    );
+
+    const options = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Week 1", "Week 2", "Week 3"]);
+  });
+
+  it("autoSelectFirst picks the soonest session, not the furthest out", () => {
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={SERIES_IN_API_ORDER}
+      />,
+    );
+
+    expect(screen.getByLabelText("Session")).toHaveValue("week1");
+  });
+
+  it("autoSelectFirst prefers an in-progress session over the soonest upcoming one", () => {
+    // Same rule as AddToShelf: the session actually being played wins.
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={[
+          ...SERIES_IN_API_ORDER,
+          {
+            id: "tonight",
+            title: "Tonight",
+            status: "in_progress",
+            confirmed_time: "2026-11-01T18:00:00Z",
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByLabelText("Session")).toHaveValue("tonight");
+  });
+
+  // ── restoring a run (#304) ─────────────────────────────────────────────────
+
+  const SESSIONS = [
+    { id: "s1", title: "Tuesday", status: "confirmed", confirmed_time: "2026-09-10T18:00:00Z" },
+    { id: "s2", title: "Next month", status: "confirmed", confirmed_time: "2026-10-10T18:00:00Z" },
+  ];
+
+  it("initialRun seeds both the inputs and the result sheet", async () => {
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={SESSIONS}
+        initialRun={{
+          id: "r9",
+          params: { session_id: "s2" },
+          output: { text: "The restored sheet" },
+        }}
+      />,
+    );
+
+    // Not the default (s1 is soonest) — the run's own session.
+    expect(screen.getByLabelText("Session")).toHaveValue("s2");
+    expect(screen.getByText("The restored sheet")).toBeInTheDocument();
+    // A restored run must not be re-fetched from history on top of itself.
+    expect(workbenchApi.fetchWorkbenchHistory).not.toHaveBeenCalled();
+  });
+
+  it("does not restore a run whose target no longer exists", () => {
+    // `toValues` returning null is the tool saying "I cannot show this
+    // faithfully" — better an empty panel than a sheet pointed somewhere else.
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={SESSIONS}
+        initialRun={{
+          id: "r9",
+          params: { session_id: "deleted" },
+          output: { text: "The restored sheet" },
+        }}
+      />,
+    );
+
+    expect(screen.queryByText("The restored sheet")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Session")).toHaveValue("s1");
+  });
+
+  it("brings back the last run on mount when it is for the selected session", async () => {
+    workbenchApi.fetchWorkbenchHistory.mockResolvedValue([
+      { id: "r1", status: "ready", params: { session_id: "s1" }, output: { text: "Tuesday's sheet" } },
+    ]);
+
+    render(
+      <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />,
+    );
+
+    expect(await screen.findByText("Tuesday's sheet")).toBeInTheDocument();
+    expect(workbenchApi.fetchWorkbenchHistory).toHaveBeenCalledWith("c1", {
+      tool_id: "session_tool",
+    });
+  });
+
+  it("shows nothing rather than the last run when it was for a different session", async () => {
+    workbenchApi.fetchWorkbenchHistory.mockResolvedValue([
+      {
+        id: "r1",
+        status: "ready",
+        params: { session_id: "s2" },
+        output: { text: "Next month's sheet" },
+      },
+    ]);
+
+    render(
+      <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />,
+    );
+
+    await waitFor(() => expect(workbenchApi.fetchWorkbenchHistory).toHaveBeenCalled());
+    expect(screen.queryByText("Next month's sheet")).not.toBeInTheDocument();
+  });
+
+  it("skips a stored run that never produced output", async () => {
+    workbenchApi.fetchWorkbenchHistory.mockResolvedValue([
+      { id: "r2", status: "failed", params: { session_id: "s1" }, output: null, error: "boom" },
+      { id: "r1", status: "ready", params: { session_id: "s1" }, output: { text: "The good one" } },
+    ]);
+
+    render(
+      <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />,
+    );
+
+    expect(await screen.findByText("The good one")).toBeInTheDocument();
+  });
+
+  it("a tool that declares no restore never asks history for one", async () => {
+    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+
+    await waitFor(() => expect(screen.getByText("Sync Tool")).toBeInTheDocument());
+    expect(workbenchApi.fetchWorkbenchHistory).not.toHaveBeenCalled();
+  });
+
+  // ── elapsed time while generating (#381) ──────────────────────────────────
+
+  it("shows a clock and the tool's typical duration while it is generating", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
+    render(
+      <GeneratorPanel
+        config={{ ...ASYNC_CONFIG, busyHint: "usually under a minute" }}
+        campaignId="c1"
+      />,
+    );
+
+    expect(screen.queryByTestId("elapsed-timer")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    const timer = await screen.findByTestId("elapsed-timer");
+    expect(timer).toHaveTextContent("usually under a minute");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(screen.getByTestId("elapsed-timer")).toHaveTextContent("Elapsed 4s");
+  });
+
+  it("falls back to a generic duration hint for a tool that declares none", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
+    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    expect(await screen.findByTestId("elapsed-timer")).toHaveTextContent(
+      "usually a few seconds",
+    );
+  });
+
+  it("names Generation History, not a 'history rail', when a run overruns", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
+    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    // 40 polls at 1.5s before the panel gives up.
+    for (let i = 0; i < 41; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1600);
+      });
+    }
+
+    // "the history rail" is not a thing on this page; the panel beside it is
+    // headed "Generation History" (#381).
+    expect(
+      await screen.findByText(/check Generation History shortly/),
+    ).toBeInTheDocument();
   });
 
   it("the number field clamps a NaN input back to the field's default", () => {

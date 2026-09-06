@@ -11,6 +11,8 @@
 
 import { useMemo, useState } from "react";
 import { addShelfCard } from "../api/shelf.js";
+import { soonestFirst } from "../utils/sessionOrder.js";
+import { sessionPickerLabel } from "../utils/datetime.js";
 
 const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
@@ -18,20 +20,21 @@ const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 // launcher on CampaignPlanning) can pick the same default target session
 // without re-deriving the rule.
 export function shelfSessions(sessions) {
-  return (sessions || []).filter((s) => UPCOMING_STATUSES.includes(s.status));
+  // Soonest-first, not the API's newest-created-first (#302) — the option a
+  // picker defaults to should be the one at the top of its own list.
+  return soonestFirst((sessions || []).filter((s) => UPCOMING_STATUSES.includes(s.status)));
 }
 
 export function defaultSessionId(sessions) {
   const list = shelfSessions(sessions);
   const inProgress = list.find((s) => s.status === "in_progress");
   if (inProgress) return inProgress.id;
-  const dated = list
-    .filter((s) => s.confirmed_time)
-    .sort((a, b) => new Date(a.confirmed_time) - new Date(b.confirmed_time));
-  return (dated[0] || list[0])?.id ?? "";
+  // `shelfSessions` is already soonest-first, so this is the earliest dated
+  // session, falling back to the first undated one when nothing has a time.
+  return list[0]?.id ?? "";
 }
 
-export default function AddToShelf({ sessions, card, label = "Add to shelf" }) {
+export default function AddToShelf({ sessions, card, timeZone, label = "Add to shelf" }) {
   const options = useMemo(() => shelfSessions(sessions), [sessions]);
   const [sessionId, setSessionId] = useState(() => defaultSessionId(sessions));
   const [busy, setBusy] = useState(false);
@@ -63,7 +66,7 @@ export default function AddToShelf({ sessions, card, label = "Add to shelf" }) {
       >
         {options.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.title || "Untitled session"}
+            {sessionPickerLabel(s, timeZone)}
           </option>
         ))}
       </select>

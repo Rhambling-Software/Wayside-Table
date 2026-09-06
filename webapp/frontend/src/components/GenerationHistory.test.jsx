@@ -116,4 +116,23 @@ describe("GenerationHistory", () => {
 
     expect(onReopen).toHaveBeenCalledWith(expect.objectContaining({ id: "r1" }));
   });
+
+  it("refetches when refreshKey changes, so a finished run appears (#374)", async () => {
+    workbenchApi.fetchWorkbenchHistory
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([buildResult({ id: "r1", tool_id: "session_prep" })]);
+
+    const { rerender } = render(
+      <GenerationHistory campaignId="c1" onReopen={vi.fn()} refreshKey={0} />,
+    );
+    expect(await screen.findByText("No generations yet.")).toBeInTheDocument();
+
+    rerender(<GenerationHistory campaignId="c1" onReopen={vi.fn()} refreshKey={1} />);
+
+    // This used to fetch once per mount, so the rail sat beside a panel that
+    // had just produced a sheet and reported nothing.
+    expect(
+      await screen.findByText("Session Prep", { selector: "span" }),
+    ).toBeInTheDocument();
+  });
 });
