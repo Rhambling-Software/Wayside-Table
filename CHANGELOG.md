@@ -203,6 +203,21 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   drops, because the symptom otherwise is a channel full of polls that look
   perfectly alive and record nothing.
 
+- **[webapp] The wiki updates the app suggests are findable again** (#375). On
+  the wiki's own front page the only way into the suggestions queue was a link
+  in the left-hand rail, and that rail is hidden on anything narrower than a
+  tablet — so from a phone there was no route to it at all. It now sits beside
+  **New article** in the main column, with the number of pending suggestions on
+  it, at every screen size. The campaign page carried a second, cut-down copy
+  of the queue: it left out suggested *relationships* entirely, truncated every
+  suggested article to three lines, and disappeared when the queue was empty —
+  which is exactly the moment a GM hunting for it needed to be told there was
+  nothing waiting. That copy is gone, replaced by one row that is always there
+  and always says which of "3 suggested wiki updates", "no pending suggestions"
+  or "couldn't load them" is true, with **Review** going to the one page that
+  shows the whole queue. Both pages now tell a failed read apart from an empty
+  one, instead of showing you an empty queue when the request simply failed.
+
 ## [4.2.3] — 2026-09-06
 
 _The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._

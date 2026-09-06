@@ -31,6 +31,12 @@ import { fetchSessions } from "../api/sessions.js";
 
 // ── Constants (shared with WikiArticle) ───────────────────────────────────────
 
+/**
+ * Shown when the suggestions read fails, so "we could not ask" never renders
+ * as "there is nothing" (#375). The same sentence appears on CampaignDetail.
+ */
+const PROPOSALS_ERROR = "Couldn't load suggested wiki updates.";
+
 const LORE_TYPES = [
   "player_character", "npc", "settlement", "country", "geography",
   "organization", "deity", "business", "historical_event", "artifact",
@@ -112,6 +118,10 @@ export default function CampaignStoryline() {
   // Proposals (GM only)
   const [proposals, setProposals] = useState([]);
   const [relProposals, setRelProposals] = useState([]);
+  // An empty queue and a queue we could not read are different facts, and this
+  // used to render both as "no badge" (#375). A GM who cannot see the count
+  // should at least be told the count is missing.
+  const [proposalsError, setProposalsError] = useState(null);
 
   // Sidebar
   const [openSections, setOpenSections] = useState(() => {
@@ -162,9 +172,21 @@ export default function CampaignStoryline() {
 
   useEffect(() => {
     if (!isGm) return;
-    fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
-    fetchRelationshipProposals(campaignId).then(setRelProposals).catch(() => {});
+    setProposalsError(null);
+    Promise.all([
+      fetchLoreProposals(campaignId),
+      fetchRelationshipProposals(campaignId),
+    ])
+      .then(([entryProposals, relationshipProposals]) => {
+        setProposals(entryProposals ?? []);
+        setRelProposals(relationshipProposals ?? []);
+      })
+      .catch(() => setProposalsError(PROPOSALS_ERROR));
   }, [campaignId, isGm]);
+
+  // Entries and relationships are both "suggested wiki updates" (vocabulary.js),
+  // so the badge counts both rather than only the half this page used to fetch.
+  const proposalCount = proposals.length + relProposals.length;
 
 
   // Can only generate if there's at least one completed session with a summary.
@@ -296,9 +318,9 @@ export default function CampaignStoryline() {
                 className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
               >
                 <span>{SUGGESTED_WIKI_UPDATES}</span>
-                {(proposals.length + relProposals.length) > 0 && (
+                {proposalCount > 0 && (
                   <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
-                    {proposals.length + relProposals.length}
+                    {proposalCount}
                   </span>
                 )}
               </Link>
@@ -347,6 +369,22 @@ export default function CampaignStoryline() {
                     >
                       New article
                     </Link>
+                    {/* The only way into the suggestions queue used to be the
+                        category rail, which is `hidden md:flex` — so on a phone
+                        there was no route to it at all (#375). It lives beside
+                        "New article" now, in the main column, which every
+                        screen size renders. */}
+                    <Link
+                      to={`/campaigns/${campaignId}/wiki/proposals`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700 text-amber-600 dark:text-amber-300 px-3 py-1.5 text-xs hover:bg-amber-50 dark:hover:bg-amber-950/30 transition"
+                    >
+                      {SUGGESTED_WIKI_UPDATES}
+                      {proposalCount > 0 && (
+                        <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] leading-none text-white">
+                          {proposalCount}
+                        </span>
+                      )}
+                    </Link>
                     <button
                       onClick={openEdit}
                       className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
@@ -374,6 +412,12 @@ export default function CampaignStoryline() {
               </div>
             )}
           </div>
+
+          {/* The suggestions read failed — say so beside the link it belongs
+              to, rather than leaving the badge silently absent (#375). */}
+          {isGm && proposalsError && (
+            <p className="mb-4 text-xs text-amber-600 dark:text-amber-400">{proposalsError}</p>
+          )}
 
           {/* Action feedback */}
           {actionMsg && (

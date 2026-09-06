@@ -299,6 +299,19 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: /suggest wiki updates|look for wiki updates again/i })).not.toBeInTheDocument();
   });
 
+  // #375 — this is the only link the product offers from a finished session to
+  // the queue it just filled, and it used to land on the wiki's front page
+  // instead, where nothing mentions suggestions. Pinning the destination.
+  it("points 'Review suggestions' at the proposals queue, not the wiki home", async () => {
+    await renderPage("completed", {
+      summary: "A big reveal happened.",
+      lore_generation_status: "ready",
+    });
+
+    const link = await screen.findByRole("link", { name: /review suggestions/i });
+    expect(link).toHaveAttribute("href", "/campaigns/campaign-1/wiki/proposals");
+  });
+
   it("offers another look for wiki updates when the last run failed", async () => {
     await renderPage("completed", {
       summary: "A big reveal happened.",

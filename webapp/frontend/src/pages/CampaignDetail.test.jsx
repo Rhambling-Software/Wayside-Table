@@ -98,6 +98,7 @@ vi.mock("../api/campaigns.js", () => ({
   fetchConvertStatsQueue: vi.fn(),
   fetchLoreEntries: vi.fn(),
   fetchLoreProposals: vi.fn(),
+  fetchRelationshipProposals: vi.fn(),
   fetchLoreVersions: vi.fn(),
   fetchMembers: vi.fn(),
   fetchMilestones: vi.fn(),
@@ -151,14 +152,30 @@ function buildCampaign(overrides = {}) {
   };
 }
 
-async function renderPage(campaignOverrides = {}, members = [], loreEntries = [], gameSystems = [], convertQueue = [], sessionsPage = { items: [], total: 0 }) {
+async function renderPage(
+  campaignOverrides = {},
+  members = [],
+  loreEntries = [],
+  gameSystems = [],
+  convertQueue = [],
+  sessionsPage = { items: [], total: 0 },
+  // #375 — the suggested-wiki-updates summary row has three states, and a
+  // failed read is one of them, so the harness has to be able to fail.
+  { loreProposals = [], relProposals = [], proposalsFail = false } = {},
+) {
   campaignsApi.fetchCampaign.mockResolvedValue(buildCampaign(campaignOverrides));
   campaignsApi.fetchMembers.mockResolvedValue(members);
   campaignsApi.fetchUnlinkedMembers.mockResolvedValue([]);
   campaignsApi.fetchCampaignNotes.mockResolvedValue([]);
   campaignsApi.fetchConvertStatsQueue.mockResolvedValue(convertQueue);
   campaignsApi.fetchLoreEntries.mockResolvedValue(loreEntries);
-  campaignsApi.fetchLoreProposals.mockResolvedValue([]);
+  if (proposalsFail) {
+    campaignsApi.fetchLoreProposals.mockRejectedValue(new Error("network down"));
+    campaignsApi.fetchRelationshipProposals.mockRejectedValue(new Error("network down"));
+  } else {
+    campaignsApi.fetchLoreProposals.mockResolvedValue(loreProposals);
+    campaignsApi.fetchRelationshipProposals.mockResolvedValue(relProposals);
+  }
   campaignsApi.fetchTranscriptionLanguages.mockResolvedValue({ languages: [] });
   campaignsApi.fetchLoreVersions.mockResolvedValue([]);
   campaignsApi.fetchMilestones.mockResolvedValue([]);
@@ -1174,5 +1191,55 @@ describe("CampaignDetail - the sheet belongs to the player (#330)", () => {
     expect(
       await screen.findByText("A channel ID is 17–20 digits and nothing else."),
     ).toBeInTheDocument();
+  });
+
+  // ── Suggested wiki updates summary row (#375) ────────────────────────
+
+  const GM = [{ user_id: "user-1", role: "gm", display_name: "GM" }];
+
+  it("counts entry AND relationship suggestions in the summary row", async () => {
+    await renderPage({}, GM, [], [], [], { items: [], total: 0 }, {
+      loreProposals: [{ id: "p-1" }, { id: "p-2" }],
+      relProposals: [{ id: "r-1" }],
+    });
+
+    expect(await screen.findByText("3 suggested wiki updates")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/proposals",
+    );
+  });
+
+  it("still shows the row, and the way to the queue, when nothing is pending", async () => {
+    await renderPage({}, GM);
+
+    expect(await screen.findByText("No pending suggestions")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/proposals",
+    );
+  });
+
+  it("says the suggestions could not be read rather than showing an empty queue", async () => {
+    await renderPage({}, GM, [], [], [], { items: [], total: 0 }, { proposalsFail: true });
+
+    expect(
+      await screen.findByText("Couldn't load suggested wiki updates."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("No pending suggestions")).not.toBeInTheDocument();
+  });
+
+  it("no longer renders a second, truncated proposal queue on this page", async () => {
+    await renderPage({}, GM, [], [], [], { items: [], total: 0 }, {
+      loreProposals: [
+        { id: "p-1", entry_type: "npc", title: "Mira the Merchant", body: "Sells things." },
+      ],
+    });
+
+    await screen.findByText("1 suggested wiki updates");
+    // The queue's own controls belong to the wiki proposals page now.
+    expect(screen.queryByText("Mira the Merchant")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
   });
 });

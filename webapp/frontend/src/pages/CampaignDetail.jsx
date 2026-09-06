@@ -16,14 +16,12 @@ import {
   assignUnlinkedMember,
   searchNonMembers,
   searchSessionMemory,
-  approveLoreEntry,
   startLoreDraft,
   archiveCampaign,
   createCharacter,
   createMilestone,
   deleteCampaign,
   deleteCharacter,
-  deleteLoreEntry,
   deleteMilestone,
   eraseMemberRecordings,
   exportCampaign,
@@ -32,6 +30,7 @@ import {
   fetchConvertStatsQueue,
   fetchLoreEntries,
   fetchLoreProposals,
+  fetchRelationshipProposals,
   fetchMembers,
   fetchTranscriptionLanguages,
   fetchMilestones,
@@ -43,7 +42,6 @@ import {
   testCampaignDiscord,
   updateCampaign,
   updateCharacter,
-  updateLoreEntry,
   updateMilestone,
 } from "../api/campaigns.js";
 import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, uncancelSession, uncompleteSession, upsertMyNote } from "../api/sessions.js";
@@ -110,11 +108,12 @@ const UNITS = ["minutes", "hours", "days"];
 const UNIT_MULTIPLIER = { minutes: 1, hours: 60, days: 1440 };
 const MAX_REMINDERS = 4;
 
-const LORE_TYPES = [
-  "player_character", "npc", "settlement", "country", "geography",
-  "organization", "deity", "business", "historical_event", "artifact",
-  "creature", "concept", "document",
-];
+/**
+ * Shown when the suggestions read fails, so "we could not ask" never renders
+ * as "there is nothing" (#375). The same sentence appears on CampaignStoryline.
+ */
+const PROPOSALS_ERROR = "Couldn't load suggested wiki updates.";
+
 const LORE_TYPE_LABELS = {
   player_character: "Player Character",
   npc:              "NPC",
@@ -449,11 +448,13 @@ export default function CampaignDetail() {
   const [savingMilestone, setSavingMilestone]   = useState(false);
 
   // ── Lore entries ───────────────────────────────────────────────────────────
+  // Only the counts live here (#375). Reviewing a suggestion happens on the
+  // wiki's proposals page, which is the one place that shows the whole queue:
+  // this page used to carry a second, partial copy of it that omitted
+  // relationship suggestions and cut every body off at three lines.
   const [loreProposals, setLoreProposals]     = useState([]);
-  const [editingProposalId, setEditingProposalId] = useState(null);
-  const [proposalEditForm, setProposalEditForm]   = useState({ entry_type: "other", title: "", pronouns: "", body: "" });
-  const [proposalEditError, setProposalEditError] = useState(null);
-  const [savingProposal, setSavingProposal]       = useState(false);
+  const [relProposals, setRelProposals]       = useState([]);
+  const [proposalsError, setProposalsError]   = useState(null);
 
   // ── Data fetching ──────────────────────────────────────────────────────────
   useEffect(() => {
@@ -510,14 +511,29 @@ export default function CampaignDetail() {
     return () => controller.abort();
   }, [id]);
 
+  // Suggested wiki updates: entries and relationships both count (#375). A
+  // failed read is reported rather than swallowed — "we could not ask" and
+  // "there is nothing pending" are different answers for a GM.
   useEffect(() => {
     if (!isGm) return;
     const controller = new AbortController();
-    fetchLoreProposals(id, { signal: controller.signal })
-      .then(setLoreProposals)
-      .catch(() => {});
+    const { signal } = controller;
+    setProposalsError(null);
+    Promise.all([
+      fetchLoreProposals(id, { signal }),
+      fetchRelationshipProposals(id, { signal }),
+    ])
+      .then(([entryProposals, relationshipProposals]) => {
+        setLoreProposals(entryProposals ?? []);
+        setRelProposals(relationshipProposals ?? []);
+      })
+      .catch((e) => {
+        if (e.name !== "AbortError") setProposalsError(PROPOSALS_ERROR);
+      });
     return () => controller.abort();
   }, [id, isGm]);
+
+  const pendingSuggestions = loreProposals.length + relProposals.length;
 
   // Only a GM sees the settings form, so only a GM needs the language list.
   // Failing quietly is right here: the select still offers "Detect
@@ -1357,67 +1373,6 @@ export default function CampaignDetail() {
       setMergeError(err.message);
     } finally {
       setMergeSaving(false);
-    }
-  };
-
-  const startEditProposal = (p) => {
-    setEditingProposalId(p.id);
-    setProposalEditForm({ entry_type: p.entry_type, title: p.title, pronouns: p.pronouns ?? "", body: p.body });
-    setProposalEditError(null);
-  };
-
-  const handleSaveProposalEdit = async (e) => {
-    e.preventDefault();
-    setProposalEditError(null);
-    setSavingProposal(true);
-    try {
-      const payload = {
-        entry_type: proposalEditForm.entry_type,
-        title: proposalEditForm.title.trim(),
-        pronouns: proposalEditForm.entry_type === "npc" ? (proposalEditForm.pronouns.trim() || null) : null,
-        body: proposalEditForm.body.trim(),
-      };
-      const updated = await updateLoreEntry(id, editingProposalId, payload);
-      setLoreProposals((prev) => prev.map((p) => (p.id === editingProposalId ? updated : p)));
-      setEditingProposalId(null);
-    } catch (err) {
-      setProposalEditError(err.message);
-    } finally {
-      setSavingProposal(false);
-    }
-  };
-
-  const handleApproveProposal = async (proposal) => {
-    try {
-      // Proposals targeting an existing entry route through the draft review
-      // pipeline so the GM can review the LLM-merged result. New-entry
-      // proposals (no target) are still approved directly.
-      if (proposal.proposed_for_entry_id) {
-        await startLoreDraft(id, proposal.proposed_for_entry_id, {
-          sourceProposalId: proposal.id,
-        });
-        navigate(`/campaigns/${id}/wiki/${proposal.proposed_for_entry_id}/draft`);
-        return;
-      }
-      const approved = await approveLoreEntry(id, proposal.id);
-      setLoreProposals((prev) => prev.filter((p) => p.id !== proposal.id));
-      setLoreEntries((prev) =>
-        [...prev, approved].sort((a, b) =>
-          a.entry_type.localeCompare(b.entry_type) || a.title.localeCompare(b.title)
-        )
-      );
-    } catch (err) {
-      setActionError(err.message);
-    }
-  };
-
-  const handleDiscardProposal = async (proposalId) => {
-    if (!confirm("Discard this suggestion? This cannot be undone.")) return;
-    try {
-      await deleteLoreEntry(id, proposalId);
-      setLoreProposals((prev) => prev.filter((p) => p.id !== proposalId));
-    } catch (err) {
-      setActionError(err.message);
     }
   };
 
@@ -2974,9 +2929,9 @@ export default function CampaignDetail() {
                       back button for the whole wiki subtree (#378). */}
                   <TabLink to={`/campaigns/${id}/wiki`}>
                     {WIKI}
-                    {isGm && loreProposals.length > 0 && (
+                    {isGm && pendingSuggestions > 0 && (
                       <span className="ml-1.5 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
-                        {loreProposals.length}
+                        {pendingSuggestions}
                       </span>
                     )}
                   </TabLink>
@@ -3049,109 +3004,32 @@ export default function CampaignDetail() {
 
                 <div className="mt-4">
                   <div className="space-y-4">
-                    {/* Suggested wiki updates queue */}
-                    {isGm && loreProposals.length > 0 && (
-                      <div className="rounded-xl border border-amber-700 bg-amber-950/30 p-4">
-                        <p className="text-xs font-semibold text-amber-300 mb-3">
-                          {SUGGESTED_WIKI_UPDATES}
-                          <span className="ml-2 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white">
-                            {loreProposals.length}
-                          </span>
-                        </p>
-                        <div className="space-y-2">
-                          {loreProposals.map((p) => (
-                            <div key={p.id} className="rounded-lg border border-amber-800 bg-gray-900/60 p-3">
-                              {editingProposalId === p.id ? (
-                                <form onSubmit={handleSaveProposalEdit} className="space-y-2">
-                                  <div className="flex gap-2">
-                                    <select
-                                      value={proposalEditForm.entry_type}
-                                      onChange={(e) => setProposalEditForm((f) => ({ ...f, entry_type: e.target.value }))}
-                                      className="rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs"
-                                    >
-                                      {LORE_TYPES.map((t) => <option key={t} value={t}>{LORE_TYPE_LABELS[t]}</option>)}
-                                    </select>
-                                    <input
-                                      required
-                                      value={proposalEditForm.title}
-                                      onChange={(e) => setProposalEditForm((f) => ({ ...f, title: e.target.value }))}
-                                      className="flex-1 rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs"
-                                      placeholder="Title"
-                                    />
-                                  </div>
-                                  {proposalEditForm.entry_type === "npc" && (
-                                    <input
-                                      value={proposalEditForm.pronouns}
-                                      onChange={(e) => setProposalEditForm((f) => ({ ...f, pronouns: e.target.value }))}
-                                      className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs"
-                                      placeholder="Pronouns (e.g. she/her)"
-                                    />
-                                  )}
-                                  <textarea
-                                    required
-                                    rows={4}
-                                    value={proposalEditForm.body}
-                                    onChange={(e) => setProposalEditForm((f) => ({ ...f, body: e.target.value }))}
-                                    className="w-full rounded border border-gray-700 bg-gray-800 px-2 py-1 text-xs resize-y"
-                                  />
-                                  {proposalEditError && <p className="text-xs text-red-400">{proposalEditError}</p>}
-                                  <div className="flex gap-2 justify-end">
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditingProposalId(null)}
-                                      className="rounded border border-gray-700 px-2.5 py-1 text-xs hover:bg-gray-800 transition"
-                                    >
-                                      Cancel
-                                    </button>
-                                    <button
-                                      type="submit"
-                                      disabled={savingProposal}
-                                      className="rounded bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 px-2.5 py-1 text-xs font-medium transition"
-                                    >
-                                      {savingProposal ? "Saving…" : "Save"}
-                                    </button>
-                                  </div>
-                                </form>
-                              ) : (
-                                <>
-                                  <div className="flex items-center gap-2 mb-1">
-                                    <LoreTypeBadge type={p.entry_type} />
-                                    {p.proposed_for_entry_id && (
-                                      <span className="rounded border border-sky-800 bg-sky-950 px-2 py-0.5 text-xs font-medium text-sky-300">
-                                        Update
-                                      </span>
-                                    )}
-                                    <span className="text-sm font-medium">{p.title}</span>
-                                    {p.entry_type === "npc" && p.pronouns && (
-                                      <span className="text-xs text-gray-500">({p.pronouns})</span>
-                                    )}
-                                  </div>
-                                  <p className="text-xs text-gray-400 whitespace-pre-wrap mb-2 line-clamp-3">{p.body}</p>
-                                  <div className="flex gap-2">
-                                    <button
-                                      onClick={() => handleApproveProposal(p)}
-                                      className="rounded bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-xs font-medium transition"
-                                    >
-                                      Approve
-                                    </button>
-                                    <button
-                                      onClick={() => startEditProposal(p)}
-                                      className="rounded border border-indigo-800 text-indigo-400 hover:bg-indigo-950/40 px-2.5 py-1 text-xs font-medium transition"
-                                    >
-                                      Edit
-                                    </button>
-                                    <button
-                                      onClick={() => handleDiscardProposal(p.id)}
-                                      className="rounded border border-red-800 text-red-400 hover:bg-red-950 px-2.5 py-1 text-xs font-medium transition"
-                                    >
-                                      Discard
-                                    </button>
-                                  </div>
-                                </>
-                              )}
-                            </div>
-                          ))}
-                        </div>
+                    {/* Suggested wiki updates — a summary row, not a second
+                        queue (#375). The full queue lives on the wiki's
+                        proposals page; the copy that used to sit here showed
+                        only entry suggestions (never relationships), truncated
+                        every body to three lines, and vanished entirely when
+                        the queue was empty — which is exactly when a GM
+                        wondering where suggestions had gone needed to see it.
+                        Now it is always here, and always says which of the
+                        three things is true. */}
+                    {isGm && (
+                      <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-100/50 dark:bg-gray-900/50 px-4 py-3 flex items-center justify-between gap-3 flex-wrap">
+                        {proposalsError ? (
+                          <p className="text-sm text-amber-600 dark:text-amber-400">{proposalsError}</p>
+                        ) : pendingSuggestions > 0 ? (
+                          <p className="text-sm text-gray-800 dark:text-gray-200">
+                            {`${pendingSuggestions} ${SUGGESTED_WIKI_UPDATES.toLowerCase()}`}
+                          </p>
+                        ) : (
+                          <p className="text-sm text-gray-500">No pending suggestions</p>
+                        )}
+                        <Link
+                          to={`/campaigns/${id}/wiki/proposals`}
+                          className="shrink-0 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
+                        >
+                          Review
+                        </Link>
                       </div>
                     )}
 

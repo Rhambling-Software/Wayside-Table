@@ -380,8 +380,8 @@ export const fetchRelationships = (campaignId, { entryId } = {}) => {
   return request(`${BASE}/${campaignId}/lore/relationships${qs ? `?${qs}` : ""}`);
 };
 
-export const fetchRelationshipProposals = (campaignId) =>
-  request(`${BASE}/${campaignId}/lore/relationships/proposals`);
+export const fetchRelationshipProposals = (campaignId, options = {}) =>
+  request(`${BASE}/${campaignId}/lore/relationships/proposals`, options);
 
 export const createRelationship = (campaignId, data) =>
   request(`${BASE}/${campaignId}/lore/relationships`, {
