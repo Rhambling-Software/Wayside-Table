@@ -10,6 +10,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Internal** (no operator-visible change)
+
+- Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`
+  route (#384). It was linked from nowhere and duplicated the campaign journal
+  already shown on the campaign page itself; the "back to dashboard" pattern it
+  was cited as an example of still exists in `CampaignHighlights.jsx`.
+
 ## [4.2.2] — 2026-09-05
 
 _v4.2.1's headline fix did not hold on the bundled stack, so this patch follows within the hour. The hardware preflight now measures a reasoning model's throughput from the tokens it actually produced, whether or not it finished its answer, and reports a profile band on the default self-hosted configuration._

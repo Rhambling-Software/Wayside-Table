@@ -20,7 +20,6 @@ const SessionDetail = lazy(() => import("./pages/SessionDetail.jsx"));
 const RecordingDashboard = lazy(() => import("./pages/RecordingDashboard.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
-const CampaignNotes = lazy(() => import("./pages/CampaignNotes.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
 // Sole consumer of react-markdown; splitting it keeps micromark/mdast out of
 // the entry chunk.
@@ -120,14 +119,6 @@ export default function App() {
             element={
               <AuthGuard>
                 <CampaignPlanning />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/notes"
-            element={
-              <AuthGuard>
-                <CampaignNotes />
               </AuthGuard>
             }
           />

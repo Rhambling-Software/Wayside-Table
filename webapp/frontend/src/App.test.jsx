@@ -21,7 +21,6 @@ vi.mock("./pages/SessionDetail.jsx", () => ({ default: () => <div>Session Detail
 vi.mock("./pages/RecordingDashboard.jsx", () => ({ default: () => <div>Recording Dashboard</div> }));
 vi.mock("./pages/Profile.jsx", () => ({ default: () => <div>Profile</div> }));
 vi.mock("./pages/Admin.jsx", () => ({ default: () => <div>Admin</div> }));
-vi.mock("./pages/CampaignNotes.jsx", () => ({ default: () => <div>Campaign Notes</div> }));
 vi.mock("./pages/CampaignAnalytics.jsx", () => ({ default: () => <div>Campaign Analytics</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
