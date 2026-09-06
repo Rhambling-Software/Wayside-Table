@@ -26,6 +26,7 @@ import {
   zonedNaiveToUtcIso,
 } from "../utils/datetime.js";
 import {
+  addTimeslot,
   applyAttendanceProposals,
   approveSessionContent,
   cancelSession,
@@ -39,6 +40,7 @@ import {
   fetchSession,
   fetchVotes,
   generateLoreProposals,
+  removeTimeslot,
   reopenForVoting,
   retryAudio,
   setAttendance as apiSetAttendance,
@@ -628,6 +630,15 @@ export default function SessionDetail() {
   const [sessionXp, setSessionXp] = useState([]);
   const [sessionGold, setSessionGold] = useState([]);
 
+  // Editing a live slate one slot at a time (#371). Until now the only way to
+  // change the options on an open vote was "Reopen for voting", which replaces
+  // the slate and throws away every vote already cast — so a GM who simply
+  // wanted to offer one more evening had to ask everybody to vote again.
+  const [addingSlot, setAddingSlot] = useState(false);
+  const [newSlotTime, setNewSlotTime] = useState("");
+  const [slateBusy, setSlateBusy] = useState(false);
+  const [slateError, setSlateError] = useState(null);
+
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
 
   // The URL says nothing about which campaign this session belongs to, so tell
@@ -850,6 +861,61 @@ export default function SessionDetail() {
       setActionError(e.message);
     } finally {
       setSavingReopen(false);
+    }
+  };
+
+  // ── Editing an open slate one slot at a time (#371) ────────────────────────
+  //
+  // `addTimeslot` / `removeTimeslot` have existed in the API client since the
+  // beginning and were called from nowhere, so the destructive reopen was the
+  // only route. Both refetch the session and the votes afterwards, because the
+  // backend also tells the bot to rebuild the Discord poll and the page should
+  // agree with what the channel is about to show.
+  const reloadSlate = async () => {
+    const [refreshed, freshVotes] = await Promise.all([
+      fetchSession(id),
+      fetchVotes(id).catch(() => votes),
+    ]);
+    setSession(refreshed);
+    setVotes(freshVotes ?? []);
+  };
+
+  const handleAddTimeslot = async (e) => {
+    e.preventDefault();
+    if (!newSlotTime) return;
+    setSlateBusy(true);
+    setSlateError(null);
+    try {
+      // Picker values are campaign-zone wall-clock times (#95).
+      await addTimeslot(id, zonedNaiveToUtcIso(newSlotTime, campaign?.timezone));
+      await reloadSlate();
+      setNewSlotTime("");
+      setAddingSlot(false);
+    } catch (err) {
+      setSlateError(err.message);
+    } finally {
+      setSlateBusy(false);
+    }
+  };
+
+  const handleRemoveTimeslot = async (slot) => {
+    // Naming the number is the point: removing a slot deletes the votes on it,
+    // and "are you sure?" does not tell a GM what they are about to discard.
+    const cast = votes.filter((v) => v.time_slot_id === slot.id).length;
+    const question = cast
+      ? `Remove this time? ${cast} vote${cast === 1 ? "" : "s"} already cast for it will be deleted.`
+      : "Remove this time from the vote?";
+    if (!window.confirm(question)) return;
+
+    setSlateBusy(true);
+    setSlateError(null);
+    try {
+      await removeTimeslot(id, slot.id);
+      await reloadSlate();
+    } catch (err) {
+      setSlateError(err.message);
+    } finally {
+      setSlateBusy(false);
     }
   };
 
@@ -1241,11 +1307,65 @@ export default function SessionDetail() {
                               Confirm this slot
                             </button>
                           )}
+                          {/* Never offered down to one option: a vote with a
+                              single time is not a vote, and the GM who wants
+                              that outcome should confirm the slot instead. */}
+                          {isGm && isProposed && isVote && session.time_slots.length > 2 && (
+                            <button
+                              onClick={() => handleRemoveTimeslot(slot)}
+                              disabled={slateBusy}
+                              aria-label={`Remove ${fmt(slot.proposed_time, campaignTz)}`}
+                              className="text-xs text-gray-500 dark:text-gray-600 hover:text-red-400 transition disabled:opacity-50"
+                            >
+                              Remove
+                            </button>
+                          )}
                         </div>
                       </li>
                     );
                   })}
                 </ul>
+              )}
+
+              {/* Add one option to an open vote without discarding it (#371).
+                  The alternative on this page is "Reopen for voting", which
+                  replaces the slate and deletes every vote already cast. */}
+              {isGm && isProposed && isVote && (
+                <div className="mt-3">
+                  {slateError && (
+                    <p className="mb-2 text-xs text-red-400">{slateError}</p>
+                  )}
+                  {addingSlot ? (
+                    <form onSubmit={handleAddTimeslot} className="flex flex-wrap items-center gap-2">
+                      <DateTimePicker value={newSlotTime} onChange={setNewSlotTime} />
+                      <button
+                        type="submit"
+                        disabled={slateBusy || !newSlotTime}
+                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
+                      >
+                        {slateBusy ? "Adding…" : "Add"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setAddingSlot(false); setNewSlotTime(""); setSlateError(null); }}
+                        className="text-xs text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
+                      >
+                        Cancel
+                      </button>
+                    </form>
+                  ) : session.time_slots.length < 5 ? (
+                    <button
+                      onClick={() => setAddingSlot(true)}
+                      className="text-xs text-indigo-400 hover:text-indigo-300 transition"
+                    >
+                      + Add another time option
+                    </button>
+                  ) : (
+                    <p className="text-xs text-gray-500 dark:text-gray-600">
+                      A vote can offer at most 5 times.
+                    </p>
+                  )}
+                </div>
               )}
 
               {/* Voting grid — vote-mode proposed sessions */}

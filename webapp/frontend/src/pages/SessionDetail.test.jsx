@@ -77,6 +77,9 @@ vi.mock("../api/sessions.js", () => ({
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   generateLoreProposals: vi.fn(),
+  // Editing a live slate one slot at a time (#371).
+  addTimeslot: vi.fn(),
+  removeTimeslot: vi.fn(),
   reopenForVoting: vi.fn(),
   retryAudio: vi.fn(),
   setAttendance: vi.fn(),
@@ -116,7 +119,7 @@ function buildSession(status, overrides = {}) {
 
 // myNotes lets tests seed the private/public note panels (with an updated_at
 // token) without hand-rolling the whole renderPage call each time (#403).
-async function renderPage(status, overrides = {}, myNotes = []) {
+async function renderPage(status, overrides = {}, myNotes = [], votes = []) {
   campaignsApi.fetchMembers.mockResolvedValue([
     { user_id: "user-1", role: "gm", display_name: "GM" },
   ]);
@@ -126,7 +129,7 @@ async function renderPage(status, overrides = {}, myNotes = []) {
     timezone: "America/Chicago",
   });
   sessionsApi.fetchSession.mockResolvedValue(buildSession(status, overrides));
-  sessionsApi.fetchVotes.mockResolvedValue([]);
+  sessionsApi.fetchVotes.mockResolvedValue(votes);
   sessionsApi.fetchMyNotes.mockResolvedValue(myNotes);
   sessionsApi.fetchAttendance.mockResolvedValue([]);
   // TitleSuggestions only mounts inside the (opt-in) GM edit form; default to
@@ -791,6 +794,128 @@ describe("SessionDetail", () => {
     expect(
       screen.queryByText(/Summarised under a limited configuration/)
     ).not.toBeInTheDocument();
+  });
+
+  // ── Editing a live slate one slot at a time (#371) ─────────────────────────
+  //
+  // `addTimeslot` / `removeTimeslot` existed in the API client and were called
+  // from nowhere. The only way to change the options on an open vote was
+  // "Reopen for voting", which replaces the slate and deletes every vote
+  // already cast — so a GM who wanted to offer one more evening had to ask the
+  // whole table to vote again.
+
+  const VOTE_SLOTS = [
+    { id: "slot-1", proposed_time: "2026-04-21T20:00:00Z" },
+    { id: "slot-2", proposed_time: "2026-04-22T20:00:00Z" },
+    { id: "slot-3", proposed_time: "2026-04-23T20:00:00Z" },
+  ];
+
+  it("offers a GM a way to add one time option to an open vote", async () => {
+    const user = userEvent.setup();
+    sessionsApi.addTimeslot.mockResolvedValue({ id: "slot-4" });
+    await renderPage("proposed", {
+      scheduling_mode: "vote",
+      confirmed_time: null,
+      time_slots: VOTE_SLOTS,
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "+ Add another time option" })
+    );
+    await user.type(screen.getByLabelText("date-time-picker"), "2026-04-24T20:00");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    await waitFor(() => expect(sessionsApi.addTimeslot).toHaveBeenCalled());
+    expect(sessionsApi.addTimeslot.mock.calls[0][0]).toBe("session-1");
+    // The slate is re-read afterwards, because the backend also tells the bot
+    // to rebuild the Discord poll and the page must agree with the channel.
+    expect(sessionsApi.fetchSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes a single slot and says how many votes that discards", async () => {
+    const user = userEvent.setup();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    sessionsApi.removeTimeslot.mockResolvedValue(undefined);
+    await renderPage(
+      "proposed",
+      { scheduling_mode: "vote", confirmed_time: null, time_slots: VOTE_SLOTS },
+      [],
+      [
+        { id: "v1", time_slot_id: "slot-2", user_id: "user-2", availability: "yes" },
+        { id: "v2", time_slot_id: "slot-2", user_id: "user-3", availability: "yes" },
+      ],
+    );
+
+    const buttons = await screen.findAllByRole("button", { name: /^Remove / });
+    await user.click(buttons[1]);
+
+    // "Are you sure?" does not tell a GM what they are about to throw away.
+    expect(confirmSpy.mock.calls[0][0]).toContain("2 votes");
+    await waitFor(() => expect(sessionsApi.removeTimeslot).toHaveBeenCalled());
+    expect(sessionsApi.removeTimeslot.mock.calls[0][1]).toBe("slot-2");
+    confirmSpy.mockRestore();
+  });
+
+  it("does not offer to remove the second-to-last option", async () => {
+    // A vote with one time is not a vote; the GM who wants that should be
+    // confirming the slot instead.
+    await renderPage("proposed", {
+      scheduling_mode: "vote",
+      confirmed_time: null,
+      time_slots: VOTE_SLOTS.slice(0, 2),
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+  });
+
+  it("hides the slate controls once the session is confirmed", async () => {
+    await renderPage("confirmed", {
+      scheduling_mode: "vote",
+      time_slots: VOTE_SLOTS,
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(
+      screen.queryByRole("button", { name: "+ Add another time option" })
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Remove / })).not.toBeInTheDocument();
+  });
+
+  it("hides the slate controls from players", async () => {
+    mockUser = { id: "user-9", display_name: "Player", is_admin: false };
+    await renderPage("proposed", {
+      scheduling_mode: "vote",
+      confirmed_time: null,
+      time_slots: VOTE_SLOTS,
+    });
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(
+      screen.queryByRole("button", { name: "+ Add another time option" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the backend's reason when a slate edit is refused", async () => {
+    const user = userEvent.setup();
+    sessionsApi.addTimeslot.mockRejectedValue(
+      new Error("Vote-mode sessions support at most 5 time slots")
+    );
+    await renderPage("proposed", {
+      scheduling_mode: "vote",
+      confirmed_time: null,
+      time_slots: VOTE_SLOTS,
+    });
+
+    await user.click(
+      await screen.findByRole("button", { name: "+ Add another time option" })
+    );
+    await user.type(screen.getByLabelText("date-time-picker"), "2026-04-24T20:00");
+    await user.click(screen.getByRole("button", { name: "Add" }));
+
+    expect(
+      await screen.findByText("Vote-mode sessions support at most 5 time slots")
+    ).toBeInTheDocument();
   });
 
 });

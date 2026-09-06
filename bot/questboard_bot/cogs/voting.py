@@ -22,15 +22,31 @@ the message mapping stored by NotificationsCog:
 Old message mappings without a "type" key default to "voting" for
 backwards-compatibility with Redis entries written before v0.8.0.
 
-If the reacting user has no Quest Board platform link, they receive a DM
-prompting them to run /link.
+Every failure used to be logged server-side and swallowed (#409). The reaction
+stays on the message either way, so a player whose vote never reached the
+backend had every reason to believe it landed — and `auto_close_voting` would
+later confirm a time from the votes that *did* arrive, with nothing to say the
+tally was incomplete.
 
-Every other failure used to be logged server-side and swallowed (#409). The
-reaction stays on the message either way, so a player whose vote never reached
-the backend had every reason to believe it landed — and `auto_close_voting`
-would later confirm a time from the votes that *did* arrive, with nothing to
-say the tally was incomplete. Failures now tell the reacting player, so they
-can retry while it still matters.
+#409 answered that with a DM. #371 finishes the job and moves the answer into
+the channel, for two reasons. Success needed acknowledging too — a recorded
+vote and a lost one looked identical, and DMing on every successful reaction
+would be unusable — and DMs are closed for a large share of users, which is the
+lesson of #392: a channel the bot can already post in is the one place a reply
+is guaranteed to arrive. Every acknowledgement is therefore a short message in
+the same channel, mentioning the reacting user and deleting itself (15 s on
+success, 30 s on failure) so a busy poll does not turn into a wall of receipts.
+A DM is no longer used at all; if the channel message cannot be sent, the
+fallback is still an ❗ on the message itself. That includes the "you need to
+link your account" prompt, which #392 had just given a DM-first path with a
+channel fallback: it takes the channel directly now, so this cog has one shape
+for every answer it gives. Naming an unlinked account in public costs little
+here — the vote reminder's "Not linked in Discord" field lists exactly these
+people by name, in the same channel — and the note removes itself.
+
+Reactions are not interactions, so there is no ephemeral reply available here —
+that is why this is a real message with a delete timer rather than something
+only the reacting player can see.
 """
 
 import logging
@@ -39,7 +55,14 @@ import uuid
 import discord
 from discord.ext import commands
 
+from questboard_bot.api_client import VotingClosedError, user_message_for
+
 log = logging.getLogger(__name__)
+
+# How long an acknowledgement stays in the channel. Success is a receipt and
+# can go quickly; a failure asks the player to do something, so it gets longer.
+_ACK_TTL_OK = 15
+_ACK_TTL_FAIL = 30
 
 # Must match _SLOT_EMOJIS in notifications.py.
 _SLOT_EMOJIS = ["🇦", "🇧", "🇨", "🇩", "🇪"]
@@ -70,16 +93,16 @@ _TRACKED_EMOJIS: frozenset[str] = frozenset(
 # fallback. Distinct from a backend failure because the remedy is different:
 # nothing will make this poll work again.
 _LOST_MAPPING_MSG = (
-    "Your reaction couldn't be matched to a poll in Quest Board, so **it wasn't "
-    "recorded**.\n\nThis usually means the poll is old enough that Quest Board "
-    "has stopped tracking it, or the bot restarted since it was posted. Ask "
-    "your GM to re-post the poll, or vote in Quest Board directly."
+    "that reaction couldn't be matched to a poll in Quest Board, so **it wasn't "
+    "recorded**. The poll is probably old enough that Quest Board has stopped "
+    "tracking it, or the bot restarted since it was posted. Ask your GM to "
+    "re-post it, or vote in Quest Board directly."
 )
 
 
 # Shown to someone whose reaction cannot be counted because their Discord
-# account is not linked. Named at module level so the channel fallback and the
-# DM say exactly the same thing.
+# account is not linked. Wording from #392, which introduced it; it now goes
+# straight to the channel rather than being tried as a DM first (#371).
 _LINK_PROMPT = (
     "Your reaction was noted, but your Discord account isn't linked to "
     "Quest Board yet, so your vote wasn't recorded.\n\n"
@@ -87,7 +110,8 @@ _LINK_PROMPT = (
     "a moment!"
 )
 
-# The channel copy is a private matter posted in public, so it goes away again.
+# Longer than an ordinary failure receipt: this one asks the reader to go and
+# run a command, not just to react again. It still goes away.
 _LINK_PROMPT_DELETE_AFTER = 120
 
 
@@ -135,15 +159,21 @@ class VotingCog(commands.Cog, name="Voting"):
             # Acceptable: removing a vote that was never recorded changes
             # nothing, and guessing would mean DMing people who reacted to
             # anything at all.
+            if str(payload.emoji) in _TRACKED_EMOJIS:
+                # Logged for *any* tracked emoji, not only ones on our own
+                # messages (#371). When mappings have fallen back to memory,
+                # every poll in the channel drops every reaction, and the log is
+                # the only place that shape is visible — one line per drop is
+                # what makes "the polls look alive and are dead" diagnosable.
+                log.warning(
+                    "Lost message mapping for message_id=%s (user=%s, emoji=%s) — "
+                    "reaction NOT recorded.",
+                    payload.message_id, payload.user_id, payload.emoji,
+                )
             if (
                 payload.message_author_id == self.bot.user.id
                 and str(payload.emoji) in _TRACKED_EMOJIS
             ):
-                log.warning(
-                    "Lost message mapping for message_id=%s (user=%s, emoji=%s) — "
-                    "reaction not recorded.",
-                    payload.message_id, payload.user_id, payload.emoji,
-                )
                 await self._notify_failure(payload, _LOST_MAPPING_MSG)
             return
 
@@ -213,10 +243,6 @@ class VotingCog(commands.Cog, name="Voting"):
                 discord_user_id=discord_user_id,
                 attended=attended,
             )
-            log.info(
-                "Attendance recorded: user=%s session=%s attended=%s",
-                discord_user_id, session_uuid, attended,
-            )
         except Exception as exc:
             log.warning(
                 "Failed to record attendance for user %s session %s: %s",
@@ -225,9 +251,24 @@ class VotingCog(commands.Cog, name="Voting"):
             await self._notify_failure(
                 payload,
                 "Quest Board couldn't record your RSVP just now, so **it wasn't "
-                "saved** — your reaction on the message doesn't reflect it.\n\n"
-                "Try reacting again in a minute, or set it in Quest Board.",
+                "saved** — your reaction on the message doesn't reflect it. Try "
+                "reacting again in a minute, or set it in Quest Board.",
             )
+            return
+
+        log.info(
+            "Attendance recorded: user=%s session=%s attended=%s",
+            discord_user_id, session_uuid, attended,
+        )
+        if not reaction_added:
+            # Un-reacting an RSVP is not itself an answer — the *other* emoji
+            # carries the meaning — so it gets no receipt of its own.
+            return
+        await self._ack_success(
+            payload,
+            "you're marked as **coming**." if attended
+            else "noted — you **can't make it**.",
+        )
 
     async def _handle_vote_reaction(
         self,
@@ -266,6 +307,8 @@ class VotingCog(commands.Cog, name="Voting"):
             )
             return
 
+        option = f"Option {chr(ord('A') + slot_index)} {emoji_str}"
+
         try:
             await self.bot.api.put_vote(
                 session_id=session_uuid,
@@ -273,10 +316,20 @@ class VotingCog(commands.Cog, name="Voting"):
                 discord_user_id=discord_user_id,
                 availability=availability,
             )
+        except VotingClosedError as exc:
+            # Not a retry case — the session is already decided. The backend
+            # used to accept this, upserting a vote into a closed decision, and
+            # the reaction stayed on the poll looking like it counted (#371).
             log.info(
-                "Vote recorded: user=%s session=%s slot=%s availability=%s",
-                discord_user_id, session_uuid, slot_id_str, availability,
+                "Vote refused for user %s session %s: poll closed.",
+                discord_user_id, session_uuid,
             )
+            await self._remove_reaction(payload)
+            # user_message_for, not str(exc): since #373 the exception's own
+            # text is "HTTP 409 from Quest Board: …", and it is the backend's
+            # `detail` alone that is written for a player to read.
+            await self._notify_failure(payload, user_message_for(exc))
+            return
         except Exception as exc:
             log.warning(
                 "Failed to record vote for user %s session %s slot %s: %s",
@@ -287,11 +340,25 @@ class VotingCog(commands.Cog, name="Voting"):
             # knowing a vote was missing.
             await self._notify_failure(
                 payload,
-                "Quest Board couldn't record your vote just now, so **it wasn't "
-                "counted** — your reaction on the poll doesn't reflect it.\n\n"
-                "Try reacting again in a minute, or vote in Quest Board "
-                "directly, before voting closes.",
+                f"Quest Board couldn't record your vote for **{option}** just "
+                "now, so **it wasn't counted** — your reaction on the poll "
+                "doesn't reflect it. Try reacting again in a minute, or vote in "
+                "Quest Board directly, before voting closes.",
             )
+            return
+
+        log.info(
+            "Vote recorded: user=%s session=%s slot=%s availability=%s",
+            discord_user_id, session_uuid, slot_id_str, availability,
+        )
+        # Both directions get a receipt, and each says which way it went —
+        # removing a reaction records a *no*, not a withdrawal, and that has
+        # never been visible to the person doing it.
+        await self._ack_success(
+            payload,
+            f"your **yes** for **{option}** is recorded." if availability == "yes"
+            else f"**{option}** is recorded as a **no** for you.",
+        )
 
     async def _handle_feedback_reaction(
         self,
@@ -351,28 +418,70 @@ class VotingCog(commands.Cog, name="Voting"):
                     "so **it is still recorded**. Try again in a minute.",
                 )
 
-    async def _notify_failure(
-        self, payload: discord.RawReactionActionEvent, message: str
+    async def _ack(
+        self,
+        payload: discord.RawReactionActionEvent,
+        text: str,
+        *,
+        delete_after: int,
     ) -> None:
-        """Tell the reacting player their reaction did not register (#409).
+        """Answer a reaction in the channel it came from (#371).
 
-        DM first: the failure is theirs, and a channel-wide notice on a shared
-        poll would confuse everyone else. If DMs are closed there is no private
-        channel to use, so fall back to an ❗ on the message — worse, but the
-        alternative is the silence this exists to remove.
+        A reaction is not an interaction, so there is no ephemeral reply to give
+        and nothing arrives on its own. This is a real message that mentions the
+        reacting player and deletes itself, which is the closest thing available
+        to "only you needed to see this" without relying on DMs being open.
         """
         try:
-            user = self.bot.get_user(payload.user_id) or await self.bot.fetch_user(
-                payload.user_id
-            )
-            await user.send(message)
-            return
-        except discord.Forbidden:
-            log.debug("Cannot DM user %s (DMs disabled); marking the message.",
-                      payload.user_id)
+            channel = self.bot.get_channel(payload.channel_id)
+            if channel is None:
+                channel = await self.bot.fetch_channel(payload.channel_id)
+            await channel.send(f"<@{payload.user_id}> {text}", delete_after=delete_after)
         except Exception as exc:
-            log.warning("Failed to DM user %s about a failed reaction: %s",
-                        payload.user_id, exc)
+            log.warning(
+                "Could not acknowledge a reaction from user %s in channel %s: %s",
+                payload.user_id, payload.channel_id, exc,
+            )
+            raise
+
+    async def _ack_success(
+        self, payload: discord.RawReactionActionEvent, text: str
+    ) -> None:
+        """Confirm a reaction that *was* recorded.
+
+        Swallows its own failure on purpose: the vote is already in Quest Board
+        by the time this runs, and turning a missing receipt into an exception
+        would make a working vote look broken. ``_ack`` has already logged it.
+        """
+        try:
+            await self._ack(payload, f"✅ {text}", delete_after=_ACK_TTL_OK)
+        except Exception:
+            pass
+
+    async def _notify_failure(
+        self,
+        payload: discord.RawReactionActionEvent,
+        message: str,
+        *,
+        delete_after: int = _ACK_TTL_FAIL,
+    ) -> None:
+        """Tell the reacting player their reaction did not register.
+
+        #409 answered in a DM. That reached the people whose DMs are open and
+        silently reached nobody else, which is the failure mode #392 is about —
+        and it could never acknowledge a *success*, because a DM per vote is
+        unusable. So the answer moved into the channel (#371), where the bot is
+        already known to be able to post, and where the success and failure
+        messages can have the same shape.
+
+        If even that cannot be sent, fall back to an ❗ on the message: worse,
+        but the alternative is the silence this exists to remove.
+        """
+        try:
+            await self._ack(payload, f"❌ {message}", delete_after=delete_after)
+            return
+        except Exception:
+            pass
 
         try:
             channel = self.bot.get_channel(payload.channel_id)
@@ -387,43 +496,53 @@ class VotingCog(commands.Cog, name="Voting"):
                 payload.user_id, payload.message_id, exc,
             )
 
-    async def _prompt_link(self, payload: discord.RawReactionActionEvent) -> None:
-        """Tell an unlinked user to run /link, in the channel if DMs are shut.
+    async def _remove_reaction(
+        self, payload: discord.RawReactionActionEvent
+    ) -> None:
+        """Take the player's reaction back off a poll that is closed (#371).
 
-        This was `except discord.Forbidden: pass` (#392), so a player with DMs
-        closed reacted to a poll, saw their reaction sit there, and was never
-        told it had not counted — the exact silence #409 set out to remove,
-        surviving in the one branch that fires before any vote is attempted.
+        Leaving it there is the whole problem in miniature: the reaction is the
+        only visible record of the vote, so one sitting under a rejected vote
+        says it counted. Best-effort — Manage Messages may not be granted, in
+        which case the ❌ message is the only correction available.
         """
-        user_id = payload.user_id
-        try:
-            user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
-        except Exception as exc:
-            log.warning("Could not resolve unlinked user %s: %s", user_id, exc)
-            return
-
-        try:
-            await user.send(_LINK_PROMPT)
-            return
-        except discord.Forbidden:
-            log.info("Cannot DM user %s (DMs closed); using the channel.", user_id)
-        except Exception as exc:
-            log.warning("Failed to DM unlinked user %s: %s", user_id, exc)
-
         try:
             channel = self.bot.get_channel(payload.channel_id)
             if channel is None:
                 return
-            await channel.send(
-                f"{user.mention} {_LINK_PROMPT}",
-                delete_after=_LINK_PROMPT_DELETE_AFTER,
+            message = await channel.fetch_message(payload.message_id)
+            user = self.bot.get_user(payload.user_id) or await self.bot.fetch_user(
+                payload.user_id
             )
+            await message.remove_reaction(payload.emoji, user)
         except Exception as exc:
-            log.warning(
-                "Could not tell user %s their reaction was not counted: %s",
-                user_id,
-                exc,
+            log.debug(
+                "Could not remove user %s's reaction from message %s: %s",
+                payload.user_id, payload.message_id, exc,
             )
+
+    async def _prompt_link(self, payload: discord.RawReactionActionEvent) -> None:
+        """Tell an unlinked user their reaction did nothing, and why.
+
+        This branch fires *before* any vote is attempted, and it used to be
+        `except discord.Forbidden: pass` (#392) — so a player with DMs closed
+        reacted to a poll, watched their reaction sit there, and was never told
+        it had not counted.
+
+        #392 fixed that with a DM and a channel fallback. It goes straight to
+        the channel now (#371), for the same reason as every other
+        acknowledgement in this cog: one shape for all of them, and a DM to
+        someone with DMs closed is a message nobody reads. Naming an unlinked
+        account in public costs little — the vote reminder's "Not linked in
+        Discord" field already lists exactly these people by name, in the same
+        channel — and the note removes itself.
+
+        Its timer is longer than an ordinary failure's: this one asks the reader
+        to go and run a command, not just to react again.
+        """
+        await self._notify_failure(
+            payload, _LINK_PROMPT, delete_after=_LINK_PROMPT_DELETE_AFTER
+        )
 
     # ── Event listeners ───────────────────────────────────────────────────────
 

@@ -91,3 +91,79 @@ async def delete_vote(
     if vote:
         await db.delete(vote)
         await db.flush()
+
+
+async def notify_vote_cast(
+    db: AsyncSession,
+    session,
+    *,
+    voter_name: str | None,
+) -> None:
+    """Fire the campaign's vote-update notification for one cast vote (#371).
+
+    Lives here, and not inline in a router, because there were two ways to cast
+    a vote and only one of them told anybody. A vote cast in the web app fired a
+    "🗳️ Vote Update" embed into Discord; the identical vote cast by reacting to
+    the poll in Discord fired nothing, so the channel's own tally silently went
+    stale and the people watching it were the ones being misled. Both routes
+    call this now, so the two cannot drift again.
+
+    Best-effort by construction: it enqueues Celery work and returns. A campaign
+    with notifications off, or with neither a webhook nor a guild, is a no-op.
+    """
+    from app.config import settings
+    from app.models.campaign import Campaign, CampaignMember
+    from app.models.timeslot import TimeSlot
+
+    campaign = await db.get(Campaign, session.campaign_id)
+    if campaign is None or not campaign.vote_notification_mode:
+        return
+
+    webhook_url = (
+        campaign.discord_webhook_url or settings.default_discord_webhook_url or None
+    )
+    if not webhook_url and not campaign.guild_id:
+        return
+
+    from app.tasks.reminder_tasks import send_vote_notification
+
+    mode = campaign.vote_notification_mode
+    bot_kwargs = dict(
+        session_id=str(session.id),
+        campaign_id=str(campaign.id),
+        guild_id=campaign.guild_id or "",
+        notification_channel_id=campaign.notification_channel_id or "",
+        bot_url=settings.questboard_bot_url,
+        bot_key=settings.bot_api_key,
+    )
+
+    if mode == "each_vote":
+        send_vote_notification.delay(
+            campaign_name=campaign.name,
+            session_title=session.title or "Untitled Session",
+            webhook_url=webhook_url,
+            mode="each_vote",
+            voter_name=voter_name,
+            **bot_kwargs,
+        )
+        return
+
+    if mode == "all_voted":
+        voter_count = await db.scalar(
+            select(func.count(Vote.user_id.distinct()))
+            .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
+            .where(TimeSlot.session_id == session.id)
+        )
+        member_count = await db.scalar(
+            select(func.count()).where(
+                CampaignMember.campaign_id == session.campaign_id
+            )
+        )
+        if voter_count and member_count and voter_count >= member_count:
+            send_vote_notification.delay(
+                campaign_name=campaign.name,
+                session_title=session.title or "Untitled Session",
+                webhook_url=webhook_url,
+                mode="all_voted",
+                **bot_kwargs,
+            )

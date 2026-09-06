@@ -1,4 +1,10 @@
-"""Tests for VotingCog — reaction routing, API calls, unlinked-user DM."""
+"""Tests for VotingCog — reaction routing, API calls, and acknowledgements.
+
+Acknowledgements are channel messages that delete themselves, not DMs (#371):
+a reaction is not an interaction so there is no ephemeral reply, success needed
+acknowledging as well as failure, and DMs are closed for a large share of users
+(#392). `_ack_channel` below is what every one of these asserts against.
+"""
 
 import uuid
 from unittest.mock import AsyncMock, MagicMock
@@ -47,6 +53,19 @@ def _make_payload(
     return payload
 
 
+def _ack_channel(bot) -> MagicMock:
+    """Wire up the channel the cog will acknowledge into, and return it."""
+    channel = MagicMock()
+    channel.send = AsyncMock()
+    bot.get_channel.return_value = channel
+    return channel
+
+
+def _said(channel) -> str:
+    """Everything the cog said in the channel, joined."""
+    return " ".join(str(c.args[0]) for c in channel.send.call_args_list)
+
+
 def _voting_mapping(slot_ids: list[str]) -> dict:
     return {"session_id": SESSION_ID, "slot_order": slot_ids, "type": "voting"}
 
@@ -89,28 +108,32 @@ async def test_notifications_cog_not_loaded(cog, bot):
     bot.api.get_platform_link.assert_not_called()
 
 
-# ── Unlinked user gets DM ─────────────────────────────────────────────────────
+# ── Unlinked user is told, in the channel ─────────────────────────────────────
 
 
-async def test_unlinked_user_receives_dm(cog, bot, notifications_cog, platform_link_response):
+async def test_unlinked_user_is_told_why_nothing_happened(
+    cog, bot, notifications_cog, platform_link_response
+):
     notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
     bot.api.get_platform_link.return_value = None  # not linked
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _make_payload(USER_ID, MESSAGE_ID, "🇦")
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_called_once()
+    channel.send.assert_called_once()
+    said = _said(channel)
+    assert f"<@{USER_ID}>" in said
+    assert "/link" in said
     bot.api.put_vote.assert_not_called()
 
 
-async def test_unlinked_user_dm_forbidden_is_swallowed(cog, bot, notifications_cog):
+async def test_an_unsendable_channel_message_is_swallowed(cog, bot, notifications_cog):
     notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
     bot.api.get_platform_link.return_value = None
-    mock_user = AsyncMock()
-    mock_user.send.side_effect = discord.Forbidden(MagicMock(), "Cannot send DMs")
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
+    channel.send.side_effect = discord.Forbidden(MagicMock(), "Missing Permissions")
+    channel.fetch_message = AsyncMock(return_value=AsyncMock())
 
     payload = _make_payload(USER_ID, MESSAGE_ID, "🇦")
     await cog._handle_reaction(payload, reaction_added=True)
@@ -357,18 +380,21 @@ async def test_a_failed_vote_tells_the_player(
     notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
     bot.api.get_platform_link.return_value = platform_link_response
     bot.api.put_vote.side_effect = RuntimeError("backend down")
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_called_once()
-    said = mock_user.send.call_args.args[0]
+    channel.send.assert_called_once()
+    said = _said(channel)
+    assert f"<@{USER_ID}>" in said
     # It has to say the vote did NOT count — "something went wrong" leaves the
-    # player guessing whether to redo it.
+    # player guessing whether to redo it — and which option it was about.
     assert "wasn't counted" in said
+    assert "Option A" in said
     assert "before voting closes" in said
+    # Long enough to read and act on, unlike the success receipt.
+    assert channel.send.call_args.kwargs["delete_after"] == 30
 
 
 async def test_a_failed_rsvp_tells_the_player(
@@ -377,14 +403,12 @@ async def test_a_failed_rsvp_tells_the_player(
     notifications_cog.get_message_mapping.return_value = _attendance_mapping()
     bot.api.get_platform_link.return_value = platform_link_response
     bot.api.put_attendance.side_effect = RuntimeError("backend down")
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "✅"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_called_once()
-    assert "wasn't saved" in mock_user.send.call_args.args[0]
+    assert "wasn't saved" in _said(channel)
 
 
 async def test_a_failed_feedback_reaction_tells_the_player(
@@ -393,29 +417,121 @@ async def test_a_failed_feedback_reaction_tells_the_player(
     notifications_cog.get_message_mapping.return_value = _feedback_mapping()
     bot.api.get_platform_link.return_value = platform_link_response
     bot.api.put_transcript_feedback.side_effect = RuntimeError("backend down")
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "👍"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_called_once()
-    assert "wasn't saved" in mock_user.send.call_args.args[0]
+    assert "wasn't saved" in _said(channel)
 
 
-async def test_a_successful_vote_says_nothing(
+# ── A recorded reaction says so too (#371) ────────────────────────────────────
+#
+# The other half of the same silence: a vote that worked and a vote that was
+# dropped looked exactly alike, because neither said anything.
+
+
+async def test_a_successful_vote_is_acknowledged(
     cog, bot, notifications_cog, platform_link_response
 ):
-    """Silence is correct when it worked. A DM per vote would be unusable."""
     notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
     bot.api.get_platform_link.return_value = platform_link_response
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_not_called()
+    channel.send.assert_called_once()
+    said = _said(channel)
+    assert f"<@{USER_ID}>" in said
+    assert "Option A" in said
+    assert "recorded" in said
+    # Short-lived: a busy poll must not turn into a wall of receipts.
+    assert channel.send.call_args.kwargs["delete_after"] == 15
+
+
+async def test_removing_a_reaction_says_it_recorded_a_no(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """The least obvious rule in the whole scheme, finally said out loud.
+
+    Removing a reaction records a *no*, not a withdrawal, and nothing anywhere
+    told the person doing it that.
+    """
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    channel = _ack_channel(bot)
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=False)
+
+    assert "no" in _said(channel)
+
+
+async def test_a_successful_rsvp_is_acknowledged(
+    cog, bot, notifications_cog, platform_link_response
+):
+    notifications_cog.get_message_mapping.return_value = _attendance_mapping()
+    bot.api.get_platform_link.return_value = platform_link_response
+    channel = _ack_channel(bot)
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "✅"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    assert "coming" in _said(channel)
+
+
+async def test_a_lost_receipt_does_not_undo_a_recorded_vote(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """The vote is already in Quest Board; a missing receipt must not raise."""
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    channel = _ack_channel(bot)
+    channel.send.side_effect = discord.Forbidden(MagicMock(), "Missing Permissions")
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    bot.api.put_vote.assert_called_once()
+
+
+# ── A closed poll rejects rather than quietly upserting (#371) ────────────────
+
+
+async def test_a_vote_on_a_closed_poll_is_rejected_and_the_reaction_removed(
+    cog, bot, notifications_cog, platform_link_response
+):
+    """The backend used to accept this, and the reaction stayed as proof."""
+    from questboard_bot.api_client import VotingClosedError
+
+    notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
+    bot.api.get_platform_link.return_value = platform_link_response
+    # Built exactly as the client builds it (#373's QuestBoardApiError shape):
+    # the sentence a player reads is the response's `detail`, not str(exc),
+    # which is now "HTTP 409 from Quest Board: …".
+    closed = MagicMock()
+    closed.status_code = 409
+    bot.api.put_vote.side_effect = VotingClosedError(
+        closed,
+        "Voting is closed — this session is confirmed for 01 Apr 2026 at 19:00 UTC.",
+    )
+    channel = _ack_channel(bot)
+    poll_message = AsyncMock()
+    channel.fetch_message = AsyncMock(return_value=poll_message)
+    bot.get_user.return_value = MagicMock()
+
+    payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
+    await cog._handle_reaction(payload, reaction_added=True)
+
+    # The reaction is the only visible record of the vote, so one left under a
+    # rejected vote says it counted.
+    poll_message.remove_reaction.assert_awaited_once()
+    said = _said(channel)
+    assert "closed" in said
+    assert "confirmed for" in said
+    # No "try again in a minute" — retrying cannot help.
+    assert "minute" not in said
 
 
 # ── A lost mapping is not the same as "not ours" ──────────────────────────────
@@ -428,14 +544,38 @@ async def test_a_lost_poll_mapping_tells_the_player(cog, bot, notifications_cog)
     vote dropped in silence.
     """
     notifications_cog.get_message_mapping.return_value = None
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🇦"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_called_once()
-    assert "wasn't recorded" in mock_user.send.call_args.args[0]
+    channel.send.assert_called_once()
+    assert "wasn't recorded" in _said(channel)
+
+
+async def test_every_dropped_reaction_is_logged_with_its_message_id(
+    cog, bot, notifications_cog, caplog
+):
+    """The in-memory fallback drops *everything*, and it has to be diagnosable.
+
+    Logged even on a remove, where there is no message_author_id to tell "ours"
+    from "not ours" and so no message is posted: the operator still needs to see
+    that the polls in the channel have gone dead (#371).
+    """
+    import logging
+
+    notifications_cog.get_message_mapping.return_value = None
+    _ack_channel(bot)
+
+    payload = _make_payload(USER_ID, MESSAGE_ID, "🇦")
+    payload.message_author_id = None
+    payload.channel_id = 987654321098765432
+    with caplog.at_level(logging.WARNING):
+        await cog._handle_reaction(payload, reaction_added=False)
+
+    warned = " ".join(r.getMessage() for r in caplog.records)
+    assert str(MESSAGE_ID) in warned
+    assert "NOT recorded" in warned
 
 
 async def test_an_unrelated_reaction_on_a_bot_message_stays_quiet(
@@ -443,17 +583,16 @@ async def test_an_unrelated_reaction_on_a_bot_message_stays_quiet(
 ):
     """The bot posts reminders and summaries too.
 
-    A 🎉 on a reminder is not a lost vote, and DMing about it would train
+    A 🎉 on a reminder is not a lost vote, and announcing it would train
     people to ignore the message that matters.
     """
     notifications_cog.get_message_mapping.return_value = None
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _bot_authored(_make_payload(USER_ID, MESSAGE_ID, "🎉"))
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_not_called()
+    channel.send.assert_not_called()
 
 
 async def test_a_reaction_on_someone_elses_message_stays_quiet(
@@ -461,30 +600,29 @@ async def test_a_reaction_on_someone_elses_message_stays_quiet(
 ):
     """Not our message at all — even with an emoji we happen to use."""
     notifications_cog.get_message_mapping.return_value = None
-    mock_user = AsyncMock()
-    bot.get_user.return_value = mock_user
+    channel = _ack_channel(bot)
 
     payload = _make_payload(USER_ID, MESSAGE_ID, "🇦")
     payload.message_author_id = 999000999000999000  # some human
     payload.channel_id = 987654321098765432
     await cog._handle_reaction(payload, reaction_added=True)
 
-    mock_user.send.assert_not_called()
+    channel.send.assert_not_called()
 
 
-async def test_a_closed_dm_falls_back_to_marking_the_message(
+async def test_a_channel_it_cannot_post_in_falls_back_to_marking_the_message(
     cog, bot, notifications_cog, platform_link_response
 ):
-    """DMs off is common. Without a fallback the failure is silent again."""
+    """Without a fallback the failure is silent again."""
     notifications_cog.get_message_mapping.return_value = _voting_mapping([SLOT_ID_A])
     bot.api.get_platform_link.return_value = platform_link_response
     bot.api.put_vote.side_effect = RuntimeError("backend down")
-    mock_user = AsyncMock()
-    mock_user.send.side_effect = discord.Forbidden(MagicMock(), "DMs disabled")
-    bot.get_user.return_value = mock_user
 
     mock_message = AsyncMock()
     mock_channel = MagicMock()
+    mock_channel.send = AsyncMock(
+        side_effect=discord.Forbidden(MagicMock(), "Missing Permissions")
+    )
     mock_channel.fetch_message = AsyncMock(return_value=mock_message)
     bot.get_channel.return_value = mock_channel
 
@@ -494,16 +632,42 @@ async def test_a_closed_dm_falls_back_to_marking_the_message(
     mock_message.add_reaction.assert_called_once_with("❗")
 
 
-# ── The "you need to link" prompt survives closed DMs (#392) ──────────────────
+# ── The "you need to link" prompt reaches everyone (#392, #371) ───────────────
 #
 # This branch fires *before* any vote is attempted, and it was
 # `except discord.Forbidden: pass` — so a player with DMs closed reacted to a
 # poll, watched their reaction sit there, and was never told it had not counted.
 # Exactly the silence #409 set out to remove, surviving in the one path that
 # runs first.
+#
+# #392 fixed it with a DM and a channel fallback. #371 removed DMs from this cog
+# entirely, so the fallback became the only path — which makes the guarantee
+# unconditional rather than dependent on a privacy setting the bot cannot see.
 
 
-async def test_an_unlinked_user_with_closed_dms_is_told_in_the_channel(cog, bot):
+async def test_an_unlinked_user_is_told_in_the_channel(cog, bot):
+    """No DM attempt at all: the channel is where every answer here goes."""
+    user = AsyncMock()
+    user.id = 555
+    user.mention = "<@555>"
+    bot.get_user = MagicMock(return_value=user)
+    channel = AsyncMock()
+    bot.get_channel = MagicMock(return_value=channel)
+
+    payload = MagicMock()
+    payload.user_id = 555
+    payload.channel_id = 999
+
+    await cog._prompt_link(payload)
+
+    posted = channel.send.call_args.args[0]
+    assert "<@555>" in posted
+    assert "/link" in posted
+    user.send.assert_not_awaited()
+
+
+async def test_an_unlinked_user_is_told_even_with_dms_closed(cog, bot):
+    """The #392 guarantee, now free of the setting it used to depend on."""
     user = AsyncMock()
     user.id = 555
     user.mention = "<@555>"
@@ -519,14 +683,18 @@ async def test_an_unlinked_user_with_closed_dms_is_told_in_the_channel(cog, bot)
     await cog._prompt_link(payload)
 
     posted = channel.send.call_args.args[0]
-    assert "<@555>" in posted
     assert "/link" in posted
-    assert channel.send.call_args.kwargs["delete_after"] > 0
 
 
-async def test_an_unlinked_user_with_open_dms_is_not_named_in_public(cog, bot):
+async def test_the_public_link_note_removes_itself(cog, bot):
+    """Naming someone's unlinked account in public is fine only if it passes.
+
+    Longer than an ordinary failure receipt, because this one asks the reader to
+    go and run a command rather than just react again.
+    """
     user = AsyncMock()
     user.id = 555
+    user.mention = "<@555>"
     bot.get_user = MagicMock(return_value=user)
     channel = AsyncMock()
     bot.get_channel = MagicMock(return_value=channel)
@@ -537,15 +705,13 @@ async def test_an_unlinked_user_with_open_dms_is_not_named_in_public(cog, bot):
 
     await cog._prompt_link(payload)
 
-    user.send.assert_awaited_once()
-    channel.send.assert_not_called()
+    assert channel.send.call_args.kwargs["delete_after"] > 30
 
 
 async def test_the_prompt_never_raises_into_the_reaction_handler(cog, bot):
     user = AsyncMock()
     user.id = 555
     user.mention = "<@555>"
-    user.send.side_effect = discord.Forbidden(MagicMock(status=403), "DMs closed")
     bot.get_user = MagicMock(return_value=user)
     channel = AsyncMock()
     channel.send.side_effect = Exception("cannot post here either")

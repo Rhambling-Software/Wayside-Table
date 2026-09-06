@@ -83,6 +83,26 @@ class QuestBoardApiError(httpx.HTTPStatusError):
         super().__init__(message, request=request, response=response)
 
 
+#: What the bot says if Quest Board refuses a vote without explaining itself.
+#: The backend always sends a `detail` naming the confirmed time, so this is a
+#: floor rather than the expected copy.
+_VOTING_CLOSED_FALLBACK = "Voting on this session is closed."
+
+
+class VotingClosedError(QuestBoardApiError):
+    """Quest Board refused the vote because the poll is no longer open (#371).
+
+    A subclass of :class:`QuestBoardApiError` rather than a sibling, so it
+    carries ``status_code`` and ``detail`` like every other API error and
+    ``user_message_for`` renders it the same way — a 409's detail *is* the
+    sentence to show. What earns it its own type is the caller's response:
+    every other failure here ends in "try again in a minute", and that is
+    exactly the wrong advice for a session that is already confirmed or
+    cancelled. Catching it separately is what lets the bot remove the reaction
+    and say why instead of offering a retry that cannot work.
+    """
+
+
 def _raise_for_status(resp) -> None:
     """``raise_for_status`` that keeps the body's ``detail`` instead of dropping it."""
     status_code = getattr(resp, "status_code", 0)
@@ -358,11 +378,17 @@ class QuestBoardClient:
         discord_user_id: str,
         availability: Literal["yes", "maybe", "no"],
     ) -> dict:
-        """Submit a vote on behalf of a Discord user."""
+        """Submit a vote on behalf of a Discord user.
+
+        Raises :class:`VotingClosedError` on the backend's 409 — the poll is
+        closed and the caller must say so rather than offering a retry (#371).
+        """
         resp = await self._http.put(
             f"/api/bot/sessions/{session_id}/timeslots/{slot_id}/vote",
             json={"discord_user_id": discord_user_id, "availability": availability},
         )
+        if resp.status_code == 409:
+            raise VotingClosedError(resp, _detail_of(resp) or _VOTING_CLOSED_FALLBACK)
         _raise_for_status(resp)
         return resp.json()
 

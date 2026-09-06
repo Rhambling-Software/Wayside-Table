@@ -88,6 +88,24 @@ async def _get_verified_discord_link(
     )
 
 
+def _voting_closed_detail(session: Session) -> str:
+    """Say why a Discord vote was refused, in a sentence the bot can post (#371).
+
+    The bot shows this to the reacting player verbatim, so it names the outcome
+    rather than the rule. The time is written out in UTC rather than as a
+    Discord ``<t:…>`` timestamp — which would localise per viewer — because
+    this crosses the API as a plain ``detail`` string and parsing a sentence
+    back into an epoch at the bot would be worse than a slightly less friendly
+    clock.
+    """
+    if session.status == SessionStatus.cancelled:
+        return "Voting is closed — this session was cancelled."
+    if session.confirmed_time:
+        when = session.confirmed_time.strftime("%d %b %Y at %H:%M UTC")
+        return f"Voting is closed — this session is confirmed for {when}."
+    return "Voting is closed — this session is no longer open for votes."
+
+
 async def _get_guild_owned_session(
     db: AsyncSession,
     session_id: uuid.UUID,
@@ -280,8 +298,23 @@ async def bot_submit_vote(
 ) -> dict:
     """Submit a vote on behalf of a Discord user.
 
-    Looks up the Questboard user by their Discord ID, then calls the
-    same vote service used by the web frontend.
+    Looks up the Questboard user by their Discord ID, then calls the same vote
+    service used by the web frontend.
+
+    Two things it did not do, both of which made a Discord vote quietly worth
+    less than a web one (#371):
+
+    It had **no status check**, where the web endpoint refuses a session that is
+    not proposed. A reaction on a poll for an already-confirmed session upserted
+    a vote into a decision that had been made — and the reaction stayed on the
+    message, so it looked recorded because it was. It now answers 409 with a
+    sentence the bot can post verbatim, which is a distinct code from the 400
+    used for a malformed request precisely so the bot can tell "you are too
+    late" from "you sent nonsense" and say the right thing.
+
+    And it fired **no notification**, where the web path fired a vote-update
+    embed into the very channel this reaction came from. Both call
+    ``notify_vote_cast`` now.
     """
     from app.services import vote_service
 
@@ -303,6 +336,17 @@ async def bot_submit_vote(
             detail=f"Invalid availability value: {data.availability}",
         )
 
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    if session.status != SessionStatus.proposed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_voting_closed_detail(session),
+        )
+
     slot = await db.get(TimeSlot, slot_id)
     if slot is None or slot.session_id != session_id:
         raise HTTPException(
@@ -310,6 +354,14 @@ async def bot_submit_vote(
         )
 
     vote = await vote_service.upsert_vote(db, slot, link.user_id, availability)
+
+    voter = await db.get(User, link.user_id)
+    await vote_service.notify_vote_cast(
+        db,
+        session,
+        voter_name=voter.effective_display_name if voter else None,
+    )
+
     return {"detail": "Vote recorded", "vote_id": str(vote.id)}
 
 
