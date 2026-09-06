@@ -750,7 +750,7 @@ async def _dispatch_discord(
     bump (that governs the `/api/bot/*` shape, not the event vocabulary).
     """
     from app.models.campaign import Campaign
-    from app.services.bot_pubsub import publish_bot_event_async
+    from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
 
     campaign = await db.get(Campaign, session.campaign_id)
     if (
@@ -774,6 +774,10 @@ async def _dispatch_discord(
                 "title": reveal.title,
                 "player_text": reveal.player_text,
                 "campaign_name": campaign.name,
+                # The link points at the session the card was revealed in, not
+                # at the card: the GM-only side of a shelf card never leaves
+                # Quest Board, and a URL is not an enrichment of player_text.
+                **session_url_extra(session.id),
             },
         }
     )

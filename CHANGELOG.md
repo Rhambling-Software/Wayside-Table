@@ -64,6 +64,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   run again, and points a GM at the retry on the session page — with no feedback
   reactions, because there is nothing to rate. The underlying error goes to the
   bot's log rather than the channel.
+- **[bot/webapp] Every Discord notification now links back to Quest Board**
+  (#391). Twelve of the thirteen notification embeds named a session and then
+  left you to go and find it; only the vote reminder carried a link, and the
+  summary embed's footer said "Full transcript available to GMs on Quest Board"
+  without being clickable, because Discord embed footers cannot hold links. The
+  backend now attaches the session's URL to every notification it sends, and
+  each embed renders it as an "Open in Quest Board" field — the summary's
+  signpost among them, moved out of the footer so it can actually be followed.
+  Nothing changes for an instance with no `APP_URL` set: the field is omitted
+  rather than filled with a link that goes nowhere.
 
 ## [4.2.2] — 2026-09-05
 

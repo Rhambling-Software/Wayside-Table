@@ -93,6 +93,62 @@ def stamp_event_id(payload: dict) -> str:
     return event_id
 
 
+# ── Deep links (#391) ─────────────────────────────────────────────────────────
+#
+# Every notification the bot posts is about something with a page in Quest
+# Board, and until now only one of thirteen templates said where. These build
+# that URL in one place so the answer cannot drift between call sites, and they
+# live next to the publish helpers because the URL is part of the event payload
+# rather than part of any one task.
+
+
+def app_url_for(path: str) -> str | None:
+    """Absolute Quest Board URL for *path*, or ``None`` when ``app_url`` is unset.
+
+    ``None`` rather than a relative path on purpose: a Discord embed can only
+    carry an absolute URL, and a half-built one renders as literal text in the
+    channel. An instance with no ``APP_URL`` configured therefore gets embeds
+    with no link — exactly what it had before — instead of broken ones.
+
+    ``app_url`` is read at call time, not captured at import, so a reconfigured
+    process (or a test) sees the new value without reimporting this module.
+    """
+    base = (settings.app_url or "").strip().rstrip("/")
+    if not base:
+        return None
+    return f"{base}/{path.lstrip('/')}"
+
+
+def session_url_for(session_id) -> str | None:
+    """Deep link to a session's page, or ``None`` if it cannot be built."""
+    if not session_id:
+        return None
+    return app_url_for(f"/sessions/{session_id}")
+
+
+def campaign_url_for(campaign_id) -> str | None:
+    """Deep link to a campaign's page, or ``None`` if it cannot be built.
+
+    No backend event is campaign-scoped today — every one of them names a
+    session — so this has no caller yet. It is here as the counterpart to
+    :func:`session_url_for` so the first campaign-level event does not have to
+    re-derive the URL shape, and so both shapes are asserted by one test.
+    """
+    if not campaign_id:
+        return None
+    return app_url_for(f"/campaigns/{campaign_id}")
+
+
+def session_url_extra(session_id) -> dict[str, str]:
+    """``{"session_url": ...}`` to splat into an event's ``extra``, or ``{}``.
+
+    The splat form keeps each call site to one line and makes "omit the field"
+    the default when there is nothing to link — the bot renders fine without it.
+    """
+    url = session_url_for(session_id)
+    return {"session_url": url} if url else {}
+
+
 def publish_bot_event(payload: dict) -> None:
     """Publish a bot notification event to the stream from synchronous code."""
     stamp_event_id(payload)

@@ -27,6 +27,12 @@ services/redis_bus.py) and the HTTP /notify fast path. Both dispatch
 on_bot_notify, which deduplicates on event_id so an event delivered by both
 routes (or redelivered after a crash) posts to Discord at most once.
 
+Every session-scoped event also carries `session_url` in `extra` (#391) — the
+absolute URL of that session's page in Quest Board, which each template renders
+as an "Open in Quest Board" link. The backend omits the key when the instance
+has no APP_URL configured rather than sending one that goes nowhere, so every
+template must render without it.
+
 extra fields by event_type:
     session_proposed    — slot_ids: list[str], title: str, campaign_name: str
     session_confirmed   — confirmed_time: ISO-8601 str, title: str, campaign_name: str
@@ -376,6 +382,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             value="React with the emoji for your preferred time. You may vote for multiple slots.",
             inline=False,
         )
+        _add_quest_board_link(embed, extra)
 
         message = await channel.send(embed=embed)
 
@@ -406,6 +413,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             value="React ✅ if you'll be there, ❌ if you can't make it.",
             inline=False,
         )
+        _add_quest_board_link(embed, extra)
         embed.set_footer(text=campaign_name)
 
         message = await channel.send(embed=embed)
@@ -459,6 +467,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 inline=False,
             )
 
+        _add_quest_board_link(embed, extra)
         embed.set_footer(text=campaign_name)
         fit_embed(embed)
 
@@ -480,7 +489,6 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         nonresponder_count = extra.get("nonresponder_count") or (
             len(discord_user_ids) + len(unlinked_names)
         )
-        session_url = extra.get("session_url") or ""
 
         mention_ids = discord_user_ids[:40]
         mention_content = " ".join(f"<@{uid}>" for uid in mention_ids)
@@ -490,12 +498,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             description="Please vote on the next session when you have a moment.",
             color=_COLOR_REMINDER,
         )
-        if session_url:
-            embed.add_field(
-                name="Session",
-                value=f"[Open in Quest Board]({session_url})",
-                inline=False,
-            )
+        # This template's bespoke link field was the only one in the cog; it is
+        # now the shared helper every other template calls (#391).
+        _add_quest_board_link(embed, extra)
         embed.add_field(
             name="Waiting on",
             value=f"{nonresponder_count} player{'s' if nonresponder_count != 1 else ''}",
@@ -538,6 +543,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             title=f"❌ Session Cancelled — {title}",
             color=_COLOR_CANCELLED,
         )
+        _add_quest_board_link(embed, extra)
         embed.set_footer(text=campaign_name)
 
         await channel.send(embed=embed)
@@ -593,6 +599,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 session_id, exc,
             )
 
+        _add_quest_board_link(embed, extra)
+
         await channel.send(embed=embed)
         log.info("Posted session_completed (session_id=%s)", session_id)
 
@@ -624,6 +632,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             value="Consider rescheduling or rallying the party in Quest Board.",
             inline=False,
         )
+        _add_quest_board_link(embed, extra)
         embed.set_footer(text=campaign_name)
 
         await channel.send(embed=embed)
@@ -672,6 +681,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             ),
             inline=False,
         )
+        _add_quest_board_link(embed, extra)
         embed.set_footer(text=campaign_name)
 
         await channel.send(embed=embed)
@@ -706,6 +716,9 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             description=player_text,
             color=_COLOR_REVEAL,
         )
+        # A link is not an enrichment of player_text: the card's GM-only side
+        # stays in Quest Board, and this points at the session, not the card.
+        _add_quest_board_link(embed, extra)
         embed.set_footer(text=campaign_name)
 
         await channel.send(embed=embed)
@@ -750,7 +763,18 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                   "React to let the GM know how well the AI captured the session.",
             inline=False,
         )
-        embed.set_footer(text=f"{campaign_name} • Full transcript available to GMs on Quest Board")
+        # The footer used to end "Full transcript available to GMs on Quest
+        # Board" — a signpost with no link, and Discord embed footers cannot
+        # hold one. The sentence moves into a field where it can be clicked
+        # (#391), and only falls back to the footer when there is no URL.
+        linked = _add_quest_board_link(
+            embed, extra, label="Full transcript available to GMs on Quest Board"
+        )
+        embed.set_footer(
+            text=campaign_name
+            if linked
+            else f"{campaign_name} • Full transcript available to GMs on Quest Board"
+        )
         fit_embed(embed)
 
         message = await channel.send(embed=embed)
@@ -864,6 +888,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 value=f'"{top_quote["text"]}" — {quote_speaker}',
                 inline=False,
             )
+        _add_quest_board_link(embed, extra)
         embed.set_footer(text=f"{campaign_name} • Approved by the GM")
         fit_embed(embed)
 
@@ -911,6 +936,8 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 inline=True,
             )
 
+        _add_quest_board_link(embed, extra)
+
         await channel.send(embed=embed)
         log.info("Posted vote_update (session_id=%s slots=%d)", session_id, len(timeslots.slots))
 
@@ -928,6 +955,27 @@ def _reminder_label(hours_until: float) -> str:
         return f"{h} hour{'s' if h != 1 else ''}"
     minutes = round(hours_until * 60)
     return f"{minutes} minute{'s' if minutes != 1 else ''}"
+
+
+def _add_quest_board_link(
+    embed: discord.Embed, extra: dict, *, label: str = "Open in Quest Board"
+) -> bool:
+    """Add a deep link back to Quest Board, and say whether one was added (#391).
+
+    Every event the backend sends is about something with a page in the web app,
+    and until now only the vote reminder said where — leaving the reader of a
+    reminder, a vote post or a summary to go and find it. The backend now puts a
+    ``session_url`` in ``extra`` for all of them.
+
+    It omits the key when the instance has no ``APP_URL`` configured, rather
+    than sending a URL that goes nowhere, so every caller here is unconditional
+    and this is the one place that decides what "no link" looks like.
+    """
+    url = extra.get("session_url") or extra.get("campaign_url")
+    if not url:
+        return False
+    embed.add_field(name="Quest Board", value=f"[{label}]({url})", inline=False)
+    return True
 
 
 def _session_label(extra: dict) -> str:

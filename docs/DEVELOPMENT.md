@@ -425,7 +425,8 @@ The bot is a thin Discord I/O layer. All business logic, transcription, and summ
 1. Add a handler method `_handle_<event_type>` in `cogs/notifications.py`, taking `(channel, session_id, extra)`.
 2. Register it in the `_handlers` dispatch dict inside `NotificationsCog.on_bot_notify`.
 3. Publish from the backend with `publish_bot_event` (sync, from Celery tasks) or `publish_bot_event_async` (from async handlers), both in `app/services/bot_pubsub.py`. The payload is `{event_type, session_id, campaign_id, guild_id, channel_id, extra}`.
-4. Document it in the event table in `docs/INTEGRATIONS.md`.
+4. If the event is about a session, splat `**session_url_extra(session_id)` into its `extra` (also `app/services/bot_pubsub.py`) and call `_add_quest_board_link(embed, extra)` in the handler, so the embed carries a link back to Quest Board. The helper omits the field when `APP_URL` is unset, so the handler needs no condition of its own.
+5. Document it in the event table in `docs/INTEGRATIONS.md`.
 
 Events go onto a **durable Redis stream** (`qb:bot:events`), with the HTTP `/notify` endpoint as an optional fast path — both are deduplicated by `event_id`, so an event raised while the bot is down is delivered on restart rather than lost. Do not write a new event as a direct `POST <bot_url>/notify` only; that path alone is lossy.
 

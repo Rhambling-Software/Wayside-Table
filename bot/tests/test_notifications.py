@@ -23,6 +23,16 @@ def cog(bot, channel, message):
 
 SESSION_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 CHANNEL_ID = "999888777666555444"
+SESSION_URL = f"https://questboard.example.com/sessions/{SESSION_ID}"
+
+
+def _rendered(embed: discord.Embed) -> str:
+    """Everything a reader would actually see in the posted embed."""
+    parts = [embed.title or "", embed.description or ""]
+    parts += [f"{f.name} {f.value}" for f in embed.fields]
+    if embed.footer:
+        parts.append(embed.footer.text or "")
+    return " ".join(parts)
 
 
 def _base_payload(event_type: str, extra: dict | None = None) -> dict:
@@ -402,12 +412,7 @@ async def test_summarisation_failure_does_not_leak_the_raw_error(cog, channel):
     """The channel is the whole party; the internal error text is for the log."""
     await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
 
-    embed = channel.send.call_args.kwargs["embed"]
-    rendered = " ".join(
-        [embed.title or "", embed.description or ""]
-        + [f"{f.name} {f.value}" for f in embed.fields]
-        + [embed.footer.text or ""]
-    )
+    rendered = _rendered(channel.send.call_args.kwargs["embed"])
     assert "asr.internal" not in rendered
     assert "HTTP 500" not in rendered
 
@@ -521,6 +526,189 @@ async def test_handle_vote_update_api_error_silently_exits(cog, channel, bot):
     bot.api.get_session_timeslots.side_effect = Exception("timeout")
     await cog.on_bot_notify(_base_payload("vote_update"))
     channel.send.assert_not_called()
+
+
+# ── Deep links in every template (#391) ───────────────────────────────────────
+#
+# One case per notification template the backend can send about a session. If a
+# new template is added without a link, adding it here is the failing test.
+
+_SLOT_ID = "aaaaaaaa-0000-0000-0000-000000000001"
+
+LINKABLE_TEMPLATES = [
+    ("session_proposed", {"slot_ids": [_SLOT_ID], "title": "T", "campaign_name": "C"}),
+    (
+        "session_confirmed",
+        {"title": "T", "campaign_name": "C", "confirmed_time": "2026-04-01T19:00:00+00:00"},
+    ),
+    (
+        "session_reminder",
+        {
+            "title": "T",
+            "campaign_name": "C",
+            "confirmed_time": "2026-04-01T19:00:00+00:00",
+            "hours_until": 24,
+        },
+    ),
+    (
+        "session_vote_reminder",
+        {
+            "title": "T",
+            "campaign_name": "C",
+            "discord_user_ids": [],
+            "unlinked_names": [],
+            "nonresponder_count": 2,
+        },
+    ),
+    ("session_cancelled", {"title": "T", "campaign_name": "C"}),
+    ("session_completed", {"title": "T", "campaign_name": "C"}),
+    (
+        "session_at_risk",
+        {
+            "title": "T",
+            "campaign_name": "C",
+            "confirmed_time": "2026-04-01T19:00:00+00:00",
+            "likely_attendance": 2,
+            "quorum": 4,
+        },
+    ),
+    ("session_summarised", {"title": "T", "campaign_name": "C", "summary": "S"}),
+    ("session_summarised", {"title": "T", "campaign_name": "C", "error": "boom"}),
+    ("session_summary_approved", {"title": "T", "campaign_name": "C", "summary": "S"}),
+    ("vote_update", {}),
+    ("shelf_reveal", {"title": "T", "player_text": "A lantern.", "campaign_name": "C"}),
+    (
+        "audio_deletion_pending",
+        {
+            "title": "T",
+            "campaign_name": "C",
+            "deletion_at": "2026-04-01T19:00:00+00:00",
+            "processing_failed": False,
+        },
+    ),
+]
+
+_TEMPLATE_IDS = [
+    f"{event_type}-error" if "error" in extra else event_type
+    for event_type, extra in LINKABLE_TEMPLATES
+]
+
+
+@pytest.fixture
+def linkable_cog(cog, bot, session_timeslots_response, session_summary_response):
+    """A cog whose API calls all succeed, so every template reaches channel.send."""
+    bot.api.get_session_timeslots.return_value = session_timeslots_response
+    bot.api.get_session_summary.return_value = session_summary_response
+    return cog
+
+
+@pytest.mark.parametrize(
+    "event_type, extra", LINKABLE_TEMPLATES, ids=_TEMPLATE_IDS
+)
+async def test_every_template_renders_the_deep_link(
+    linkable_cog, channel, event_type, extra
+):
+    """A reader in Discord can get to the session page from any notification."""
+    await linkable_cog.on_bot_notify(
+        _base_payload(event_type, {**extra, "session_url": SESSION_URL})
+    )
+
+    channel.send.assert_called_once()
+    rendered = _rendered(channel.send.call_args.kwargs["embed"])
+    assert SESSION_URL in rendered
+    # Rendered as a markdown link, not a bare URL pasted into a field.
+    assert f"]({SESSION_URL})" in rendered
+
+
+@pytest.mark.parametrize(
+    "event_type, extra", LINKABLE_TEMPLATES, ids=_TEMPLATE_IDS
+)
+async def test_every_template_renders_without_a_deep_link(
+    linkable_cog, channel, event_type, extra
+):
+    """An instance with no APP_URL gets the embed it had before, not a broken one."""
+    await linkable_cog.on_bot_notify(_base_payload(event_type, extra))
+
+    channel.send.assert_called_once()
+    rendered = _rendered(channel.send.call_args.kwargs["embed"])
+    assert "Open in Quest Board" not in rendered
+    assert "](" not in rendered
+
+
+async def test_summarised_footer_signpost_becomes_a_real_link(linkable_cog, channel):
+    """Embed footers cannot hold links, so the sentence moves into a field (#391)."""
+    await linkable_cog.on_bot_notify(
+        _base_payload(
+            "session_summarised",
+            {
+                "title": "Dragon Slain",
+                "campaign_name": "Westmarch",
+                "summary": "The party won.",
+                "session_url": SESSION_URL,
+            },
+        )
+    )
+
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.footer.text == "Westmarch"
+    assert (
+        f"[Full transcript available to GMs on Quest Board]({SESSION_URL})"
+        in _rendered(embed)
+    )
+
+
+async def test_summarised_footer_keeps_the_plain_signpost_without_a_url(
+    linkable_cog, channel
+):
+    await linkable_cog.on_bot_notify(
+        _base_payload(
+            "session_summarised",
+            {"title": "T", "campaign_name": "Westmarch", "summary": "S"},
+        )
+    )
+
+    embed = channel.send.call_args.kwargs["embed"]
+    assert embed.footer.text == (
+        "Westmarch • Full transcript available to GMs on Quest Board"
+    )
+
+
+async def test_vote_reminder_still_links_after_moving_to_the_shared_helper(
+    linkable_cog, channel
+):
+    """The one template that already linked must not regress."""
+    await linkable_cog.on_bot_notify(
+        _base_payload(
+            "session_vote_reminder",
+            {
+                "title": "T",
+                "campaign_name": "C",
+                "discord_user_ids": ["1234"],
+                "unlinked_names": [],
+                "nonresponder_count": 1,
+                "session_url": SESSION_URL,
+            },
+        )
+    )
+
+    embed = channel.send.call_args.kwargs["embed"]
+    assert f"[Open in Quest Board]({SESSION_URL})" in _rendered(embed)
+
+
+async def test_a_campaign_url_is_used_when_there_is_no_session_url(
+    linkable_cog, channel
+):
+    """Campaign-level events have no session page; the campaign page is the link."""
+    campaign_url = "https://questboard.example.com/campaigns/11111111-2222-3333-4444-555555555555"
+    await linkable_cog.on_bot_notify(
+        _base_payload(
+            "session_cancelled",
+            {"title": "T", "campaign_name": "C", "campaign_url": campaign_url},
+        )
+    )
+
+    embed = channel.send.call_args.kwargs["embed"]
+    assert f"[Open in Quest Board]({campaign_url})" in _rendered(embed)
 
 
 # ── message map in-memory storage ────────────────────────────────────────────
