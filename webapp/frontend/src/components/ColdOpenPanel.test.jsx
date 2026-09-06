@@ -116,4 +116,53 @@ describe("ColdOpenPanel (#248)", () => {
     renderPanel(FULL, "session-2");
     expect(await screen.findByLabelText("Cold open")).toBeInTheDocument();
   });
+
+  // ── Collapsible (player surfaces, #388) ────────────────────────────────
+  describe("collapsible", () => {
+    function renderCollapsible(data = FULL, sessionId = "session-1") {
+      shelfApi.fetchShelfColdOpen.mockResolvedValue(data);
+      render(
+        <MemoryRouter>
+          <ColdOpenPanel sessionId={sessionId} collapsible />
+        </MemoryRouter>,
+      );
+    }
+
+    it("folds away and comes back, rather than dismissing for good", async () => {
+      renderCollapsible();
+      await userEvent.click(await screen.findByRole("button", { name: "Hide" }));
+
+      expect(screen.queryByText("Previously on")).not.toBeInTheDocument();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Previously on — show" }),
+      );
+      expect(await screen.findByText("Previously on")).toBeInTheDocument();
+    });
+
+    it("stays folded for this session across a remount", async () => {
+      renderCollapsible();
+      await userEvent.click(await screen.findByRole("button", { name: "Hide" }));
+
+      renderCollapsible();
+      expect(
+        await screen.findByRole("button", { name: "Previously on — show" }),
+      ).toBeInTheDocument();
+    });
+
+    it("offers no permanent dismissal", async () => {
+      renderCollapsible();
+      await screen.findByText("Previously on");
+      expect(screen.queryByLabelText("Dismiss cold open")).not.toBeInTheDocument();
+    });
+
+    // The two gestures are separate on purpose: the GM's × on the shelf must
+    // not silently swallow the players' recap on the session page.
+    it("ignores a dismissal made on the shelf", async () => {
+      renderPanel();
+      await userEvent.click(await screen.findByLabelText("Dismiss cold open"));
+
+      renderCollapsible();
+      expect(await screen.findByText("Previously on")).toBeInTheDocument();
+    });
+  });
 });

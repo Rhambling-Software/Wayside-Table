@@ -53,6 +53,7 @@ import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import InlineError from "../components/InlineError.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
+import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
@@ -1117,6 +1118,14 @@ export default function SessionDetail() {
         </div>
       </header>
 
+      {/* "Previously on" for everyone at the table, not just the GM (#388).
+          Only while it is still useful — before and during play — and folded
+          rather than dismissed, so putting it aside is not permanent. Renders
+          nothing when there is nothing to recap. */}
+      {(isConfirmed || session.status === "in_progress") && (
+        <ColdOpenPanel sessionId={id} collapsible />
+      )}
+
       <main className="mx-auto max-w-7xl px-4 py-6">
         {actionError && (
           <p className="mb-6 rounded-lg bg-red-900/40 border border-red-800 px-4 py-2 text-sm text-red-300">
@@ -1814,18 +1823,37 @@ export default function SessionDetail() {
               </section>
             )}
 
-            {/* Add to calendar — confirmed sessions */}
+            {/* Add to calendar — any session with a scheduled time.
+                Google was the only option, which is a hard stop for anyone on
+                Apple, Outlook or Thunderbird (#389). The .ics is a plain
+                download from the backend rather than a blob built here, so the
+                event's times are computed once, server-side, from the same
+                fields the feed and the emailed invites use — and the endpoint
+                is offered on exactly the condition this section is. */}
             {session.confirmed_time && (
               <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
                 <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Add to Calendar</h3>
-                <a
-                  href={googleCalendarUrl(session)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
-                >
-                  Google Calendar →
-                </a>
+                <div className="flex flex-wrap items-center gap-2">
+                  <a
+                    href={googleCalendarUrl(session)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                  >
+                    Google Calendar →
+                  </a>
+                  <a
+                    href={`/api/sessions/${session.id}/calendar.ics`}
+                    download
+                    className="inline-flex items-center gap-2 rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
+                  >
+                    Download .ics
+                  </a>
+                </div>
+                <p className="mt-2 text-xs text-gray-500 dark:text-gray-600">
+                  The .ics works with Apple Calendar, Outlook and anything else
+                  that reads calendar files.
+                </p>
               </section>
             )}
           </div>

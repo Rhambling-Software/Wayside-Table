@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import SessionDetail from "./SessionDetail.jsx";
@@ -6,6 +6,7 @@ import * as campaignsApi from "../api/campaigns.js";
 import * as sessionsApi from "../api/sessions.js";
 import * as lootApi from "../api/loot.js";
 import * as highlightsApi from "../api/highlights.js";
+import * as shelfApi from "../api/shelf.js";
 
 const mockNavigate = vi.fn();
 let mockUser = { id: "user-1", display_name: "GM", is_admin: false };
@@ -56,6 +57,20 @@ vi.mock("../api/highlights.js", () => ({
   updateHighlight: vi.fn(),
   deleteHighlight: vi.fn(),
 }));
+
+// The cold-open panel (#388) mounts on confirmed/in-progress sessions for
+// every member, so like the RSVP read above it needs a resolved default —
+// seeded in `beforeEach` rather than `renderPage`, so a test wanting a recap
+// can simply say so before rendering.
+vi.mock("../api/shelf.js", () => ({
+  fetchShelfColdOpen: vi.fn(),
+}));
+
+const COLD_OPEN_EMPTY = {
+  previously_on: null,
+  open_loops: [],
+  carried_count: 0,
+};
 
 vi.mock("../api/sessions.js", () => ({
   applyAttendanceProposals: vi.fn(),
@@ -163,6 +178,8 @@ describe("SessionDetail", () => {
   beforeEach(() => {
     mockNavigate.mockReset();
     mockUser = { id: "user-1", display_name: "GM", is_admin: false };
+    window.localStorage.clear();
+    shelfApi.fetchShelfColdOpen.mockResolvedValue(COLD_OPEN_EMPTY);
   });
 
   afterEach(() => {
@@ -1048,6 +1065,99 @@ describe("SessionDetail", () => {
     await renderPage("completed", { audio_processing_status: "ready" });
 
     expect(screen.queryByTestId("elapsed-timer")).not.toBeInTheDocument();
+  });
+
+  // ── Add to Calendar (#389) ─────────────────────────────────────────────
+  //
+  // Google was the only option offered, which is a hard stop for anyone on
+  // Apple Calendar, Outlook or Thunderbird.
+  describe("add to calendar", () => {
+    it("offers an .ics download next to the Google link", async () => {
+      await renderPage("confirmed");
+
+      const google = screen.getByRole("link", { name: /Google Calendar/ });
+      const ics = screen.getByRole("link", { name: "Download .ics" });
+      expect(google).toBeInTheDocument();
+      // Same section, and the download comes from the backend rather than a
+      // blob built here, so the times are computed once, server-side.
+      expect(ics).toHaveAttribute("href", "/api/sessions/session-1/calendar.ics");
+      expect(ics).toHaveAttribute("download");
+      expect(ics.closest("section")).toBe(google.closest("section"));
+    });
+
+    it("offers neither until the session has a time", async () => {
+      await renderPage("proposed", { confirmed_time: null });
+
+      expect(screen.queryByRole("link", { name: "Download .ics" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /Google Calendar/ })).not.toBeInTheDocument();
+    });
+  });
+
+  // ── Cold open for every member (#388) ──────────────────────────────────
+  //
+  // The recap used to be reachable only from the GM's shelf. These assert the
+  // shared ColdOpenPanel is what mounts here — `fetchShelfColdOpen` for this
+  // session is the only read that component makes — not a second copy of it.
+  describe("previously on", () => {
+    const RECAP = {
+      previously_on: {
+        session_id: "s0",
+        title: "The Drowned Cove",
+        confirmed_time: "2026-04-14T20:00:00Z",
+        summary: "The party burned the smuggler's ledger.",
+        truncated: false,
+      },
+      open_loops: [],
+      carried_count: 0,
+    };
+
+    function asPlayer() {
+      mockUser = { id: "player-9", display_name: "Player", is_admin: false };
+    }
+
+    it("shows the recap to a player on a confirmed session", async () => {
+      asPlayer();
+      shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
+      await renderPage("confirmed");
+
+      expect(screen.getByText("Previously on")).toBeInTheDocument();
+      expect(
+        screen.getByText("The party burned the smuggler's ledger."),
+      ).toBeInTheDocument();
+      expect(shelfApi.fetchShelfColdOpen).toHaveBeenCalledWith("session-1");
+    });
+
+    it("shows it during play too", async () => {
+      asPlayer();
+      shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
+      await renderPage("in_progress");
+
+      expect(screen.getByText("Previously on")).toBeInTheDocument();
+    });
+
+    it("folds away and stays folded for this session", async () => {
+      asPlayer();
+      shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
+      await renderPage("confirmed");
+
+      await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+      expect(screen.queryByText("Previously on")).not.toBeInTheDocument();
+
+      cleanup();
+      await renderPage("confirmed");
+      expect(
+        screen.getByRole("button", { name: "Previously on — show" }),
+      ).toBeInTheDocument();
+    });
+
+    it("stays out of the way once the session is over", async () => {
+      asPlayer();
+      shelfApi.fetchShelfColdOpen.mockResolvedValue(RECAP);
+      await renderPage("completed");
+
+      expect(screen.queryByText("Previously on")).not.toBeInTheDocument();
+      expect(shelfApi.fetchShelfColdOpen).not.toHaveBeenCalled();
+    });
   });
 
 });

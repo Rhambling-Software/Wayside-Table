@@ -105,4 +105,31 @@ describe("WikiNewEntry — checking for link suggestions (#377)", () => {
 
     expect(screen.queryByText("No link suggestions found.")).not.toBeInTheDocument();
   });
+
+  // #382 — the block was a bare sentence on an empty page with nowhere to go.
+  it("tells a player why they cannot add an article, and where to go", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", name: "Campaign One" });
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "someone-else", role: "gm", display_name: "GM" },
+      { user_id: "user-1", role: "player", display_name: "Player" },
+    ]);
+    campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+    campaignsApi.fetchMilestones.mockResolvedValue([]);
+    sessionsApi.fetchSessions.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <WikiNewEntry />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText("Only the GM can add a new wiki article."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the wiki" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki",
+    );
+    expect(screen.getByRole("link", { name: "Back to dashboard" })).toBeInTheDocument();
+  });
 });

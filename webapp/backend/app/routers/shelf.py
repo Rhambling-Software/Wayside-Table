@@ -4,14 +4,17 @@ Mounted under ``/api``; every route is scoped to a session. The shelf itself is
 GM-only, guarded by ``get_session_for_gm`` (404 if the session is missing, 403
 if the caller is not the campaign's GM).
 
-The one exception is ``GET /sessions/{id}/revealed`` (#245) — the players'
-surface, showing only what the GM has explicitly revealed — which is open to any
-campaign member via ``get_session_for_member``.
+Two routes are exceptions, both open to any campaign member via
+``get_session_for_member``: ``GET /sessions/{id}/revealed`` (#245) — the
+players' surface, showing only what the GM has explicitly revealed — and
+``GET /sessions/{id}/shelf/cold-open`` (#388), the "previously on" recap, which
+returns a narrowed payload to a non-GM.
 """
 
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import (
@@ -20,6 +23,7 @@ from app.auth.dependencies import (
     get_session_for_member,
 )
 from app.database import get_db
+from app.models.campaign import CampaignMember, MemberRole
 from app.models.session import Session
 from app.models.user import User
 from app.schemas.shelf import (
@@ -158,11 +162,24 @@ async def promote_shelf_card(
 
 @router.get("/sessions/{session_id}/shelf/cold-open", response_model=ColdOpenOut)
 async def shelf_cold_open(
-    session: Session = Depends(get_session_for_gm),
+    session: Session = Depends(get_session_for_member),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Recap, open loops, and carried-card count for starting this session warm."""
-    return await shelf_service.cold_open(db, session)
+    """Recap, open loops, and carried-card count for starting this session warm.
+
+    Member-readable (#388): "previously on" is as much the players' as the
+    GM's, and it was reachable only from the GM's shelf. What a non-GM gets is
+    a narrowing of the same query — see ``shelf_service.cold_open`` — not a
+    second endpoint, so the two can never drift apart.
+    """
+    role = await db.scalar(
+        select(CampaignMember.role).where(
+            CampaignMember.campaign_id == session.campaign_id,
+            CampaignMember.user_id == user.id,
+        )
+    )
+    return await shelf_service.cold_open(db, session, gm_view=role == MemberRole.gm)
 
 
 # ── Reveal to table (#245) ───────────────────────────────────────────────────

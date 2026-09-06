@@ -188,6 +188,7 @@ async function renderPage(
 
   const lootApi = await import("../api/loot.js");
   lootApi.fetchLoot.mockResolvedValue([]);
+  lootApi.fetchXp.mockResolvedValue([]);
   lootApi.fetchGold.mockResolvedValue([]);
   lootApi.fetchLedgerTotals.mockResolvedValue({
     xp: { party_xp: 0, per_member: {} },
@@ -230,6 +231,35 @@ describe("CampaignDetail", () => {
     expect(await screen.findByText("Archived campaign")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Restore Campaign" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
+    // The admin has the button, so telling them to go and find an admin would
+    // be silly.
+    expect(screen.queryByText(/instance administrator/i)).not.toBeInTheDocument();
+  });
+
+  // #382 — archiving is a GM action, restoring is not, and the banner said
+  // nothing about that: a GM who archived by mistake had no idea who to ask.
+  it("names who can undo it, for the GM who cannot", async () => {
+    await renderPage(
+      { is_archived: true, archived_at: "2026-04-21T22:00:00Z" },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    expect(await screen.findByText("Archived campaign")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Restoring it takes an instance administrator/),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Restore Campaign" })).not.toBeInTheDocument();
+  });
+
+  it("says what archiving did to the sessions already on the calendar", async () => {
+    await renderPage(
+      { is_archived: true, archived_at: "2026-04-21T22:00:00Z" },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    expect(
+      await screen.findByText(/Scheduled sessions stay put and stop sending reminders/),
+    ).toBeInTheDocument();
   });
 
   // ── Player-vs-GM permission differences ───────────────────────────────────

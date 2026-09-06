@@ -1,7 +1,8 @@
 """Tests for the shelf's warm cold-open (#248).
 
 Covers the "previously on" recap (including skipping sessions that have nothing
-to say), the open-loop list, the carried-card count, and the GM-only boundary.
+to say), the open-loop list, the carried-card count, and the member boundary
+(#388 — players get the recap, minus the GM-only threads and the shelf count).
 """
 
 from datetime import datetime, timedelta, timezone
@@ -234,11 +235,129 @@ async def test_carried_count_excludes_cards_pinned_tonight(
     assert body["carried_count"] == 1
 
 
-async def test_cold_open_is_gm_only(
+# ── Player-readable cold open (#388) ─────────────────────────────────────────
+#
+# One authenticated client per test: the client fixtures share
+# `app.dependency_overrides`, so standing up two of them in one test would
+# silently make both the same user. The GM's side of each of these is already
+# covered by the tests above, which run as the GM.
+
+
+async def test_a_player_gets_the_recap(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """The recap is the party's memory of last time, not a GM secret."""
+    previous = _session(
+        campaign_with_player,
+        gm_user,
+        days=-7,
+        title="The Cove",
+        summary="They burned the ledger.",
+    )
+    tonight = _session(
+        campaign_with_player,
+        gm_user,
+        days=1,
+        title="Tonight",
+        status=SessionStatus.confirmed,
+    )
+    db.add_all([previous, tonight])
+    await db.flush()
+
+    body = (
+        await player_client.get(f"/api/sessions/{tonight.id}/shelf/cold-open")
+    ).json()
+    assert body["previously_on"]["title"] == "The Cove"
+    assert body["previously_on"]["summary"] == "They burned the ledger."
+
+
+async def test_a_player_does_not_see_gm_only_threads(
     player_client: AsyncClient,
     campaign_with_player: Campaign,
     confirmed_session: Session,
+    db: AsyncSession,
 ):
+    """`player_visible` is the whole point of the flag — honour it here too.
+
+    The GM's view of the same two threads is
+    `test_open_loops_lists_only_unresolved_threads`, which sees both.
+    """
+    db.add_all(
+        [
+            PlotThread(
+                campaign_id=campaign_with_player.id,
+                title="Who burned the docks?",
+                status=QuestStatus.active,
+                player_visible=True,
+            ),
+            PlotThread(
+                campaign_id=campaign_with_player.id,
+                title="The duke is a doppelganger",
+                status=QuestStatus.rumored,
+                player_visible=False,
+            ),
+        ]
+    )
+    await db.flush()
+
+    body = (
+        await player_client.get(f"/api/sessions/{confirmed_session.id}/shelf/cold-open")
+    ).json()
+    assert {loop["title"] for loop in body["open_loops"]} == {"Who burned the docks?"}
+
+
+async def test_a_player_is_told_nothing_about_the_gms_shelf(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """`carried_count` counts cards on a board players cannot see."""
+    first = _session(
+        campaign_with_player, gm_user, days=-7, title="First", summary="Done."
+    )
+    tonight = _session(
+        campaign_with_player,
+        gm_user,
+        days=1,
+        title="Tonight",
+        status=SessionStatus.confirmed,
+    )
+    db.add_all([first, tonight])
+    await db.flush()
+
+    entry = LoreEntry(
+        campaign_id=campaign_with_player.id,
+        entry_type=LoreType.npc,
+        title="Carried NPC",
+        body="Rides forward.",
+        created_by=gm_user.id,
+    )
+    db.add(entry)
+    await db.flush()
+    card = await shelf_service.add_card(
+        db,
+        first,
+        ShelfCardCreate(card_kind="lore", lore_entry_id=entry.id),
+        gm_user.id,
+    )
+    await shelf_service.pin_card(db, first, card.id, gm_user.id)
+
+    body = (
+        await player_client.get(f"/api/sessions/{tonight.id}/shelf/cold-open")
+    ).json()
+    assert body["carried_count"] == 0
+
+
+async def test_cold_open_is_closed_to_non_members(
+    player_client: AsyncClient,
+    campaign: Campaign,
+    confirmed_session: Session,
+):
+    """Member-readable, not world-readable — `campaign` has no player member."""
     resp = await player_client.get(
         f"/api/sessions/{confirmed_session.id}/shelf/cold-open"
     )

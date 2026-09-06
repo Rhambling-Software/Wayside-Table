@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
+import BlockedState from "../components/BlockedState.jsx";
 import { SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
 import {
   fetchCampaign,
@@ -311,9 +312,15 @@ export default function WikiProposals() {
 
   if (!isGm) {
     return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center">
-        <p className="text-gray-500">GM access only.</p>
-      </div>
+      <BlockedState
+        message="Suggested wiki updates are reviewed by the GM."
+        detail="They are drafts of what the campaign wiki might say next, so they wait for the GM's approval before anyone reads them. The wiki itself is open to you."
+        links={[
+          { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
+          { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
+          { to: "/dashboard", label: "Back to dashboard" },
+        ]}
+      />
     );
   }
 

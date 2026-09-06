@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import SessionShelf from "./SessionShelf.jsx";
@@ -24,6 +24,8 @@ vi.mock("../api/shelf.js", () => ({
   copyShelfFrom: vi.fn(),
   promoteShelfCard: vi.fn(),
   revealShelfCard: vi.fn(),
+  fetchSessionReveals: vi.fn(),
+  revokeSessionReveal: vi.fn(),
   fetchShelfColdOpen: vi.fn(),
 }));
 
@@ -70,8 +72,11 @@ const CARDS = [
   }),
 ];
 
-async function renderShelf(cards = CARDS) {
+async function renderShelf(cards = CARDS, { reveals = [], revealsError = null } = {}) {
   shelfApi.fetchShelf.mockResolvedValue(cards);
+  // Nothing up on the table unless a test says so, which renders no strip.
+  if (revealsError) shelfApi.fetchSessionReveals.mockRejectedValue(revealsError);
+  else shelfApi.fetchSessionReveals.mockResolvedValue(reveals);
   // Nothing to open cold with, so the panel renders nothing and stays out of
   // the way of the board assertions below. Covered in ColdOpenPanel.test.jsx.
   shelfApi.fetchShelfColdOpen.mockResolvedValue({
@@ -86,7 +91,9 @@ async function renderShelf(cards = CARDS) {
       <SessionShelf />
     </MemoryRouter>,
   );
-  await screen.findByText("Ravenshade");
+  // findAll, not find: a card that is also up on the table appears twice —
+  // once on the board and once in the "shown to the table" strip.
+  await screen.findAllByText("Ravenshade");
 }
 
 describe("SessionShelf scene packs (#244)", () => {
@@ -237,6 +244,77 @@ describe("SessionShelf reveal to table (#245)", () => {
     ]);
     const box = await openReveal();
     expect(box).toHaveValue("Already shown to the table.");
+  });
+});
+
+
+// ── Taking a reveal back down (#389) ─────────────────────────────────────────
+//
+// Revealing had no inverse in the UI, so a card shown by mistake stayed on the
+// players' table view for the rest of the session.
+
+describe("SessionShelf un-reveal (#389)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const LIVE = {
+    id: "r1",
+    session_id: "session-1",
+    shelf_card_id: "c1",
+    title: "Ravenshade",
+    player_text: "Salt air and rope.",
+    targets: ["players"],
+    revealed_at: "2026-07-27T20:00:00Z",
+    revoked_at: null,
+  };
+
+  it("lists what is currently shown to the table", async () => {
+    await renderShelf(CARDS, { reveals: [LIVE] });
+    const strip = await screen.findByLabelText("Shown to the table");
+    expect(strip).toHaveTextContent("Shown to the table (1)");
+    expect(within(strip).getByText(/Ravenshade/)).toBeInTheDocument();
+  });
+
+  it("has no strip when nothing is up", async () => {
+    await renderShelf();
+    expect(screen.queryByLabelText("Shown to the table")).not.toBeInTheDocument();
+  });
+
+  it("takes a reveal down and drops the row", async () => {
+    await renderShelf(CARDS, { reveals: [LIVE] });
+    shelfApi.revokeSessionReveal.mockResolvedValue({ ...LIVE, revoked_at: "now" });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Un-reveal Ravenshade" }),
+    );
+
+    await waitFor(() =>
+      expect(shelfApi.revokeSessionReveal).toHaveBeenCalledWith("session-1", "r1"),
+    );
+    await waitFor(() =>
+      expect(screen.queryByLabelText("Shown to the table")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("keeps the row and says so when taking it down fails", async () => {
+    await renderShelf(CARDS, { reveals: [LIVE] });
+    shelfApi.revokeSessionReveal.mockRejectedValue(new Error("Reveal not found"));
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Un-reveal Ravenshade" }),
+    );
+
+    expect(await screen.findByText("Reveal not found")).toBeInTheDocument();
+    expect(screen.getByLabelText("Shown to the table")).toBeInTheDocument();
+  });
+
+  it("says so when the list itself could not be read", async () => {
+    await renderShelf(CARDS, { revealsError: new Error("boom") });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't read what is currently shown to the table.",
+    );
   });
 });
 

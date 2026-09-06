@@ -116,6 +116,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the product as scheduling, which it has not only been for a long time, and its
   button says "Sign in" rather than "Sign in with SSO".
 
+- **[webapp] Players get the "Previously on" recap too** (#388). A short recap of
+  last session, and the quests still open, has been waiting at the top of the
+  GM's shelf since v4.1 — where nobody but the GM could ever see it. The same
+  strip now sits at the top of a session's page and of "At the table", for
+  everyone in the campaign, while the session is upcoming or in progress. It is
+  the same recap from the same place, narrowed rather than rewritten: players
+  see the open quests your GM has marked visible to the party, and not the ones
+  they haven't. You can fold it away, and it stays folded for that session on
+  that device, but it comes back with one click — it is not a dismissal you can
+  make by accident and never undo.
+
+- **[webapp] Three things you could do, but had no way to undo or reach**
+  (#389). Showing a card to the table was one-way: once revealed it stayed on
+  the players' table view for the rest of the session, however plainly you had
+  meant to reveal a different card. The shelf now lists what is currently up,
+  with an "Un-reveal" on each — and the players' view drops it on its next
+  refresh, exactly as it picks up a reveal. XP was the same shape of problem
+  from the other side: the ledger showed totals only, so a mistyped award could
+  be made and never unmade. Every award is now listed, party and per-member,
+  each with a delete that names the award it is about to remove. And "Add to
+  Calendar" offered Google and nothing else, which is a dead end if you keep
+  your calendar in Apple Calendar, Outlook or Thunderbird; there is now a
+  "Download .ics" beside it, offered wherever the Google link is.
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept
@@ -161,6 +185,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   making the row vanish and leaving you to guess.
 
 **Fixed**
+
+- **[webapp] Pages that are not for you now say so, instead of vanishing or
+  bouncing you** (#382). A player who followed a Prep link a GM had shared was
+  redirected to the campaign page with no message, which reads as a broken link
+  rather than as "Prep is the GM's workspace" — it now says which it is, and
+  offers the way back. Four wiki pages ended a player's navigation with the
+  words "GM access only." on an otherwise empty screen, with nowhere to go but
+  the back button; each now explains the restriction and links back to the
+  article, the wiki, the campaign and the dashboard. Opening an article's
+  `/edit` URL without permission silently showed the ordinary read view, as
+  though the link were broken; it says you can read but not edit this one. The
+  "Add to shelf" control disappeared entirely when a campaign had no upcoming
+  session, so the answer to "why can't I put this on a shelf?" was a blank
+  space; it now says there is no upcoming session and points at where to
+  schedule one. A highlight's "Draft" badge said only that it was not visible
+  to players, never what would make it visible; it now names the thing that
+  publishes it — approving the session summary, which is on the same page. And
+  the archived-campaign banner named no way back: archiving is something a GM
+  can do, un-archiving is not, so the banner now says an instance administrator
+  restores it, and that scheduled sessions stay on the calendar but stop
+  sending reminders.
 
 - **[webapp] Prep's session pickers open on your next session, not the one
   furthest away** (#302). Every session dropdown in Prep — Session Prep, Beat

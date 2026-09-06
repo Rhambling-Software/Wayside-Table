@@ -13,6 +13,11 @@
  * Gold amounts are JSON strings end-to-end (Decimal precision on the
  * backend) — this component never does arithmetic on them. Sums always come
  * from `loot-totals`; entries are displayed as-received.
+ *
+ * XP used to be totals-only (#389): a mistyped award could be made but never
+ * unmade, because the individual awards were never listed. They are listed
+ * now, like loot and gold, each with a delete — the same `xp` read and delete
+ * the API had all along and nothing called.
  */
 
 import { useEffect, useState } from "react";
@@ -22,9 +27,11 @@ import {
   createXp,
   deleteGold,
   deleteLoot,
+  deleteXp,
   fetchGold,
   fetchLedgerTotals,
   fetchLoot,
+  fetchXp,
   transferLoot,
   updateLoot,
 } from "../api/loot.js";
@@ -43,6 +50,16 @@ function holderLabel(members, holderId, poolLabel) {
   return holderId ? memberName(members, holderId) : poolLabel;
 }
 
+/** "250 XP to the party" / "250 XP to Alice — for the dragon". */
+function xpLabel(members, entry) {
+  const who =
+    entry.scope === "member"
+      ? memberName(members, entry.member_user_id)
+      : "the party";
+  const note = entry.note ? ` — ${entry.note}` : "";
+  return `${entry.amount} XP to ${who}${note}`;
+}
+
 /** Gold amounts are signed strings ("150", "-40.5") — style by sign without
  *  doing math on them. */
 function GoldAmount({ value }) {
@@ -59,6 +76,7 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
   const canManage = isGm || playersCanAddLoot;
 
   const [loot, setLoot] = useState([]);
+  const [xp, setXp] = useState([]);
   const [gold, setGold] = useState([]);
   const [totals, setTotals] = useState(EMPTY_TOTALS);
   const [loading, setLoading] = useState(true);
@@ -70,11 +88,13 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
     const { signal } = controller;
     Promise.all([
       fetchLoot(campaignId, { signal }),
+      fetchXp(campaignId, { signal }),
       fetchGold(campaignId, { signal }),
       fetchLedgerTotals(campaignId, { signal }),
     ])
-      .then(([l, g, t]) => {
+      .then(([l, x, g, t]) => {
         setLoot(l ?? []);
+        setXp(x ?? []);
         setGold(g ?? []);
         setTotals(t ?? EMPTY_TOTALS);
       })
@@ -232,12 +252,13 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
     setSavingXp(true);
     setXpFormError(null);
     try {
-      await createXp(campaignId, {
+      const created = await createXp(campaignId, {
         amount,
         scope: xpForm.scope,
         member_user_id: xpForm.scope === "member" ? xpForm.member_user_id : null,
         note: xpForm.note.trim() || null,
       });
+      setXp((prev) => [created, ...prev]);
       setXpForm({ amount: "", scope: "party", member_user_id: "", note: "" });
       setShowXpForm(false);
       await refreshTotals();
@@ -245,6 +266,20 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
       setXpFormError(err.message);
     } finally {
       setSavingXp(false);
+    }
+  };
+
+  // Named in the confirm, because "delete this XP entry?" is unanswerable
+  // when the list has four of them and only one is the typo.
+  const handleDeleteXp = async (entry) => {
+    if (!confirm(`Delete ${xpLabel(members, entry)}?`)) return;
+    setActionError(null);
+    try {
+      await deleteXp(campaignId, entry.id);
+      setXp((prev) => prev.filter((x) => x.id !== entry.id));
+      await refreshTotals();
+    } catch (err) {
+      setActionError(err.message);
     }
   };
 
@@ -548,6 +583,36 @@ export default function LootLedger({ campaignId, members, isGm, playersCanAddLoo
               <li key={userId} className="flex items-center justify-between text-sm">
                 <span>{memberName(members, userId)}</span>
                 <span className="font-medium">{xp} XP</span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        {xp.length === 0 ? (
+          <p className="text-sm text-gray-500 dark:text-gray-600">No XP awarded yet.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {xp.map((entry) => (
+              <li key={entry.id} className="flex items-center justify-between gap-2 text-sm border-t border-gray-200 dark:border-gray-800 pt-1.5 first:border-t-0 first:pt-0">
+                <div className="min-w-0">
+                  <p className="truncate">{entry.note || "—"}</p>
+                  <p className="text-xs text-gray-500">
+                    {entry.scope === "member" ? memberName(members, entry.member_user_id) : "Party pool"}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-medium">{entry.amount} XP</span>
+                  {canManage && (
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteXp(entry)}
+                      aria-label={`Delete ${xpLabel(members, entry)}`}
+                      className="text-xs text-red-400 hover:text-red-300 transition"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>

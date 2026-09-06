@@ -1530,8 +1530,17 @@ export default function CampaignDetail() {
               <div>
                 <p className="text-sm font-semibold text-amber-300">Archived campaign</p>
                 <p className="mt-1 text-sm text-amber-100/80">
-                  This campaign is hidden from the default active dashboard list, but its history stays available here for reference and export.
+                  This campaign is hidden from the default active dashboard list, but its history stays available here for reference and export. Scheduled sessions stay put and stop sending reminders.
                 </p>
+                {/* Archiving is a GM action; un-archiving is not, and the
+                    banner said nothing about that — so a GM who archived by
+                    mistake had no idea who to ask (#382). The button below is
+                    only rendered for an instance admin. */}
+                {!canRestoreArchivedCampaign && (
+                  <p className="mt-1 text-sm text-amber-100/80">
+                    Restoring it takes an instance administrator — ask whoever runs this Quest Board.
+                  </p>
+                )}
                 {campaign.archived_at && (
                   <p className="mt-1 text-xs text-amber-200/70">
                     Archived on {new Date(campaign.archived_at).toLocaleString()}

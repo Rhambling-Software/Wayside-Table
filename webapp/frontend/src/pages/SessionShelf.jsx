@@ -23,8 +23,8 @@ import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
 import { cardText, cardTitle } from "../components/shelfText.js";
 import {
-  copyShelfFrom, deleteShelfCard, fetchShelf, pinShelfCard, promoteShelfCard, revealShelfCard,
-  unpinShelfCard, updateShelfCard,
+  copyShelfFrom, deleteShelfCard, fetchSessionReveals, fetchShelf, pinShelfCard,
+  promoteShelfCard, revealShelfCard, revokeSessionReveal, unpinShelfCard, updateShelfCard,
 } from "../api/shelf.js";
 import { fetchSession, fetchSessions } from "../api/sessions.js";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
@@ -310,6 +310,62 @@ function SceneSelect({ card, scenes, onAssign }) {
       ))}
       <option value={NEW_SCENE}>+ New scene…</option>
     </select>
+  );
+}
+
+// ── What is currently up (#245, taking it back down #389) ────────────────────
+//
+// Revealing had no inverse in the UI: once a card was shown, it stayed on the
+// players' table view for the rest of the session, and the backend's revoke
+// endpoint had no caller. This strip is the list of live reveals — which is
+// also the only place an orphan can be reached, since a reveal outlives the
+// card it came from — with a way to take each one back down.
+//
+// The player table picks the change up on its own poll, exactly as it does a
+// reveal; nothing here talks to it.
+function RevealedStrip({ reveals, busyId, error, onUnreveal, onRetry }) {
+  if (error) {
+    return (
+      <InlineError
+        boxed
+        className="mb-4"
+        message={`Couldn't read what is currently shown to the table. ${error}`}
+        onRetry={onRetry}
+      />
+    );
+  }
+  if (reveals.length === 0) return null;
+
+  return (
+    <section
+      aria-label="Shown to the table"
+      className="mb-4 rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/20 px-3 py-2"
+    >
+      <h2 className="text-[11px] font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-500">
+        Shown to the table ({reveals.length})
+      </h2>
+      <ul className="mt-1 space-y-1">
+        {reveals.map((reveal) => (
+          <li key={reveal.id} className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 truncate text-xs text-gray-700 dark:text-gray-300">
+              {reveal.title}
+              <span className="ml-2 text-gray-400 dark:text-gray-600">
+                {reveal.targets?.join(", ")}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => onUnreveal(reveal)}
+              disabled={busyId === reveal.id}
+              aria-label={`Un-reveal ${reveal.title}`}
+              className="shrink-0 text-xs text-gray-500 transition hover:text-gray-900 disabled:opacity-50 dark:hover:text-white"
+            >
+              {busyId === reveal.id ? "Taking down…" : "Un-reveal"}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -894,6 +950,11 @@ export default function SessionShelf() {
   const [copying, setCopying] = useState(false);
   const [activeScene, setActiveScene] = useState(ALL_SCENES);
   const [revealCard, setRevealCard] = useState(null);
+  // Live (un-revoked) reveals for this session, newest first — the strip above
+  // the board, and the only handle on a reveal id the un-reveal call needs.
+  const [reveals, setReveals] = useState([]);
+  const [revealsError, setRevealsError] = useState(null);
+  const [unrevealingId, setUnrevealingId] = useState(null);
   // A drag or resize whose position never reached the server (#377). The card
   // is already where the GM dropped it, so the board looks saved; without this
   // the layout is only silently lost on the next load. Holds the most recent
@@ -948,6 +1009,66 @@ export default function SessionShelf() {
       aborted = true;
     };
   }, [sessionId]);
+
+  const loadReveals = useCallback(
+    () =>
+      fetchSessionReveals(sessionId)
+        .then((data) => {
+          setReveals(Array.isArray(data) ? data : []);
+          setRevealsError(null);
+        })
+        .catch((e) => setRevealsError(e.message)),
+    [sessionId],
+  );
+
+  useEffect(() => {
+    let aborted = false;
+    fetchSessionReveals(sessionId)
+      .then((data) => {
+        if (aborted) return;
+        setReveals(Array.isArray(data) ? data : []);
+        setRevealsError(null);
+      })
+      .catch((e) => {
+        if (!aborted) setRevealsError(e.message);
+      });
+    return () => {
+      aborted = true;
+    };
+  }, [sessionId]);
+
+  const unreveal = useCallback(
+    async (reveal) => {
+      setUnrevealingId(reveal.id);
+      setRevealsError(null);
+      try {
+        await revokeSessionReveal(sessionId, reveal.id);
+        // A card can have been revealed more than once; it is only back to
+        // GM-only when none of its reveals are still up.
+        setReveals((prev) => {
+          const left = prev.filter((r) => r.id !== reveal.id);
+          if (reveal.shelf_card_id) {
+            const stillUp = left.some(
+              (r) => r.shelf_card_id === reveal.shelf_card_id,
+            );
+            if (!stillUp) {
+              setCards((cs) =>
+                cs.map((c) =>
+                  c.id === reveal.shelf_card_id ? { ...c, revealed: false } : c,
+                ),
+              );
+            }
+          }
+          return left;
+        });
+      } catch (e) {
+        setError(e.message);
+      } finally {
+        setUnrevealingId(null);
+      }
+    },
+    [sessionId],
+  );
 
   // Campaign id backs the palette's wiki search; best-effort (GM-only page).
   useEffect(() => {
@@ -1146,6 +1267,7 @@ export default function SessionShelf() {
           : c,
       ),
     );
+    setReveals((prev) => [reveal, ...prev.filter((r) => r.id !== reveal.id)]);
   }, []);
 
   const togglePin = useCallback(
@@ -1326,6 +1448,15 @@ export default function SessionShelf() {
               positionErrorTitle ? `“${positionErrorTitle}”` : "that card"
             } — the board will look like this until you reload it. ${positionError.message}`}
             onRetry={() => savePosition(positionError.cardId)}
+          />
+        )}
+        {!loading && (
+          <RevealedStrip
+            reveals={reveals}
+            busyId={unrevealingId}
+            error={revealsError}
+            onUnreveal={unreveal}
+            onRetry={loadReveals}
           />
         )}
         {!loading && !error && cards.length === 0 && (

@@ -13,6 +13,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
+import BlockedState from "../components/BlockedState.jsx";
 import AddToShelf from "../components/AddToShelf.jsx";
 import WikiSearch from "../components/WikiSearch.jsx";
 import { WIKI, WIKI_HOME } from "../vocabulary.js";
@@ -1360,6 +1361,10 @@ export default function WikiArticle({ mode = "read" }) {
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
   const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
   const isEditMode = mode === "edit" && article?.entry?.can_edit;
+  // `/edit` for someone who may not edit used to render the read view with no
+  // comment, so the URL simply appeared not to work (#382). It still renders
+  // the read view — that is the useful thing to show — but it says why.
+  const editDenied = mode === "edit" && !!article?.entry && !article.entry.can_edit;
 
   // Fetch the linked game system's stat schema (#140). Drives the typed stat
   // editor and the infobox label lookup. A 404 (no schema — e.g. the generic
@@ -1720,9 +1725,14 @@ export default function WikiArticle({ mode = "read" }) {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
-        <p className="text-red-400">{error}</p>
-      </div>
+      <BlockedState
+        message={error}
+        links={[
+          { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
+          { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
+          { to: "/dashboard", label: "Back to dashboard" },
+        ]}
+      />
     );
   }
 
@@ -1788,6 +1798,7 @@ export default function WikiArticle({ mode = "read" }) {
           {!isEditMode && isGm && (
             <AddToShelf
               sessions={allSessions}
+              campaignId={campaignId}
               card={{ card_kind: "lore", lore_entry_id: entry.id }}
             />
           )}
@@ -1913,6 +1924,15 @@ export default function WikiArticle({ mode = "read" }) {
 
             {/* Article body */}
             <article className="flex-1 min-w-0 space-y-5">
+              {editDenied && (
+                <p
+                  role="status"
+                  className="rounded-lg border border-amber-300 dark:border-amber-900/60 bg-amber-50 dark:bg-amber-950/30 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+                >
+                  You can read this article but not edit it — the GM owns the
+                  campaign wiki, apart from your own character's article.
+                </p>
+              )}
               {isEditMode ? (
                 <form onSubmit={handleSaveArticle} className="space-y-5">
                   <div className="border-b border-gray-200 dark:border-gray-700 pb-4">

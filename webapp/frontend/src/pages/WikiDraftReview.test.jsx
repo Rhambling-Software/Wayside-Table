@@ -494,3 +494,43 @@ describe("WikiDraftReview — the generation poll gives up honestly (#395)", () 
     expect(screen.queryByText("Generating draft…")).not.toBeInTheDocument();
   }, 30000);
 });
+
+// #382 — "Only the GM can review wiki drafts." and nothing else on the page.
+describe("WikiDraftReview — the blocked state has a way out (#382)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "player-9", is_admin: false, display_name: "Player" };
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  it("says what a draft is and links back to the article and the wiki", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", name: "Campaign One" });
+    campaignsApi.fetchLoreEntry.mockResolvedValue({
+      entry: buildEntry(),
+      relationships: [],
+      sessions: [],
+    });
+    campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+      { user_id: "player-9", role: "player", display_name: "Player" },
+    ]);
+    campaignsApi.fetchLoreDraft.mockResolvedValue(null);
+
+    render(
+      <MemoryRouter>
+        <WikiDraftReview />
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText("Only the GM can review a wiki draft."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the article" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki/entry-1",
+    );
+    expect(screen.getByRole("link", { name: "Back to the wiki" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to dashboard" })).toBeInTheDocument();
+  });
+});

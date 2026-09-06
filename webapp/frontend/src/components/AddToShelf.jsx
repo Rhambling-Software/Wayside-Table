@@ -10,6 +10,7 @@
  */
 
 import { useMemo, useState } from "react";
+import { Link } from "react-router";
 import { addShelfCard } from "../api/shelf.js";
 import { soonestFirst } from "../utils/sessionOrder.js";
 import { sessionPickerLabel } from "../utils/datetime.js";
@@ -34,13 +35,43 @@ export function defaultSessionId(sessions) {
   return list[0]?.id ?? "";
 }
 
-export default function AddToShelf({ sessions, card, timeZone, label = "Add to shelf" }) {
+export default function AddToShelf({
+  sessions,
+  card,
+  timeZone,
+  campaignId = null,
+  label = "Add to shelf",
+}) {
   const options = useMemo(() => shelfSessions(sessions), [sessions]);
   const [sessionId, setSessionId] = useState(() => defaultSessionId(sessions));
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null); // { kind, msg } | null
 
-  if (options.length === 0) return null;
+  // A shelf belongs to a session, so with no upcoming session there is nowhere
+  // to put this. Rendering nothing said that by saying nothing (#382): the
+  // control was simply absent, which reads as "this content cannot be shelved"
+  // rather than "schedule a session and it can".
+  if (options.length === 0) {
+    return (
+      <p className="text-xs text-gray-500 dark:text-gray-600">
+        No upcoming session to add this to
+        {campaignId ? (
+          <>
+            {" — "}
+            <Link
+              to={`/campaigns/${campaignId}`}
+              className="text-indigo-400 transition hover:text-indigo-300"
+            >
+              schedule one first
+            </Link>
+            .
+          </>
+        ) : (
+          "; schedule one first."
+        )}
+      </p>
+    );
+  }
 
   const add = async () => {
     if (!sessionId) return;

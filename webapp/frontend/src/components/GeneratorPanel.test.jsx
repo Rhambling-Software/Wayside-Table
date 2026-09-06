@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
 import GeneratorPanel from "./GeneratorPanel.jsx";
 import * as workbenchApi from "../api/workbench.js";
 import * as campaignsApi from "../api/campaigns.js";
@@ -120,7 +121,7 @@ describe("GeneratorPanel", () => {
   });
 
   it("renders the title, description, and configured inputs", () => {
-    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={SYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     expect(screen.getByText("Sync Tool")).toBeInTheDocument();
     expect(screen.getByText("A sync mode test tool.")).toBeInTheDocument();
@@ -134,7 +135,7 @@ describe("GeneratorPanel", () => {
       status: "ready",
       output: { text: "Hello world" },
     });
-    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={SYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await user.type(screen.getByLabelText("Subject"), "hi there");
     await user.click(screen.getByRole("button", { name: "Generate" }));
@@ -154,7 +155,7 @@ describe("GeneratorPanel", () => {
       error: "LLM offline",
       output: null,
     });
-    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={SYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await user.type(screen.getByLabelText("Subject"), "hi");
     await user.click(screen.getByRole("button", { name: "Generate" }));
@@ -164,7 +165,7 @@ describe("GeneratorPanel", () => {
 
   it("validate() blocks generation with its message and makes no API call", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={SYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await user.click(screen.getByRole("button", { name: "Generate" }));
 
@@ -178,7 +179,7 @@ describe("GeneratorPanel", () => {
     workbenchApi.fetchWorkbenchResult
       .mockResolvedValueOnce({ id: "r1", status: "pending" })
       .mockResolvedValueOnce({ id: "r1", status: "ready", output: { text: "Async done" } });
-    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await user.click(screen.getByRole("button", { name: "Generate" }));
 
@@ -205,7 +206,7 @@ describe("GeneratorPanel", () => {
   it("DRAW mode: drawWorkbenchItem renders the item and triggerWorkbenchPrefetch fires on mount", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: { name: "Drawn Thing" } });
-    render(<GeneratorPanel config={DRAW_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={DRAW_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await waitFor(() =>
       expect(workbenchApi.triggerWorkbenchPrefetch).toHaveBeenCalledWith("c1", "draw_tool"),
@@ -220,7 +221,7 @@ describe("GeneratorPanel", () => {
   });
 
   it("emptyState swaps the whole body for a message", () => {
-    render(<GeneratorPanel config={EMPTY_STATE_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={EMPTY_STATE_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     expect(screen.getByText("Empty Tool")).toBeInTheDocument();
     expect(screen.getByText("Nothing to show.")).toBeInTheDocument();
@@ -241,11 +242,13 @@ describe("GeneratorPanel", () => {
 
   it("sessionSelect lists options soonest-first, not in API order", () => {
     render(
-      <GeneratorPanel
-        config={SESSION_SELECT_CONFIG}
-        campaignId="c1"
-        sessions={SERIES_IN_API_ORDER}
-      />,
+      <MemoryRouter>
+        <GeneratorPanel
+          config={SESSION_SELECT_CONFIG}
+          campaignId="c1"
+          sessions={SERIES_IN_API_ORDER}
+        />
+      </MemoryRouter>,
     );
 
     const options = screen.getAllByRole("option").map((o) => o.textContent);
@@ -254,11 +257,13 @@ describe("GeneratorPanel", () => {
 
   it("autoSelectFirst picks the soonest session, not the furthest out", () => {
     render(
-      <GeneratorPanel
-        config={SESSION_SELECT_CONFIG}
-        campaignId="c1"
-        sessions={SERIES_IN_API_ORDER}
-      />,
+      <MemoryRouter>
+        <GeneratorPanel
+          config={SESSION_SELECT_CONFIG}
+          campaignId="c1"
+          sessions={SERIES_IN_API_ORDER}
+        />
+      </MemoryRouter>,
     );
 
     expect(screen.getByLabelText("Session")).toHaveValue("week1");
@@ -267,19 +272,21 @@ describe("GeneratorPanel", () => {
   it("autoSelectFirst prefers an in-progress session over the soonest upcoming one", () => {
     // Same rule as AddToShelf: the session actually being played wins.
     render(
-      <GeneratorPanel
-        config={SESSION_SELECT_CONFIG}
-        campaignId="c1"
-        sessions={[
-          ...SERIES_IN_API_ORDER,
-          {
-            id: "tonight",
-            title: "Tonight",
-            status: "in_progress",
-            confirmed_time: "2026-11-01T18:00:00Z",
-          },
-        ]}
-      />,
+      <MemoryRouter>
+        <GeneratorPanel
+          config={SESSION_SELECT_CONFIG}
+          campaignId="c1"
+          sessions={[
+            ...SERIES_IN_API_ORDER,
+            {
+              id: "tonight",
+              title: "Tonight",
+              status: "in_progress",
+              confirmed_time: "2026-11-01T18:00:00Z",
+            },
+          ]}
+        />
+      </MemoryRouter>,
     );
 
     expect(screen.getByLabelText("Session")).toHaveValue("tonight");
@@ -294,16 +301,18 @@ describe("GeneratorPanel", () => {
 
   it("initialRun seeds both the inputs and the result sheet", async () => {
     render(
-      <GeneratorPanel
-        config={SESSION_SELECT_CONFIG}
-        campaignId="c1"
-        sessions={SESSIONS}
-        initialRun={{
-          id: "r9",
-          params: { session_id: "s2" },
-          output: { text: "The restored sheet" },
-        }}
-      />,
+      <MemoryRouter>
+        <GeneratorPanel
+          config={SESSION_SELECT_CONFIG}
+          campaignId="c1"
+          sessions={SESSIONS}
+          initialRun={{
+            id: "r9",
+            params: { session_id: "s2" },
+            output: { text: "The restored sheet" },
+          }}
+        />
+      </MemoryRouter>,
     );
 
     // Not the default (s1 is soonest) — the run's own session.
@@ -317,16 +326,18 @@ describe("GeneratorPanel", () => {
     // `toValues` returning null is the tool saying "I cannot show this
     // faithfully" — better an empty panel than a sheet pointed somewhere else.
     render(
-      <GeneratorPanel
-        config={SESSION_SELECT_CONFIG}
-        campaignId="c1"
-        sessions={SESSIONS}
-        initialRun={{
-          id: "r9",
-          params: { session_id: "deleted" },
-          output: { text: "The restored sheet" },
-        }}
-      />,
+      <MemoryRouter>
+        <GeneratorPanel
+          config={SESSION_SELECT_CONFIG}
+          campaignId="c1"
+          sessions={SESSIONS}
+          initialRun={{
+            id: "r9",
+            params: { session_id: "deleted" },
+            output: { text: "The restored sheet" },
+          }}
+        />
+      </MemoryRouter>,
     );
 
     expect(screen.queryByText("The restored sheet")).not.toBeInTheDocument();
@@ -339,7 +350,9 @@ describe("GeneratorPanel", () => {
     ]);
 
     render(
-      <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />,
+      <MemoryRouter>
+        <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />
+      </MemoryRouter>,
     );
 
     expect(await screen.findByText("Tuesday's sheet")).toBeInTheDocument();
@@ -359,7 +372,9 @@ describe("GeneratorPanel", () => {
     ]);
 
     render(
-      <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />,
+      <MemoryRouter>
+        <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />
+      </MemoryRouter>,
     );
 
     await waitFor(() => expect(workbenchApi.fetchWorkbenchHistory).toHaveBeenCalled());
@@ -373,14 +388,16 @@ describe("GeneratorPanel", () => {
     ]);
 
     render(
-      <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />,
+      <MemoryRouter>
+        <GeneratorPanel config={SESSION_SELECT_CONFIG} campaignId="c1" sessions={SESSIONS} />
+      </MemoryRouter>,
     );
 
     expect(await screen.findByText("The good one")).toBeInTheDocument();
   });
 
   it("a tool that declares no restore never asks history for one", async () => {
-    render(<GeneratorPanel config={SYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={SYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await waitFor(() => expect(screen.getByText("Sync Tool")).toBeInTheDocument());
     expect(workbenchApi.fetchWorkbenchHistory).not.toHaveBeenCalled();
@@ -393,10 +410,12 @@ describe("GeneratorPanel", () => {
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
     render(
-      <GeneratorPanel
-        config={{ ...ASYNC_CONFIG, busyHint: "usually under a minute" }}
-        campaignId="c1"
-      />,
+      <MemoryRouter>
+        <GeneratorPanel
+          config={{ ...ASYNC_CONFIG, busyHint: "usually under a minute" }}
+          campaignId="c1"
+        />
+      </MemoryRouter>,
     );
 
     expect(screen.queryByTestId("elapsed-timer")).not.toBeInTheDocument();
@@ -416,7 +435,7 @@ describe("GeneratorPanel", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
-    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await user.click(screen.getByRole("button", { name: "Generate" }));
 
@@ -429,7 +448,7 @@ describe("GeneratorPanel", () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
-    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" /></MemoryRouter>);
 
     await user.click(screen.getByRole("button", { name: "Generate" }));
 
@@ -448,7 +467,7 @@ describe("GeneratorPanel", () => {
   });
 
   it("the number field clamps a NaN input back to the field's default", () => {
-    render(<GeneratorPanel config={NUMBER_CONFIG} campaignId="c1" />);
+    render(<MemoryRouter><GeneratorPanel config={NUMBER_CONFIG} campaignId="c1" /></MemoryRouter>);
     const input = screen.getByLabelText("Count");
     expect(input).toHaveValue(5);
 

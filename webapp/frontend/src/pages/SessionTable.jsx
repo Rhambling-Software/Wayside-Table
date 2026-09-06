@@ -15,11 +15,23 @@
  * but it says so now (#377). Silently frozen is the failure mode this page is
  * most prone to: the list looks exactly the same whether the GM has revealed
  * nothing for ten minutes or the page stopped being able to ask.
+ *
+ * The "previously on" strip is the same ColdOpenPanel the GM's shelf mounts
+ * (#388) — one component, one endpoint, one narrowing done server-side. It
+ * used to exist only on the shelf, so the recap of last session was the one
+ * piece of catch-up the players could not reach.
+ *
+ * The session itself is fetched once, for its campaign id: this route carries
+ * only a session id, and the nav bar's campaign links need a declaration from
+ * the page to appear at all (#378).
  */
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { fetchSessionReveals } from "../api/shelf.js";
+import { fetchSession } from "../api/sessions.js";
+import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
+import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 
 const POLL_MS = 8000;
 
@@ -38,6 +50,25 @@ export default function SessionTable() {
   // its freshness is in doubt, so this is a header indicator rather than an
   // error in place of the content (#377).
   const [stale, setStale] = useState(false);
+  // Only ever read for `campaign_id`. A failure here is deliberately quiet:
+  // nothing on this page renders from it, and the two things that do fetch —
+  // the reveal list and the recap strip — each report their own failure. The
+  // visible cost of a miss is the nav bar's campaign links, not this page.
+  const [campaignId, setCampaignId] = useState(null);
+
+  useEffect(() => {
+    let aborted = false;
+    fetchSession(sessionId)
+      .then((s) => {
+        if (!aborted) setCampaignId(s?.campaign_id ?? null);
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+  }, [sessionId]);
+
+  useDeclareCampaign(campaignId);
 
   const load = useCallback(
     ({ initial = false } = {}) =>
@@ -99,6 +130,10 @@ export default function SessionTable() {
           </p>
         )}
       </header>
+
+      {/* Folds away rather than dismissing: a player who puts the recap aside
+          before the game should be able to get it back during it. */}
+      <ColdOpenPanel sessionId={sessionId} collapsible />
 
       <main className="mx-auto max-w-3xl px-4 py-6">
         {loading && <p className="text-sm text-gray-500">Loading…</p>}
