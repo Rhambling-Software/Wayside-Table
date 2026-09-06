@@ -37,6 +37,82 @@ import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
 const POLL_INTERVAL_MS = 2000;
 const AUTOSAVE_DEBOUNCE_MS = 1000;
 
+/**
+ * What each draft flow is called, what its Approve button does, and the one
+ * sentence that says so — in one place (#385).
+ *
+ * Every flow except merge and convert_stats used to read "LLM rephrase of",
+ * so a generated backstory announced itself as a rephrasing; and every one of
+ * them offered "Approve and replace article", including the two that replace
+ * nothing. The words have to match what `approve_draft` actually does:
+ *
+ *   rephrase / promote      the body is rewritten and replaced
+ *   merge                   the body is replaced by the LLM's merged version
+ *   expand_backstory        the body comes back whole with a section added,
+ *                           so replacing it is an append in effect
+ *   generate_statblock      stat rows are appended; the prose is untouched
+ *   convert_stats           a stat block is written; the prose is untouched
+ */
+const DRAFT_KINDS = {
+  rephrase: {
+    label: "LLM rephrase of",
+    approve: "Approve and replace article",
+    blurb:
+      "Review the draft below. You can edit it directly, send it back to the LLM with " +
+      "comments, or approve it to replace the article (the previous version is saved in " +
+      "the article's edit history).",
+  },
+  merge: {
+    label: "Merging a suggestion into",
+    approve: "Approve merged article",
+    blurb:
+      "The LLM has merged the suggestion into the article's existing text — what you see " +
+      "on the right is the whole article, not just the new part. Edit it directly, send it " +
+      "back with comments, or approve it to replace the article with this merged version " +
+      "(the previous version is saved in the article's edit history).",
+  },
+  expand_backstory: {
+    label: "Generated backstory for",
+    approve: "Approve and add to article",
+    blurb:
+      "The draft below is the article's existing text with a new backstory section added " +
+      "to the end — nothing has been taken out. Edit it directly, send it back to the LLM " +
+      "with comments, or approve it to add it to the article (the previous version is " +
+      "saved in the article's edit history).",
+  },
+  generate_statblock: {
+    label: "Generated stat block for",
+    approve: "Approve stat block",
+    blurb:
+      "Review the proposed stat block below. Approving adds it to the article; the " +
+      "article's text is not rewritten, though any edits you make to it here are saved " +
+      "along with it.",
+  },
+  convert_stats: {
+    label: "Stat conversion for",
+    approve: "Approve stat block",
+    blurb: null, // convert_stats has its own, longer explanation below.
+  },
+  promote: {
+    label: "Cleaned-up article for",
+    approve: "Approve and replace article",
+    blurb:
+      "The LLM has turned this entry's scratch content into a finished article. Edit it " +
+      "directly, send it back with comments, or approve it to replace the article (the " +
+      "previous version is saved in the article's edit history).",
+  },
+};
+
+/**
+ * Which set of words a draft gets. `source_proposal_id` wins over `mode`
+ * because merge drafts created before #130 defaulted their mode to
+ * "rephrase" — the backend's own generator makes the same fallback.
+ */
+function draftKind(draft) {
+  if (draft?.source_proposal_id) return DRAFT_KINDS.merge;
+  return DRAFT_KINDS[draft?.mode] ?? DRAFT_KINDS.rephrase;
+}
+
 // `current_sidebar_fields` is null for most drafts and a list of proposed
 // stat-block rows for `generate_statblock` drafts. Normalise so every row has
 // a visibility, defaulting to "gm" (hidden from players) like the backend does.
@@ -457,7 +533,7 @@ export default function WikiDraftReview() {
   const isGenerating = draft.status === "generating";
   const isReady = draft.status === "ready";
   const isFailed = draft.status === "failed";
-  const isMerge = !!draft.source_proposal_id;
+  const kind = draftKind(draft);
   // convert_stats (#145): the meaningful proposal is a mapped stat block, not a
   // prose rewrite — the body is seeded unchanged, so render it read-only for
   // reference and show the proposed stats with per-field provenance instead.
@@ -487,21 +563,15 @@ export default function WikiDraftReview() {
       <div className="px-6 py-6 max-w-7xl mx-auto">
         <div className="mb-6">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            {isConvertStats ? "Stat conversion for" : isMerge ? "Merging a suggestion into" : "LLM rephrase of"}
+            {kind.label}
           </p>
           <h1 className="mt-1 text-2xl font-bold">{article?.entry?.title}</h1>
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            {isConvertStats ? (
+            {kind.blurb ?? (
               <>
                 Review the proposed stat block below, mapped from this article's existing
                 text. Approving appends it to the article's stat block — the prose is left
                 unchanged.
-              </>
-            ) : (
-              <>
-                Review the draft below. You can edit it directly, send it back to the LLM with
-                comments, or approve it to replace the article (the previous version is saved
-                in the article's edit history).
               </>
             )}
           </p>
@@ -832,11 +902,7 @@ export default function WikiDraftReview() {
               disabled={!isReady || submitting || saving || statsSaving}
               className="rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-medium text-white transition"
             >
-              {submitting
-                ? "Approving…"
-                : isConvertStats
-                  ? "Approve stat block"
-                  : "Approve and replace article"}
+              {submitting ? "Approving…" : kind.approve}
             </button>
           </div>
         </div>

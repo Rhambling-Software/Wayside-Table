@@ -377,3 +377,63 @@ describe("WikiDraftReview — convert_stats mapping review (#145)", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("WikiDraftReview — the draft says what it is and what approving does (#385)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // Every non-merge, non-convert draft used to read "LLM rephrase of" and offer
+  // "Approve and replace article" — including the two flows that replace
+  // nothing, and the generated backstory the article page had just promised
+  // would be *added*.
+  const cases = [
+    ["rephrase",           { mode: "rephrase" },           "LLM rephrase of",          "Approve and replace article"],
+    ["expand_backstory",   { mode: "expand_backstory" },   "Generated backstory for",  "Approve and add to article"],
+    ["generate_statblock", { mode: "generate_statblock" }, "Generated stat block for", "Approve stat block"],
+    ["promote",            { mode: "promote" },            "Cleaned-up article for",   "Approve and replace article"],
+    [
+      "merge",
+      { mode: "merge", source_proposal_id: "prop-1" },
+      "Merging a suggestion into",
+      "Approve merged article",
+    ],
+    [
+      "a pre-#130 merge draft whose mode defaulted to rephrase",
+      { mode: "rephrase", source_proposal_id: "prop-1" },
+      "Merging a suggestion into",
+      "Approve merged article",
+    ],
+  ];
+
+  it.each(cases)("labels %s and names its approve button", async (_name, overrides, label, approve) => {
+    await renderReview({ draft: buildDraft(overrides) });
+
+    expect(screen.getByText(label)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: approve })).toBeInTheDocument();
+  });
+
+  it("promises an append for a backstory draft, matching the article page's wording", async () => {
+    await renderReview({ draft: buildDraft({ mode: "expand_backstory" }) });
+
+    expect(screen.getByText(/nothing has been taken out/i)).toBeInTheDocument();
+    expect(screen.queryByText(/approve it to replace the article/i)).not.toBeInTheDocument();
+  });
+
+  it("says a stat-block draft leaves the article text alone", async () => {
+    await renderReview({ draft: buildDraft({ mode: "generate_statblock" }) });
+
+    expect(screen.getByText(/the article's text is not rewritten/i)).toBeInTheDocument();
+  });
+
+  it("tells the GM a merge draft is the whole article, not just the new part", async () => {
+    await renderReview({ draft: buildDraft({ mode: "merge", source_proposal_id: "prop-1" }) });
+
+    expect(screen.getByText(/the whole article, not just the new part/i)).toBeInTheDocument();
+  });
+});

@@ -92,6 +92,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   timeline also stops rendering twice on a wiki article — the full section
   stays, the cramped duplicate in the infobox is gone.
 
+- **[webapp] "Approve" on a suggested wiki update stops meaning two different
+  things** (#385). One button either wrote the article straight into the wiki
+  or carried you off to a merge-review page you had not asked for, depending on
+  whether the suggestion changed an article you already had — a difference
+  signalled only by a small "Update" chip. A suggestion that creates a new
+  article now says **Approve**; one that changes an existing article says
+  **Review merge…**, so the destination is on the button. The words either side
+  of that click have been made true as well: the queue promised the suggestion
+  would be "appended" and the review page then offered to "replace the
+  article"; every draft that was not a merge or a stat conversion called itself
+  an "LLM rephrase", generated backstories included; and the approve button
+  read "Approve and replace article" even for the two kinds of draft that
+  replace nothing at all. Each kind is now named for what it is and its button
+  for what it does — "Generated backstory for…" approves as **Add to article**,
+  a stat block approves as **Approve stat block** and says the article's text is
+  left alone. Alongside that: all four actions in the queue now show they are
+  working, so a second click cannot approve or discard the same thing twice;
+  when one fails it says so on the suggestion that failed, instead of in a
+  browser alert box — the last one in the product; and approving an article
+  confirms it and offers a link to the article you just made, rather than
+  making the row vanish and leaving you to guess.
+
 **Fixed**
 
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of

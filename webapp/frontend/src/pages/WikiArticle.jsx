@@ -1147,6 +1147,10 @@ function RelationshipManager({
 
 // ── LLM draft modal (rephrase / expand backstory / generate stat block) ───────
 
+// Each description has to promise the same effect the draft review page then
+// performs and its Approve button then names (`DRAFT_KINDS` in
+// WikiDraftReview.jsx) — this modal used to promise a backstory "appended" and
+// the review page then offered to "replace the article" (#385).
 const DRAFT_MODE_META = {
   rephrase: {
     heading: "Rephrase this article with the LLM",
@@ -1158,15 +1162,17 @@ const DRAFT_MODE_META = {
   expand_backstory: {
     heading: "Flesh out this backstory with the LLM",
     description:
-      "The LLM will draft an expanded backstory to append to this article's body. You'll get " +
-      "to review, edit, or send it back with feedback before anything is added.",
+      "The LLM will draft a new backstory section to add to the end of this article's body — " +
+      "nothing already written is taken out. You'll get to review, edit, or send it back with " +
+      "feedback before anything is added.",
     placeholder: "e.g. Level 3 rogue, orphaned in the city, secretly loyal to the thieves' guild.",
   },
   generate_statblock: {
     heading: "Generate a stat block with the LLM",
     description:
-      "The LLM will propose a stat block as sidebar fields. Generated rows default to GM-only " +
-      "visibility — you'll be able to review and toggle visibility for each row before approving.",
+      "The LLM will propose a stat block as sidebar fields; the article's text is not " +
+      "rewritten. Generated rows default to GM-only visibility — you'll be able to review " +
+      "and toggle visibility for each row before approving.",
     placeholder: "e.g. Level 3 thief, CR 2, favors stealth and poison.",
   },
 };
