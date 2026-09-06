@@ -22,14 +22,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   staying put leaves the text exactly where it was. Nothing changes if you have
   saved, or if you opened the editor and typed nothing.
 
-**Internal** (no operator-visible change)
-
-- **[webapp] Backend support for an admin view of every campaign on the
-  instance** (#437). `GET /api/admin/campaigns` returns each campaign's
-  ownership, member/session counts, Discord routing flags and retention
-  overrides regardless of the caller's memberships — metadata only, no campaign
-  content. The Admin screen that uses it lands later in the milestone.
-
 - **[webapp] "Saved" now stays on screen under a reviewed stat block** (#182).
   Correcting a proposed stat value on a wiki draft autosaves it, and the little
   status line beside the stat block was supposed to say so. It did — for a
@@ -37,6 +29,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   unsaved immediately reset the line back to blank. In practice the autosave
   looked like it had done nothing, which is the one thing a silent background
   save must never look like. The line now reads "Saved" until the next edit.
+
+**Internal** (no operator-visible change)
+
+- **[webapp] Backend support for an admin view of every campaign on the
+  instance** (#437). `GET /api/admin/campaigns` returns each campaign's
+  ownership, member/session counts, Discord routing flags and retention
+  overrides regardless of the caller's memberships — metadata only, no campaign
+  content. The Admin screen that uses it lands later in the milestone.
 
 - **[webapp] Adopted the React Compiler lint rules from
   `eslint-plugin-react-hooks` v7** (#182). The frontend enabled two of the
