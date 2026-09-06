@@ -424,6 +424,13 @@ async def bot_platform_link(
 class LinkStatusResponse(BaseModel):
     linked: bool
     user_id: uuid.UUID | None = None
+    #: How this linking attempt is going: pending | linked | expired | conflict
+    #: (#392). ``linked`` alone could not distinguish "not clicked yet" from
+    #: "refused because that Discord account belongs to somebody else", so the
+    #: bot waited out the full ten minutes and then DMed the player that their
+    #: link had expired — sending them round a loop `/link` cannot break.
+    #: Additive with a default, so an older bot ignores it: no contract bump.
+    state: str = "pending"
 
 
 @router.get("/bot/link-status/{token}", response_model=LinkStatusResponse)
@@ -431,13 +438,29 @@ async def bot_link_status(
     token: str,
     _: None = Depends(require_bot_auth),
 ) -> LinkStatusResponse:
-    """Poll whether a Discord account linking flow has completed."""
-    from app.auth.session import consume_discord_link_done
+    """Poll how a Discord account linking flow is going."""
+    from app.auth.session import (
+        consume_discord_link_done,
+        consume_discord_link_failure,
+        discord_link_token_pending,
+    )
 
     user_id_str = await consume_discord_link_done(token)
     if user_id_str:
-        return LinkStatusResponse(linked=True, user_id=uuid.UUID(user_id_str))
-    return LinkStatusResponse(linked=False)
+        return LinkStatusResponse(
+            linked=True, user_id=uuid.UUID(user_id_str), state="linked"
+        )
+
+    reason = await consume_discord_link_failure(token)
+    if reason:
+        return LinkStatusResponse(linked=False, state=reason)
+
+    # No outcome recorded. Either the player has not opened the link yet, or
+    # the token is gone — and a token that is gone with nothing to show for it
+    # expired.
+    if await discord_link_token_pending(token):
+        return LinkStatusResponse(linked=False, state="pending")
+    return LinkStatusResponse(linked=False, state="expired")
 
 
 class BotConfigResponse(BaseModel):

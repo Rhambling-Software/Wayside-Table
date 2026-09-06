@@ -144,6 +144,15 @@ If the user is **not logged in**, they are redirected to `/auth/login?next=/auth
 
 **Response:** `302 Redirect` to `{APP_URL}/profile?linked=discord` on success, or to `/auth/login` if not authenticated.
 
+Two outcomes render a small self-contained HTML page instead, because a browser opened this and `{"detail": "..."}` is not an answer a player can act on (#392):
+
+| Status | Page | Says |
+|--------|------|------|
+| `400` | Link expired | The token was already used or its ten minutes ran out; run `/link` again in Discord |
+| `409` | Already linked | This Discord account belongs to another Quest Board account; sign in as that account, run `/unlink`, then try again |
+
+Both outcomes are also recorded for the bot, so its poller reports the right one (see `GET /api/bot/link-status/{token}`) rather than waiting out the window and calling every failure an expiry.
+
 **Error responses:**
 - `400` — Token missing, expired (10-minute TTL), or already used
 - `409` — The Discord ID in the token is already linked to a different Questboard account
@@ -2268,15 +2277,16 @@ Polls whether a Discord account linking flow has completed. The token is consume
 
 **Response `200`:**
 ```json
-{ "linked": false }
+{ "linked": false, "state": "pending" }
 ```
 
 or, when complete:
 
 ```json
-{ "linked": true, "user_id": "uuid" }
+{ "linked": true, "user_id": "uuid", "state": "linked" }
 ```
 
+`state` is one of `pending`, `linked`, `expired` or `conflict` (#392). It exists because `linked` has two values and the flow has four outcomes: a **conflict** — the Discord account is already on another Quest Board account — was indistinguishable from "hasn't clicked yet", so the bot waited the full ten minutes and then DMed the player that their link had expired, which was false and sent them round a loop `/link` could never resolve. The field is additive with a default, so an older bot ignores it: no contract bump.
 ---
 
 ### `GET /api/bot/settings`

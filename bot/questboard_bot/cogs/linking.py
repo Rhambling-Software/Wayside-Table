@@ -8,7 +8,21 @@ Flow for /link:
      via POST /api/bot/linking-tokens (TTL 10 min).
   2. User is sent a DM with a link to {questboard_public_url}/auth/link?token=<token>.
   3. Bot polls GET /api/bot/link-status/{token} every 30 s for up to 10 min.
-  4. When linked: confirmation DM.  On timeout: expiry DM.
+  4. The poll's ``state`` decides what is said, and when (#392):
+       linked   — confirmation, immediately.
+       conflict — that Discord account is already on another Quest Board
+                  account; names `/unlink`, immediately. This used to be
+                  indistinguishable from "not clicked yet", so the player was
+                  told after ten minutes that their link had expired, ran
+                  `/link` again, and went round the same loop for ever.
+       expired  — the token is gone unused; said as soon as it is known rather
+                  than only at the end of the window.
+       pending  — keep waiting.
+
+Every message the poller sends falls back to a short, self-deleting note in the
+channel the command was run in if the player's DMs are closed. A DM that cannot
+be delivered used to be swallowed whole, which left the flow silent exactly
+where it had most to say.
 
 Flow for /unlink:
   Calls DELETE /api/bot/platform-links/discord/{discord_user_id}.
@@ -29,6 +43,27 @@ log = logging.getLogger(__name__)
 # in Quest Board's Redis by POST /api/bot/linking-tokens).
 _LINK_TIMEOUT_SECONDS = 600  # 10 minutes
 _POLL_INTERVAL_SECONDS = 30
+
+# How long the channel fallback stays up when a DM could not be delivered. Long
+# enough to read and act on, short enough that a linking message does not sit in
+# the middle of a campaign channel for ever.
+_FALLBACK_DELETE_AFTER = 120
+
+LINKED_MESSAGE = (
+    "✅ Your Discord account is now linked to Quest Board! "
+    "Your emoji reactions on session messages will be recorded as votes."
+)
+EXPIRED_MESSAGE = (
+    "The Quest Board link expired before it was used. "
+    "Run `/link` again whenever you're ready."
+)
+CONFLICT_MESSAGE = (
+    "This Discord account is **already linked to a different Quest Board "
+    "account**, so it could not be linked to this one.\n\n"
+    "To move it: sign in to Quest Board as that other account, run `/unlink` "
+    "here in Discord, then run `/link` again.\n\n"
+    "Running `/link` again without doing that will give the same answer."
+)
 
 
 class LinkingCog(commands.Cog, name="Linking"):
@@ -98,15 +133,26 @@ class LinkingCog(commands.Cog, name="Linking"):
             existing.cancel()
 
         # Poll for confirmation in the background so we don't block the gateway.
+        # The interaction's channel comes along so a player whose DMs close
+        # mid-flow still hears the outcome (#392).
         task = asyncio.create_task(
-            self._poll_link_status(user, token),
+            self._poll_link_status(user, token, interaction.channel),
             name=f"link-poll-{user.id}",
         )
         self._pending[user.id] = task
         task.add_done_callback(lambda _: self._pending.pop(user.id, None))
 
-    async def _poll_link_status(self, user: discord.User, token: str) -> None:
-        """Poll Quest Board until the token is consumed or the window expires."""
+    async def _poll_link_status(
+        self, user: discord.User, token: str, channel=None
+    ) -> None:
+        """Poll Quest Board until the attempt resolves or the window closes.
+
+        Branches on the backend's ``state`` rather than on ``linked`` alone
+        (#392). The difference that matters is *conflict*: it used to look
+        exactly like "has not clicked yet", so the only message it could ever
+        produce was the expiry one, ten minutes later — telling a player to run
+        `/link` again when running `/link` again could not possibly work.
+        """
         try:
             elapsed = 0
             while elapsed < _LINK_TIMEOUT_SECONDS:
@@ -123,30 +169,67 @@ class LinkingCog(commands.Cog, name="Linking"):
                     # Transient error — keep trying until the window closes.
                     continue
 
+                state = getattr(status, "state", "") or ""
+
                 if status.linked:
                     log.info("Discord user %s successfully linked (elapsed=%ds).", user.id, elapsed)
-                    try:
-                        await user.send(
-                            "✅ Your Discord account is now linked to Quest Board! "
-                            "Your emoji reactions on session messages will be recorded as votes."
-                        )
-                    except discord.Forbidden:
-                        pass
+                    await self._tell(user, channel, LINKED_MESSAGE)
+                    return
+
+                if state == "conflict":
+                    log.info(
+                        "Link refused for user %s: already linked to another "
+                        "Quest Board account.",
+                        user.id,
+                    )
+                    await self._tell(user, channel, CONFLICT_MESSAGE)
+                    return
+
+                if state == "expired":
+                    # Said as soon as it is known, rather than at the end of a
+                    # window the token has already fallen out of.
+                    log.info("Link token for user %s is gone unused.", user.id)
+                    await self._tell(user, channel, EXPIRED_MESSAGE)
                     return
 
             # Window closed without a successful link.
             log.info("Link token expired for user %s after %ds.", user.id, elapsed)
-            try:
-                await user.send(
-                    "The Quest Board link expired before it was used. "
-                    "Run `/link` again whenever you're ready."
-                )
-            except discord.Forbidden:
-                pass
+            await self._tell(user, channel, EXPIRED_MESSAGE)
 
         except asyncio.CancelledError:
             # A new /link invocation cancelled this task — exit silently.
             log.debug("Link polling task cancelled for user %s.", user.id)
+
+    async def _tell(self, user: discord.User, channel, message: str) -> None:
+        """DM *message*, falling back to a self-deleting channel note (#392).
+
+        A closed DM used to be `except discord.Forbidden: pass` — the outcome
+        of the whole flow, dropped in silence, in the one case where the player
+        most needs to hear it. The fallback is deliberately short-lived and
+        mentions them by name: it is a private matter posted in public, so it
+        should say as little as possible and not linger.
+        """
+        try:
+            await user.send(message)
+            return
+        except discord.Forbidden:
+            log.info("Cannot DM user %s (DMs closed); using the channel.", user.id)
+        except Exception as exc:
+            log.warning("Could not DM user %s about linking: %s", user.id, exc)
+
+        if channel is None:
+            return
+        try:
+            await channel.send(
+                f"{user.mention} {message}",
+                delete_after=_FALLBACK_DELETE_AFTER,
+            )
+        except Exception as exc:
+            log.warning(
+                "Could not reach user %s about linking in either place: %s",
+                user.id,
+                exc,
+            )
 
     # ── /unlink ───────────────────────────────────────────────────────────────
 

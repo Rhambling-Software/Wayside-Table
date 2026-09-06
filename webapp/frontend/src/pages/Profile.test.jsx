@@ -175,11 +175,41 @@ describe("Profile", () => {
     expect(await screen.findByRole("heading", { name: "Connected Accounts" })).toBeInTheDocument();
   });
 
+  it("names /link and how to finish it when Discord is not linked", async () => {
+    // The old copy said a linking flow existed without naming the command,
+    // so the one thing a player had to know lived only in the docs (#392).
+    usersApi.fetchPlatformLinks.mockResolvedValue([]);
+    await renderPage();
+
+    // Exact match, so this is the <code>/link</code> itself rather than any
+    // ancestor whose text happens to contain it.
+    expect(screen.getByText("/link")).toBeInTheDocument();
+    expect(screen.getByText(/DM you a link/i)).toBeInTheDocument();
+  });
+
+  it("does not repeat the /link instruction once the account is linked", async () => {
+    // renderPage() resets fetchPlatformLinks to [], so this renders directly.
+    usersApi.fetchPlatformLinks.mockResolvedValue([
+      {
+        platform: "discord",
+        platform_user_id: "123456",
+        verified_at: "2026-01-01T00:00:00Z",
+      },
+    ]);
+
+    await act(async () => {
+      render(<MemoryRouter><Profile /></MemoryRouter>);
+    });
+
+    expect(await screen.findByText("123456")).toBeInTheDocument();
+    expect(screen.queryByText(/DM you a link/i)).not.toBeInTheDocument();
+  });
+
   it("shows Discord as unlinked when no links exist", async () => {
     await renderPage();
 
     expect(
-      await screen.findByText(/Link Discord from the bot using its account-linking flow/i)
+      await screen.findByText(/Discord IDs cannot be entered by hand/i)
     ).toBeInTheDocument();
   });
 

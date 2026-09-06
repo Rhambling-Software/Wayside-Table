@@ -23,6 +23,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   campaign page also stop opening a second browser tab, so the back button
   works through the wiki again.
 
+- **[bot] `/help`, a welcome when the bot joins a server, and a presence that
+  points at both** (#373). The bot arrived in a server and said nothing, ever:
+  there was no command list, no message on join, and nothing under its name in
+  the member list, so the only way to find out that `/next` existed was to be
+  told by somebody who already knew. `/help` now lists every command with one
+  line each; joining a server posts the three setup steps — link a campaign to
+  this server (quoting the server's own ID, ready to paste), everyone runs
+  `/link`, then try `/help` — and the member list reads "Watching Quest Board ·
+  /help". The welcome also warns that Discord takes **up to an hour** to roll
+  out a new bot's slash commands, because the first impression of a working
+  install was otherwise a server where `/help` did not exist.
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept
@@ -45,19 +57,25 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   timeline also stops rendering twice on a wiki article — the full section
   stays, the cramped duplicate in the infobox is gone.
 
-- **[bot] `/help`, a welcome when the bot joins a server, and a presence that
-  points at both** (#373). The bot arrived in a server and said nothing, ever:
-  there was no command list, no message on join, and nothing under its name in
-  the member list, so the only way to find out that `/next` existed was to be
-  told by somebody who already knew. `/help` now lists every command with one
-  line each; joining a server posts the three setup steps — link a campaign to
-  this server (quoting the server's own ID, ready to paste), everyone runs
-  `/link`, then try `/help` — and the member list reads "Watching Quest Board ·
-  /help". The welcome also warns that Discord takes **up to an hour** to roll
-  out a new bot's slash commands, because the first impression of a working
-  install was otherwise a server where `/help` did not exist.
+**Fixed**
 
-
+- **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
+  the ways linking can fail answered the browser with raw JSON — literally
+  `{"detail":"Link token is invalid or expired"}` on a blank page — and one of
+  them was a trap. If the Discord account was already connected to a different
+  Quest Board account, the bot's poller could not tell that from "hasn't
+  clicked the link yet", so ten minutes later it DMed the player that their
+  link had **expired**; they ran `/link` again, got the same silence, and went
+  round a loop that `/link` could never resolve, because the fix was
+  `/unlink` on the other account and nothing had ever said so. Both failures
+  now render a real page that names the next step, the bot reports the actual
+  outcome (and reports it as soon as it happens, rather than at the end of the
+  window), and the conflict message names `/unlink`. Two smaller silences went
+  with it: a "you need to link" DM to somebody with DMs closed used to vanish
+  entirely — it now falls back to a short self-deleting note in the channel —
+  and the vote reminder that lists players who are not linked now tells them
+  to run `/link`. The profile page names the command too, instead of alluding
+  to "the bot's account-linking flow".
 
 - **[bot/webapp] `/record start` knows which session you mean, and a restart no
   longer swallows a recording in silence** (#393). The command asked for a

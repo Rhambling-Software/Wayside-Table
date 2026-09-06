@@ -267,6 +267,13 @@ class LinkStatusResponse(BaseModel):
 
     linked: bool
     user_id: uuid.UUID | None = None
+    #: pending | linked | expired | conflict (#392). ``linked`` alone could not
+    #: tell "not clicked yet" apart from "refused because that Discord account
+    #: belongs to another Quest Board user", so the poller waited out the full
+    #: window and then said the link had expired — which was false, and sent
+    #: the player round a loop `/link` could never resolve. Defaults to
+    #: ``pending`` so a backend that predates the field behaves as before.
+    state: str = "pending"
 
 
 class BotSettingsResponse(BaseModel):

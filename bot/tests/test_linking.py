@@ -174,3 +174,129 @@ async def test_unlink_defers_first(cog, bot, interaction):
     await cog.unlink(interaction)
     interaction.response.defer.assert_called_once()
     assert interaction.response.defer.call_args.kwargs.get("ephemeral") is True
+
+
+# ── The poller says the right thing, and says it in time (#392) ───────────────
+#
+# `linked` alone had two values and the flow has four outcomes, so a *conflict*
+# — this Discord account already belongs to another Quest Board account — was
+# indistinguishable from "hasn't clicked yet". The player waited out the full
+# ten minutes and was then told the link had expired, ran `/link` again, and
+# found a loop that no amount of running `/link` could break.
+
+
+async def _poll_once(cog, user, state, channel=None, linked=False):
+    cog.bot.api.get_link_status.return_value = LinkStatusResponse(
+        linked=linked, state=state
+    )
+    with (
+        patch("questboard_bot.cogs.linking._LINK_TIMEOUT_SECONDS", 30),
+        patch("questboard_bot.cogs.linking._POLL_INTERVAL_SECONDS", 30),
+        patch("questboard_bot.cogs.linking.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        await cog._poll_link_status(user, "test-token", channel)
+
+
+async def test_a_conflict_says_so_and_names_unlink(cog, bot):
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+
+    await _poll_once(cog, user, "conflict")
+
+    message = user.send.call_args.args[0]
+    assert "already linked to a different Quest Board account" in message
+    assert "/unlink" in message
+    assert "expired" not in message.lower()
+
+
+async def test_a_conflict_is_reported_on_the_first_poll(cog, bot):
+    """Not after ten minutes: nothing about it will change in the meantime."""
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+    cog.bot.api.get_link_status.return_value = LinkStatusResponse(
+        linked=False, state="conflict"
+    )
+
+    with patch(
+        "questboard_bot.cogs.linking.asyncio.sleep", new_callable=AsyncMock
+    ) as sleep:
+        await cog._poll_link_status(user, "test-token")
+
+    assert sleep.await_count == 1
+    user.send.assert_awaited_once()
+
+
+async def test_an_expired_token_is_reported_as_expired(cog, bot):
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+
+    await _poll_once(cog, user, "expired")
+
+    assert "expired" in user.send.call_args.args[0].lower()
+
+
+async def test_pending_keeps_waiting(cog, bot):
+    """The ordinary case: nothing is said until something has happened."""
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+    cog.bot.api.get_link_status.return_value = LinkStatusResponse(
+        linked=False, state="pending"
+    )
+
+    with (
+        patch("questboard_bot.cogs.linking._LINK_TIMEOUT_SECONDS", 90),
+        patch("questboard_bot.cogs.linking._POLL_INTERVAL_SECONDS", 30),
+        patch("questboard_bot.cogs.linking.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        await cog._poll_link_status(user, "test-token")
+
+    # Three polls, then the window closes and the expiry message goes out once.
+    assert cog.bot.api.get_link_status.await_count == 3
+    user.send.assert_awaited_once()
+
+
+async def test_an_older_backend_without_state_still_works(cog, bot):
+    """No state field means pending, which is what the old poller assumed."""
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+    cog.bot.api.get_link_status.return_value = LinkStatusResponse(linked=True)
+
+    with patch("questboard_bot.cogs.linking.asyncio.sleep", new_callable=AsyncMock):
+        await cog._poll_link_status(user, "test-token")
+
+    assert "linked" in user.send.call_args.args[0].lower()
+
+
+# ── A closed DM is not a reason to say nothing (#392) ─────────────────────────
+
+
+async def test_a_closed_dm_falls_back_to_the_channel(cog, bot, channel):
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+    user.mention = f"<@{USER_ID}>"
+    user.send.side_effect = discord.Forbidden(MagicMock(status=403), "DMs closed")
+
+    await _poll_once(cog, user, "conflict", channel=channel)
+
+    posted = channel.send.call_args.args[0]
+    assert user.mention in posted
+    assert "/unlink" in posted
+    # A private matter posted in public should not linger.
+    assert channel.send.call_args.kwargs["delete_after"] > 0
+
+
+async def test_a_closed_dm_with_nowhere_to_fall_back_to_does_not_raise(cog, bot):
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+    user.send.side_effect = discord.Forbidden(MagicMock(status=403), "DMs closed")
+
+    await _poll_once(cog, user, "expired", channel=None)  # must not raise
+
+
+async def test_the_channel_is_not_used_when_the_dm_lands(cog, bot, channel):
+    user = AsyncMock(spec=discord.User)
+    user.id = USER_ID
+
+    await _poll_once(cog, user, "expired", channel=channel)
+
+    channel.send.assert_not_called()

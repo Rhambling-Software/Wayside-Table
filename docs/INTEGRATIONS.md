@@ -90,6 +90,12 @@ Typical flow:
 3. Sign in to Quest Board if needed.
 4. Confirm the link.
 
+If it does not work, the page you land on says why and what to do: an expired
+link means running `/link` again, and "already linked" means the Discord account
+is on another Quest Board account — sign in as that account, run `/unlink`, then
+link again. The bot DMs the same answer, and falls back to a short self-deleting
+note in the channel if your DMs are closed.
+
 After linking:
 
 - reaction voting works
