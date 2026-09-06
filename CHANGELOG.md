@@ -10,6 +10,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[webapp] Editing a summary and then clicking away no longer loses what you
+  wrote** (#464). Correcting a session's summary or transcript and then heading
+  off somewhere else — the nav bar, a campaign link, the browser's Back button —
+  discarded every word of the correction without a murmur. Closing the tab or
+  reloading had asked first since #410, but a click inside Quest Board never
+  leaves the page as far as the browser is concerned, so nothing was there to
+  ask. Leaving a half-written edit now stops and asks whether to discard it, and
+  staying put leaves the text exactly where it was. Nothing changes if you have
+  saved, or if you opened the editor and typed nothing.
+
 ## [4.3.0] — 2026-09-06
 
 _Product Surface: Navigation, Attention & Feedback. The features Quest Board already had are now findable, acknowledged and self-diagnosing: a navigation bar on every page, one name for each thing, a "Needs you" list on the dashboard, RSVP on the web, a session page that shows every post-session task, a Prep workspace with a front door and a sheet that looks forward, a wiki you can search and review from one place, a Discord bot that answers back and explains itself, and an invite link you can paste. Structural fixes, not a redesign; that is v4.4.0._

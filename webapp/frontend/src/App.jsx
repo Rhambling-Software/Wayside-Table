@@ -1,9 +1,24 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams } from "react-router";
+import {
+  createBrowserRouter,
+  createRoutesFromElements,
+  isRouteErrorResponse,
+  Route,
+  Navigate,
+  Outlet,
+  useParams,
+  useRouteError,
+} from "react-router";
+// RouterProvider comes from `react-router/dom`, not the package root: the DOM
+// build is the one that hands the router `flushSync`, which is what lets a
+// navigation commit synchronously. The root export's copy is for non-DOM
+// renderers and quietly loses that.
+import { RouterProvider } from "react-router/dom";
 import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
 import { CampaignProvider } from "./components/CampaignContext.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
+import { ErrorFallback } from "./components/ErrorBoundary.jsx";
 import LoadingScreen from "./components/LoadingScreen.jsx";
 import NavBar from "./components/NavBar.jsx";
 
@@ -75,75 +90,124 @@ function AppLayout() {
   );
 }
 
-export default function App() {
+/**
+ * Everything that has to sit above the route table but below the router.
+ *
+ * Under `<BrowserRouter>` these were plain wrappers around `<Routes>`. A data
+ * router has no such place: `<RouterProvider>` is the router, so anything that
+ * calls a router hook — `CampaignProvider` reads `useLocation`/`useMatch` —
+ * has to be *inside* the route tree. A pathless layout route at the root keeps
+ * the same nesting as before (auth inside the router, campaign context inside
+ * auth) without adding a path segment or a second AuthGuard.
+ */
+function RootProviders() {
   return (
-    <ThemeProvider>
-    <BrowserRouter>
-      <AuthProvider>
-        <CampaignProvider>
+    <AuthProvider>
+      <CampaignProvider>
         {/* One boundary around the whole route table: a page chunk is only
             fetched when its route is matched, and AuthGuard still gates
             protected routes before their chunk is requested. */}
         <Suspense fallback={<LoadingScreen />}>
-        <Routes>
-          {/* Public */}
-          <Route path="/login" element={<Login />} />
-          <Route path="/auth-error" element={<AuthError />} />
-          <Route path="/analytics/share/:token" element={<PublicAnalytics />} />
-          {/* Invite links (#387). Public, and outside the shell: whoever opens
-              one most likely has no account yet, and AuthGuard would bounce
-              them to a login page that never says what they were invited to. */}
-          <Route path="/join/:code" element={<JoinCampaign />} />
-          {/* The end-user guides (#390). Public: a player reads "Joining a
-              campaign" before they have an account, and the login page links
-              to both. */}
-          <Route path="/help" element={<HelpPage />} />
-          <Route path="/help/:guide" element={<HelpPage />} />
-
-          {/* Legacy URLs — outside the shell so no chrome paints for a route
-              that immediately redirects. */}
-          <Route path="/campaigns/:id/lore" element={<LegacyWikiRedirect />} />
-          <Route path="/campaigns/:id/wiki/entries" element={<LegacyWikiRedirect />} />
-          <Route path="/sessions/:id/recording" element={<LegacyRecordingRedirect />} />
-
-          {/* Protected: one AuthGuard and one nav bar for the whole signed-in
-              app. */}
-          <Route
-            element={
-              <AuthGuard>
-                <AppLayout />
-              </AuthGuard>
-            }
-          >
-            <Route path="/dashboard" element={<Dashboard />} />
-            <Route path="/campaigns/:id" element={<CampaignDetail />} />
-            <Route path="/sessions/:id" element={<SessionDetail />} />
-            <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
-            {/* The players' side of the shelf — any campaign member, not just
-                the GM, so this is the one session surface a player can open
-                (#245). */}
-            <Route path="/sessions/:id/table" element={<SessionTable />} />
-
-            <Route path="/profile" element={<Profile />} />
-            <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
-            <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
-            <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
-            <Route path="/campaigns/:id/wiki" element={<CampaignStoryline />} />
-            <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
-            <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
-            <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />
-            <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
-            <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticle />} />
-            <Route path="/admin" element={<Admin />} />
-          </Route>
-
-          {/* Catch-all: send authenticated users to dashboard, others to login */}
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
+          <Outlet />
         </Suspense>
-        </CampaignProvider>
-      </AuthProvider>
-    </BrowserRouter>
+      </CampaignProvider>
+    </AuthProvider>
+  );
+}
+
+/**
+ * The router's own error screen, and the reason the root route needs one.
+ *
+ * A data router puts an error boundary around the root match whether you ask
+ * for one or not, so a page that throws no longer reaches the `<ErrorBoundary>`
+ * around `<App />` in main.jsx — the router catches it first. Its built-in
+ * fallback is an unstyled "Unexpected Application Error!" over a raw stack
+ * trace, in production as much as in development, with nothing to click. So
+ * the root route claims the error itself and renders the same screen as
+ * before.
+ */
+function RouteError() {
+  const error = useRouteError();
+  const message = isRouteErrorResponse(error)
+    ? `${error.status} ${error.statusText}`
+    : error?.message ?? null;
+  // The route that threw is still the matched route, so re-rendering it would
+  // only throw again. A reload is the only "try again" that means anything.
+  return <ErrorFallback message={message} onReset={() => window.location.reload()} />;
+}
+
+/**
+ * The route table, exported so tests can mount it under `createMemoryRouter`
+ * without touching `window.history`.
+ */
+export const routes = createRoutesFromElements(
+  <Route element={<RootProviders />} errorElement={<RouteError />}>
+    {/* Public */}
+    <Route path="/login" element={<Login />} />
+    <Route path="/auth-error" element={<AuthError />} />
+    <Route path="/analytics/share/:token" element={<PublicAnalytics />} />
+    {/* Invite links (#387). Public, and outside the shell: whoever opens
+        one most likely has no account yet, and AuthGuard would bounce
+        them to a login page that never says what they were invited to. */}
+    <Route path="/join/:code" element={<JoinCampaign />} />
+    {/* The end-user guides (#390). Public: a player reads "Joining a
+        campaign" before they have an account, and the login page links
+        to both. */}
+    <Route path="/help" element={<HelpPage />} />
+    <Route path="/help/:guide" element={<HelpPage />} />
+
+    {/* Legacy URLs — outside the shell so no chrome paints for a route
+        that immediately redirects. */}
+    <Route path="/campaigns/:id/lore" element={<LegacyWikiRedirect />} />
+    <Route path="/campaigns/:id/wiki/entries" element={<LegacyWikiRedirect />} />
+    <Route path="/sessions/:id/recording" element={<LegacyRecordingRedirect />} />
+
+    {/* Protected: one AuthGuard and one nav bar for the whole signed-in
+        app. */}
+    <Route
+      element={
+        <AuthGuard>
+          <AppLayout />
+        </AuthGuard>
+      }
+    >
+      <Route path="/dashboard" element={<Dashboard />} />
+      <Route path="/campaigns/:id" element={<CampaignDetail />} />
+      <Route path="/sessions/:id" element={<SessionDetail />} />
+      <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
+      {/* The players' side of the shelf — any campaign member, not just
+          the GM, so this is the one session surface a player can open
+          (#245). */}
+      <Route path="/sessions/:id/table" element={<SessionTable />} />
+
+      <Route path="/profile" element={<Profile />} />
+      <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
+      <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
+      <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
+      <Route path="/campaigns/:id/wiki" element={<CampaignStoryline />} />
+      <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
+      <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
+      <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />
+      <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
+      <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticle />} />
+      <Route path="/admin" element={<Admin />} />
+    </Route>
+
+    {/* Catch-all: send authenticated users to dashboard, others to login */}
+    <Route path="*" element={<Navigate to="/dashboard" replace />} />
+  </Route>
+);
+
+// Created once, at module scope, and deliberately not in React state: a data
+// router starts listening to history the moment it is created, so building one
+// per render (or per StrictMode double-invoke) leaves orphans subscribed to the
+// same history. React Router says as much in `createBrowserRouter`'s own docs.
+const router = createBrowserRouter(routes);
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <RouterProvider router={router} />
     </ThemeProvider>
   );
 }

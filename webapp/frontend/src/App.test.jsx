@@ -1,5 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import App from "./App.jsx";
+import { createMemoryRouter } from "react-router";
+import { RouterProvider } from "react-router/dom";
+import App, { routes } from "./App.jsx";
 
 vi.mock("./hooks/useAuth.jsx", () => ({
   AuthProvider: ({ children }) => children,
@@ -25,56 +27,109 @@ vi.mock("./pages/Dashboard.jsx", () => ({ default: () => <div>Dashboard</div> })
 vi.mock("./pages/CampaignDetail.jsx", () => ({ default: () => <div>Campaign Detail</div> }));
 vi.mock("./pages/SessionDetail.jsx", () => ({ default: () => <div>Session Detail</div> }));
 vi.mock("./pages/Profile.jsx", () => ({ default: () => <div>Profile</div> }));
-vi.mock("./pages/Admin.jsx", () => ({ default: () => <div>Admin</div> }));
+// One page that can be made to throw, for the error-element check below.
+const { adminThrows } = vi.hoisted(() => ({ adminThrows: { value: false } }));
+vi.mock("./pages/Admin.jsx", () => ({
+  default: () => {
+    if (adminThrows.value) throw new Error("the admin page fell over");
+    return <div>Admin</div>;
+  },
+}));
 vi.mock("./pages/CampaignAnalytics.jsx", () => ({ default: () => <div>Campaign Analytics</div> }));
 vi.mock("./pages/WikiArticle.jsx", () => ({ default: ({ mode }) => <div>Wiki Article {mode ?? "read"}</div> }));
 vi.mock("./pages/WikiNewEntry.jsx", () => ({ default: () => <div>Wiki New Entry</div> }));
 vi.mock("./pages/CampaignStoryline.jsx", () => ({ default: () => <div>Campaign Storyline</div> }));
 vi.mock("./pages/PublicAnalytics.jsx", () => ({ default: () => <div>Public Analytics</div> }));
 
+/**
+ * Mount the real route table at one address.
+ *
+ * A memory router rather than the app's browser one (#464): the routes are a
+ * data router now, and a data router reads the URL once, when it is created.
+ * Pushing onto `window.history` before rendering — which is how these tests
+ * used to pick an address — happens far too late for that, and would also
+ * leave every test sharing one router. Returning the router gives the
+ * redirect tests something to assert the landing location on.
+ */
+function renderAt(path) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
 describe("App routes", () => {
   it("redirects legacy wiki entries URLs to the wiki landing page", async () => {
-    window.history.pushState({}, "", "/campaigns/campaign-1/wiki/entries");
-
-    render(<App />);
+    renderAt("/campaigns/campaign-1/wiki/entries");
 
     expect(await screen.findByText("Campaign Storyline")).toBeInTheDocument();
   });
 
   it("redirects legacy lore URLs to the wiki landing page", async () => {
-    window.history.pushState({}, "", "/campaigns/campaign-1/lore");
-
-    render(<App />);
+    renderAt("/campaigns/campaign-1/lore");
 
     expect(await screen.findByText("Campaign Storyline")).toBeInTheDocument();
   });
 
   it("routes /wiki/new to the new entry page", async () => {
-    window.history.pushState({}, "", "/campaigns/campaign-1/wiki/new");
-
-    render(<App />);
+    renderAt("/campaigns/campaign-1/wiki/new");
 
     expect(await screen.findByText("Wiki New Entry")).toBeInTheDocument();
   });
 
   it("routes article edit URLs to wiki article edit mode", async () => {
-    window.history.pushState({}, "", "/campaigns/campaign-1/wiki/entry-1/edit");
-
-    render(<App />);
+    renderAt("/campaigns/campaign-1/wiki/entry-1/edit");
 
     expect(await screen.findByText("Wiki Article edit")).toBeInTheDocument();
   });
 
+  it("sends an unknown address to the dashboard", async () => {
+    renderAt("/no/such/page");
+
+    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
+  });
+
   // The recording controls are a panel on the session page now (#386). The old
   // address is bookmarked and has gone out in Discord embeds, so it keeps
-  // working and lands on the panel.
+  // working and lands on the panel — the anchor is what RecordingPanel scrolls
+  // to, so it has to survive the redirect.
   it("redirects the old recording page to the session page's recording panel", async () => {
-    window.history.pushState({}, "", "/sessions/session-1/recording");
-
-    render(<App />);
+    const router = renderAt("/sessions/session-1/recording");
 
     expect(await screen.findByText("Session Detail")).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/sessions/session-1");
-    expect(window.location.hash).toBe("#recording");
+    expect(router.state.location.pathname).toBe("/sessions/session-1");
+    expect(router.state.location.hash).toBe("#recording");
+  });
+});
+
+describe("a page that throws", () => {
+  afterEach(() => {
+    adminThrows.value = false;
+  });
+
+  // A data router catches a route's render error itself, so without the root
+  // route's errorElement this would be React Router's "Unexpected Application
+  // Error!" over a stack trace rather than the app's own screen (#464).
+  it("lands on the app's error screen, not the router's", async () => {
+    adminThrows.value = true;
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    renderAt("/admin");
+
+    expect(await screen.findByText("Something went wrong.")).toBeInTheDocument();
+    expect(screen.getByText("the admin page fell over")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to dashboard" })).toBeInTheDocument();
+    expect(screen.queryByText(/Unexpected Application Error/)).not.toBeInTheDocument();
+
+    console.error.mockRestore();
+  });
+});
+
+describe("App", () => {
+  // The route table above is exercised through a memory router, so this is the
+  // one check that the app's own browser router and its providers mount.
+  it("mounts the route table under the browser router", async () => {
+    render(<App />);
+
+    expect(await screen.findByText("Dashboard")).toBeInTheDocument();
   });
 });

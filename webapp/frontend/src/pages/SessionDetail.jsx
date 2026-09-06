@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
+import { useUnsavedChangesPrompt } from "../hooks/useUnsavedChangesWarning.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import {
   formatSessionTime,
@@ -171,14 +171,14 @@ function AudioStatusSection({ session, isGm, onAction }) {
     return () => { cancelled = true; };
   }, [isGm, session.id, session.summary]);
 
-  // #410 — both editors hold their draft in component state, so a tab close or
-  // reload discarded it with no prompt. Compared against what the session
-  // actually holds, so merely opening an editor is not "unsaved".
+  // #410/#464 — both editors hold their draft in component state, so leaving
+  // discarded it. Compared against what the session actually holds, so merely
+  // opening an editor is not "unsaved".
   //
-  // This warns on unload only; it does not block in-app navigation. That needs
-  // React Router's useBlocker, which throws without a data router, and this app
-  // mounts <BrowserRouter> — see useUnsavedChangesWarning and #410.
-  useUnsavedChangesWarning(
+  // The prompt variant covers both exits: a tab close or reload (beforeunload)
+  // and a click on the nav bar or the Back button, which the browser never
+  // sees. The latter needs a data router, which App.jsx now mounts (#464).
+  useUnsavedChangesPrompt(
     (editingSummary && summaryDraft !== (session?.summary || "")) ||
       (editingTranscript && transcriptDraft !== (session?.transcript || ""))
   );
