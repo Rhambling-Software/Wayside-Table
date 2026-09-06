@@ -389,7 +389,7 @@ All files use a private `request()` helper that:
 /campaigns/:id/wiki/:entryId/edit → WikiArticle.jsx (protected, edit mode)
 /campaigns/:id/wiki/:entryId  → WikiArticle.jsx     (protected)
 /sessions/:id                 → SessionDetail.jsx   (protected)
-/sessions/:id/recording       → RecordingDashboard.jsx (protected, GM only)
+/sessions/:id/recording       → redirect to /sessions/:id#recording (legacy)
 *                             → redirect to /dashboard
 ```
 

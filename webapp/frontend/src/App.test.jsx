@@ -24,7 +24,6 @@ vi.mock("./pages/AuthError.jsx", () => ({ default: () => <div>Auth Error</div> }
 vi.mock("./pages/Dashboard.jsx", () => ({ default: () => <div>Dashboard</div> }));
 vi.mock("./pages/CampaignDetail.jsx", () => ({ default: () => <div>Campaign Detail</div> }));
 vi.mock("./pages/SessionDetail.jsx", () => ({ default: () => <div>Session Detail</div> }));
-vi.mock("./pages/RecordingDashboard.jsx", () => ({ default: () => <div>Recording Dashboard</div> }));
 vi.mock("./pages/Profile.jsx", () => ({ default: () => <div>Profile</div> }));
 vi.mock("./pages/Admin.jsx", () => ({ default: () => <div>Admin</div> }));
 vi.mock("./pages/CampaignAnalytics.jsx", () => ({ default: () => <div>Campaign Analytics</div> }));
@@ -64,5 +63,18 @@ describe("App routes", () => {
     render(<App />);
 
     expect(await screen.findByText("Wiki Article edit")).toBeInTheDocument();
+  });
+
+  // The recording controls are a panel on the session page now (#386). The old
+  // address is bookmarked and has gone out in Discord embeds, so it keeps
+  // working and lands on the panel.
+  it("redirects the old recording page to the session page's recording panel", async () => {
+    window.history.pushState({}, "", "/sessions/session-1/recording");
+
+    render(<App />);
+
+    expect(await screen.findByText("Session Detail")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/sessions/session-1");
+    expect(window.location.hash).toBe("#recording");
   });
 });

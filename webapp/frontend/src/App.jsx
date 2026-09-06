@@ -19,7 +19,6 @@ const AuthError = lazy(() => import("./pages/AuthError.jsx"));
 const Dashboard = lazy(() => import("./pages/Dashboard.jsx"));
 const CampaignDetail = lazy(() => import("./pages/CampaignDetail.jsx"));
 const SessionDetail = lazy(() => import("./pages/SessionDetail.jsx"));
-const RecordingDashboard = lazy(() => import("./pages/RecordingDashboard.jsx"));
 const Profile = lazy(() => import("./pages/Profile.jsx"));
 const Admin = lazy(() => import("./pages/Admin.jsx"));
 const CampaignAnalytics = lazy(() => import("./pages/CampaignAnalytics.jsx"));
@@ -44,6 +43,16 @@ const SessionTable = lazy(() => import("./pages/SessionTable.jsx"));
 function LegacyWikiRedirect() {
   const { id } = useParams();
   return <Navigate to={`/campaigns/${id}/wiki`} replace />;
+}
+
+/**
+ * The recording controls used to be a page of their own; they are a panel on
+ * the session page now (#386). The address stays, because it is bookmarked and
+ * has been linked from Discord, and it lands on the panel by its anchor.
+ */
+function LegacyRecordingRedirect() {
+  const { id } = useParams();
+  return <Navigate to={`/sessions/${id}#recording`} replace />;
 }
 
 /**
@@ -95,6 +104,7 @@ export default function App() {
               that immediately redirects. */}
           <Route path="/campaigns/:id/lore" element={<LegacyWikiRedirect />} />
           <Route path="/campaigns/:id/wiki/entries" element={<LegacyWikiRedirect />} />
+          <Route path="/sessions/:id/recording" element={<LegacyRecordingRedirect />} />
 
           {/* Protected: one AuthGuard and one nav bar for the whole signed-in
               app. */}
@@ -108,7 +118,6 @@ export default function App() {
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/campaigns/:id" element={<CampaignDetail />} />
             <Route path="/sessions/:id" element={<SessionDetail />} />
-            <Route path="/sessions/:id/recording" element={<RecordingDashboard />} />
             <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
             {/* The players' side of the shelf — any campaign member, not just
                 the GM, so this is the one session surface a player can open

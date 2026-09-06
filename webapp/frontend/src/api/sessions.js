@@ -163,12 +163,12 @@ export const dismissAttendanceProposals = (sessionId, options = {}) =>
     method: "DELETE",
   });
 
-// ── Audio pipeline — GM actions ────────────────────────────────────────────────
-
-export const approveAudio = (sessionId) =>
-  request(`/api/sessions/${sessionId}/audio/approve`, { method: "POST" });
-
 // ── Content approval — independent of audio retention state ───────────────
+//
+// `POST /sessions/:id/audio/approve` is a deprecated shim for the endpoint
+// below and had exactly one caller, the recording page that folded into the
+// session page (#386). No wrapper for it here: the shim exists for old
+// clients, and this is not one.
 
 export const approveSessionContent = (sessionId) =>
   request(`/api/sessions/${sessionId}/approve`, { method: "POST" });
