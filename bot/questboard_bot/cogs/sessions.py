@@ -24,6 +24,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
+from questboard_bot.api_client import user_message_for
 from questboard_bot.utils.embed_budget import fit_embed
 
 log = logging.getLogger(__name__)
@@ -33,6 +34,40 @@ _COLOR_SESSION = 0x57F287   # Green — confirmed / summary
 _COLOR_NOTE = 0x5865F2      # Blurple — neutral info
 _COLOR_QA = 0x5865F2        # Blurple — Q&A
 _COLOR_QUEST = 0xE67E22     # Orange — quest log
+
+# Shown when nothing is scheduled *and* no campaign names this server. Those
+# two states used to be one message (#373): a server nobody had finished
+# setting up said "No upcoming sessions are scheduled", which is true, useless,
+# and gives the GM nothing to act on. Naming the exact field and quoting the
+# guild's own id makes the fix a copy-paste.
+NO_CAMPAIGN_LINKED = (
+    "No Quest Board campaign is linked to this Discord server yet, so there is "
+    "nothing to show here.\n\n"
+    "A GM can connect one: open the campaign in Quest Board, choose **Edit**, "
+    "and put this server's ID into **Discord Server ID / Guild ID**:\n"
+    "`{guild_id}`"
+)
+
+
+async def campaign_setup_notice(bot, guild) -> str | None:
+    """The "link a campaign first" instruction, or None if one is linked.
+
+    Called only on the empty path, so the ordinary case costs no extra request.
+    A failure to ask (an older backend without the endpoint, or an outage)
+    returns None: the caller then falls back to its "nothing scheduled"
+    wording, which is the safer of the two guesses — telling a working server it
+    is misconfigured would be worse than the vagueness this replaces.
+    """
+    try:
+        campaigns = await bot.api.get_guild_campaigns(str(guild.id))
+    except Exception as exc:
+        log.warning(
+            "Could not check campaign binding for guild %s: %s", guild.id, exc
+        )
+        return None
+    if campaigns:
+        return None
+    return NO_CAMPAIGN_LINKED.format(guild_id=guild.id)
 
 
 class SessionsCog(commands.Cog, name="Sessions"):
@@ -62,14 +97,14 @@ class SessionsCog(commands.Cog, name="Sessions"):
         except Exception as exc:
             log.warning("Failed to fetch next session for guild %s: %s", interaction.guild.id, exc)
             await interaction.followup.send(
-                "Could not reach Quest Board right now. Please try again shortly.",
-                ephemeral=True,
+                user_message_for(exc), ephemeral=True
             )
             return
 
         if session is None:
+            notice = await campaign_setup_notice(self.bot, interaction.guild)
             await interaction.followup.send(
-                "No upcoming sessions are scheduled for this server.",
+                notice or "No upcoming sessions are scheduled for this server.",
                 ephemeral=True,
             )
             return
@@ -120,14 +155,14 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 "Failed to fetch quests for guild %s: %s", interaction.guild.id, exc
             )
             await interaction.followup.send(
-                "Could not reach Quest Board right now. Please try again shortly.",
-                ephemeral=True,
+                user_message_for(exc), ephemeral=True
             )
             return
 
         if not quests:
+            notice = await campaign_setup_notice(self.bot, interaction.guild)
             await interaction.followup.send(
-                "📜 No active quests are posted for this server right now.",
+                notice or "📜 No active quests are posted for this server right now.",
                 ephemeral=True,
             )
             return
@@ -178,8 +213,11 @@ class SessionsCog(commands.Cog, name="Sessions"):
         except Exception as exc:
             log.warning("Failed to fetch session summary for %s: %s", session_id, exc)
             await interaction.followup.send(
-                "Could not fetch that session from Quest Board. "
-                "Check that the session ID is correct and try again.",
+                user_message_for(
+                    exc,
+                    "Could not fetch that session from Quest Board. "
+                    "Check that the session ID is correct and try again.",
+                ),
                 ephemeral=True,
             )
             return
@@ -250,15 +288,19 @@ class SessionsCog(commands.Cog, name="Sessions"):
         except Exception as exc:
             log.warning("Failed to fetch session list for guild %s: %s", guild_id, exc)
             await interaction.followup.send(
-                "Could not fetch session history from Quest Board. "
-                "Please try again shortly.",
+                user_message_for(
+                    exc,
+                    "Could not fetch session history from Quest Board. "
+                    "Please try again shortly.",
+                ),
                 ephemeral=True,
             )
             return
 
         if not sessions:
+            notice = await campaign_setup_notice(self.bot, interaction.guild)
             await interaction.followup.send(
-                "No completed sessions found for this server yet.",
+                notice or "No completed sessions found for this server yet.",
                 ephemeral=True,
             )
             return
@@ -319,8 +361,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         except Exception as exc:
             log.warning("Failed to check platform link for user %s: %s", discord_user_id, exc)
             await interaction.followup.send(
-                "Could not reach Quest Board right now. Please try again shortly.",
-                ephemeral=True,
+                user_message_for(exc), ephemeral=True
             )
             return
 
@@ -357,8 +398,11 @@ class SessionsCog(commands.Cog, name="Sessions"):
                     interaction.guild.id, exc,
                 )
                 await interaction.followup.send(
-                    "Could not fetch the next session from Quest Board. "
-                    "Try again shortly, or specify a session ID explicitly.",
+                    user_message_for(
+                        exc,
+                        "Could not fetch the next session from Quest Board. "
+                        "Try again shortly, or specify a session ID explicitly.",
+                    ),
                     ephemeral=True,
                 )
                 return
@@ -386,7 +430,10 @@ class SessionsCog(commands.Cog, name="Sessions"):
                 discord_user_id, resolved_session_id, exc,
             )
             await interaction.followup.send(
-                "Could not save the note to Quest Board. Please try again shortly.",
+                user_message_for(
+                    exc,
+                    "Could not save the note to Quest Board. Please try again shortly.",
+                ),
                 ephemeral=True,
             )
             return
@@ -419,8 +466,7 @@ class SessionsCog(commands.Cog, name="Sessions"):
         except Exception as exc:
             log.warning("Q&A API call failed for guild %s: %s", guild_id, exc)
             await interaction.followup.send(
-                "Could not reach Quest Board right now. Please try again shortly.",
-                ephemeral=True,
+                user_message_for(exc), ephemeral=True
             )
             return
 
@@ -430,11 +476,19 @@ class SessionsCog(commands.Cog, name="Sessions"):
         # Absent on a backend older than #426, which is why this defaults rather
         # than indexing — the field is additive and carries no contract bump.
         truncated: bool = bool(result.get("truncated", False))
+        # The backend says so explicitly since #373. It answers this case with
+        # prose ("No session summaries are available yet…"), so the empty-answer
+        # test below never fired and a campaign with nothing recorded got a
+        # sentence shaped like an answer. The empty test is kept for a backend
+        # that predates the field.
+        reason: str = result.get("reason") or ""
 
-        if not answer.strip():
+        if reason == "no_transcripts" or not answer.strip():
             await interaction.followup.send(
-                "No session recordings found for this campaign yet.\n"
-                "Record a session with `/record start` to build campaign memory.",
+                "No session recordings have been summarised for this campaign yet, "
+                "so there is no campaign memory to search.\n"
+                "Record a session with `/record start` and I'll be able to answer "
+                "questions about it once it has been transcribed.",
             )
             return
 

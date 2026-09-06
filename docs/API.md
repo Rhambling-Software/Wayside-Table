@@ -2128,6 +2128,21 @@ The session's campaign must belong to `guild_id`; a mismatch returns `404` (indi
 
 ---
 
+### `GET /api/bot/guilds/{guild_id}/campaigns`
+
+Returns the campaigns bound to a Discord guild. Unlike `/gms`, an unlinked guild is an **empty list, not a 404** — "no campaign is linked here" is an ordinary state of a server the bot was just invited to, and the bot turns it into setup instructions rather than an error. Soft-deleted campaigns are excluded, matching `/gms`.
+
+Used by `/next`, `/quests` and `/history` on their empty path, so they can tell "nothing is scheduled" apart from "nobody has linked a campaign to this server yet" (#373).
+
+**Response `200`:**
+```json
+[
+  { "campaign_id": "uuid", "name": "string", "game_system": "D&D 5e" }
+]
+```
+
+---
+
 ### `GET /api/bot/guilds/{guild_id}/gms`
 
 Returns the GMs of the guild's campaign(s) who have a verified Discord link. The bot uses this to authorize `/record start|stop`. A guild with no linked campaign returns `404` (not an empty list), so the bot can distinguish "cannot establish who the GM is" from "you are not the GM".
@@ -2158,9 +2173,13 @@ Answers a natural-language question about a campaign's history using session sum
 {
   "answer": "string",
   "sessions_searched": 12,
-  "lore_entries_searched": 7
+  "lore_entries_searched": 7,
+  "truncated": false,
+  "reason": null
 }
 ```
+
+`truncated` is `true` when the model ran out of output budget mid-answer. `reason` is `"no_transcripts"` when the campaign has no summarised sessions to search — `answer` still carries prose in that case, so an older bot shows something, but a current bot uses the field to give the "record a session first" instruction instead. Both fields are additive and default, so neither needs a contract bump.
 
 ---
 

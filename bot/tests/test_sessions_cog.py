@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock, MagicMock
 import discord
 import pytest
 
+from questboard_bot.api_client import API_UNREACHABLE, QuestBoardApiError
 from questboard_bot.cogs.sessions import SessionsCog
 
 
@@ -271,3 +272,132 @@ async def test_a_truncated_answer_stays_inside_discords_embed_limit(
     embed = interaction.followup.send.call_args.kwargs.get("embed")
     assert len(embed.description) <= 4096
     assert "cut off" in embed.description
+
+
+# ── "No campaign is linked here" vs "nothing is scheduled" (#373) ─────────────
+#
+# Every guild endpoint answers both states with the same emptiness, so a server
+# nobody had finished setting up was told "No upcoming sessions are scheduled"
+# and left with nothing to fix. The cog now asks whether a campaign is bound
+# before it settles on the wording.
+
+
+def _api_error(status_code: int, detail: str):
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.json = MagicMock(return_value={"detail": detail})
+    resp.request = MagicMock()
+    return QuestBoardApiError(resp, detail)
+
+
+async def test_next_names_the_missing_campaign_binding(cog, bot, interaction):
+    bot.api.get_next_session.return_value = None
+    bot.api.get_guild_campaigns.return_value = []
+
+    await cog.next_session(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "No Quest Board campaign is linked" in msg
+    assert "Discord Server ID / Guild ID" in msg
+    assert str(interaction.guild.id) in msg
+
+
+async def test_quests_names_the_missing_campaign_binding(cog, bot, interaction):
+    bot.api.get_guild_quests = AsyncMock(return_value=[])
+    bot.api.get_guild_campaigns.return_value = []
+
+    await cog.quests(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "No Quest Board campaign is linked" in msg
+
+
+async def test_history_names_the_missing_campaign_binding(cog, bot, interaction):
+    bot.api.get_session_list = AsyncMock(return_value=[])
+    bot.api.get_guild_campaigns.return_value = []
+
+    await cog.history(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "No Quest Board campaign is linked" in msg
+
+
+async def test_a_linked_campaign_still_says_nothing_is_scheduled(cog, bot, interaction):
+    bot.api.get_next_session.return_value = None  # campaign bound (fixture default)
+
+    await cog.next_session(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "No upcoming sessions" in msg
+
+
+async def test_a_failed_binding_check_keeps_the_old_wording(cog, bot, interaction):
+    """Cannot tell is not the same as "not configured" — never accuse a working server."""
+    bot.api.get_next_session.return_value = None
+    bot.api.get_guild_campaigns.side_effect = Exception("older backend: 404")
+
+    await cog.next_session(interaction)
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "No upcoming sessions" in msg
+
+
+async def test_the_binding_check_is_skipped_on_the_happy_path(
+    cog, bot, interaction, next_session_response
+):
+    bot.api.get_next_session.return_value = next_session_response
+
+    await cog.next_session(interaction)
+
+    bot.api.get_guild_campaigns.assert_not_called()
+
+
+# ── The backend's own words reach the user (#373) ─────────────────────────────
+
+
+async def test_ask_surfaces_the_llm_not_configured_detail(cog, bot, interaction):
+    detail = "LLM endpoint not configured. Set it in Admin → Bot Settings."
+    bot.api.ask_question.side_effect = _api_error(503, detail)
+
+    await cog.ask(interaction, "What happened?")
+
+    assert interaction.followup.send.call_args.args[0] == detail
+
+
+async def test_recap_surfaces_a_404_detail(cog, bot, interaction):
+    bot.api.get_session_summary.side_effect = _api_error(404, "Session not found")
+
+    await cog.recap(interaction, str(uuid.uuid4()))
+
+    assert interaction.followup.send.call_args.args[0] == "Session not found"
+
+
+async def test_a_500_stays_generic(cog, bot, interaction):
+    """A 500's detail is FastAPI's own boilerplate, and may not be for players."""
+    bot.api.get_next_session.side_effect = _api_error(500, "Internal Server Error")
+
+    await cog.next_session(interaction)
+
+    assert interaction.followup.send.call_args.args[0] == API_UNREACHABLE
+
+
+# ── /ask has nothing to search yet (#373) ─────────────────────────────────────
+
+
+async def test_ask_explains_an_unrecorded_campaign(cog, bot, interaction):
+    """The backend answers this case with prose, so the bot needs the reason field.
+
+    Before #373 the "no recordings yet" branch was unreachable: it tested for an
+    empty answer, and the backend has always returned a sentence.
+    """
+    bot.api.ask_question.return_value = {
+        "answer": "No session summaries are available yet for this campaign.",
+        "sessions_searched": 0,
+        "reason": "no_transcripts",
+    }
+
+    await cog.ask(interaction, "What happened?")
+
+    msg = interaction.followup.send.call_args.args[0]
+    assert "/record start" in msg
+    assert "embed" not in (interaction.followup.send.call_args.kwargs or {})

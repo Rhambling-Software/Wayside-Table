@@ -562,6 +562,62 @@ async def bot_guild_next_session(
     )
 
 
+class GuildCampaignItem(BaseModel):
+    """One campaign bound to a Discord guild (#373).
+
+    Exists so the bot can tell "no campaign is linked to this server" apart
+    from "nothing is scheduled". Every other guild endpoint answers both with
+    the same empty list or 404, so `/next`, `/quests` and `/history` all
+    reported an unconfigured server as an idle one and left the GM with
+    nothing to fix.
+    """
+
+    campaign_id: uuid.UUID
+    name: str
+    game_system: str | None
+
+
+@router.get(
+    "/bot/guilds/{guild_id}/campaigns",
+    response_model=list[GuildCampaignItem],
+)
+async def bot_guild_campaigns(
+    guild_id: str,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> list[GuildCampaignItem]:
+    """Return the campaigns bound to this Discord guild (empty list if none).
+
+    Purely additive — no contract bump. An empty list is the answer the bot
+    needs, not a 404: "no campaign is linked here" is an ordinary,
+    fully-expected state of a server the bot was just invited to, and the bot
+    turns it into an instruction rather than an error.
+
+    Soft-deleted campaigns are excluded, matching ``/bot/guilds/{id}/gms`` —
+    the two must agree, or a deleted campaign would authorise a recording the
+    diagnostics say cannot exist (#405).
+    """
+    from sqlalchemy.orm import selectinload
+
+    rows = await db.execute(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(
+            Campaign.guild_id == guild_id,
+            Campaign.deleted_at.is_(None),
+        )
+        .order_by(Campaign.name.asc())
+    )
+    return [
+        GuildCampaignItem(
+            campaign_id=campaign.id,
+            name=campaign.name,
+            game_system=game_system_service.resolve_effective_system_name(campaign),
+        )
+        for campaign in rows.scalars().all()
+    ]
+
+
 class GuildQuestItem(BaseModel):
     """One active, player-visible quest returned to the bot for /quests (#115)."""
 
@@ -1195,6 +1251,15 @@ class AskResponse(BaseModel):
     #: summary path there is no SummarisationRun to record it on. Additive with
     #: a default, so an older bot ignores it and no contract bump is needed.
     truncated: bool = False
+    #: Why there is no real answer, when there is not one (#373). The bot's
+    #: "no session recordings yet" branch was dead code: this endpoint returns
+    #: prose in that case ("No session summaries are available yet…"), so the
+    #: bot's ``if not answer`` test never fired and a brand-new campaign got a
+    #: sentence that reads like an answer instead of the instruction to record
+    #: a session. ``"no_transcripts"`` is currently the only value. Additive
+    #: with a default — an older bot ignores it and still shows the prose — so
+    #: no contract bump.
+    reason: str | None = None
 
 
 @router.post(
@@ -1233,6 +1298,7 @@ async def bot_ask_question(
         return AskResponse(
             answer="No session summaries are available yet for this campaign.",
             sessions_searched=0,
+            reason="no_transcripts",
         )
 
     session_objs, campaign_objs = zip(*results)

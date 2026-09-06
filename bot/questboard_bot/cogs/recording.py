@@ -304,11 +304,17 @@ def has_captured_audio(path: Path) -> bool:
 # that a retry may resolve.
 DENIED_NOT_AUTHORIZED = (
     "Only the campaign GM or a member with **Manage Server** can start or stop "
-    "a recording."
+    "a recording.\n\n"
+    "If you *are* the GM: Quest Board only recognises you here once your "
+    "Discord account is linked to your Quest Board account. Run `/link`, "
+    "finish it in the browser, then try again."
 )
 DENIED_UNVERIFIABLE = (
     "Could not verify your permission to do that right now — Quest Board is "
-    "unreachable, or no campaign is linked to this server. Try again shortly."
+    "unreachable, or no campaign is linked to this server.\n\n"
+    "If this server has just been set up, a GM needs to put this server's ID "
+    "into the campaign's **Discord Server ID / Guild ID** field in Quest Board. "
+    "Otherwise, try again shortly."
 )
 
 

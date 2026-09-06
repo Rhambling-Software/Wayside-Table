@@ -55,6 +55,67 @@ def _detail_of(resp) -> str:
     return detail if isinstance(detail, str) else ""
 
 
+class QuestBoardApiError(httpx.HTTPStatusError):
+    """An error response from the Quest Board API, with the backend's own words.
+
+    Every call in this module used to end in ``resp.raise_for_status()``, and
+    every cog caught a bare ``Exception`` and printed "Could not reach Quest
+    Board right now" (#373). The backend was frequently saying something far
+    more useful in the response body — "LLM endpoint not configured. Set it in
+    Admin → Bot Settings." is an instruction a GM can follow — and the bot threw
+    it away and told the table the service was down instead.
+
+    Subclasses ``httpx.HTTPStatusError`` on purpose: the startup handshake and
+    the pre-existing ``except httpx.HTTPStatusError`` handlers keep working
+    unchanged, while new code can catch this and read :attr:`detail`.
+    """
+
+    def __init__(self, response, detail: str = "") -> None:
+        self.status_code: int = getattr(response, "status_code", 0)
+        self.detail: str = detail or ""
+        message = f"HTTP {self.status_code} from Quest Board"
+        if self.detail:
+            message = f"{message}: {self.detail}"
+        try:
+            request = response.request
+        except Exception:  # pragma: no cover - a response without a request
+            request = None
+        super().__init__(message, request=request, response=response)
+
+
+def _raise_for_status(resp) -> None:
+    """``raise_for_status`` that keeps the body's ``detail`` instead of dropping it."""
+    status_code = getattr(resp, "status_code", 0)
+    if status_code < 400:
+        return
+    raise QuestBoardApiError(resp, _detail_of(resp))
+
+
+#: What a cog says when it has nothing better. Kept here so the fallback and the
+#: exception that may replace it live together.
+API_UNREACHABLE = "Could not reach Quest Board right now. Please try again shortly."
+
+
+def user_message_for(exc: Exception, fallback: str = API_UNREACHABLE) -> str:
+    """The message to show a Discord user for a failed API call.
+
+    Shows the backend's ``detail`` when the backend is *answering* rather than
+    failing — a 4xx (the request was wrong, and the response says how) or a 503
+    (a dependency this feature needs is not configured or not available, which
+    on this backend always carries actionable prose: "LLM endpoint not
+    configured. Set it in Admin → Bot Settings.").
+
+    Everything else — a 500, or no response at all — gets *fallback*. A 500 is
+    an unhandled bug whose detail is FastAPI's own "Internal Server Error", and
+    a network failure has no detail to show; in both cases "try again shortly"
+    is both true and the only thing the reader can act on.
+    """
+    if isinstance(exc, QuestBoardApiError) and exc.detail:
+        if 400 <= exc.status_code < 500 or exc.status_code == 503:
+            return exc.detail
+    return fallback
+
+
 # ── Response models ───────────────────────────────────────────────────────────
 
 
@@ -117,6 +178,14 @@ class NextSessionResponse(BaseModel):
     game_system: str | None
     title: str | None
     confirmed_time: datetime
+
+
+class GuildCampaignItem(BaseModel):
+    """One campaign bound to this guild, from GET /api/bot/guilds/{id}/campaigns."""
+
+    campaign_id: uuid.UUID
+    name: str
+    game_system: str | None = None
 
 
 class GuildQuestItem(BaseModel):
@@ -244,7 +313,7 @@ class QuestBoardClient:
         startup handshake treats as a soft, backwards-compatible warning.
         """
         resp = await self._http.get("/api/bot/meta")
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return BotMeta.model_validate(resp.json())
 
     # ── Existing Quest Board endpoints (available from Quest Board v0.1.1) ─────
@@ -252,7 +321,7 @@ class QuestBoardClient:
     async def get_upcoming_sessions(self) -> list[UpcomingSession]:
         """Return confirmed sessions in the next 7 days."""
         resp = await self._http.get("/api/bot/sessions/upcoming")
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return [UpcomingSession.model_validate(s) for s in resp.json()]
 
     async def get_linked_users(self, campaign_id: uuid.UUID) -> list[LinkedUser]:
@@ -260,7 +329,7 @@ class QuestBoardClient:
         resp = await self._http.get(
             f"/api/bot/campaigns/{campaign_id}/linked-users"
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return [LinkedUser.model_validate(u) for u in resp.json()]
 
     async def put_vote(
@@ -275,7 +344,7 @@ class QuestBoardClient:
             f"/api/bot/sessions/{session_id}/timeslots/{slot_id}/vote",
             json={"discord_user_id": discord_user_id, "availability": availability},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
 
     async def put_attendance(
@@ -289,7 +358,7 @@ class QuestBoardClient:
             f"/api/bot/sessions/{session_id}/attendance/{discord_user_id}",
             json={"attended": attended},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
 
     async def post_audio_tracks(
@@ -331,7 +400,7 @@ class QuestBoardClient:
             # what actually happened — this is a deliberate refusal that
             # preserved their existing work, not an outage to retry.
             raise AudioAlreadySubmittedError(_detail_of(resp))
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
 
     async def put_transcript_feedback(
@@ -345,7 +414,7 @@ class QuestBoardClient:
             f"/api/bot/sessions/{session_id}/transcript-feedback",
             json={"discord_user_id": discord_user_id, "rating": rating},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
 
     async def delete_transcript_feedback(
@@ -357,7 +426,7 @@ class QuestBoardClient:
         resp = await self._http.delete(
             f"/api/bot/sessions/{session_id}/transcript-feedback/{discord_user_id}"
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
 
     async def post_summary_message_id(
@@ -370,7 +439,7 @@ class QuestBoardClient:
             f"/api/bot/sessions/{session_id}/summary-message-id",
             json={"message_id": str(message_id)},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
 
     async def ask_question(self, guild_id: str, question: str) -> dict:
         """Ask a Q&A question answered by the backend using session summaries.
@@ -385,7 +454,7 @@ class QuestBoardClient:
             f"/api/bot/guilds/{guild_id}/sessions/ask",
             json={"question": question},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
 
     # ── Endpoints added in Quest Board v0.2.0 ─────────────────────────────────
@@ -395,7 +464,7 @@ class QuestBoardClient:
     ) -> SessionTimeslotsResponse:
         """Return time slots with vote counts, campaign metadata, and reminder schedule."""
         resp = await self._http.get(f"/api/bot/sessions/{session_id}/timeslots")
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return SessionTimeslotsResponse.model_validate(resp.json())
 
     async def get_platform_link(
@@ -410,7 +479,7 @@ class QuestBoardClient:
         )
         if resp.status_code == 404:
             return None
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return PlatformLinkResponse.model_validate(resp.json())
 
     async def get_link_status(self, token: str) -> LinkStatusResponse:
@@ -419,13 +488,13 @@ class QuestBoardClient:
         The token is deleted from Redis on first successful read (GETDEL).
         """
         resp = await self._http.get(f"/api/bot/link-status/{token}")
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return LinkStatusResponse.model_validate(resp.json())
 
     async def get_bot_settings(self) -> BotSettingsResponse:
         """Return admin-configured Whisper/LLM settings from Quest Board."""
         resp = await self._http.get("/api/bot/settings")
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return BotSettingsResponse.model_validate(resp.json())
 
     # ── Endpoints added in Quest Board v0.9.0 ─────────────────────────────────
@@ -438,7 +507,7 @@ class QuestBoardClient:
         resp = await self._http.get(f"/api/bot/guilds/{guild_id}/next-session")
         if resp.status_code == 404:
             return None
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return NextSessionResponse.model_validate(resp.json())
 
     async def get_guild_quests(self, guild_id: str) -> list[GuildQuestItem]:
@@ -448,8 +517,20 @@ class QuestBoardClient:
         empty list — the caller shows a friendly "no active quests" message.
         """
         resp = await self._http.get(f"/api/bot/guilds/{guild_id}/quests")
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return [GuildQuestItem.model_validate(q) for q in resp.json()]
+
+    async def get_guild_campaigns(self, guild_id: str) -> list[GuildCampaignItem]:
+        """Return the Quest Board campaigns bound to this Discord guild.
+
+        An empty list means no campaign names this server, which is what lets
+        a cog say "no campaign is linked here" instead of "nothing is
+        scheduled" (#373). Added in Quest Board v4.3.0; an older backend 404s,
+        which the callers treat as "cannot tell" rather than "none".
+        """
+        resp = await self._http.get(f"/api/bot/guilds/{guild_id}/campaigns")
+        _raise_for_status(resp)
+        return [GuildCampaignItem.model_validate(c) for c in resp.json()]
 
     async def get_guild_gms(self, guild_id: str) -> list[LinkedUser] | None:
         """Return the GMs of this guild's campaign(s) who have a verified Discord link.
@@ -461,13 +542,13 @@ class QuestBoardClient:
         resp = await self._http.get(f"/api/bot/guilds/{guild_id}/gms")
         if resp.status_code == 404:
             return None
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return [LinkedUser.model_validate(u) for u in resp.json()]
 
     async def get_session_summary(self, session_id: uuid.UUID) -> SessionSummaryResponse:
         """Return a session's metadata and stored summary/notes for the recap embed."""
         resp = await self._http.get(f"/api/bot/sessions/{session_id}/summary")
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return SessionSummaryResponse.model_validate(resp.json())
 
     async def post_session_note(
@@ -478,7 +559,7 @@ class QuestBoardClient:
             f"/api/bot/sessions/{session_id}/notes",
             json={"discord_user_id": discord_user_id, "note": note},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
 
     # ── Endpoints added in Quest Board v0.10.0 ────────────────────────────────
@@ -491,7 +572,7 @@ class QuestBoardClient:
             f"/api/bot/guilds/{guild_id}/sessions/list",
             params={"limit": limit},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return [SessionListItem.model_validate(item) for item in resp.json()]
 
     async def get_session_history(
@@ -505,7 +586,7 @@ class QuestBoardClient:
             f"/api/bot/guilds/{guild_id}/sessions/history",
             params={"limit": limit},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return [SessionHistoryItem.model_validate(s) for s in resp.json()]
 
     async def delete_platform_link(self, discord_user_id: str) -> bool:
@@ -519,7 +600,7 @@ class QuestBoardClient:
         )
         if resp.status_code == 404:
             return False
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return True
 
     async def post_linking_token(
@@ -534,5 +615,5 @@ class QuestBoardClient:
             "/api/bot/linking-tokens",
             json={"token": token, "discord_user_id": discord_user_id},
         )
-        resp.raise_for_status()
+        _raise_for_status(resp)
         return resp.json()
