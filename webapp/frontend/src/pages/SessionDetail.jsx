@@ -53,6 +53,7 @@ import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import InlineError from "../components/InlineError.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
+import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
@@ -1116,6 +1117,14 @@ export default function SessionDetail() {
           </Link>
         </div>
       </header>
+
+      {/* "Previously on" for everyone at the table, not just the GM (#388).
+          Only while it is still useful — before and during play — and folded
+          rather than dismissed, so putting it aside is not permanent. Renders
+          nothing when there is nothing to recap. */}
+      {(isConfirmed || session.status === "in_progress") && (
+        <ColdOpenPanel sessionId={id} collapsible />
+      )}
 
       <main className="mx-auto max-w-7xl px-4 py-6">
         {actionError && (

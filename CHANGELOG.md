@@ -116,6 +116,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the product as scheduling, which it has not only been for a long time, and its
   button says "Sign in" rather than "Sign in with SSO".
 
+- **[webapp] Players get the "Previously on" recap too** (#388). A short recap of
+  last session, and the quests still open, has been waiting at the top of the
+  GM's shelf since v4.1 — where nobody but the GM could ever see it. The same
+  strip now sits at the top of a session's page and of "At the table", for
+  everyone in the campaign, while the session is upcoming or in progress. It is
+  the same recap from the same place, narrowed rather than rewritten: players
+  see the open quests your GM has marked visible to the party, and not the ones
+  they haven't. You can fold it away, and it stays folded for that session on
+  that device, but it comes back with one click — it is not a dismissal you can
+  make by accident and never undo.
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept

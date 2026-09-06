@@ -638,12 +638,27 @@ async def _previous_played_session(
     return max(earlier, key=_sort_key)
 
 
-async def cold_open(db: AsyncSession, session: Session) -> dict:
-    """What the GM needs to start this session warm (#248).
+async def cold_open(
+    db: AsyncSession, session: Session, *, gm_view: bool = True
+) -> dict:
+    """What a table needs to start this session warm (#248, players #388).
 
     Returns the previous session's recap, the campaign's still-open loops, and
     how many cards on this shelf rode in from an earlier session. Read-only —
     it materializes nothing and mutates nothing.
+
+    ``gm_view=False`` is the players' cut of the same data, and it is a
+    narrowing, not a second implementation:
+
+    * the recap is unchanged — ``Session.summary`` is already returned to every
+      campaign member by the session detail endpoint, so nothing new is exposed;
+    * ``open_loops`` drops threads the GM has not marked ``player_visible``,
+      the same filter the Discord pre-session brief and the bot's thread
+      endpoint apply (see ``app.tasks.reminder_tasks`` and
+      ``app.routers.bot``) — a rumour the party has not heard of is exactly
+      what that flag is for;
+    * ``carried_count`` is reported as 0, because it counts cards on the GM's
+      private shelf, which players have no view of at all.
     """
     previous = await _previous_played_session(db, session)
     previously_on = None
@@ -657,14 +672,13 @@ async def cold_open(db: AsyncSession, session: Session) -> dict:
             "truncated": len(summary) > _RECAP_MAX,
         }
 
-    rows = await db.execute(
-        select(PlotThread)
-        .where(
-            PlotThread.campaign_id == session.campaign_id,
-            PlotThread.status.in_(_OPEN_LOOP_STATUSES),
-        )
-        .order_by(PlotThread.updated_at.desc())
+    thread_query = select(PlotThread).where(
+        PlotThread.campaign_id == session.campaign_id,
+        PlotThread.status.in_(_OPEN_LOOP_STATUSES),
     )
+    if not gm_view:
+        thread_query = thread_query.where(PlotThread.player_visible.is_(True))
+    rows = await db.execute(thread_query.order_by(PlotThread.updated_at.desc()))
     open_loops = [
         {
             "id": t.id,
@@ -676,10 +690,13 @@ async def cold_open(db: AsyncSession, session: Session) -> dict:
     ]
 
     # Cards that rode in from an earlier session — a card pinned *here* doesn't
-    # count as carried, it originated tonight.
-    cards = await list_cards(db, session.id)
-    pin_ids = {c.pin_id for c in cards if c.pin_id}
+    # count as carried, it originated tonight. GM-only: the shelf it counts is
+    # the GM's board.
+    pin_ids: set[uuid.UUID] = set()
     carried = 0
+    if gm_view:
+        cards = await list_cards(db, session.id)
+        pin_ids = {c.pin_id for c in cards if c.pin_id}
     if pin_ids:
         rows = await db.execute(select(ShelfPin).where(ShelfPin.id.in_(pin_ids)))
         origin = {p.id: p.start_session_id for p in rows.scalars()}

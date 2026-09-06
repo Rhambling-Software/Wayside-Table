@@ -11,6 +11,14 @@
  * Dismissal is remembered per session in localStorage — once play starts the GM
  * wants the board, not the preamble, and reloading mid-session shouldn't bring
  * the panel back. A new session gets its own key, so next time it shows again.
+ *
+ * `collapsible` is the players' mode (#388). The session page shows the same
+ * panel to every member, where a permanent dismissal is the wrong affordance —
+ * a player who folds the recap away before the game wants it back during it —
+ * so that mode swaps the × for a show/hide toggle on its own storage key. Two
+ * keys rather than one because the two gestures mean different things: the
+ * shelf's × means "I have read this, stop showing me", and a folded recap on
+ * the session page means "not right now".
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -19,20 +27,22 @@ import { fetchShelfColdOpen } from "../api/shelf.js";
 import InlineError from "./InlineError.jsx";
 
 const dismissKey = (sessionId) => `qb.coldopen.dismissed.${sessionId}`;
+const collapsedKey = (sessionId) => `qb.coldopen.collapsed.${sessionId}`;
 
-function readDismissed(sessionId) {
+function readFlag(key) {
   try {
-    return window.localStorage.getItem(dismissKey(sessionId)) === "1";
+    return window.localStorage.getItem(key) === "1";
   } catch {
     return false; // private mode / storage disabled — just show it
   }
 }
 
-function writeDismissed(sessionId) {
+function writeFlag(key, on) {
   try {
-    window.localStorage.setItem(dismissKey(sessionId), "1");
+    if (on) window.localStorage.setItem(key, "1");
+    else window.localStorage.removeItem(key);
   } catch {
-    /* not worth surfacing — dismissal simply won't persist */
+    /* not worth surfacing — the preference simply won't persist */
   }
 }
 
@@ -44,18 +54,25 @@ function recapHeading(recap) {
   return `${title} · ${when.toLocaleDateString()}`;
 }
 
-export default function ColdOpenPanel({ sessionId }) {
+export default function ColdOpenPanel({ sessionId, collapsible = false }) {
   const [data, setData] = useState(null);
   // "There is nothing to recap" and "we could not fetch the recap" rendered
   // the same way — as no panel at all (#377). The second is worth one quiet
   // line, because the whole point of the strip is that the GM does not have to
   // remember what happened last time.
   const [loadError, setLoadError] = useState(null);
-  const [dismissed, setDismissed] = useState(() => readDismissed(sessionId));
+  // Only one of these is live at a time — see `collapsible` in the header.
+  const [dismissed, setDismissed] = useState(
+    () => !collapsible && readFlag(dismissKey(sessionId)),
+  );
+  const [collapsed, setCollapsed] = useState(
+    () => collapsible && readFlag(collapsedKey(sessionId)),
+  );
 
   useEffect(() => {
-    setDismissed(readDismissed(sessionId));
-  }, [sessionId]);
+    setDismissed(!collapsible && readFlag(dismissKey(sessionId)));
+    setCollapsed(collapsible && readFlag(collapsedKey(sessionId)));
+  }, [sessionId, collapsible]);
 
   const load = useCallback(() => {
     setLoadError(null);
@@ -105,9 +122,33 @@ export default function ColdOpenPanel({ sessionId }) {
   if (!recap && openQuests.length === 0 && !carried) return null;
 
   const dismiss = () => {
-    writeDismissed(sessionId);
+    writeFlag(dismissKey(sessionId), true);
     setDismissed(true);
   };
+
+  const setFolded = (next) => {
+    writeFlag(collapsedKey(sessionId), next);
+    setCollapsed(next);
+  };
+
+  // Folded away: one line saying there *is* a recap, and the way back to it.
+  if (collapsed) {
+    return (
+      <section
+        aria-label="Cold open"
+        className="border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/40 px-6 py-2"
+      >
+        <button
+          type="button"
+          onClick={() => setFolded(false)}
+          aria-expanded={false}
+          className="text-[11px] font-semibold uppercase tracking-wide text-indigo-500 transition hover:text-indigo-400"
+        >
+          Previously on — show
+        </button>
+      </section>
+    );
+  }
 
   return (
     <section
@@ -169,14 +210,25 @@ export default function ColdOpenPanel({ sessionId }) {
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={dismiss}
-          aria-label="Dismiss cold open"
-          className="shrink-0 text-gray-400 transition hover:text-gray-900 dark:hover:text-white"
-        >
-          ×
-        </button>
+        {collapsible ? (
+          <button
+            type="button"
+            onClick={() => setFolded(true)}
+            aria-expanded
+            className="shrink-0 text-[11px] text-gray-500 transition hover:text-gray-900 dark:hover:text-white"
+          >
+            Hide
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={dismiss}
+            aria-label="Dismiss cold open"
+            className="shrink-0 text-gray-400 transition hover:text-gray-900 dark:hover:text-white"
+          >
+            ×
+          </button>
+        )}
       </div>
     </section>
   );
