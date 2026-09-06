@@ -130,9 +130,20 @@ class QuestBoardBot(commands.Bot):
         self._recovery_started = False
         self._recovery_task: asyncio.Task | None = None
 
+        # MEMBERS is the only privileged intent this bot needs, and it needs it:
+        # voice-recv resolves an SSRC to a user through the member cache, so
+        # without it a recording cannot be attributed to anyone.
+        #
+        # MESSAGE_CONTENT was requested until #394 and never read. Every command
+        # is a slash command and there is no on_message handler, so it bought
+        # nothing — but a self-hoster who missed the Developer Portal toggle got
+        # PrivilegedIntentsRequired at startup and, under Compose's restart
+        # policy, a crash loop. Do not add it back without a handler that reads
+        # message text.
         intents = discord.Intents.default()
-        intents.message_content = True  # Privileged — enable in Developer Portal
-        intents.members = True          # Privileged — required for voice-recv SSRC → user resolution
+        intents.members = True
+        # command_prefix is a required argument of commands.Bot even for a bot
+        # with no prefix commands; with MESSAGE_CONTENT off it can never match.
         super().__init__(command_prefix="!", intents=intents)
 
     async def setup_hook(self) -> None:
@@ -547,6 +558,43 @@ def _discord_bot_enabled(token: str | None) -> bool:
     return normalized.lower() not in _PLACEHOLDER_DISCORD_TOKENS
 
 
+async def _run_discord_bot(bot: commands.Bot, token: str) -> bool:
+    """Run the gateway client; return False if it could not start at all.
+
+    Both failures caught here are configuration mistakes in the Discord
+    Developer Portal, and neither is retryable: reconnecting with the same bad
+    token or the same missing intent fails identically, for ever. Letting the
+    exception escape would end the process, and Compose restarts the container
+    regardless of exit code — so the operator's log fills with identical
+    tracebacks and the one line that says what to fix scrolls away. Returning
+    False instead lets the caller park with the HTTP server still serving
+    /health.
+
+    PrivilegedIntentsRequired cannot be raised by the intents this bot requests
+    today — MESSAGE_CONTENT was dropped in #394 and MEMBERS is genuinely
+    needed — so this is here for the next intent someone adds, and to make the
+    failure legible rather than a crash loop if a portal toggle is ever
+    switched off under a running deployment.
+    """
+    try:
+        async with bot:
+            await bot.start(token)
+    except discord.LoginFailure:
+        log.exception("Discord bot disabled because DISCORD_BOT_TOKEN is invalid.")
+        return False
+    except discord.PrivilegedIntentsRequired:
+        log.error(
+            "Discord bot disabled: this bot's application is missing a "
+            "privileged gateway intent. Enable it in the Discord Developer "
+            "Portal under Applications → your app → Bot → Privileged Gateway "
+            "Intents (this bot needs SERVER MEMBERS INTENT; it does not need "
+            "MESSAGE CONTENT INTENT), then restart the bot container. The "
+            "rest of Quest Board is unaffected."
+        )
+        return False
+    return True
+
+
 # ── Entrypoint ─────────────────────────────────────────────────────────────────
 
 
@@ -578,13 +626,10 @@ async def _main() -> None:
             await asyncio.Event().wait()
             return
 
-        try:
-            async with bot:
-                await bot.start(settings.discord_bot_token)
-        except discord.LoginFailure:
-            log.exception(
-                "Discord bot disabled because DISCORD_BOT_TOKEN is invalid."
-            )
+        if not await _run_discord_bot(bot, settings.discord_bot_token):
+            # Keep the HTTP server up so /health still answers and the one
+            # useful log line stays at the tail of the log, rather than exiting
+            # into Compose's restart policy and a loop of identical tracebacks.
             await asyncio.Event().wait()
     finally:
         await runner.cleanup()

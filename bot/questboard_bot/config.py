@@ -10,9 +10,15 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
     # ── Discord ───────────────────────────────────────────────────────────
-    # Required Gateway Intents (Discord Developer Portal):
-    #   GUILDS, GUILD_MESSAGES, GUILD_MESSAGE_REACTIONS,
-    #   GUILD_VOICE_STATES, MESSAGE_CONTENT (privileged)
+    # Required Gateway Intents. All but one come with Intents.default() and
+    # need no action in the Developer Portal:
+    #   GUILDS, GUILD_MESSAGES, GUILD_MESSAGE_REACTIONS, GUILD_VOICE_STATES
+    # The one that must be toggled on (Developer Portal → Bot → Privileged
+    # Gateway Intents):
+    #   SERVER MEMBERS — voice-recv resolves an SSRC to a user through the
+    #   member cache, so recordings cannot be attributed without it.
+    # MESSAGE CONTENT is NOT required: every command is a slash command and
+    # nothing here reads message text (#394).
     discord_bot_token: str = ""
 
     # ── Quest Board API ───────────────────────────────────────────────────

@@ -1592,6 +1592,19 @@ docker compose exec backend python -m app.cli set_admin \
   --oidc-issuer https://auth.example.com/application/o/quest-board-dev/
 ```
 
+### Bot never comes online and the log names a privileged gateway intent
+
+The bot logs `Discord bot disabled: this bot's application is missing a
+privileged gateway intent` and stops connecting, but keeps serving `/health`
+so the container stays up rather than restart-looping.
+
+- enable **Server Members Intent** in the Discord Developer Portal under
+  Applications -> your app -> Bot -> Privileged Gateway Intents, then restart
+  the bot container
+- **Message Content Intent is not required** and should stay off — every
+  command is a slash command and the bot never reads message text
+- everything except Discord keeps working meanwhile; the web app is unaffected
+
 ### Bot is online but notifications do not appear
 
 - confirm `Admin -> Bot Settings -> Bot URL` points to `http://bot:8080`

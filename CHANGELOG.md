@@ -43,17 +43,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   speaking, and the archive response now returns how many just went quiet.
   Un-archiving resumes everything, materialisation included.
 
-**Internal** (no operator-visible change)
-
-- Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`
-  route (#384). It was linked from nowhere and duplicated the campaign journal
-  already shown on the campaign page itself; the "back to dashboard" pattern it
-  was cited as an example of still exists in `CampaignHighlights.jsx`.
-- Added regression tests locking in that a player already sees an actionable
-  "+ Add character" button on their own row when they have no character yet
-  (#383). Investigation found the underlying behaviour was already fixed as a
-  side effect of the multi-character work in #330; no production code changed.
-
 - **[bot] A failed transcription no longer announces itself as "Session Summary
   Ready"** (#372). When summarisation failed, the backend sent the same
   `session_summarised` event with an error instead of a summary, and the bot
@@ -74,6 +63,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   signpost among them, moved out of the footer so it can actually be followed.
   Nothing changes for an instance with no `APP_URL` set: the field is omitted
   rather than filled with a link that goes nowhere.
+- **[bot] The bot no longer asks Discord for the privileged Message Content
+  intent** (#394). It never read message text — every command is a slash
+  command — but requesting the intent meant a self-hoster who did not tick
+  "Message Content Intent" in the Discord Developer Portal got a bot that
+  refused to connect and, under Compose's restart policy, restarted for ever.
+  The intent is gone, so that toggle is no longer needed; **Server Members
+  Intent is still required** and is what per-speaker recording attribution
+  depends on. If a privileged intent ever is missing, the bot now says which
+  one and where to enable it, once, and keeps serving `/health` instead of
+  crash-looping. `.env.example` and the Discord setup docs have been corrected —
+  they told you to enable Message Content and called Server Members optional,
+  which was backwards.
+
+**Internal** (no operator-visible change)
+
+- Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`
+  route (#384). It was linked from nowhere and duplicated the campaign journal
+  already shown on the campaign page itself; the "back to dashboard" pattern it
+  was cited as an example of still exists in `CampaignHighlights.jsx`.
+- Added regression tests locking in that a player already sees an actionable
+  "+ Add character" button on their own row when they have no character yet
+  (#383). Investigation found the underlying behaviour was already fixed as a
+  side effect of the multi-character work in #330; no production code changed.
 
 ## [4.2.2] — 2026-09-05
 
