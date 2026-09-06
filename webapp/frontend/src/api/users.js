@@ -21,6 +21,16 @@ export const addPlatformLink = (platform, platformUserId) =>
 export const removePlatformLink = (platform) =>
   request(`/api/me/platform-links/${platform}`, { method: "DELETE" });
 
+// ── "Needs you" (#368) ────────────────────────────────────────────────────────
+//
+// One aggregate rather than a call per campaign per kind: the dashboard has to
+// know whether *anything* is pending before it can decide to render a section
+// at all, and asking five questions per campaign to find out is how a landing
+// page ends up making twenty requests to display nothing.
+
+export const fetchAttention = (options = {}) =>
+  request("/api/me/attention", options);
+
 // ── Instance switches any signed-in user may read (#128) ───────────────────────
 //
 // Not the admin settings endpoint with a looser guard: everything here is a

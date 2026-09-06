@@ -1,0 +1,254 @@
+"""The "Needs you" aggregate — what is waiting on one user (#368).
+
+The dashboard rendered a campaign list and nothing else. Everything actually
+waiting on you lived one or two clicks inside a campaign: a vote you have not
+cast, a session you have not RSVPed to, a transcript sitting in "ready" for a
+GM to approve, suggested wiki updates nobody has reviewed, a recording running
+right now. None of it was visible from the front page, so the app's answer to
+"is there anything I should do?" was "go and look".
+
+Design constraints worth keeping:
+
+**One query per kind, five kinds.** A user with a dozen campaigns must not cost
+a dozen round trips per kind — every query is scoped by ``campaign_id IN (...)``
+against the membership set fetched once up front, and the "has this user
+already answered?" tests are correlated ``EXISTS`` subqueries rather than a
+second pass in Python. A kind whose id list is empty is skipped entirely rather
+than issuing ``IN ()``.
+
+**Archived and trashed campaigns contribute nothing.** Archiving a campaign is
+how a group says it has stopped playing (#479); a dashboard that kept nagging
+about its open votes would undo that.
+
+**Absence is absence.** No item is invented to fill the section. The frontend
+renders nothing at all when the list is empty, which is the normal state and
+should look like it.
+"""
+
+import uuid
+from datetime import datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign, CampaignMember, MemberRole
+from app.models.lore_entry import LoreEntry
+from app.models.session import (
+    AudioProcessingStatus,
+    SchedulingMode,
+    Session,
+    SessionStatus,
+)
+from app.models.session_attendance import SessionAttendance
+from app.models.timeslot import TimeSlot
+from app.models.vote import Vote
+from app.schemas.attention import AttentionItem
+
+# How far ahead an un-RSVPed session is worth nagging about. Beyond this the
+# honest answer is "you do not know yet", and an item you cannot usefully act on
+# is the thing that trains people to ignore the whole section.
+RSVP_HORIZON = timedelta(days=14)
+
+# The order the section reads in: what is happening now, then what closes
+# soonest, then the GM's review queue. Ties break on ``when``, then title, so
+# two calls with the same data return the same list.
+_KIND_ORDER = {
+    "in_progress": 0,
+    "vote": 1,
+    "rsvp": 2,
+    "approve_transcript": 3,
+    "wiki_suggestions": 4,
+}
+
+
+def _sort_key(item: AttentionItem) -> tuple:
+    # Items with no `when` sort after those with one inside a kind — an undated
+    # row is never more urgent than a dated one.
+    return (
+        _KIND_ORDER.get(item.kind, 99),
+        item.when is None,
+        item.when or datetime.max.replace(tzinfo=timezone.utc),
+        item.title,
+    )
+
+
+async def _memberships(
+    db: AsyncSession, user_id: uuid.UUID
+) -> dict[uuid.UUID, tuple[str, MemberRole]]:
+    """Live, non-archived campaigns this user belongs to → (name, role)."""
+    rows = await db.execute(
+        select(Campaign.id, Campaign.name, CampaignMember.role)
+        .join(CampaignMember, CampaignMember.campaign_id == Campaign.id)
+        .where(
+            CampaignMember.user_id == user_id,
+            Campaign.deleted_at.is_(None),
+            Campaign.is_archived.is_(False),
+        )
+    )
+    return {row.id: (row.name, row.role) for row in rows}
+
+
+async def get_attention_items(
+    db: AsyncSession, user_id: uuid.UUID
+) -> list[AttentionItem]:
+    """Everything currently waiting on ``user_id``, newest concern first."""
+    memberships = await _memberships(db, user_id)
+    if not memberships:
+        return []
+
+    all_ids = list(memberships)
+    gm_ids = [cid for cid, (_, role) in memberships.items() if role == MemberRole.gm]
+    items: list[AttentionItem] = []
+
+    def _name(campaign_id: uuid.UUID) -> str:
+        return memberships[campaign_id][0]
+
+    # ── A session is being played right now ───────────────────────────────────
+    for row in await db.execute(
+        select(
+            Session.id, Session.campaign_id, Session.title, Session.confirmed_time
+        ).where(
+            Session.campaign_id.in_(all_ids),
+            Session.status == SessionStatus.in_progress,
+        )
+    ):
+        items.append(
+            AttentionItem(
+                kind="in_progress",
+                campaign_id=row.campaign_id,
+                campaign_name=_name(row.campaign_id),
+                session_id=row.id,
+                title=row.title or "Untitled Session",
+                href=f"/sessions/{row.id}",
+                when=row.confirmed_time,
+            )
+        )
+
+    # ── An open vote this user has not answered ───────────────────────────────
+    has_voted = (
+        select(Vote.id)
+        .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
+        .where(TimeSlot.session_id == Session.id, Vote.user_id == user_id)
+        .correlate(Session)
+        .exists()
+    )
+    earliest_slot = (
+        select(func.min(TimeSlot.proposed_time))
+        .where(TimeSlot.session_id == Session.id)
+        .correlate(Session)
+        .scalar_subquery()
+    )
+    for row in await db.execute(
+        select(
+            Session.id,
+            Session.campaign_id,
+            Session.title,
+            earliest_slot.label("earliest"),
+        ).where(
+            Session.campaign_id.in_(all_ids),
+            Session.status == SessionStatus.proposed,
+            Session.scheduling_mode == SchedulingMode.vote,
+            ~has_voted,
+        )
+    ):
+        items.append(
+            AttentionItem(
+                kind="vote",
+                campaign_id=row.campaign_id,
+                campaign_name=_name(row.campaign_id),
+                session_id=row.id,
+                title=row.title or "Untitled Session",
+                href=f"/sessions/{row.id}",
+                when=row.earliest,
+            )
+        )
+
+    # ── A confirmed session soon with no RSVP from this user (#370) ───────────
+    now = datetime.now(timezone.utc)
+    has_rsvped = (
+        select(SessionAttendance.id)
+        .where(
+            SessionAttendance.session_id == Session.id,
+            SessionAttendance.user_id == user_id,
+            SessionAttendance.rsvp_status.is_not(None),
+        )
+        .correlate(Session)
+        .exists()
+    )
+    for row in await db.execute(
+        select(
+            Session.id, Session.campaign_id, Session.title, Session.confirmed_time
+        ).where(
+            Session.campaign_id.in_(all_ids),
+            Session.status == SessionStatus.confirmed,
+            Session.confirmed_time.is_not(None),
+            Session.confirmed_time >= now,
+            Session.confirmed_time <= now + RSVP_HORIZON,
+            ~has_rsvped,
+        )
+    ):
+        items.append(
+            AttentionItem(
+                kind="rsvp",
+                campaign_id=row.campaign_id,
+                campaign_name=_name(row.campaign_id),
+                session_id=row.id,
+                title=row.title or "Untitled Session",
+                href=f"/sessions/{row.id}",
+                when=row.confirmed_time,
+            )
+        )
+
+    if not gm_ids:
+        return sorted(items, key=_sort_key)
+
+    # ── A transcript waiting for its GM to approve it ─────────────────────────
+    for row in await db.execute(
+        select(
+            Session.id,
+            Session.campaign_id,
+            Session.title,
+            Session.transcript_updated_at,
+        ).where(
+            Session.campaign_id.in_(gm_ids),
+            Session.audio_processing_status == AudioProcessingStatus.ready,
+        )
+    ):
+        items.append(
+            AttentionItem(
+                kind="approve_transcript",
+                campaign_id=row.campaign_id,
+                campaign_name=_name(row.campaign_id),
+                session_id=row.id,
+                title=row.title or "Untitled Session",
+                href=f"/sessions/{row.id}",
+                when=row.transcript_updated_at,
+            )
+        )
+
+    # ── Suggested wiki updates nobody has reviewed ────────────────────────────
+    # Counted, not listed: the destination is the proposals page whatever the
+    # number is, so one row per campaign with a count beats forty rows.
+    # `deleted_at IS NULL` matches what the proposals page itself lists, so the
+    # number here is the number the GM will find there.
+    for row in await db.execute(
+        select(LoreEntry.campaign_id, func.count().label("n"))
+        .where(
+            LoreEntry.campaign_id.in_(gm_ids),
+            LoreEntry.proposed_by_bot.is_(True),
+            LoreEntry.deleted_at.is_(None),
+        )
+        .group_by(LoreEntry.campaign_id)
+    ):
+        items.append(
+            AttentionItem(
+                kind="wiki_suggestions",
+                campaign_id=row.campaign_id,
+                campaign_name=_name(row.campaign_id),
+                title=_name(row.campaign_id),
+                href=f"/campaigns/{row.campaign_id}/wiki/proposals",
+                count=int(row.n),
+            )
+        )
+
+    return sorted(items, key=_sort_key)

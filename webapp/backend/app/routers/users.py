@@ -23,6 +23,7 @@ from app.providers.registry import (
     sniff_asr_provider,
     sniff_llm_provider,
 )
+from app.schemas.attention import AttentionResponse
 from app.schemas.calendar import CalendarFeedResponse
 from app.schemas.user import UserResponse, UserUpdate
 from app.services.url_policy_service import (
@@ -32,6 +33,7 @@ from app.services.url_policy_service import (
 from app.services import (
     account_deletion_service,
     admin_service,
+    attention_service,
     audit_service,
     availability_service,
     platform_link_service,
@@ -195,6 +197,25 @@ router = APIRouter()
 async def get_me(current_user: User = Depends(get_current_user)) -> User:
     """Return the currently authenticated user's profile."""
     return current_user
+
+
+@router.get("/me/attention", response_model=AttentionResponse)
+async def get_my_attention(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> AttentionResponse:
+    """Everything currently waiting on the signed-in user, across campaigns (#368).
+
+    An aggregate rather than five client-side calls: the dashboard would
+    otherwise fan out one request per campaign per kind before it could decide
+    whether to render anything at all.
+
+    An empty ``items`` is the ordinary answer and is not an error — the
+    dashboard renders no section rather than an empty box.
+    """
+    return AttentionResponse(
+        items=await attention_service.get_attention_items(db, current_user.id)
+    )
 
 
 def _sole_gm_conflict_response(

@@ -208,6 +208,51 @@ Updates the current user's profile. Only provided fields are changed.
 
 ---
 
+### `GET /api/me/attention`
+
+Everything currently waiting on the signed-in user, across every campaign they
+belong to (#368). One aggregate rather than a call per campaign per kind — the
+dashboard has to know whether *anything* is pending before it can decide to
+render a section at all.
+
+Archived and trashed campaigns contribute nothing.
+
+**Response `200`:**
+```json
+{
+  "items": [
+    {
+      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions",
+      "campaign_id": "uuid",
+      "campaign_name": "string",
+      "session_id": "uuid | null",
+      "title": "string",
+      "href": "/sessions/{id}",
+      "count": "integer | null",
+      "when": "datetime | null"
+    }
+  ]
+}
+```
+
+| Kind | Who sees it | Meaning | `when` |
+|------|-------------|---------|--------|
+| `in_progress` | any member | A session is being played right now | session time |
+| `vote` | any member | A vote-mode proposed session this user has not voted on | earliest proposed slot |
+| `rsvp` | any member | A confirmed session in the next 14 days with no RSVP from this user | session time |
+| `approve_transcript` | GM only | `audio_processing_status = ready`, awaiting sign-off | when the transcript landed |
+| `wiki_suggestions` | GM only | Pending suggested wiki updates, one row per campaign with a `count` | null |
+
+`title` is the *subject* (a session title, or the campaign name for
+`wiki_suggestions`), not a rendered sentence — the per-kind label is the
+client's, so that the app keeps one name per concept (#379).
+
+`href` is a client-side route, not an absolute URL.
+
+An empty `items` is the ordinary answer, not an error.
+
+---
+
 ## Platform Links
 
 ### `GET /api/me/platform-links`

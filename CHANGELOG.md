@@ -23,6 +23,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   GM's after-the-fact attendance list is untouched — saying you are coming is not
   the same as having been there.
 
+- **[webapp] A "Needs you" list on the dashboard** (#368). The dashboard showed
+  your campaigns and nothing else, so the only way to find out that a vote was
+  waiting on you, or that a session next week still needed your RSVP, or that a
+  transcript had been sitting ready for you to approve, was to open each
+  campaign and look. Anything actually waiting on you now appears at the top of
+  the dashboard — open votes, missing RSVPs, sessions in progress, and for GMs
+  transcripts to review and suggested wiki updates — and every line takes you
+  straight there. When nothing is pending the section is simply not there. The
+  "Next session in 3d 4h" line on each campaign is now a link to that session.
+
 - **[webapp] A "Post-session processing" checklist on every session** (#380).
   Finishing a recording sets six things going: the transcript and summary, the
   suggested wiki updates, the campaign storyline, the session's journal entry,

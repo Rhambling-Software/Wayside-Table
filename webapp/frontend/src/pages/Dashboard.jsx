@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import GameSystemSelect from "../components/GameSystemSelect.jsx";
+import NeedsYou from "../components/NeedsYou.jsx";
 import {
   createCampaign,
   fetchCampaigns,
@@ -65,50 +66,64 @@ function SessionCountdown({ campaignId }) {
   const countdown = formatCountdown(next.confirmed_time);
   if (!countdown) return null;
 
+  // A link, not a paragraph (#368). This was the only hint on the dashboard
+  // that anything was coming up, and it took you nowhere — the session it names
+  // is exactly where you would want to go from here.
   return (
-    <p className="text-xs text-indigo-400 mt-0.5">
-      Next session in {countdown}
-    </p>
+    <Link
+      to={`/sessions/${next.id}`}
+      className="mt-0.5 inline-block text-xs text-indigo-400 hover:text-indigo-300 hover:underline transition"
+    >
+      {`Next session in ${countdown}`}
+    </Link>
   );
 }
 
 function CampaignCard({ campaign, archived = false }) {
+  // The card is a container, not itself a link, because the countdown inside it
+  // is now its own link to the session (#368) and an anchor cannot be nested in
+  // an anchor. The campaign link still covers the name, system and role badge,
+  // so the clickable area is nearly the whole card as before.
   return (
-    <Link
-      to={`/campaigns/${campaign.id}`}
-      className={`flex items-center justify-between rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4 hover:border-gray-300 dark:hover:border-gray-700 transition ${archived ? "opacity-80" : ""}`}
+    <div
+      className={`rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-5 py-4 hover:border-gray-300 dark:hover:border-gray-700 transition ${archived ? "opacity-80" : ""}`}
     >
-      <div>
-        <div className="flex items-center gap-2">
-          <p className="font-medium">{campaign.name}</p>
-          {archived && (
-            <span className="rounded-full bg-gray-200 dark:bg-gray-800 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400">
-              Archived
-            </span>
-          )}
-        </div>
-        {campaign.game_system && (
-          <p className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-1.5">
-            {campaign.game_system}
-            {campaign.game_system_ref && (
-              <span className="rounded-full bg-indigo-900/30 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
-                Linked
+      <Link
+        to={`/campaigns/${campaign.id}`}
+        className="flex items-center justify-between gap-3"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <p className="font-medium">{campaign.name}</p>
+            {archived && (
+              <span className="rounded-full bg-gray-200 dark:bg-gray-800 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400">
+                Archived
               </span>
             )}
-          </p>
-        )}
-        {!archived && <SessionCountdown campaignId={campaign.id} />}
-      </div>
-      <span
-        className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
-          campaign.my_role === "gm"
-            ? "bg-amber-900/50 text-amber-300"
-            : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
-        }`}
-      >
-        {campaign.my_role === "gm" ? "GM" : "Player"}
-      </span>
-    </Link>
+          </div>
+          {campaign.game_system && (
+            <p className="text-sm text-gray-600 dark:text-gray-400 flex items-center gap-1.5">
+              {campaign.game_system}
+              {campaign.game_system_ref && (
+                <span className="rounded-full bg-indigo-900/30 px-1.5 py-0.5 text-[10px] font-medium text-indigo-300">
+                  Linked
+                </span>
+              )}
+            </p>
+          )}
+        </div>
+        <span
+          className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${
+            campaign.my_role === "gm"
+              ? "bg-amber-900/50 text-amber-300"
+              : "bg-gray-200 dark:bg-gray-800 text-gray-600 dark:text-gray-400"
+          }`}
+        >
+          {campaign.my_role === "gm" ? "GM" : "Player"}
+        </span>
+      </Link>
+      {!archived && <SessionCountdown campaignId={campaign.id} />}
+    </div>
   );
 }
 
@@ -440,6 +455,10 @@ export default function Dashboard() {
             )}
           </form>
         )}
+
+        {/* Everything waiting on this user, across their campaigns (#368).
+            Renders nothing at all when nothing is pending. */}
+        <NeedsYou />
 
         {loading && <p className="text-gray-500 text-sm">Loading campaigns...</p>}
         {error && <p className="text-red-400 text-sm">{error}</p>}
