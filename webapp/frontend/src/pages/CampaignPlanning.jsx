@@ -11,12 +11,13 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { PREP, QUESTS, TOOL_LABELS, toolLabel } from "../vocabulary.js";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
 import BeatNotesEditor from "../components/BeatNotesEditor.jsx";
+import BlockedState from "../components/BlockedState.jsx";
 import InlineError from "../components/InlineError.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
 import { defaultSessionId as defaultShelfSessionId } from "../components/AddToShelf.jsx";
@@ -844,7 +845,12 @@ const DEFAULT_TOOL_ID = "session_prep";
 export default function CampaignPlanning() {
   const { id: campaignId } = useParams();
   const { user } = useAuth();
-  const navigate = useNavigate();
+  // Prep is the GM's workspace, and a non-GM used to be bounced back to the
+  // campaign page with no message at all — which reads as a broken link, not
+  // as a restriction, and this is a page you reach by *following a link a GM
+  // shared* (#382). The nav bar already hides Prep from players, so nobody
+  // arrives here by wandering.
+  const [blocked, setBlocked] = useState(false);
 
   const [campaign, setCampaign] = useState(null);
   const [sessions, setSessions] = useState([]);
@@ -885,7 +891,7 @@ export default function CampaignPlanning() {
     Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId), fetchSessions(campaignId)])
       .then(([c, members, sessionList]) => {
         const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
-        if (!isGm) { navigate(`/campaigns/${campaignId}`, { replace: true }); return; }
+        if (!isGm) { setBlocked(true); return; }
         setCampaign(c);
         setSessions(sessionList || []);
 
@@ -905,7 +911,7 @@ export default function CampaignPlanning() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [campaignId, user?.id, navigate]);
+  }, [campaignId, user?.id]);
 
   // "Re-open" from Generation History switches to the run's tool *and* hands
   // the run itself to the panel, which seeds its inputs and its result sheet
@@ -930,6 +936,19 @@ export default function CampaignPlanning() {
       <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
         <p className="text-gray-500">Loading…</p>
       </div>
+    );
+  }
+
+  if (blocked) {
+    return (
+      <BlockedState
+        message="Prep is for the GM of this campaign."
+        detail="It is where the GM plans a session — the notes and generated material behind the screen. Everything meant for the party is on the campaign and session pages."
+        links={[
+          { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
+          { to: "/dashboard", label: "Back to dashboard" },
+        ]}
+      />
     );
   }
 

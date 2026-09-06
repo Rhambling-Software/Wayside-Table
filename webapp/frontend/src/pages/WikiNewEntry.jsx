@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
+import BlockedState from "../components/BlockedState.jsx";
 import {
   fetchCampaign,
   fetchMembers,
@@ -198,9 +199,15 @@ export default function WikiNewEntry() {
 
   if (!isGm) {
     return (
-      <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white flex items-center justify-center">
-        <p className="text-gray-500">You don't have permission to create wiki entries.</p>
-      </div>
+      <BlockedState
+        message="Only the GM can add a new wiki article."
+        detail="You can read the campaign wiki, and edit your own character's article if your GM has given you one."
+        links={[
+          { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
+          { to: `/campaigns/${campaignId}`, label: "Back to the campaign" },
+          { to: "/dashboard", label: "Back to dashboard" },
+        ]}
+      />
     );
   }
 

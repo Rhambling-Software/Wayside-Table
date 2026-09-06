@@ -186,6 +186,27 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Pages that are not for you now say so, instead of vanishing or
+  bouncing you** (#382). A player who followed a Prep link a GM had shared was
+  redirected to the campaign page with no message, which reads as a broken link
+  rather than as "Prep is the GM's workspace" — it now says which it is, and
+  offers the way back. Four wiki pages ended a player's navigation with the
+  words "GM access only." on an otherwise empty screen, with nowhere to go but
+  the back button; each now explains the restriction and links back to the
+  article, the wiki, the campaign and the dashboard. Opening an article's
+  `/edit` URL without permission silently showed the ordinary read view, as
+  though the link were broken; it says you can read but not edit this one. The
+  "Add to shelf" control disappeared entirely when a campaign had no upcoming
+  session, so the answer to "why can't I put this on a shelf?" was a blank
+  space; it now says there is no upcoming session and points at where to
+  schedule one. A highlight's "Draft" badge said only that it was not visible
+  to players, never what would make it visible; it now names the thing that
+  publishes it — approving the session summary, which is on the same page. And
+  the archived-campaign banner named no way back: archiving is something a GM
+  can do, un-archiving is not, so the banner now says an instance administrator
+  restores it, and that scheduled sessions stay on the calendar but stop
+  sending reminders.
+
 - **[webapp] Prep's session pickers open on your next session, not the one
   furthest away** (#302). Every session dropdown in Prep — Session Prep, Beat
   Planner, the Name Generator's session context, Series Titles, "Add to shelf"

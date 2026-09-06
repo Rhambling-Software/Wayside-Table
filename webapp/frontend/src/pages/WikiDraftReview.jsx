@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
+import BlockedState from "../components/BlockedState.jsx";
 import {
   fetchCampaign,
   fetchMembers,
@@ -559,9 +560,15 @@ export default function WikiDraftReview() {
   }
   if (!isGm) {
     return (
-      <PageShell>
-        <div className="p-8 text-sm text-red-400">Only the GM can review wiki drafts.</div>
-      </PageShell>
+      <BlockedState
+        message="Only the GM can review a wiki draft."
+        detail="A draft is a proposed rewrite of an article; it becomes part of the wiki once the GM accepts it. The article as it stands is open to you."
+        links={[
+          { to: `/campaigns/${campaignId}/wiki/${entryId}`, label: "Back to the article" },
+          { to: `/campaigns/${campaignId}/wiki`, label: "Back to the wiki" },
+          { to: "/dashboard", label: "Back to dashboard" },
+        ]}
+      />
     );
   }
   if (!draft) {

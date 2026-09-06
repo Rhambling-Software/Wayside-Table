@@ -538,3 +538,52 @@ describe("WikiArticle — checking for link suggestions", () => {
     expect(screen.queryByText("No link suggestions found.")).not.toBeInTheDocument();
   });
 });
+
+// #382 — `/edit` for someone who may not edit rendered the read view with no
+// comment at all, so the URL simply appeared not to work.
+describe("WikiArticle — the edit URL for a non-editor (#382)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "player-9", is_admin: false, display_name: "Player" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const PLAYER_MEMBERS = [
+    { user_id: "user-1", role: "gm", display_name: "GM" },
+    { user_id: "player-9", role: "player", display_name: "Player" },
+  ];
+
+  it("says why, and still shows the article", async () => {
+    await renderArticle(
+      { can_edit: false, can_edit_relationships: false, can_view_private_notes: false },
+      { mode: "edit", members: PLAYER_MEMBERS },
+    );
+
+    expect(
+      screen.getByText(/You can read this article but not edit it/),
+    ).toBeInTheDocument();
+    // The read view, not an empty page or a redirect.
+    expect(screen.getByText("A trader in the market district.")).toBeInTheDocument();
+    expect(screen.queryByText("Editing article")).not.toBeInTheDocument();
+  });
+
+  it("says nothing of the sort to someone who can edit", async () => {
+    await renderArticle({ can_edit: true }, { mode: "edit" });
+
+    expect(
+      screen.queryByText(/You can read this article but not edit it/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Editing article")).toBeInTheDocument();
+  });
+
+  it("says nothing of the sort on the read URL", async () => {
+    await renderArticle({ can_edit: false }, { members: PLAYER_MEMBERS });
+
+    expect(
+      screen.queryByText(/You can read this article but not edit it/),
+    ).not.toBeInTheDocument();
+  });
+});

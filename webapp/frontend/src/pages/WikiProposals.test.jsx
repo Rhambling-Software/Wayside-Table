@@ -280,4 +280,31 @@ describe("WikiProposals — busy states and inline failures (#385)", () => {
     expect(alertSpy).not.toHaveBeenCalled();
     alertSpy.mockRestore();
   });
+
+  // #382 — "GM access only." on an otherwise empty page, with no way onward.
+  it("tells a player what this page is, and gives them somewhere to go", async () => {
+    campaignsApi.fetchCampaign.mockResolvedValue({ id: "campaign-1", name: "Campaign One" });
+    campaignsApi.fetchMembers.mockResolvedValue([
+      { user_id: "someone-else", role: "gm", display_name: "GM" },
+      { user_id: "user-1", role: "player", display_name: "Player" },
+    ]);
+    campaignsApi.fetchLoreEntries.mockResolvedValue([]);
+    campaignsApi.fetchLoreProposals.mockResolvedValue([]);
+    campaignsApi.fetchRelationshipProposals.mockResolvedValue([]);
+
+    render(
+      <MemoryRouter>
+        <WikiProposals />
+      </MemoryRouter>
+    );
+
+    expect(
+      await screen.findByText("Suggested wiki updates are reviewed by the GM."),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Back to the wiki" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/wiki",
+    );
+    expect(screen.getByRole("link", { name: "Back to dashboard" })).toBeInTheDocument();
+  });
 });

@@ -76,13 +76,44 @@ describe("SessionHighlights", () => {
     expect(screen.getByText("Moment")).toBeInTheDocument();
   });
 
-  it("shows a draft badge for an unapproved row (GM view)", async () => {
+  // #382 — the badge named the state ("not yet visible to players") without
+  // naming the thing that changes it, and there is no per-highlight approve.
+  it("says what publishes a draft, not just that it is one (GM view)", async () => {
     await renderPanel({
       isGm: true,
       highlights: [buildHighlight({ approved: false })],
     });
 
-    expect(screen.getByText("Draft — not yet visible to players")).toBeInTheDocument();
+    expect(
+      screen.getByText("Draft — publishes when the session summary is approved"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/One of these is still a draft/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Approving the session summary/),
+    ).toBeInTheDocument();
+  });
+
+  it("counts the drafts when there is more than one", async () => {
+    await renderPanel({
+      isGm: true,
+      highlights: [
+        buildHighlight({ id: "h1", approved: false }),
+        buildHighlight({ id: "h2", approved: false }),
+        buildHighlight({ id: "h3", approved: true }),
+      ],
+    });
+
+    expect(screen.getByText(/2 of these are still drafts/)).toBeInTheDocument();
+  });
+
+  it("says nothing about publishing when everything is approved", async () => {
+    await renderPanel({
+      isGm: true,
+      highlights: [buildHighlight({ approved: true })],
+    });
+
+    expect(screen.queryByText(/still a draft/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/still drafts/)).not.toBeInTheDocument();
   });
 
   it("does not show edit/delete controls for a non-GM member", async () => {

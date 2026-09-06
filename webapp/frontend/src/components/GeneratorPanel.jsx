@@ -608,6 +608,7 @@ export default function GeneratorPanel({
         <AddToShelf
           sessions={sessions}
           timeZone={timeZone}
+          campaignId={campaignId}
           card={
             resultId
               ? { card_kind: "generation", generation_result_id: resultId }

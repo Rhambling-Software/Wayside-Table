@@ -196,4 +196,34 @@ describe("CampaignPlanning", () => {
     await screen.findByRole("heading", { name: "Session Prep" });
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
+
+  // #382 — a non-GM was redirected to the campaign page with no message, which
+  // reads as a broken link rather than as a restriction. Prep is hidden from
+  // players in the nav bar, so anyone arriving here followed a shared link.
+  describe("a player following a Prep link", () => {
+    it("is told what Prep is instead of being bounced", async () => {
+      campaignsApi.fetchMembers.mockResolvedValue([
+        { user_id: "someone-else", role: "gm" },
+        { user_id: "u-gm", role: "player" },
+      ]);
+      render(
+        <MemoryRouter initialEntries={["/campaigns/c1/planning"]}>
+          <CampaignPlanning />
+        </MemoryRouter>,
+      );
+
+      expect(
+        await screen.findByText("Prep is for the GM of this campaign."),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("link", { name: "Back to the campaign" }),
+      ).toHaveAttribute("href", "/campaigns/c1");
+      expect(
+        screen.getByRole("link", { name: "Back to dashboard" }),
+      ).toHaveAttribute("href", "/dashboard");
+      expect(
+        screen.queryByRole("navigation", { name: "Prep tools" }),
+      ).not.toBeInTheDocument();
+    });
+  });
 });

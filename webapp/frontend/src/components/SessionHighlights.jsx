@@ -12,6 +12,13 @@
  *
  * Write access (add/edit/delete) is GM-only; the backend also enforces this
  * (403 for non-GMs), surfaced here via `err.message`.
+ *
+ * There is no per-highlight approve endpoint, and this does not invent one:
+ * approving the *session's summary* is what publishes every highlight on it,
+ * in a single UPDATE (`POST /api/sessions/{id}/approve`). The draft badge used
+ * to say only "not yet visible to players", which named the state and not the
+ * thing that changes it — and the control that changes it is already on this
+ * page, in the audio/summary section above (#382).
  */
 
 import { useEffect, useState } from "react";
@@ -132,6 +139,8 @@ export default function SessionHighlights({ sessionId, isGm }) {
     return null;
   }
 
+  const draftCount = highlights.filter((h) => h.approved === false).length;
+
   return (
     <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-4 space-y-3">
       <div className="flex items-center justify-between">
@@ -149,6 +158,17 @@ export default function SessionHighlights({ sessionId, isGm }) {
 
       {error && <p className="text-sm text-red-400">{error}</p>}
       {actionError && <p className="text-sm text-red-400">{actionError}</p>}
+
+      {draftCount > 0 && (
+        <p className="text-xs text-gray-500 dark:text-gray-500">
+          {draftCount === 1
+            ? "One of these is still a draft."
+            : `${draftCount} of these are still drafts.`}{" "}
+          Approving the session summary — in the recording section above —
+          publishes them to the party, so edit or delete anything you would
+          rather they did not see first.
+        </p>
+      )}
 
       {isGm && showAddForm && (
         <form onSubmit={handleCreate} className="rounded-lg border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 p-3 space-y-2">
@@ -264,7 +284,7 @@ export default function SessionHighlights({ sessionId, isGm }) {
                       </span>
                       {row.approved === false && (
                         <span className="rounded-full bg-amber-600/20 text-amber-500 px-1.5 py-0.5 text-[10px] font-medium">
-                          Draft — not yet visible to players
+                          Draft — publishes when the session summary is approved
                         </span>
                       )}
                       {row.timestamp_ref && (
