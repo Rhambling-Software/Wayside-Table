@@ -28,6 +28,32 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (#383). Investigation found the underlying behaviour was already fixed as a
   side effect of the multi-character work in #330; no production code changed.
 
+- **[webapp] Archiving a campaign now makes it go quiet** (#479). Archiving was
+  a display state and nothing more: it changed which list a campaign appeared
+  in, and every scheduled task went on treating it as fully live. The root was
+  not the reminders — it was session creation. The hourly materialiser selected
+  active recurring series with no campaign check at all, so an archived campaign
+  with a weekly game kept minting confirmed sessions 28 days ahead, every hour,
+  and the reminder poller then correctly reminded a group that had stopped
+  playing about every one of them. A campaign a GM had explicitly retired could
+  therefore be the noisiest thing on a Discord server. Materialisation now skips
+  archived campaigns (and trashed ones, which had the same hole), and the five
+  notifications that fire with nobody in the loop — the session reminder, the
+  at-risk warning, the three-day vote nudge, the recap email and the
+  end-of-session attendance post — are suppressed for a campaign that is
+  archived, each logging the campaign id once so an operator can see why nothing
+  was sent. Nothing else changes: an archived campaign still transcribes and
+  summarises its recordings, still writes journal entries, still warns before
+  retention deletes its audio, and still answers a vote or a "reveal to Discord"
+  that somebody actually asked for — the line is *unprompted*, not
+  *Discord-facing*, because swallowing a button press would be a worse bug than
+  the one being fixed. Future sessions that a series already materialised are
+  **kept, and archiving is never refused because of them**: deleting them would
+  destroy rows a group may have notes and attendance on, and refusing would make
+  archiving fail on exactly the campaigns it exists for. They simply stop
+  speaking, and the archive response now returns how many just went quiet.
+  Un-archiving resumes everything, materialisation included.
+
 ## [4.2.2] — 2026-09-05
 
 _v4.2.1's headline fix did not hold on the bundled stack, so this patch follows within the hour. The hardware preflight now measures a reasoning model's throughput from the tokens it actually produced, whether or not it finished its answer, and reports a profile band on the default self-hosted configuration._

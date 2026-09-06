@@ -309,6 +309,31 @@ def campaign_accepts_outbound(campaign: Campaign) -> bool:
     return not campaign.is_archived
 
 
+async def count_future_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """Sessions that will stop being reminded about if this campaign archives.
+
+    Exactly the set `poll_session_reminders` fans out over — confirmed or
+    in-progress, with a start time still ahead — so the number a GM is shown
+    when archiving is the number of sessions that actually go quiet, not a
+    count of every row with a date on it.
+    """
+    from app.models.session import Session, SessionStatus
+
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(Session)
+            .where(
+                Session.campaign_id == campaign_id,
+                Session.status.in_(
+                    (SessionStatus.confirmed, SessionStatus.in_progress)
+                ),
+                Session.confirmed_time > datetime.now(timezone.utc),
+            )
+        )
+    ) or 0
+
+
 async def list_trashed_campaigns(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -337,7 +362,20 @@ async def archive_campaign(
     db: AsyncSession,
     campaign: Campaign,
 ) -> Campaign:
-    """Soft-archive a campaign so it drops out of default active views."""
+    """Soft-archive a campaign so it drops out of default active views.
+
+    Already-materialised future sessions are **kept, not deleted, and archiving
+    is never refused because of them** (#479). Deleting them would destroy rows
+    a GM may have notes and attendance on, to save them a tidy-up they can do
+    themselves; refusing would make archiving fail on precisely the campaigns
+    it exists for — a group that stopped playing mid-series is the common case,
+    not the exception. So the sessions stay, they simply stop speaking: nothing
+    materialises after this point and nothing already materialised is announced.
+
+    What the GM gets instead is the count — see `count_future_sessions`, which
+    the archive endpoint returns as `silenced_future_sessions` so the archived
+    banner can say how many sessions just went quiet.
+    """
     if campaign.is_archived:
         raise ValueError("Campaign is already archived")
     campaign.is_archived = True
