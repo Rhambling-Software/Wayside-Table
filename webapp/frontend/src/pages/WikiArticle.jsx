@@ -362,7 +362,7 @@ function VisibilityBadge({ visibility }) {
   );
 }
 
-function Infobox({ entry, relationships, sessions, allSessions, allEntries, campaignId, isGm, schema, onImageSave, onImageDelete }) {
+function Infobox({ entry, relationships, sessions, allSessions, allEntries, campaignId, isGm, schema, schemaError, onImageSave, onImageDelete }) {
   const [editingImage, setEditingImage] = useState(false);
   const [imageTab, setImageTab] = useState("upload"); // "upload" | "url"
   const [urlInput, setUrlInput] = useState("");
@@ -577,6 +577,17 @@ function Infobox({ entry, relationships, sessions, allSessions, allEntries, camp
                     <VisibilityBadge visibility={entry.stats.visibility} />
                   </td>
                 </tr>
+                {schemaError && (
+                  <tr>
+                    <td colSpan={2} className="pb-1">
+                      {/* Without this the labels below are raw field keys and
+                          nothing says why (#377). */}
+                      <span className="text-xs text-red-400">
+                        {"Stat labels unavailable: couldn't load the game-system schema."}
+                      </span>
+                    </td>
+                  </tr>
+                )}
                 {Object.entries(entry.stats.values).map(([key, value]) => (
                   <InfoRow key={`stat-${key}`} label={statFieldLabel(schema, entry.entry_type, key)}>
                     {formatStatValue(value)}
@@ -1277,11 +1288,18 @@ export default function WikiArticle({ mode = "read" }) {
   const bodyTextareaRef = useRef(null);
   const [editSuggestions, setEditSuggestions] = useState([]);
   const [dismissedEditSuggestions, setDismissedEditSuggestions] = useState(new Set());
+  // What the last check found, when it found nothing. An empty result rendered
+  // as no change at all, which is what a broken button looks like (#377).
+  const [editCheckNote, setEditCheckNote] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   // Active stat schema for the campaign's linked game system (#140). null when
   // the campaign is unlinked or the system has no schema (backend 404).
   const [systemSchema, setSystemSchema] = useState(null);
+  // A 404 is an answer — this system has no schema — and stays silent. Any
+  // other failure is not, and the stat block degrades to raw field keys
+  // ("hp_max", "ac") with nothing on screen to explain why (#377).
+  const [schemaError, setSchemaError] = useState(false);
 
   // Sidebar: which type sections are open
   const [openSections, setOpenSections] = useState(() => {
@@ -1351,13 +1369,22 @@ export default function WikiArticle({ mode = "read" }) {
   useEffect(() => {
     if (!systemId) {
       setSystemSchema(null);
+      setSchemaError(false);
       return;
     }
     const controller = new AbortController();
     fetchGameSystemSchema(systemId, { signal: controller.signal })
-      .then(setSystemSchema)
+      .then((schema) => {
+        setSystemSchema(schema);
+        setSchemaError(false);
+      })
       .catch((e) => {
-        if (e.name !== "AbortError") setSystemSchema(null);
+        if (e.name === "AbortError") return;
+        setSystemSchema(null);
+        // 404 means "this system has no schema", which is a fact about the
+        // system rather than a failure, and the fallback to raw keys is then
+        // the intended rendering.
+        setSchemaError(e.status !== 404);
       });
     return () => controller.abort();
   }, [systemId]);
@@ -1584,8 +1611,19 @@ export default function WikiArticle({ mode = "read" }) {
       entries: allEntries,
       currentEntryId: entryId,
     });
-    setEditSuggestions(all.filter((s) => !dismissedEditSuggestions.has(s.id)));
+    const fresh = all.filter((s) => !dismissedEditSuggestions.has(s.id));
+    setEditSuggestions(fresh);
+    setEditCheckNote(
+      fresh.length > 0
+        ? null
+        : all.length > 0
+          ? "No new suggestions — you have dismissed the rest."
+          : "No link suggestions found.",
+    );
   }, [articleEditForm.body, allEntries, entryId, dismissedEditSuggestions]);
+
+  // A body that has changed has not been checked, whatever the last check said.
+  useEffect(() => setEditCheckNote(null), [articleEditForm.body]);
 
   const applyEditSuggestion = useCallback((suggestion) => {
     setArticleEditForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, suggestion) }));
@@ -2022,7 +2060,7 @@ export default function WikiArticle({ mode = "read" }) {
                   )}
 
                   {editSuggestions.length === 0 && articleEditForm.body && (
-                    <div className="flex justify-start">
+                    <div className="flex flex-wrap items-center justify-start gap-2">
                       <button
                         type="button"
                         onClick={refreshEditSuggestions}
@@ -2030,6 +2068,11 @@ export default function WikiArticle({ mode = "read" }) {
                       >
                         Check for link suggestions
                       </button>
+                      {editCheckNote && (
+                        <span role="status" className="text-xs text-gray-500 dark:text-gray-500">
+                          {editCheckNote}
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -2261,6 +2304,7 @@ export default function WikiArticle({ mode = "read" }) {
               campaignId={campaignId}
               isGm={isGm}
               schema={systemSchema}
+              schemaError={schemaError}
               onImageSave={handleImageSave}
               onImageDelete={handleImageDelete}
             />

@@ -17,6 +17,7 @@ import { PREP, QUESTS, TOOL_LABELS, toolLabel } from "../vocabulary.js";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
 import BeatNotesEditor from "../components/BeatNotesEditor.jsx";
+import InlineError from "../components/InlineError.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
 import { defaultSessionId as defaultShelfSessionId } from "../components/AddToShelf.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
@@ -81,13 +82,6 @@ function SectionCard({ title, description, children }) {
       </div>
       {children}
     </div>
-  );
-}
-
-function InlineError({ msg }) {
-  if (!msg) return null;
-  return (
-    <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">{msg}</p>
   );
 }
 
@@ -163,7 +157,7 @@ function ArcBoard({ campaignId }) {
       title="Story Arcs"
       description="Named arcs in campaign order. Drag to reorder using the ↑ buttons."
     >
-      <InlineError msg={error} />
+      <InlineError message={error} boxed />
 
       {arcs.length === 0 && (
         <p className="text-xs text-gray-500 dark:text-gray-600">No arcs yet — add one below.</p>
@@ -397,7 +391,7 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
       title="Quests"
       description="Open story hooks, outstanding player goals, and unresolved narrative threads."
     >
-      <InlineError msg={error} />
+      <InlineError message={error} boxed />
 
       <div className="flex items-center justify-between">
         <span className="text-xs text-gray-500 dark:text-gray-500">
@@ -711,7 +705,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
         )}
       </div>
 
-      <InlineError msg={error} />
+      <InlineError message={error} boxed />
       {message && (
         <p className="rounded-lg bg-emerald-900/30 border border-emerald-800 px-3 py-2 text-xs text-emerald-300">{message}</p>
       )}
@@ -857,6 +851,11 @@ export default function CampaignPlanning() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [prefetchStatus, setPrefetchStatus] = useState("idle");
+  // The reason the prefetch failed. "error" was being stored and never
+  // rendered, so a GM whose name suggestions were not being warmed — usually
+  // because the LLM endpoint is unset or unreachable — saw an ordinary page
+  // and a slow Name Generator (#377).
+  const [prefetchError, setPrefetchError] = useState(null);
   // Default to the primary planning organizer so the page opens on familiar
   // ground; the palette reaches every generator from there.
   // `?tool=` and `?session=` are how "Prep this session" arrives from a session
@@ -894,7 +893,14 @@ export default function CampaignPlanning() {
           prefetchFiredRef.current = true;
           triggerNamePrefetch(campaignId)
             .then(() => setPrefetchStatus("queued"))
-            .catch(() => setPrefetchStatus("error"));
+            // The commonest failure here is a 503: no LLM endpoint is
+            // configured, in which case nothing on this page that generates
+            // will work either, and saying so once at the top beats thirteen
+            // tools each failing on their own (#377).
+            .catch((e) => {
+              setPrefetchStatus("error");
+              setPrefetchError(e.message);
+            });
         }
       })
       .catch((e) => setError(e.message))
@@ -1092,6 +1098,12 @@ export default function CampaignPlanning() {
                 </button>
               ))}
             </div>
+          )}
+
+          {prefetchStatus === "error" && (
+            <InlineError
+              message={`Couldn't pre-generate name suggestions — the tools here still work, but anything that asks the model will be slower the first time. ${prefetchError}`}
+            />
           )}
 
           {renderLeaf(activeToolId)}

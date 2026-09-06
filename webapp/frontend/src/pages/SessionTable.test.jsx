@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import SessionTable from "./SessionTable.jsx";
 import * as shelfApi from "../api/shelf.js";
@@ -73,5 +73,35 @@ describe("SessionTable (#245)", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByText("Forbidden")).toBeInTheDocument();
+  });
+
+  // #377 — a frozen table looked exactly like a GM who had revealed nothing.
+  it("says the connection is lost while polls fail, keeping the last reveals", async () => {
+    await renderTable();
+    await screen.findByText("Blackwake");
+
+    shelfApi.fetchSessionReveals.mockRejectedValueOnce(new Error("network down"));
+    await act(async () => {
+      fireEvent.focus(window);
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent("Connection lost, retrying…");
+    expect(screen.getByText("Blackwake")).toBeInTheDocument();
+    expect(screen.getByText("The Whispering Lantern")).toBeInTheDocument();
+  });
+
+  it("clears the indicator on the next successful poll", async () => {
+    await renderTable();
+    shelfApi.fetchSessionReveals.mockRejectedValueOnce(new Error("network down"));
+    await act(async () => {
+      fireEvent.focus(window);
+    });
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    await act(async () => {
+      fireEvent.focus(window);
+    });
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });

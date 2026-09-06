@@ -15,7 +15,7 @@
  * (because the member list requires the campaign_id from the session).
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
@@ -51,6 +51,7 @@ import {
 import { detachSeriesFromSession } from "../api/series.js";
 import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
+import InlineError from "../components/InlineError.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
@@ -635,12 +636,21 @@ export default function SessionDetail() {
   const [dismissingProposals, setDismissingProposals] = useState(false);
   const [proposalsResult, setProposalsResult] = useState(null);
   const [proposalsError, setProposalsError] = useState(null);
+  // Distinct from proposalsError, which is about applying or dismissing them.
+  // This one is about not being able to *read* them: the whole banner is
+  // conditional on there being proposals, so a failed read rendered as a
+  // session the recording had nothing to say about (#377).
+  const [proposalsLoadError, setProposalsLoadError] = useState(null);
 
   // Loot / XP / gold recorded for this session (#112) — read-only here; the
   // campaign-level ledger (LootLedger, on CampaignDetail) owns editing.
   const [sessionLoot, setSessionLoot] = useState([]);
   const [sessionXp, setSessionXp] = useState([]);
   const [sessionGold, setSessionGold] = useState([]);
+  // Same shape of lie as the attendance banner: the panel only renders when
+  // one of the three lists is non-empty, so a failed read looked like a
+  // session where nothing was awarded (#377).
+  const [lootError, setLootError] = useState(null);
 
   // Editing a live slate one slot at a time (#371). Until now the only way to
   // change the options on an open vote was "Reopen for voting", which replaces
@@ -694,42 +704,58 @@ export default function SessionDetail() {
   // Attendance auto-fill proposals (completed sessions, GM only) — GM-only
   // endpoint (#114), so only fetch when both conditions the attendance
   // section itself gates on are true.
+  const loadProposals = useCallback(
+    (signal) => {
+      setProposalsLoadError(null);
+      return fetchAttendanceProposals(id, signal ? { signal } : {})
+        .then((data) => {
+          setAttendanceProposals(data ?? { proposals: [], unmatched_speakers: [] });
+          setProposalsResult(null);
+          setProposalsError(null);
+        })
+        .catch((e) => {
+          if (e.name === "AbortError") return;
+          setProposalsLoadError(e.message);
+        });
+    },
+    [id],
+  );
+
   useEffect(() => {
     if (!isGm || session?.status !== "completed") return undefined;
     const controller = new AbortController();
-    fetchAttendanceProposals(id, { signal: controller.signal })
-      .then((data) => {
-        setAttendanceProposals(data ?? { proposals: [], unmatched_speakers: [] });
-        setProposalsResult(null);
-        setProposalsError(null);
-      })
-      .catch((e) => {
-        if (e.name === "AbortError") return;
-        // Best-effort supplementary panel — leave it empty on failure.
-      });
+    loadProposals(controller.signal);
     return () => controller.abort();
-  }, [id, isGm, session?.status]);
+  }, [isGm, session?.status, loadProposals]);
 
   // Loot / XP / gold recorded for this session (#112), read-only.
+  const loadLoot = useCallback(
+    (signal) => {
+      const opts = signal ? { signal } : {};
+      setLootError(null);
+      return Promise.all([
+        fetchSessionLoot(id, opts),
+        fetchSessionXp(id, opts),
+        fetchSessionGold(id, opts),
+      ])
+        .then(([loot, xp, gold]) => {
+          setSessionLoot(loot ?? []);
+          setSessionXp(xp ?? []);
+          setSessionGold(gold ?? []);
+        })
+        .catch((e) => {
+          if (e.name === "AbortError") return;
+          setLootError(e.message);
+        });
+    },
+    [id],
+  );
+
   useEffect(() => {
     const controller = new AbortController();
-    const { signal } = controller;
-    Promise.all([
-      fetchSessionLoot(id, { signal }),
-      fetchSessionXp(id, { signal }),
-      fetchSessionGold(id, { signal }),
-    ])
-      .then(([loot, xp, gold]) => {
-        setSessionLoot(loot ?? []);
-        setSessionXp(xp ?? []);
-        setSessionGold(gold ?? []);
-      })
-      .catch(() => {
-        // Best-effort supplementary panel — leave it empty on failure rather
-        // than surfacing an actionError over the primary session content.
-      });
+    loadLoot(controller.signal);
     return () => controller.abort();
-  }, [id]);
+  }, [loadLoot]);
 
   // Auto-refresh session every 5 s while the audio pipeline is processing
   useEffect(() => {
@@ -1471,9 +1497,15 @@ export default function SessionDetail() {
 
             {/* Loot & XP this session (#112) — read-only summary; editing lives
                 on the campaign's Loot & XP ledger. */}
-            {(sessionLoot.length > 0 || sessionXp.length > 0 || sessionGold.length > 0) && (
+            {(lootError || sessionLoot.length > 0 || sessionXp.length > 0 || sessionGold.length > 0) && (
               <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5 space-y-3">
                 <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400">Loot & XP this session</h3>
+                {/* Without this the panel is simply absent, which reads as
+                    "nothing was awarded tonight" (#377). */}
+                <InlineError
+                  message={lootError ? "Couldn't load this session's loot and XP." : null}
+                  onRetry={() => loadLoot()}
+                />
                 {sessionLoot.length > 0 && (
                   <div>
                     <p className="text-xs font-medium text-gray-500 dark:text-gray-500 uppercase tracking-wide mb-1">Loot</p>
@@ -1742,6 +1774,18 @@ export default function SessionDetail() {
             {isGm && session.status === "completed" && (
               <section className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-5">
                 <h3 className="text-sm font-medium text-gray-600 dark:text-gray-400 mb-3">Attendance</h3>
+                {/* The auto-fill banner above only exists when there are
+                    proposals, so a failed read left no trace at all — it
+                    looked like a recording that recognised nobody (#377). */}
+                <InlineError
+                  className="mb-3"
+                  message={
+                    proposalsLoadError
+                      ? "Couldn't check the recording for who was here."
+                      : null
+                  }
+                  onRetry={() => loadProposals()}
+                />
                 {attendance.length === 0 ? (
                   <p className="text-sm text-gray-500 dark:text-gray-600">No attendance data.</p>
                 ) : (

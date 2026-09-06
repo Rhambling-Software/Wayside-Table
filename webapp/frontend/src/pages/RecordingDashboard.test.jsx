@@ -144,3 +144,102 @@ describe("RecordingDashboard", () => {
     vi.useRealTimers();
   });
 });
+
+// ── A failed read is not "not recording" (#377) ──────────────────────────────
+//
+// The worst of the swallowed failures: `fetchRecordingLive` rejecting used to
+// set `{ active: false }`, so a dropped connection mid-session redrew the page
+// as idle, with a Start button, while the bot was still recording.
+describe("RecordingDashboard — losing the connection mid-session (#377)", () => {
+  const LIVE = {
+    active: true,
+    session_id: "session-1",
+    session_title: "Session One",
+    elapsed_seconds: 42,
+    speakers: [{ display_name: "Speaking Player", seconds_captured: 40 }],
+    uncaptured_members: [],
+  };
+
+  beforeEach(() => {
+    eventSources.length = 0;
+    global.EventSource = MockEventSource;
+    sessionsApi.fetchSession.mockResolvedValue(buildSession());
+    sessionsApi.fetchAttendance.mockResolvedValue([]);
+    sessionsApi.fetchRecordingLive.mockResolvedValue(LIVE);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+    delete global.EventSource;
+  });
+
+  async function renderPage() {
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <RecordingDashboard />
+        </MemoryRouter>
+      );
+    });
+  }
+
+  /** The stream drops, and the fallback read fails too. */
+  async function dropConnection() {
+    sessionsApi.fetchRecordingLive.mockRejectedValueOnce(new Error("network down"));
+    await act(async () => {
+      eventSources[eventSources.length - 1].onerror();
+    });
+  }
+
+  it("keeps the last known live state and says the connection is lost", async () => {
+    await renderPage();
+    expect(await screen.findByText("Recording in progress")).toBeInTheDocument();
+
+    await dropConnection();
+
+    expect(screen.getByRole("status")).toHaveTextContent("Connection lost, retrying…");
+    // The recording is still on screen, exactly as last read.
+    expect(screen.getByText("Recording in progress")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
+    expect(screen.getByText("Speaking Player")).toBeInTheDocument();
+    // And emphatically not the thing that invites a second capture.
+    expect(screen.queryByText("No active recording")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Start Recording/ })
+    ).not.toBeInTheDocument();
+  });
+
+  it("says how stale the reading it is showing has become", async () => {
+    await renderPage();
+    await screen.findByText("Recording in progress");
+
+    await dropConnection();
+
+    expect(screen.getByRole("status")).toHaveTextContent(/Showing the last reading, from .* ago\./);
+  });
+
+  it("clears the indicator as soon as a read succeeds again", async () => {
+    await renderPage();
+    await dropConnection();
+    expect(screen.getByRole("status")).toBeInTheDocument();
+
+    await act(async () => {
+      eventSources[eventSources.length - 1].emit("recording", { ...LIVE, elapsed_seconds: 99 });
+    });
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByText("Recording in progress")).toBeInTheDocument();
+  });
+
+  it("says the state is unknown when it has never been read", async () => {
+    sessionsApi.fetchRecordingLive.mockRejectedValue(new Error("network down"));
+    await renderPage();
+
+    expect(await screen.findByText("Recording status unknown")).toBeInTheDocument();
+    expect(screen.getByText("Unknown")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Nothing has been heard from the recorder yet."
+    );
+    expect(screen.queryByText("No active recording")).not.toBeInTheDocument();
+  });
+});

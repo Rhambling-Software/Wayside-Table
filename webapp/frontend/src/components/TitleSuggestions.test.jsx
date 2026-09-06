@@ -103,4 +103,27 @@ describe("TitleSuggestions", () => {
 
     expect(await screen.findByRole("button", { name: /Regenerate/ })).toBeInTheDocument();
   });
+
+  // #377 — a failed read used to look exactly like "this campaign has none".
+  it("says the suggestions could not be read, rather than showing none", async () => {
+    campaignsApi.fetchSessionTitleSuggestions.mockRejectedValue(new Error("boom"));
+    render(<TitleSuggestions campaignId="campaign-1" isGm={false} onSelect={vi.fn()} />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load title suggestions.",
+    );
+  });
+
+  it("re-reads them from the retry and clears the note", async () => {
+    const user = userEvent.setup();
+    campaignsApi.fetchSessionTitleSuggestions.mockRejectedValueOnce(new Error("boom"));
+    render(<TitleSuggestions campaignId="campaign-1" isGm={false} onSelect={vi.fn()} />);
+    await screen.findByRole("alert");
+
+    campaignsApi.fetchSessionTitleSuggestions.mockResolvedValueOnce(buildSuggestions());
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("The Shattered Crown")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });

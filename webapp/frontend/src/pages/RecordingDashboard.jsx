@@ -7,6 +7,20 @@
  *   - Voice-channel members who are present but not captured yet
  *   - Audio processing status (processing / ready / failed / approved)
  *   - Approve / Retry transcript actions
+ *
+ * Three connection states, not two (#377). "We asked and the answer was no"
+ * and "we could not ask" are different facts, and this page used to render
+ * them identically: a failed `fetchRecordingLive` set `{ active: false }`, so
+ * a dropped wifi link mid-session redrew the page as "No active recording",
+ * with a Start button, while the bot was still recording in Discord. A GM
+ * reading that has every reason to hit Start and start a second capture.
+ *
+ * So `live` now holds the last thing the server actually said (null until it
+ * says anything), and `connection` says whether we are still hearing from it.
+ * A failed read never overwrites the last known state; it raises "Connection
+ * lost, retrying…" over it, with how long ago that state was true. Any
+ * successful read or SSE event clears it. Where nothing has ever been read the
+ * page says "Unknown" rather than guessing at "Idle".
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -23,7 +37,11 @@ import {
   stopRecording,
 } from "../api/sessions.js";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
-import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
+import ElapsedTimer, {
+  AUDIO_PIPELINE_HINT,
+  formatElapsed,
+  useElapsed,
+} from "../components/ElapsedTimer.jsx";
 
 function fmtDuration(totalSeconds) {
   const h = Math.floor(totalSeconds / 3600);
@@ -42,11 +60,39 @@ const AUDIO_STATUS = {
   approved:   { label: "Approved",             cls: "bg-green-900/50 text-green-300" },
 };
 
+/**
+ * "Connection lost, retrying…", with how stale what is on screen has become.
+ * `since` is when the last good reading arrived, or null if there has never
+ * been one — the clock is the point, so a GM can tell a two-second blip from a
+ * page that has been lying to them for ten minutes.
+ */
+function ConnectionLostNote({ since }) {
+  const seconds = useElapsed(since);
+  return (
+    <div
+      role="status"
+      className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-700/60 dark:bg-amber-900/20"
+    >
+      <p className="text-xs text-amber-800 dark:text-amber-300">
+        <span className="font-medium">Connection lost, retrying…</span>{" "}
+        {since
+          ? `Showing the last reading, from ${formatElapsed(seconds)} ago.`
+          : "Nothing has been heard from the recorder yet."}
+      </p>
+    </div>
+  );
+}
+
 export default function RecordingDashboard() {
   const { id } = useParams();
 
   const [session, setSession]         = useState(null);
+  // The last thing the server actually said about the recording. Never written
+  // from a failure — see the header note (#377).
   const [live, setLive]               = useState(null);
+  // "connecting" until the first answer, then "ok" / "lost".
+  const [connection, setConnection]   = useState("connecting");
+  const [lastGoodAt, setLastGoodAt]   = useState(null); // ms, or null
   const [loading, setLoading]         = useState(true);
   const [pageError, setPageError]     = useState(null);
   const [actionBusy, setActionBusy]   = useState(null); // "approve" | "retry" | "start" | "stop"
@@ -89,6 +135,8 @@ export default function RecordingDashboard() {
     const applyLiveUpdate = (nextLive) => {
       const previousLive = liveRef.current;
       setLive(nextLive);
+      setConnection("ok");
+      setLastGoodAt(Date.now());
 
       const previousActive = previousLive?.active === true;
       const nextActive = nextLive?.active === true;
@@ -102,8 +150,11 @@ export default function RecordingDashboard() {
         .then((nextLive) => {
           if (!cancelled) applyLiveUpdate(nextLive);
         })
+        // Deliberately does not touch `live`: a read we could not make says
+        // nothing about whether the bot is recording, and the last state we
+        // did read is the best answer available until the next one lands.
         .catch(() => {
-          if (!cancelled) setLive({ active: false });
+          if (!cancelled) setConnection("lost");
         });
 
     const closeStream = () => {
@@ -246,6 +297,10 @@ export default function RecordingDashboard() {
   const audioStatus = session.audio_processing_status;
   const statusMeta  = AUDIO_STATUS[audioStatus] ?? null;
   const isLive      = live?.active === true;
+  // Has the server ever told us either way? Without this, "we have not heard"
+  // renders as "not recording" (#377).
+  const stateKnown  = live !== null;
+  const connectionLost = connection === "lost";
   const speakers    = live?.speakers ?? [];
   const uncapturedMembers = live?.uncaptured_members ?? [];
   // Live capture tripwire (#327). Every track is placed against one session
@@ -294,7 +349,7 @@ export default function RecordingDashboard() {
                 </span>
               )}
               <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${isLive ? "bg-red-900/50 text-red-300" : "bg-gray-200 text-gray-600 dark:bg-gray-800 dark:text-gray-400"}`}>
-                {isLive ? "Live" : "Idle"}
+                {isLive ? "Live" : stateKnown ? "Idle" : "Unknown"}
               </span>
             </div>
           </div>
@@ -314,9 +369,15 @@ export default function RecordingDashboard() {
               <span className="h-3 w-3 rounded-full bg-gray-600" />
             )}
             <h3 className="text-sm font-medium text-gray-900 dark:text-white">
-              {isLive ? "Recording in progress" : "No active recording"}
+              {isLive
+                ? "Recording in progress"
+                : stateKnown
+                  ? "No active recording"
+                  : "Recording status unknown"}
             </h3>
           </div>
+
+          {connectionLost && <ConnectionLostNote since={lastGoodAt} />}
 
           {isLive && (
             <>
@@ -433,7 +494,7 @@ export default function RecordingDashboard() {
             </div>
           </div>
 
-          {!isLive && !audioStatus && (
+          {!isLive && stateKnown && !audioStatus && (
             <p className="text-xs text-gray-500 dark:text-gray-600">
               Join a voice channel in Discord first, then click Start Recording.
             </p>
@@ -554,7 +615,11 @@ export default function RecordingDashboard() {
                 <p>
                   Recording state:
                   <span className="ml-2 font-medium text-gray-800 dark:text-gray-200">
-                    {isLive ? "Live in Discord" : "Not currently recording"}
+                    {isLive
+                      ? "Live in Discord"
+                      : stateKnown
+                        ? "Not currently recording"
+                        : "Unknown — no answer from the server yet"}
                   </span>
                 </p>
                 <p>

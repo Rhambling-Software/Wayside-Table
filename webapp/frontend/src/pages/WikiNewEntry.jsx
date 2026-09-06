@@ -95,6 +95,12 @@ export default function WikiNewEntry() {
 
   const [suggestions, setSuggestions] = useState([]);
   const [dismissedSuggestions, setDismissedSuggestions] = useState(new Set());
+  // What the last check found, when it found nothing. "Check for link
+  // suggestions" is a button whose success case is often an empty list, and an
+  // empty list rendered as no change at all — indistinguishable from a dead
+  // button (#377). Cleared when the body changes, since the answer is then
+  // out of date.
+  const [checkNote, setCheckNote] = useState(null);
 
   useEffect(() => {
     Promise.all([
@@ -119,8 +125,19 @@ export default function WikiNewEntry() {
 
   const refreshSuggestions = useCallback(() => {
     const all = buildLinkSuggestions({ body: form.body, entries, currentEntryId: null });
-    setSuggestions(all.filter((s) => !dismissedSuggestions.has(s.id)));
+    const fresh = all.filter((s) => !dismissedSuggestions.has(s.id));
+    setSuggestions(fresh);
+    setCheckNote(
+      fresh.length > 0
+        ? null
+        : all.length > 0
+          ? "No new suggestions — you have dismissed the rest."
+          : "No link suggestions found.",
+    );
   }, [form.body, entries, dismissedSuggestions]);
+
+  // A body that has changed has not been checked, whatever the last check said.
+  useEffect(() => setCheckNote(null), [form.body]);
 
   const applySuggestion = useCallback((s) => {
     setForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, s) }));
@@ -328,7 +345,7 @@ export default function WikiNewEntry() {
           )}
 
           {suggestions.length === 0 && form.body && (
-            <div>
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={refreshSuggestions}
@@ -336,6 +353,11 @@ export default function WikiNewEntry() {
               >
                 Check for link suggestions
               </button>
+              {checkNote && (
+                <span role="status" className="text-xs text-gray-500 dark:text-gray-500">
+                  {checkNote}
+                </span>
+              )}
             </div>
           )}
 

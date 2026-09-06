@@ -420,6 +420,30 @@ describe("SessionDetail", () => {
     expect(screen.getByText(/-25 gp/)).toBeInTheDocument();
   });
 
+  // #377 — the panel is conditional on there being something to show, so a
+  // failed read used to render as "nothing was awarded this session".
+  it("says when the loot & XP read failed, and retries it", async () => {
+    const user = userEvent.setup();
+    lootApi.fetchSessionLoot.mockRejectedValue(new Error("boom"));
+    lootApi.fetchSessionXp.mockResolvedValue([]);
+    lootApi.fetchSessionGold.mockResolvedValue([]);
+    await renderPage("completed");
+
+    expect(
+      await screen.findByText("Couldn't load this session's loot and XP."),
+    ).toBeInTheDocument();
+
+    lootApi.fetchSessionLoot.mockResolvedValue([
+      { id: "loot-1", name: "Gem of Testing", qty: 1, est_value: null, currency: null, holder_user_id: null, notes: null },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Gem of Testing")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Couldn't load this session's loot and XP."),
+    ).not.toBeInTheDocument();
+  });
+
   // ── Attendance auto-fill banner (#114) ─────────────────────────────────────
 
   it("shows no attendance auto-fill banner when there are no proposals", async () => {
@@ -494,6 +518,29 @@ describe("SessionDetail", () => {
 
     expect(sessionsApi.dismissAttendanceProposals).toHaveBeenCalledWith("session-1");
     await waitFor(() => expect(screen.queryByText("Attendance auto-fill")).not.toBeInTheDocument());
+  });
+
+  // #377 — the auto-fill banner only exists when there are proposals, so a
+  // failed read looked like a recording that recognised nobody.
+  it("says when the attendance proposals could not be read, and retries them", async () => {
+    const user = userEvent.setup();
+    sessionsApi.fetchAttendanceProposals.mockRejectedValueOnce(new Error("boom"));
+    await renderPage("completed");
+
+    expect(
+      await screen.findByText("Couldn't check the recording for who was here."),
+    ).toBeInTheDocument();
+
+    sessionsApi.fetchAttendanceProposals.mockResolvedValueOnce({
+      proposals: [{ user_id: "user-2", display_name: "Player Two", source: "spoke" }],
+      unmatched_speakers: [],
+    });
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText(/Recording detected 1 attendee/)).toBeInTheDocument();
+    expect(
+      screen.queryByText("Couldn't check the recording for who was here."),
+    ).not.toBeInTheDocument();
   });
 
   // ── Erasure notices (#118) ──────────────────────────────────────────────────

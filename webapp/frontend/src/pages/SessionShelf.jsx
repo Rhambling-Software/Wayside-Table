@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
+import InlineError from "../components/InlineError.jsx";
 import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
 import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
@@ -893,6 +894,12 @@ export default function SessionShelf() {
   const [copying, setCopying] = useState(false);
   const [activeScene, setActiveScene] = useState(ALL_SCENES);
   const [revealCard, setRevealCard] = useState(null);
+  // A drag or resize whose position never reached the server (#377). The card
+  // is already where the GM dropped it, so the board looks saved; without this
+  // the layout is only silently lost on the next load. Holds the most recent
+  // failure — { cardId, message } — because the retry re-reads the card's
+  // current position rather than replaying the one that failed.
+  const [positionError, setPositionError] = useState(null);
 
   // The URL carries a session id, not a campaign id — tell the nav bar which
   // campaign this belongs to once the session has resolved it (#378).
@@ -1020,18 +1027,37 @@ export default function SessionShelf() {
     );
   }, []);
 
-  const onPointerUp = useCallback(async () => {
+  // Persist one card's geometry. Reads the position off the live board rather
+  // than taking it as an argument, so a retry saves where the card is *now* —
+  // the GM has very likely nudged it again since the failure (#377).
+  const savePosition = useCallback(
+    async (cardId) => {
+      const card = cardsRef.current.find((c) => c.id === cardId);
+      if (!card) {
+        setPositionError(null);
+        return;
+      }
+      try {
+        await updateShelfCard(sessionId, cardId, { position: card.position });
+        setPositionError((prev) => (prev?.cardId === cardId ? null : prev));
+      } catch (e) {
+        setPositionError({ cardId, message: e.message });
+      }
+    },
+    [sessionId],
+  );
+
+  const onPointerUp = useCallback(() => {
     const d = dragRef.current;
     dragRef.current = null;
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     if (!d) return;
-    const card = cardsRef.current.find((c) => c.id === d.cardId);
-    if (card) {
-      // Best-effort persistence; the local geometry stands even if it fails.
-      updateShelfCard(sessionId, card.id, { position: card.position }).catch(() => {});
-    }
-  }, [onPointerMove, sessionId]);
+    // The card is already where it was dropped, so a lost save is invisible
+    // until the next load wipes the layout — hence the note, not a silent
+    // catch. The local geometry still stands either way.
+    savePosition(d.cardId);
+  }, [onPointerMove, savePosition]);
 
   // Shared pointer gesture for both moving (header) and resizing (corner grip).
   const startGesture = useCallback(
@@ -1203,6 +1229,11 @@ export default function SessionShelf() {
     (s) => s.id !== sessionId,
   );
 
+  const positionErrorCard = positionError
+    ? (cards.find((c) => c.id === positionError.cardId) ?? null)
+    : null;
+  const positionErrorTitle = positionErrorCard ? cardTitle(positionErrorCard) : null;
+
   return (
     <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
@@ -1286,6 +1317,16 @@ export default function SessionShelf() {
           <p className="mb-4 rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
             {error}
           </p>
+        )}
+        {positionError && (
+          <InlineError
+            boxed
+            className="mb-4"
+            message={`Couldn't save where you put ${
+              positionErrorTitle ? `“${positionErrorTitle}”` : "that card"
+            } — the board will look like this until you reload it. ${positionError.message}`}
+            onRetry={() => savePosition(positionError.cardId)}
+          />
         )}
         {!loading && !error && cards.length === 0 && (
           <div className="max-w-md space-y-3">

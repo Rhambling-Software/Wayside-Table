@@ -9,6 +9,12 @@
  * Newest reveal first, so the thing just shown is at the top. Polls rather than
  * streams: a reveal is a deliberate, low-frequency act, and a short poll keeps
  * this page free of any socket/session plumbing.
+ *
+ * A poll that fails still keeps the last good list on screen — replacing the
+ * table's reference with an error mid-scene would be worse than a stale one —
+ * but it says so now (#377). Silently frozen is the failure mode this page is
+ * most prone to: the list looks exactly the same whether the GM has revealed
+ * nothing for ten minutes or the page stopped being able to ask.
  */
 
 import { useCallback, useEffect, useState } from "react";
@@ -28,6 +34,10 @@ export default function SessionTable() {
   const [reveals, setReveals] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  // True while polls are failing after a good first load. The list stays; only
+  // its freshness is in doubt, so this is a header indicator rather than an
+  // error in place of the content (#377).
+  const [stale, setStale] = useState(false);
 
   const load = useCallback(
     ({ initial = false } = {}) =>
@@ -35,11 +45,13 @@ export default function SessionTable() {
         .then((data) => {
           setReveals(Array.isArray(data) ? data : []);
           setError(null);
+          setStale(false);
         })
-        // A failed poll is left silent — the last good list stays on screen
-        // rather than replacing the table's reference with an error mid-scene.
+        // The last good list stays on screen rather than being replaced by an
+        // error mid-scene — but the page stops pretending it is current.
         .catch((e) => {
           if (initial) setError(e.message);
+          else setStale(true);
         })
         .finally(() => {
           if (initial) setLoading(false);
@@ -78,6 +90,14 @@ export default function SessionTable() {
           <span className="shrink-0 text-gray-400 dark:text-gray-700">/</span>
           <h1 className="shrink-0 text-sm font-semibold">At the table</h1>
         </div>
+        {stale && (
+          <p
+            role="status"
+            className="shrink-0 text-xs text-amber-600 dark:text-amber-400"
+          >
+            Connection lost, retrying…
+          </p>
+        )}
       </header>
 
       <main className="mx-auto max-w-3xl px-4 py-6">

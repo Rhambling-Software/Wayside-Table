@@ -1,6 +1,8 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import VotingGrid from "./VotingGrid.jsx";
 import * as availabilityApi from "../api/availability.js";
+import * as sessionsApi from "../api/sessions.js";
 
 vi.mock("../api/sessions.js", () => ({
   deleteVote: vi.fn(),
@@ -136,5 +138,58 @@ describe("VotingGrid — standing-availability overlay (#104)", () => {
     });
 
     expect(screen.queryByText(/unavailable/)).not.toBeInTheDocument();
+  });
+});
+
+describe("VotingGrid — a failed vote (#377)", () => {
+  beforeEach(() => {
+    availabilityApi.fetchCampaignAvailability.mockResolvedValue({ times: [], members: [] });
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  async function renderGrid() {
+    await act(async () => {
+      render(
+        <VotingGrid
+          session={buildSession()}
+          members={members}
+          currentUser={currentUser}
+          initialVotes={[]}
+          campaignId="campaign-1"
+        />
+      );
+    });
+  }
+
+  it("says so under the grid instead of only logging to the console", async () => {
+    sessionsApi.submitVote.mockRejectedValue(new Error("Voting has closed"));
+    await renderGrid();
+
+    await userEvent.click(screen.getAllByTitle("Click to vote")[0]);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't save your vote/);
+    expect(screen.getByRole("alert")).toHaveTextContent("Voting has closed");
+  });
+
+  it("re-sends the same vote from the retry, and clears the error when it lands", async () => {
+    sessionsApi.submitVote.mockRejectedValueOnce(new Error("Network down"));
+    sessionsApi.submitVote.mockResolvedValueOnce({
+      time_slot_id: "slot-1",
+      user_id: "user-1",
+      availability: "yes",
+    });
+    await renderGrid();
+
+    await userEvent.click(screen.getAllByTitle("Click to vote")[0]);
+    expect(sessionsApi.submitVote).toHaveBeenCalledWith("session-1", "slot-1", "yes");
+
+    await userEvent.click(await screen.findByRole("button", { name: "Try again" }));
+
+    expect(sessionsApi.submitVote).toHaveBeenCalledTimes(2);
+    expect(sessionsApi.submitVote).toHaveBeenLastCalledWith("session-1", "slot-1", "yes");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
