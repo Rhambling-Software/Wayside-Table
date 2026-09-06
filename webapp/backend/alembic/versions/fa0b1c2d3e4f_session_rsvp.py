@@ -17,7 +17,7 @@ Additive and nullable, so existing rows read back as "never RSVPed", which is
 true of every one of them.
 
 Revision ID: fa0b1c2d3e4f
-Revises: e9fa0b1c2d3e
+Revises: f0ab1c2d3e4f
 Create Date: 2026-09-05
 
 """
@@ -27,7 +27,7 @@ from alembic import op
 
 # revision identifiers, used by Alembic.
 revision = "fa0b1c2d3e4f"
-down_revision = "e9fa0b1c2d3e"
+down_revision = "f0ab1c2d3e4f"
 branch_labels = None
 depends_on = None
 
