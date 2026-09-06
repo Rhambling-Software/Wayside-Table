@@ -89,8 +89,11 @@ async def test_confirming_a_session_relabels_its_poll(
         _payload("session_proposed", {"slot_ids": [SLOT_A], "title": "T"})
     )
 
+    open_embed = discord.Embed(title="📋 New Session Proposed — T")
+    open_embed.add_field(name="🇦 Option A", value="<t:1775070000:F>", inline=True)
+    open_embed.add_field(name="How to vote", value="React with the letter…", inline=False)
     poll_message = AsyncMock()
-    poll_message.embeds = [discord.Embed(title="📋 New Session Proposed — T")]
+    poll_message.embeds = [open_embed]
     poll_channel = MagicMock(spec=discord.TextChannel)
     poll_channel.fetch_message = AsyncMock(return_value=poll_message)
     bot.get_channel.return_value = poll_channel
@@ -106,6 +109,10 @@ async def test_confirming_a_session_relabels_its_poll(
     edited = poll_message.edit.call_args.kwargs["embed"]
     assert "Voting closed" in (edited.title or "")
     assert "no longer counted" in _rendered(edited)
+    # What the table was asked stays — the winning time means less without it.
+    assert "Option A" in _rendered(edited)
+    # The instructions go, because they are the part that is now false.
+    assert "How to vote" not in _rendered(edited)
 
 
 async def test_a_session_with_no_poll_confirms_normally(cog, channel, bot):

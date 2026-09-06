@@ -797,8 +797,19 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             embed.color = _COLOR_COMPLETED
             if embed.title and not embed.title.startswith("🔒"):
                 embed.title = f"🔒 Voting closed — {embed.title.split('—', 1)[-1].strip()}"
-            when = _short_time_phrase(extra.get("confirmed_time"))
+
+            # The option list stays: it is the record of what the table was
+            # actually asked, and the winning time means less without it. Only
+            # the instructions go, because they are the part that is now false.
+            kept = [
+                f for f in embed.fields
+                if f.name not in {"How to vote", "Quest Board"}
+            ]
             embed.clear_fields()
+            for field in kept:
+                embed.add_field(name=field.name, value=field.value, inline=field.inline)
+
+            when = _short_time_phrase(extra.get("confirmed_time"))
             embed.add_field(
                 name="Voting is closed",
                 value=(
