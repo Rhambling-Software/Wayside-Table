@@ -14,7 +14,11 @@ from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
 from app.services import campaign_service
-from app.services.bot_pubsub import publish_bot_event, stamp_event_id
+from app.services.bot_pubsub import (
+    publish_bot_event,
+    session_url_extra,
+    stamp_event_id,
+)
 from app.services.url_policy_service import is_discord_webhook_url, url_host
 from app.tasks.celery_app import celery_app
 from app.tasks.llm_task import LlmPolicy, llm_task, task_body
@@ -337,6 +341,7 @@ def send_session_confirmed(
                             "confirmed_time": confirmed_time_iso,
                             "title": title,
                             "campaign_name": campaign_name,
+                            **session_url_extra(session_id),
                         },
                     },
                 )
@@ -1245,6 +1250,7 @@ def send_vote_notification(
                         "voter_name": voter_name,
                         "title": title,
                         "campaign_name": campaign_name,
+                        **session_url_extra(session_id),
                     },
                 },
             )
@@ -1401,6 +1407,7 @@ def send_session_completed(
                     "campaign_name": campaign_name,
                     "attended": attended or [],
                     "absent": absent or [],
+                    **session_url_extra(session_id),
                 },
             },
         )
@@ -1637,6 +1644,7 @@ async def _poll_session_reminders_async() -> None:
                                         "title": title,
                                         "campaign_name": campaign.name,
                                         **recap,
+                                        **session_url_extra(session_id_str),
                                     },
                                 },
                             )
@@ -1790,6 +1798,7 @@ async def _poll_session_at_risk_async() -> None:
                             "confirmed_time": confirmed_time.isoformat(),
                             "likely_attendance": likely_attendance,
                             "quorum": quorum,
+                            **session_url_extra(session.id),
                         },
                     },
                 )
@@ -1967,6 +1976,7 @@ def send_session_proposed(
             "slot_ids": slot_ids,
             "title": session_title,
             "campaign_name": campaign_name,
+            **session_url_extra(session_id),
         },
     }
     # Stamp the id up front so the HTTP fast path and the stream fallback carry
@@ -2001,7 +2011,6 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
     import uuid
     from sqlalchemy import and_, select
 
-    from app.config import settings
     from app.database import task_session
     from app.models.campaign import CampaignMember, MemberRole
     from app.models.platform_link import PlatformLink, PlatformType
@@ -2102,7 +2111,6 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
             for _, user, link in nonresponders
             if link is None
         ]
-        session_url = f"{settings.app_url.rstrip('/')}/sessions/{session.id}"
         payload = {
             "event_type": "session_vote_reminder",
             "session_id": str(session.id),
@@ -2115,7 +2123,9 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
                 "discord_user_ids": discord_user_ids,
                 "unlinked_names": unlinked_names,
                 "nonresponder_count": len(nonresponders),
-                "session_url": session_url,
+                # Was built inline here and nowhere else (#391); now the same
+                # helper every other notification uses.
+                **session_url_extra(session.id),
             },
         }
         # Share one event_id across the HTTP fast path and the stream fallback
@@ -3083,7 +3093,23 @@ def process_audio(
                     session_id_str,
                     guild_id,
                     channel_id,
-                    extra={"error": error_msg},
+                    # Name the session even though there is no summary (#372).
+                    # The bot posts a failure notice rather than a "Summary
+                    # Ready" embed, and a notice nobody can trace back to a
+                    # session is not actionable. `title` is deliberately the
+                    # raw value — "" when unset — so the bot can fall back to
+                    # the campaign and date instead of printing "Untitled
+                    # Session" at a GM.
+                    extra={
+                        "error": error_msg,
+                        "title": session.title or "",
+                        "campaign_name": campaign_name,
+                        **(
+                            {"confirmed_time": session.confirmed_time.isoformat()}
+                            if session.confirmed_time
+                            else {}
+                        ),
+                    },
                 )
                 raise
             finally:
@@ -3197,7 +3223,22 @@ async def _record_audio_queue_timeout(
             session.audio_processing_error = message
             await db.commit()
             await _notify_bot_summarised(
-                db, session_id_str, guild_id, channel_id, extra={"error": message}
+                db,
+                session_id_str,
+                guild_id,
+                channel_id,
+                # Same reasoning as the generic failure path (#372): the bot
+                # posts a failure notice, so it needs enough to name the
+                # session it is about.
+                extra={
+                    "error": message,
+                    "title": session.title or "",
+                    **(
+                        {"confirmed_time": session.confirmed_time.isoformat()}
+                        if session.confirmed_time
+                        else {}
+                    ),
+                },
             )
         await provider_slots.clear_session_wait(session_id_str)
     except Exception as exc:  # noqa: BLE001
@@ -3209,7 +3250,12 @@ async def _record_audio_queue_timeout(
 
 
 async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra):
-    """Publish a session_summarised event for the bot."""
+    """Publish a session_summarised event for the bot.
+
+    The deep link is added here rather than at each caller (#391) so all three
+    paths into this function — success, failure, and the queue timeout — carry
+    it, and none of them can be the one that forgets.
+    """
     if not guild_id:
         return
     try:
@@ -3219,7 +3265,7 @@ async def _notify_bot_summarised(db, session_id_str, guild_id, channel_id, extra
                 "session_id": session_id_str,
                 "guild_id": guild_id,
                 "channel_id": channel_id,
-                "extra": extra,
+                "extra": {**extra, **session_url_extra(session_id_str)},
             },
         )
     except Exception as exc:
@@ -3922,6 +3968,7 @@ async def _warn_before_audio_deletion_async(
                                 "processing_failed": bool(
                                     session.audio_processing_error
                                 ),
+                                **session_url_extra(session.id),
                             },
                         },
                     )
@@ -4826,7 +4873,11 @@ def send_session_cancelled(
                     "campaign_id": campaign_id,
                     "guild_id": guild_id,
                     "channel_id": notification_channel_id,
-                    "extra": {"title": session_title, "campaign_name": campaign_name},
+                    "extra": {
+                        "title": session_title,
+                        "campaign_name": campaign_name,
+                        **session_url_extra(session_id),
+                    },
                 },
             )
         except Exception as exc:

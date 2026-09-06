@@ -43,6 +43,39 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   speaking, and the archive response now returns how many just went quiet.
   Un-archiving resumes everything, materialisation included.
 
+- **[bot] A failed transcription no longer announces itself as "Session Summary
+  Ready"** (#372). When summarisation failed, the backend sent the same
+  `session_summarised` event with an error instead of a summary, and the bot
+  posted the success embed anyway: a green "Session Summary Ready" headline over
+  the body "No summary was generated.", followed by 👍/⚠️/❌ reactions inviting
+  the table to rate a summary that did not exist. The failure now gets its own
+  red notice that names the session, says the recording was kept so it can be
+  run again, and points a GM at the retry on the session page — with no feedback
+  reactions, because there is nothing to rate. The underlying error goes to the
+  bot's log rather than the channel.
+- **[bot/webapp] Every Discord notification now links back to Quest Board**
+  (#391). Twelve of the thirteen notification embeds named a session and then
+  left you to go and find it; only the vote reminder carried a link, and the
+  summary embed's footer said "Full transcript available to GMs on Quest Board"
+  without being clickable, because Discord embed footers cannot hold links. The
+  backend now attaches the session's URL to every notification it sends, and
+  each embed renders it as an "Open in Quest Board" field — the summary's
+  signpost among them, moved out of the footer so it can actually be followed.
+  Nothing changes for an instance with no `APP_URL` set: the field is omitted
+  rather than filled with a link that goes nowhere.
+- **[bot] The bot no longer asks Discord for the privileged Message Content
+  intent** (#394). It never read message text — every command is a slash
+  command — but requesting the intent meant a self-hoster who did not tick
+  "Message Content Intent" in the Discord Developer Portal got a bot that
+  refused to connect and, under Compose's restart policy, restarted for ever.
+  The intent is gone, so that toggle is no longer needed; **Server Members
+  Intent is still required** and is what per-speaker recording attribution
+  depends on. If a privileged intent ever is missing, the bot now says which
+  one and where to enable it, once, and keeps serving `/health` instead of
+  crash-looping. `.env.example` and the Discord setup docs have been corrected —
+  they told you to enable Message Content and called Server Members optional,
+  which was backwards.
+
 **Internal** (no operator-visible change)
 
 - Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`

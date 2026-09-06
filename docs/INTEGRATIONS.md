@@ -42,7 +42,11 @@ In the Discord Developer Portal:
 
 1. Create a new application.
 2. Add a bot user.
-3. Enable the required intents.
+3. Under **Bot → Privileged Gateway Intents**, enable **Server Members Intent**
+   and leave the other two off. Server Members is what lets the bot resolve a
+   voice stream back to the person speaking, so per-speaker transcripts do not
+   work without it. **Message Content is not required** — every command is a
+   slash command and the bot never reads message text.
 4. Copy the bot token into `DISCORD_BOT_TOKEN`.
 5. Invite the bot with `bot` and `applications.commands` scopes.
 

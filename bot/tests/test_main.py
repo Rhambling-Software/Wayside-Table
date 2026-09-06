@@ -345,3 +345,94 @@ async def test_recovery_runs_once_however_often_the_gateway_reconnects(monkeypat
     assert bot._recovery_task is not None
     await bot._recovery_task
     assert calls == ["/tmp/qb-audio"]
+
+
+# ── Gateway intents (#394) ────────────────────────────────────────────────────
+
+
+def test_the_bot_does_not_request_the_message_content_intent(settings):
+    """MESSAGE_CONTENT was privileged, unused, and a startup failure waiting.
+
+    Nothing in the bot reads message text — every command is a slash command
+    and there is no on_message handler — so requesting it only created a
+    Developer Portal toggle a self-hoster could miss, and a crash loop if
+    they did.
+    """
+    import questboard_bot.main as main
+
+    bot = main.QuestBoardBot(settings)
+
+    assert bot.intents.message_content is False
+    # MEMBERS stays: voice-recv resolves an SSRC to a user through the member
+    # cache, so per-speaker attribution depends on it.
+    assert bot.intents.members is True
+
+
+# ── Startup failures that are configuration, not faults (#394) ────────────────
+
+
+class _FakeGatewayBot:
+    """Enough of commands.Bot for _run_discord_bot: an async context manager
+    whose start() either returns or raises."""
+
+    def __init__(self, exc: BaseException | None = None) -> None:
+        self._exc = exc
+        self.started_with: str | None = None
+        self.exited = False
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_exc_info):
+        self.exited = True
+        return False
+
+    async def start(self, token: str) -> None:
+        self.started_with = token
+        if self._exc is not None:
+            raise self._exc
+
+
+async def test_a_missing_privileged_intent_is_a_clean_exit_not_a_crash_loop(caplog):
+    """Compose restarts the container whatever the exit code, so letting this
+    escape would bury the one actionable line under identical tracebacks."""
+    import logging
+
+    import discord
+
+    import questboard_bot.main as main
+
+    bot = _FakeGatewayBot(discord.PrivilegedIntentsRequired(None))
+    with caplog.at_level(logging.ERROR, logger="questboard_bot.main"):
+        ok = await main._run_discord_bot(bot, "token")
+
+    assert ok is False
+    assert bot.exited is True
+    # Actionable: names the exact toggle and where it lives.
+    assert "Developer Portal" in caplog.text
+    assert "SERVER MEMBERS INTENT" in caplog.text
+    assert "does not need MESSAGE CONTENT INTENT" in caplog.text
+
+
+async def test_an_invalid_token_is_still_a_clean_exit(caplog):
+    """The pre-existing LoginFailure path keeps its behaviour."""
+    import logging
+
+    import discord
+
+    import questboard_bot.main as main
+
+    bot = _FakeGatewayBot(discord.LoginFailure("bad token"))
+    with caplog.at_level(logging.ERROR, logger="questboard_bot.main"):
+        ok = await main._run_discord_bot(bot, "token")
+
+    assert ok is False
+    assert "DISCORD_BOT_TOKEN is invalid" in caplog.text
+
+
+async def test_a_bot_that_starts_normally_reports_success():
+    import questboard_bot.main as main
+
+    bot = _FakeGatewayBot()
+    assert await main._run_discord_bot(bot, "a-real-token") is True
+    assert bot.started_with == "a-real-token"

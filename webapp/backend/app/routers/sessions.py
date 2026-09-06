@@ -842,7 +842,7 @@ async def approve_session_content(
 
     # Fire-and-forget: ask the bot to delete the draft embed and repost the
     # approved summary (without the feedback-reaction prompt).
-    from app.services.bot_pubsub import publish_bot_event_async
+    from app.services.bot_pubsub import publish_bot_event_async, session_url_extra
 
     campaign = await db.get(Campaign, campaign_id)
     if campaign and campaign.guild_id and campaign.notification_channel_id:
@@ -878,6 +878,7 @@ async def approve_session_content(
                         "summary": session_summary or "",
                         "summary_discord_message_id": summary_msg_id,
                         "top_quote": top_quote,
+                        **session_url_extra(session_id),
                     },
                 },
             )
