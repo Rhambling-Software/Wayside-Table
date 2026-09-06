@@ -436,3 +436,27 @@ async def test_a_bot_that_starts_normally_reports_success():
     bot = _FakeGatewayBot()
     assert await main._run_discord_bot(bot, "a-real-token") is True
     assert bot.started_with == "a-real-token"
+
+
+# ── The bot says what it is (#373) ────────────────────────────────────────────
+
+
+def test_the_presence_points_at_help(settings):
+    """The member list was the one place the bot could introduce itself unasked.
+
+    Set in the constructor rather than from on_ready so it rides the IDENTIFY
+    payload and survives every reconnect without a handler reapplying it.
+    """
+    from questboard_bot.main import PRESENCE_TEXT, QuestBoardBot
+
+    bot = QuestBoardBot(settings)
+
+    assert bot.activity is not None
+    assert bot.activity.name == PRESENCE_TEXT
+    assert "/help" in PRESENCE_TEXT
+
+
+def test_the_help_cog_is_loaded():
+    from questboard_bot.main import _COGS
+
+    assert "questboard_bot.cogs.help" in _COGS

@@ -45,6 +45,37 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   timeline also stops rendering twice on a wiki article — the full section
   stays, the cramped duplicate in the infobox is gone.
 
+- **[bot] `/help`, a welcome when the bot joins a server, and a presence that
+  points at both** (#373). The bot arrived in a server and said nothing, ever:
+  there was no command list, no message on join, and nothing under its name in
+  the member list, so the only way to find out that `/next` existed was to be
+  told by somebody who already knew. `/help` now lists every command with one
+  line each; joining a server posts the three setup steps — link a campaign to
+  this server (quoting the server's own ID, ready to paste), everyone runs
+  `/link`, then try `/help` — and the member list reads "Watching Quest Board ·
+  /help". The welcome also warns that Discord takes **up to an hour** to roll
+  out a new bot's slash commands, because the first impression of a working
+  install was otherwise a server where `/help` did not exist.
+
+- **[bot/webapp] Discord now tells you what actually went wrong** (#373). Every
+  Quest Board API call the bot made ended the same way when it failed — "Could
+  not reach Quest Board right now. Please try again shortly." — including when
+  the backend had answered with something you could act on. "LLM endpoint not
+  configured. Set it in Admin → Bot Settings." was being thrown away and
+  replaced with a message that said the service was down, which it was not.
+  The bot now shows the backend's own sentence when the backend is answering
+  rather than failing (a 4xx, or a 503 naming a dependency that is not set up),
+  and keeps the generic line for a genuine outage or an unhandled error, where
+  it is the only true thing to say. Related: `/next`, `/quests` and `/history`
+  used to answer "nothing scheduled" for a server nobody had finished setting
+  up — they now say when **no campaign is linked to this Discord server**, name
+  the field to fill in, and quote the server's ID; `/record start`'s "you are
+  not the GM" refusal now mentions that Quest Board only recognises a GM whose
+  account is linked, and points at `/link`; and `/ask` on a campaign with
+  nothing recorded finally gives the "record a session first" advice it always
+  had written down, which a placeholder answer from the backend had made
+  unreachable.
+
 ## [4.2.3] — 2026-09-06
 
 _The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._

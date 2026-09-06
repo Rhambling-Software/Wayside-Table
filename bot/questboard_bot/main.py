@@ -44,7 +44,14 @@ _COGS = [
     "questboard_bot.cogs.voting",
     "questboard_bot.cogs.recording",
     "questboard_bot.cogs.sessions",
+    "questboard_bot.cogs.help",
 ]
+
+# What Discord shows under the bot's name in the member list. The only place
+# the bot could introduce itself without being asked, and it was empty (#373):
+# a member who wondered what this account was had nothing to click and no
+# command to guess at.
+PRESENCE_TEXT = "Quest Board · /help"
 
 _PLACEHOLDER_DISCORD_TOKENS = {
     "",
@@ -144,7 +151,18 @@ class QuestBoardBot(commands.Bot):
         intents.members = True
         # command_prefix is a required argument of commands.Bot even for a bot
         # with no prefix commands; with MESSAGE_CONTENT off it can never match.
-        super().__init__(command_prefix="!", intents=intents)
+        #
+        # The activity is passed here rather than set from on_ready because
+        # discord.py sends it in the IDENTIFY payload: it is therefore correct
+        # from the first moment the bot appears online, and it survives every
+        # reconnect without a handler having to remember to reapply it.
+        super().__init__(
+            command_prefix="!",
+            intents=intents,
+            activity=discord.Activity(
+                type=discord.ActivityType.watching, name=PRESENCE_TEXT
+            ),
+        )
 
     async def setup_hook(self) -> None:
         # Verify bot/backend contract compatibility before doing anything else.
@@ -160,7 +178,14 @@ class QuestBoardBot(commands.Bot):
         # Runs exactly once per process (unlike on_ready, which fires on every
         # gateway reconnect/resume) — see _cleanup_audio_temp for why that matters.
         _cleanup_audio_temp(self.settings.audio_temp_dir)
-        log.info("Cogs loaded and slash commands synced.")
+        # Say the quiet part in the log too (#373). The sync is global, and
+        # Discord propagates a global command set on its own schedule — up to
+        # an hour. An operator watching a brand-new install had no way to tell
+        # "the commands have not arrived yet" from "the bot is broken".
+        log.info(
+            "Cogs loaded and slash commands synced globally. New or changed "
+            "commands can take up to an hour to appear in Discord."
+        )
 
     async def on_ready(self) -> None:
         log.info("Logged in as %s (id=%s)", self.user, self.user.id)

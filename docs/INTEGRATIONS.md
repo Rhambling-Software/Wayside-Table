@@ -102,14 +102,24 @@ After linking:
 
 | Command | Purpose |
 |---|---|
+| `/help` | List every command, one line each |
 | `/next` | Show the next confirmed session |
+| `/quests` | List the campaign's active, player-visible quests |
+| `/history` | List recent completed sessions with their IDs |
 | `/recap <session_id>` | Show the stored recap for a session |
-| `/note <text>` | Add a private note |
 | `/ask <question>` | Ask about campaign history |
-| `/record start <session_id>` | Start voice recording |
-| `/record stop` | Stop recording and upload processing results |
+| `/note <text>` | Add a private note |
+| `/link` | Connect your Discord account to Quest Board |
+| `/unlink` | Disconnect your Discord account |
+| `/record start <session>` | Start voice recording (GM; the session argument autocompletes) |
+| `/record stop` | Stop recording and upload processing results (GM) |
 
 Some commands require a linked account.
+
+Slash commands are registered **globally**, and Discord propagates a global command
+set on its own schedule — up to an hour after the bot starts. A freshly invited
+bot whose commands have not appeared yet is not broken; the welcome it posts on
+join says so.
 
 ---
 
