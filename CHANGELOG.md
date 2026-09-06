@@ -10,6 +10,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [4.2.3] — 2026-09-06
+
+_The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._
+
+**No migration.** The database schema is unchanged since v4.2.0 (`e9fa0b1c2d3e` remains the head).
+
+**Bot API contract v1, unchanged.** The notification payload gained an optional link field; an older bot ignores it and a newer bot renders without it. `BOT_EXPECTED_APP_VERSION` is bumped so the bot's startup log matches.
+
+**One Discord setting you can now turn off.** The bot no longer needs the "Message Content Intent" toggle in the Discord Developer Portal. Leaving it on is harmless; turning it off is one fewer privileged permission.
+
+**No new settings.** Nothing to add to `.env`.
+
 **Fixed**
 
 - **[webapp] The wiki article page no longer squeezes the article text into a
