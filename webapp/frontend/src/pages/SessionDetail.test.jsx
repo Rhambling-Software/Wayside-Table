@@ -74,6 +74,11 @@ vi.mock("../api/sessions.js", () => ({
   // #332 returns. The provenance note is opt-in per test (#358).
   fetchLatestSummarisationRun: vi.fn().mockResolvedValue(null),
   fetchMyNotes: vi.fn(),
+  // The RSVP panel (#370) mounts on confirmed/tentative sessions, so like the
+  // proposals read above it needs a resolved default or every confirmed-session
+  // test in this file explodes on an undefined promise.
+  fetchRsvps: vi.fn().mockResolvedValue([]),
+  setMyRsvp: vi.fn(),
   fetchSession: vi.fn(),
   fetchVotes: vi.fn(),
   generateLoreProposals: vi.fn(),
@@ -181,6 +186,28 @@ describe("SessionDetail", () => {
     await renderPage("completed", { summary: "A big reveal happened." });
 
     expect(await screen.findByRole("button", { name: "Suggest wiki updates" })).toBeInTheDocument();
+  });
+
+  // ── RSVP panel wiring (#370) ───────────────────────────────────────────────
+  // The panel's own behaviour is covered in SessionRsvp.test.jsx; these two
+  // guard that the page actually mounts it, and mounts it with the session.
+
+  it("mounts the RSVP control on a confirmed session", async () => {
+    sessionsApi.fetchRsvps.mockResolvedValue([
+      { user_id: "user-1", display_name: "GM", status: null, responded_at: null },
+    ]);
+
+    await renderPage("confirmed");
+
+    expect(await screen.findByRole("heading", { name: "Are you in?" })).toBeInTheDocument();
+    expect(sessionsApi.fetchRsvps).toHaveBeenCalledWith("session-1", expect.anything());
+  });
+
+  it("does not mount the RSVP control on a completed session", async () => {
+    await renderPage("completed");
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Session One" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Are you in?" })).not.toBeInTheDocument();
   });
 
   it("shows the recording entry point for in-progress sessions", async () => {

@@ -1,11 +1,18 @@
 """Attendance tracking business logic.
 
-GMs record who attended a completed session.  In v2.0 the Discord recording
-bot will call the same PUT endpoint (with a bot token or GM credentials) to
-set attendance automatically.
+Two facts share the ``session_attendance`` row and this module (see the model
+docstring for why they are separate columns):
+
+* ``attended`` — who turned up. GM-owned, set after the fact, and fed by the
+  recording auto-fill proposals (#114).
+* ``rsvp_status`` — who said they were coming. Member-owned, set before the
+  session by the web RSVP control (#370) or a Discord reaction.
+
+Nothing here derives one from the other in either direction.
 """
 
 import uuid
+from datetime import datetime, timezone
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,8 +25,8 @@ from app.models.attendance_proposal import (
 from app.models.campaign import AttendanceAutofillMode, Campaign, CampaignMember
 from app.models.platform_link import PlatformLink, PlatformType
 from app.models.session import Session
-from app.models.session_attendance import SessionAttendance
-from app.schemas.session import AttendanceEntry
+from app.models.session_attendance import RsvpStatus, SessionAttendance
+from app.schemas.session import AttendanceEntry, RsvpEntry
 
 
 async def get_session_attendance(
@@ -81,6 +88,112 @@ async def upsert_attendance(
     await db.commit()
     await db.refresh(record)
     return record
+
+
+# ── Member-facing RSVP (#370) ─────────────────────────────────────────────────
+
+
+async def _get_or_create_row(
+    db: AsyncSession, session_id: uuid.UUID, user_id: uuid.UUID
+) -> SessionAttendance:
+    """Return the (session, user) attendance row, creating it if absent."""
+    record = await db.scalar(
+        select(SessionAttendance).where(
+            SessionAttendance.session_id == session_id,
+            SessionAttendance.user_id == user_id,
+        )
+    )
+    if record is None:
+        record = SessionAttendance(session_id=session_id, user_id=user_id)
+        db.add(record)
+    return record
+
+
+async def upsert_rsvp(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    user_id: uuid.UUID,
+    status: RsvpStatus,
+) -> SessionAttendance:
+    """Record a member's RSVP, creating the attendance row if needed.
+
+    Deliberately does **not** touch ``attended``. An RSVP is a statement of
+    intent; ``attended`` is a record of fact that the GM signs off on and that
+    ``bulk_insert_attendance_absent`` refuses to overwrite once a row exists.
+    Writing "yes" through to ``attended`` would both assert something untrue of
+    a session that has not happened and quietly disable the recording auto-fill
+    for everyone who RSVPed (#114's invariant: the existing row always wins).
+    """
+    record = await _get_or_create_row(db, session_id, user_id)
+    record.rsvp_status = status
+    record.rsvp_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(record)
+    return record
+
+
+async def set_rsvp_from_reaction(
+    db: AsyncSession,
+    session_id: uuid.UUID,
+    user_id: uuid.UUID,
+    attended: bool,
+) -> SessionAttendance:
+    """Apply a Discord ✅/❌ reaction as both attendance and an RSVP (#370).
+
+    The bot endpoint's existing effect on ``attended`` is unchanged — an older
+    reading of the same reaction, kept so the recap-email recipient query and
+    the GM's attendance panel behave exactly as before. The RSVP is written
+    alongside it so a reaction on Discord and a click on the web control land
+    in the same place and the roster shows both.
+    """
+    record = await _get_or_create_row(db, session_id, user_id)
+    record.attended = attended
+    record.rsvp_status = RsvpStatus.yes if attended else RsvpStatus.no
+    record.rsvp_at = datetime.now(timezone.utc)
+    await db.commit()
+    await db.refresh(record)
+    return record
+
+
+async def get_session_rsvps(
+    db: AsyncSession, session_id: uuid.UUID, campaign_id: uuid.UUID
+) -> list[RsvpEntry]:
+    """Return the RSVP roster: one entry per campaign member.
+
+    ``status`` is None for a member who has not answered — which is why this
+    reads the whole membership rather than only the rows that exist.
+    """
+    members = list(
+        (
+            await db.execute(
+                select(CampaignMember)
+                .where(CampaignMember.campaign_id == campaign_id)
+                .options(selectinload(CampaignMember.user))
+            )
+        )
+        .scalars()
+        .all()
+    )
+
+    rows = (
+        await db.execute(
+            select(SessionAttendance).where(SessionAttendance.session_id == session_id)
+        )
+    ).scalars()
+    by_user = {row.user_id: row for row in rows}
+
+    entries: list[RsvpEntry] = []
+    for m in members:
+        row = by_user.get(m.user_id)
+        entries.append(
+            RsvpEntry(
+                user_id=m.user_id,
+                display_name=m.user.effective_display_name,
+                status=row.rsvp_status.value if row and row.rsvp_status else None,
+                responded_at=row.rsvp_at if row else None,
+            )
+        )
+    return entries
 
 
 # ── Attendance auto-fill from recording speakers (#114) ────────────────────────

@@ -52,8 +52,10 @@ import { detachSeriesFromSession } from "../api/series.js";
 import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
+import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
+import SessionRsvp from "../components/SessionRsvp.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 
@@ -1242,6 +1244,11 @@ export default function SessionDetail() {
 
           {/* ── MIDDLE COLUMN ─────────────────────────────────────────────── */}
           <div className="min-w-0 space-y-6">
+            {/* "Are you in?" (#370) — first thing in the column, because on a
+                confirmed session it is the only thing on this page a player is
+                being asked to do. Renders nothing on any other status. */}
+            <SessionRsvp session={session} currentUserId={user?.id} />
+
             {/* Erasure notices (#118) — transparency notice for all members. */}
             {Array.isArray(session.erasure_notes) && session.erasure_notes.length > 0 && (
               <section className="rounded-xl border border-amber-800 bg-amber-950/30 p-4 space-y-2">
@@ -1264,6 +1271,11 @@ export default function SessionDetail() {
               isGm={isGm}
               onAction={() => fetchSession(id).then(setSession).catch(() => {})}
             />
+
+            {/* All six post-session tasks in one place (#380) — the two the
+                section above reports, plus the four that used to report
+                nowhere. Renders nothing until something has been recorded. */}
+            <PostSessionChecklist session={session} isGm={isGm} />
 
             {/* Quotes & memorable moments (#116) */}
             <SessionHighlights sessionId={id} isGm={isGm} />

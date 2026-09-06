@@ -41,6 +41,26 @@ def _safe_delay(task, task_name: str, *args) -> bool:
         return False
 
 
+# The fan-out, named once. ``on_session_summary_available`` fires exactly these
+# and nothing else, and ``post_session_tasks.record_fanout`` needs the same list
+# to know which statuses to write — deriving it from a second hand-maintained
+# copy is how the two drift and a task ends up permanently "queued".
+_ALWAYS = (
+    "update_campaign_storyline",
+    "generate_journal_entry",
+    "generate_session_title_suggestions",
+)
+_FIRST_TIME_ONLY = (
+    "send_recap_email",
+    "generate_lore_proposals",
+)
+
+
+def fanout_task_names(*, first_time: bool) -> tuple[str, ...]:
+    """The Celery task names this fan-out enqueues for the given call."""
+    return _ALWAYS + (_FIRST_TIME_ONLY if first_time else ())
+
+
 def on_session_summary_available(
     session_id: str, campaign_id: str, *, first_time: bool
 ) -> set[str]:
@@ -82,10 +102,14 @@ def on_session_summary_available(
 
     _fire(update_campaign_storyline, "update_campaign_storyline", session_id)
     _fire(generate_journal_entry, "generate_journal_entry", session_id)
+    # session_id rides along so the task can record its own status against the
+    # session whose summary triggered it (#380) — the campaign is what it
+    # generates *for*, but the session is where a GM looks for "did this run?".
     _fire(
         generate_session_title_suggestions,
         "generate_session_title_suggestions",
         campaign_id,
+        session_id,
     )
 
     if first_time:

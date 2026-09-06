@@ -1,0 +1,47 @@
+"""What is waiting on the signed-in user, across all their campaigns (#368)."""
+
+import uuid
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+AttentionKind = Literal[
+    "in_progress",
+    "vote",
+    "rsvp",
+    "approve_transcript",
+    "wiki_suggestions",
+]
+
+
+class AttentionItem(BaseModel):
+    """One thing the user could act on.
+
+    ``title`` is the *subject* — a session's title, or the campaign's name for
+    an item that is not about one session — not a rendered sentence. The label
+    for each kind lives in the frontend's vocabulary module, which is where the
+    project keeps one name per concept; composing the sentence server-side
+    would put a second copy of those names out of its reach.
+    """
+
+    kind: AttentionKind
+    campaign_id: uuid.UUID
+    campaign_name: str
+    session_id: uuid.UUID | None = None
+    title: str
+    # A client-side route, not an absolute URL: the caller is the SPA, and an
+    # absolute URL would bake APP_URL into every row of a response the browser
+    # is going to navigate within.
+    href: str
+    # Only set where a number is the point (how many wiki suggestions wait).
+    count: int | None = None
+    # When the thing is, where that means something: the session time, the
+    # earliest proposed slot, the moment a transcript landed.
+    when: datetime | None = None
+
+
+class AttentionResponse(BaseModel):
+    """Always this shape. An empty ``items`` is the ordinary case."""
+
+    items: list[AttentionItem] = Field(default_factory=list)

@@ -20,6 +20,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Session Notes](#session-notes)
 - [Session Shelf](#session-shelf)
 - [Attendance](#attendance)
+- [RSVP](#rsvp)
 - [Time Slots](#time-slots)
 - [Votes](#votes)
 - [Milestones](#milestones)
@@ -204,6 +205,51 @@ Updates the current user's profile. Only provided fields are changed.
 ```
 
 **Response `200`:** Updated `UserResponse`.
+
+---
+
+### `GET /api/me/attention`
+
+Everything currently waiting on the signed-in user, across every campaign they
+belong to (#368). One aggregate rather than a call per campaign per kind — the
+dashboard has to know whether *anything* is pending before it can decide to
+render a section at all.
+
+Archived and trashed campaigns contribute nothing.
+
+**Response `200`:**
+```json
+{
+  "items": [
+    {
+      "kind": "in_progress | vote | rsvp | approve_transcript | wiki_suggestions",
+      "campaign_id": "uuid",
+      "campaign_name": "string",
+      "session_id": "uuid | null",
+      "title": "string",
+      "href": "/sessions/{id}",
+      "count": "integer | null",
+      "when": "datetime | null"
+    }
+  ]
+}
+```
+
+| Kind | Who sees it | Meaning | `when` |
+|------|-------------|---------|--------|
+| `in_progress` | any member | A session is being played right now | session time |
+| `vote` | any member | A vote-mode proposed session this user has not voted on | earliest proposed slot |
+| `rsvp` | any member | A confirmed session in the next 14 days with no RSVP from this user | session time |
+| `approve_transcript` | GM only | `audio_processing_status = ready`, awaiting sign-off | when the transcript landed |
+| `wiki_suggestions` | GM only | Pending suggested wiki updates, one row per campaign with a `count` | null |
+
+`title` is the *subject* (a session title, or the campaign name for
+`wiki_suggestions`), not a rendered sentence — the per-kind label is the
+client's, so that the app keeps one name per concept (#379).
+
+`href` is a client-side route, not an absolute URL.
+
+An empty `items` is the ordinary answer, not an error.
 
 ---
 
@@ -713,6 +759,16 @@ Returns full session details including time slots and transcript data. Requires 
   "transcript_updated_at": "datetime | null",
   "audio_processing_status": "processing | ready | failed | trashed | approved | null",
   "audio_processing_error": "string | null",
+  "post_session_tasks": {
+    "campaign_storyline": {
+      "status": "queued | running | succeeded | failed | skipped",
+      "error": "string | null",
+      "at": "datetime"
+    },
+    "journal_entry": { "...": "same shape" },
+    "title_suggestions": { "...": "same shape" },
+    "recap_email": { "...": "same shape" }
+  },
   "processing_wait": {
     "kind": "asr | llm",
     "position": 3,
@@ -732,6 +788,17 @@ Returns full session details including time slots and transcript data. Requires 
   ]
 }
 ```
+
+`post_session_tasks` (#380) carries a status for the four downstream tasks that
+had none: the campaign-storyline rebuild, the journal entry, the next-session
+title suggestions and the party-wide recap email. The other two of the six
+report through `audio_processing_status` and `lore_generation_status`, and are
+deliberately not duplicated here.
+
+It is `null` when this session's fan-out predates the column, and a **missing
+key** means "no record" — never "failed". `skipped` is a deliberate no-op (the
+campaign is archived, journal entries are off, the storyline was hand-edited)
+and is distinct from `failed`, whose `error` says what went wrong.
 
 `processing_wait` is null except while this session's processing is queued
 behind a provider's concurrency cap (#356) — the ordinary case is null. It is
@@ -1440,6 +1507,62 @@ Marks a member as attended or not attended. Requires GM role.
 
 ---
 
+## RSVP
+
+Attendance above is the GM's retrospective record ("who turned up"). RSVP is the
+prospective one ("who is coming"), owned by each member for themselves. Both live
+on the same `session_attendance` row, and the RSVP field is also what a ✅ / ❌
+reaction on the Discord `session_confirmed` embed writes — so the two paths never
+diverge.
+
+### `GET /api/sessions/{session_id}/rsvps`
+
+Returns the RSVP roster: one entry per campaign member, including members who
+have not answered. Requires campaign membership. Readable whatever the session's
+status.
+
+**Response `200`:**
+```json
+[
+  {
+    "user_id": "uuid",
+    "display_name": "string",
+    "status": "yes | maybe | no | null",
+    "responded_at": "datetime | null"
+  }
+]
+```
+
+`status: null` means that member has not answered yet.
+
+---
+
+### `PUT /api/sessions/{session_id}/rsvp`
+
+Sets the **signed-in member's own** RSVP. Requires campaign membership; there is
+no `{user_id}` in the path, so nobody can answer on another member's behalf.
+Rate limited to 60/minute.
+
+Open only on `confirmed` sessions and on `tentative`-mode sessions that are still
+`proposed`. A vote-mode proposed session is excluded — its time-slot vote already
+asks the same question.
+
+Does not touch `attended`.
+
+**Request body:**
+```json
+{ "status": "yes | maybe | no" }
+```
+
+**Response `200`:** The caller's `RsvpEntry`.
+
+**Error responses:**
+- `400` — RSVPs are only open on confirmed or tentative sessions
+- `403` — Not a member of this campaign
+- `404` — Session not found
+
+---
+
 ## Time Slots
 
 ### `GET /api/sessions/{session_id}/timeslots`
@@ -2100,7 +2223,9 @@ Casts or updates a vote on behalf of a Discord user. The Discord user is resolve
 
 ### `PUT /api/bot/sessions/{session_id}/attendance/{discord_user_id}`
 
-Marks attendance for a Discord user. The Discord user is resolved via their linked platform account.
+Records a ✅ / ❌ reaction on a `session_confirmed` embed. The Discord user is resolved via their linked platform account.
+
+Despite the endpoint's name this is the Discord **RSVP** path, so it writes both facts on the `session_attendance` row: `attended` exactly as before, and `rsvp_status` (`true` → `yes`, `false` → `no`) so the reaction appears in the web RSVP roster (#370). Purely additive — the request and response shapes are unchanged and the bot contract version is not affected.
 
 **Request body:**
 ```json

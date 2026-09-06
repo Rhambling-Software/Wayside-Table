@@ -251,6 +251,24 @@ class Session(Base):
         DateTime(timezone=True), nullable=True
     )
 
+    # ── Post-session fan-out status (#380) ─────────────────────────────────────
+    # One summary event fans out six downstream tasks. Two of them —
+    # transcription and lore proposals — have had their own status columns for
+    # a while; the other four (the storyline rebuild, the journal entry, the
+    # next-session title suggestions and the party recap email) had none, so a
+    # silent failure and "has not run" were the same nothing.
+    #
+    # One JSONB column rather than eight scalar ones: these are four instances
+    # of a single shape, they are read together or not at all, and a fifth
+    # fan-out task should cost a dict key rather than a migration. Shaped
+    # ``{task: {status, error, at}}``; see app.services.post_session_tasks,
+    # which owns every write to it and does them as an atomic ``jsonb ||``
+    # merge because the four tasks run concurrently.
+    #
+    # NULL means the fan-out predates this column (or never happened), which is
+    # rendered as "no record", not as failure.
+    post_session_tasks: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+
     # GM-only pre-session planning notes (intended outcome, planned encounters, hooks).
     beat_notes: Mapped[str | None] = mapped_column(Text, nullable=True)
 

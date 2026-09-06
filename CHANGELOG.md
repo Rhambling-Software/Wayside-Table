@@ -12,6 +12,41 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] You can now RSVP to a session in Quest Board** (#370). Saying whether
+  you were coming used to mean reacting ✅ or ❌ to a message in Discord — so if
+  your group does not live in Discord, or you never linked your account, you
+  could not answer at all, and nobody could see who had. A confirmed or
+  tentative session now has an "Are you in?" control at the top of its page with
+  Yes, Maybe and No, and the whole party can see the roster of who has answered
+  and who is still to. It is the same answer either way: a reaction in Discord
+  shows up in the roster, and an answer given here shows up for everyone. Your
+  GM's after-the-fact attendance list is untouched — saying you are coming is not
+  the same as having been there.
+
+- **[webapp] A "Needs you" list on the dashboard** (#368). The dashboard showed
+  your campaigns and nothing else, so the only way to find out that a vote was
+  waiting on you, or that a session next week still needed your RSVP, or that a
+  transcript had been sitting ready for you to approve, was to open each
+  campaign and look. Anything actually waiting on you now appears at the top of
+  the dashboard — open votes, missing RSVPs, sessions in progress, and for GMs
+  transcripts to review and suggested wiki updates — and every line takes you
+  straight there. When nothing is pending the section is simply not there. The
+  "Next session in 3d 4h" line on each campaign is now a link to that session.
+
+- **[webapp] A "Post-session processing" checklist on every session** (#380).
+  Finishing a recording sets six things going: the transcript and summary, the
+  suggested wiki updates, the campaign storyline, the session's journal entry,
+  the next session's title ideas, and the recap email to the party. Only the
+  first two ever said anything, so if the storyline never rebuilt or the recap
+  email was refused by the mail server, nothing anywhere told you — it looked
+  exactly like a job that had not got round to it yet. All six now appear as a
+  checklist on the session page, and "failed" reads differently from "hasn't
+  run" and from "deliberately skipped" (journal entries turned off, campaign
+  archived, storyline written by hand). The recap email says whether it is
+  queued, sent, or failed. **Includes a migration** (`0b1c2d3e4f5a`), which
+  adds one column and backfills nothing — sessions processed before this
+  release read as "no record", because that is the truth about them.
+
 - **[webapp] A navigation bar that is the same on every page** (#378). Until now
   the only thing every screen shared was a corner strip with your name, Profile
   and Sign out; getting from a session to the wiki meant walking back up the

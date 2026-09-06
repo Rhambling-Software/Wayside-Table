@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import Dashboard from "./Dashboard.jsx";
 import * as campaignsApi from "../api/campaigns.js";
 import * as gameSystemsApi from "../api/gameSystems.js";
+import * as usersApi from "../api/users.js";
 import { clearApiCache } from "../api/client.js";
 
 vi.mock("../api/campaigns.js", () => ({
@@ -21,6 +22,13 @@ vi.mock("../api/gameSystems.js", () => ({
   fetchGameSystems: vi.fn(),
 }));
 
+// The "Needs you" block (#368) calls this on mount. Mocked here rather than
+// left to the real client so it never reaches `global.fetch`, which the
+// next-session cache suite below counts calls on.
+vi.mock("../api/users.js", () => ({
+  fetchAttention: vi.fn(),
+}));
+
 function renderDashboard() {
   return render(
     <MemoryRouter>
@@ -35,6 +43,7 @@ describe("Dashboard", () => {
     campaignsApi.fetchNextSession.mockResolvedValue(null);
     campaignsApi.listCampaignTrash.mockResolvedValue([]);
     gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
+    usersApi.fetchAttention.mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
@@ -70,6 +79,72 @@ describe("Dashboard", () => {
   });
 });
 
+// ── The attention surface (#368) ────────────────────────────────────────────
+
+describe("Dashboard - Needs you (#368)", () => {
+  beforeEach(() => {
+    clearApiCache();
+    campaignsApi.fetchNextSession.mockResolvedValue(null);
+    campaignsApi.listCampaignTrash.mockResolvedValue([]);
+    gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
+    usersApi.fetchAttention.mockResolvedValue({ items: [] });
+    campaignsApi.fetchCampaigns.mockResolvedValue([
+      { id: "camp-1", name: "The Long Road", my_role: "player", is_archived: false, game_system: null },
+    ]);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows no section at all when nothing is pending", async () => {
+    renderDashboard();
+
+    expect(await screen.findByText("The Long Road")).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Needs you" })).not.toBeInTheDocument();
+  });
+
+  it("puts the section above the campaign list when something is pending", async () => {
+    usersApi.fetchAttention.mockResolvedValue({
+      items: [
+        {
+          kind: "rsvp",
+          campaign_id: "camp-1",
+          campaign_name: "The Long Road",
+          session_id: "sess-1",
+          title: "Friday game",
+          href: "/sessions/sess-1",
+          count: null,
+          when: "2026-09-11T19:00:00Z",
+        },
+      ],
+    });
+
+    renderDashboard();
+
+    expect(await screen.findByRole("heading", { name: "Needs you" })).toBeInTheDocument();
+    // Two lists on the page, in this order: the attention rows, then the
+    // campaigns. That ordering is the requirement — "above the campaign list".
+    const lists = await screen.findAllByRole("list");
+    expect(lists).toHaveLength(2);
+    const pending = within(lists[0]).getByRole("link", { name: /Friday game/ });
+    expect(pending).toHaveAttribute("href", "/sessions/sess-1");
+    expect(within(lists[1]).getByText("The Long Road")).toBeInTheDocument();
+  });
+
+  it("makes the next-session countdown a link to that session", async () => {
+    campaignsApi.fetchNextSession.mockResolvedValue({
+      id: "sess-next",
+      confirmed_time: new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString(),
+    });
+
+    renderDashboard();
+
+    const link = await screen.findByRole("link", { name: /Next session in/ });
+    expect(link).toHaveAttribute("href", "/sessions/sess-next");
+  });
+});
+
 describe("Dashboard - next-session cache dedup", () => {
   beforeEach(async () => {
     clearApiCache();
@@ -85,8 +160,9 @@ describe("Dashboard - next-session cache dedup", () => {
     ]);
     // Not wired to the real implementation like fetchNextSession above — it
     // stays a bare mock so it doesn't add to the global.fetch call count
-    // this suite asserts on below.
+    // this suite asserts on below. Same for the attention aggregate.
     gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
+    usersApi.fetchAttention.mockResolvedValue({ items: [] });
     global.fetch = vi.fn().mockResolvedValue({
       ok: true,
       status: 200,
@@ -164,6 +240,7 @@ describe("Dashboard - game system selector (#135)", () => {
     campaignsApi.fetchCampaigns.mockResolvedValue([]);
     campaignsApi.fetchNextSession.mockResolvedValue(null);
     gameSystemsApi.fetchGameSystems.mockResolvedValue(GAME_SYSTEMS);
+    usersApi.fetchAttention.mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
@@ -254,6 +331,7 @@ describe("Dashboard - campaign trash (#405)", () => {
     campaignsApi.fetchNextSession.mockResolvedValue(null);
     campaignsApi.listCampaignTrash.mockResolvedValue([]);
     gameSystemsApi.fetchGameSystems.mockResolvedValue([]);
+    usersApi.fetchAttention.mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
