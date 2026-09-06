@@ -162,6 +162,17 @@ export default function WikiProposals() {
   const [proposalEditError, setProposalEditError] = useState(null);
   const [savingProposal, setSavingProposal] = useState(false);
 
+  // #385 — one action may be in flight at a time, its failure is reported on
+  // the row that failed, and a direct approve leaves a receipt behind instead
+  // of just making the row disappear.
+  const [busy, setBusy] = useState(null);           // { id, action } in flight
+  const [rowErrors, setRowErrors] = useState({});   // { [id]: message }
+  const [approvedNotice, setApprovedNotice] = useState(null); // { id, title }
+
+  const setRowError = (id, message) =>
+    setRowErrors((prev) => ({ ...prev, [id]: message }));
+  const isBusy = (id, action) => busy?.id === id && busy.action === action;
+
   useEffect(() => {
     setLoading(true);
     Promise.all([
@@ -212,57 +223,74 @@ export default function WikiProposals() {
     }
   }
 
-  async function handleApproveProposal(proposal) {
+  /**
+   * Run one queue action, with the busy/error handling all four of them used
+   * to lack (#385): a second click while the first is in flight is dropped
+   * rather than firing the request twice, and a failure lands beside the row
+   * that failed instead of in a native `alert()` — the only one in the product.
+   */
+  async function runRowAction(id, action, fn) {
+    if (busy) return;
+    setBusy({ id, action });
+    setRowError(id, null);
     try {
-      // For proposals that target an existing entry, route through the draft
-      // pipeline so the GM can review the LLM-merged result before it
-      // overwrites the article. New-entry proposals (no target) are still
-      // approved directly — there is nothing to merge into.
-      if (proposal.proposed_for_entry_id) {
-        await startLoreDraft(campaignId, proposal.proposed_for_entry_id, {
-          sourceProposalId: proposal.id,
-        });
-        navigate(`/campaigns/${campaignId}/wiki/${proposal.proposed_for_entry_id}/draft`);
-        return;
-      }
+      await fn();
+    } catch (err) {
+      setRowError(id, err.message);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  // A new-entry suggestion: there is nothing to merge into, so approving it
+  // writes the article as shown. The row vanishing was the only feedback the
+  // GM got; now the article it became is one click away.
+  function handleApproveProposal(proposal) {
+    return runRowAction(proposal.id, "approve", async () => {
       const approved = await approveLoreEntry(campaignId, proposal.id);
       setProposals((prev) => prev.filter((p) => p.id !== proposal.id));
       setAllEntries((prev) => {
         const without = prev.filter((e) => e.id !== approved.id);
         return [...without, approved].sort((a, b) => a.title.localeCompare(b.title));
       });
-    } catch (err) {
-      alert(err.message);
-    }
+      setApprovedNotice({ id: approved.id, title: approved.title });
+    });
   }
 
-  async function handleDiscardProposal(id) {
-    if (!confirm("Discard this suggestion? This cannot be undone.")) return;
-    try {
+  // A suggestion that targets an existing article goes through the draft
+  // pipeline, so the GM reviews the LLM's merge before it lands. That is a
+  // different destination from "Approve", and it now has a different button:
+  // the old shared one gave no warning that clicking it would leave this page.
+  function handleReviewMerge(proposal) {
+    return runRowAction(proposal.id, "merge", async () => {
+      await startLoreDraft(campaignId, proposal.proposed_for_entry_id, {
+        sourceProposalId: proposal.id,
+      });
+      navigate(`/campaigns/${campaignId}/wiki/${proposal.proposed_for_entry_id}/draft`);
+    });
+  }
+
+  function handleDiscardProposal(id) {
+    if (!confirm("Discard this suggestion? This cannot be undone.")) return undefined;
+    return runRowAction(id, "discard", async () => {
       await deleteLoreEntry(campaignId, id);
       setProposals((prev) => prev.filter((p) => p.id !== id));
-    } catch (err) {
-      alert(err.message);
-    }
+    });
   }
 
-  async function handleApproveRelProposal(rel) {
-    try {
+  function handleApproveRelProposal(rel) {
+    return runRowAction(rel.id, "approve", async () => {
       await approveRelationship(campaignId, rel.id);
       setRelProposals((prev) => prev.filter((r) => r.id !== rel.id));
-    } catch (err) {
-      alert(err.message);
-    }
+    });
   }
 
-  async function handleDiscardRelProposal(id) {
-    if (!confirm("Discard this suggested relationship?")) return;
-    try {
+  function handleDiscardRelProposal(id) {
+    if (!confirm("Discard this suggested relationship?")) return undefined;
+    return runRowAction(id, "discard", async () => {
       await deleteRelationship(campaignId, id);
       setRelProposals((prev) => prev.filter((r) => r.id !== id));
-    } catch (err) {
-      alert(err.message);
-    }
+    });
   }
 
   if (loading) {
@@ -326,9 +354,25 @@ export default function WikiProposals() {
             )}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            Articles and connections the app drafted from your session summaries. Review, edit, then approve or discard.
+            Articles and connections the app drafted from your session summaries. Review, edit,
+            then approve or discard. A suggestion marked <span className="text-sky-400">Update</span>{" "}
+            changes an article you already have, so it goes through a merge review first.
           </p>
         </div>
+
+        {/* A direct approve used to be indistinguishable from a click that did
+            nothing: the row disappeared and that was all (#385). */}
+        {approvedNotice && (
+          <div className="mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-emerald-800 bg-emerald-950/40 px-4 py-2.5 text-sm text-emerald-300">
+            <span>Added &ldquo;{approvedNotice.title}&rdquo; to the wiki.</span>
+            <Link
+              to={`/campaigns/${campaignId}/wiki/${approvedNotice.id}`}
+              className="underline hover:text-emerald-200"
+            >
+              View article
+            </Link>
+          </div>
+        )}
 
         {totalCount === 0 && (
           <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 px-8 py-12 text-center">
@@ -372,23 +416,59 @@ export default function WikiProposals() {
                         <span className="font-medium text-sm">{p.title}</span>
                         {p.pronouns && <span className="text-xs text-gray-500">({p.pronouns})</span>}
                       </div>
+                      {/* "Appended" was never what happened: the LLM merges
+                          the suggestion into the whole article and the GM
+                          reviews the result, which is what the draft page then
+                          asks them to approve (#385). */}
                       {p.proposed_for_entry_id && entryById[p.proposed_for_entry_id] && (
                         <p className="text-xs text-sky-400 mb-2">
-                          Will be appended to{" "}
+                          Will be merged into{" "}
                           <Link
                             to={`/campaigns/${campaignId}/wiki/${p.proposed_for_entry_id}`}
                             className="underline hover:text-sky-300"
                           >
                             {entryById[p.proposed_for_entry_id].title}
                           </Link>
+                          , for you to review before it replaces the article
                         </p>
                       )}
                       <p className="text-sm text-gray-300 whitespace-pre-wrap mb-3">{p.body}</p>
                       <div className="flex gap-3 flex-wrap">
-                        <button onClick={() => handleApproveProposal(p)} className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-3 py-1.5 text-xs font-medium transition">Approve</button>
-                        <button onClick={() => startEditProposal(p)} className="rounded-lg border border-indigo-800 text-indigo-400 hover:bg-indigo-950/40 px-3 py-1.5 text-xs font-medium transition">Edit</button>
-                        <button onClick={() => handleDiscardProposal(p.id)} className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-3 py-1.5 text-xs font-medium transition">Discard</button>
+                        {p.proposed_for_entry_id ? (
+                          <button
+                            onClick={() => handleReviewMerge(p)}
+                            disabled={busy !== null}
+                            className="rounded-lg bg-sky-700 hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium transition"
+                          >
+                            {isBusy(p.id, "merge") ? "Preparing merge…" : "Review merge…"}
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => handleApproveProposal(p)}
+                            disabled={busy !== null}
+                            className="rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium transition"
+                          >
+                            {isBusy(p.id, "approve") ? "Approving…" : "Approve"}
+                          </button>
+                        )}
+                        <button
+                          onClick={() => startEditProposal(p)}
+                          disabled={busy !== null}
+                          className="rounded-lg border border-indigo-800 text-indigo-400 hover:bg-indigo-950/40 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium transition"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          onClick={() => handleDiscardProposal(p.id)}
+                          disabled={busy !== null}
+                          className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs font-medium transition"
+                        >
+                          {isBusy(p.id, "discard") ? "Discarding…" : "Discard"}
+                        </button>
                       </div>
+                      {rowErrors[p.id] && (
+                        <p className="mt-2 text-xs text-red-400">{rowErrors[p.id]}</p>
+                      )}
                     </>
                   )}
                 </div>
@@ -411,17 +491,34 @@ export default function WikiProposals() {
                 const fromEntry = entryById[r.from_entry_id];
                 const toEntry = entryById[r.to_entry_id];
                 return (
-                  <div key={r.id} className="rounded-lg border border-violet-800 bg-gray-900 px-4 py-3 flex items-center gap-3 flex-wrap">
-                    <span className="font-medium text-sm text-gray-200">{fromEntry?.title ?? r.from_entry_id}</span>
-                    <span className="rounded-full border border-violet-700 bg-violet-950 px-2 py-0.5 text-xs text-violet-300">{r.relation_label}</span>
-                    <span className="font-medium text-sm text-gray-200">{toEntry?.title ?? r.to_entry_id}</span>
-                    {r.inverse_label && (
-                      <span className="text-xs text-gray-500">(reverse: {r.inverse_label})</span>
-                    )}
-                    <div className="ml-auto flex gap-2 shrink-0">
-                      <button onClick={() => handleApproveRelProposal(r)} className="rounded-lg bg-emerald-700 hover:bg-emerald-600 px-2.5 py-1 text-xs font-medium transition">Approve</button>
-                      <button onClick={() => handleDiscardRelProposal(r.id)} className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 px-2.5 py-1 text-xs font-medium transition">Discard</button>
+                  <div key={r.id} className="rounded-lg border border-violet-800 bg-gray-900 px-4 py-3">
+                    <div className="flex items-center gap-3 flex-wrap">
+                      <span className="font-medium text-sm text-gray-200">{fromEntry?.title ?? r.from_entry_id}</span>
+                      <span className="rounded-full border border-violet-700 bg-violet-950 px-2 py-0.5 text-xs text-violet-300">{r.relation_label}</span>
+                      <span className="font-medium text-sm text-gray-200">{toEntry?.title ?? r.to_entry_id}</span>
+                      {r.inverse_label && (
+                        <span className="text-xs text-gray-500">(reverse: {r.inverse_label})</span>
+                      )}
+                      <div className="ml-auto flex gap-2 shrink-0">
+                        <button
+                          onClick={() => handleApproveRelProposal(r)}
+                          disabled={busy !== null}
+                          className="rounded-lg bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 disabled:cursor-not-allowed px-2.5 py-1 text-xs font-medium transition"
+                        >
+                          {isBusy(r.id, "approve") ? "Approving…" : "Approve"}
+                        </button>
+                        <button
+                          onClick={() => handleDiscardRelProposal(r.id)}
+                          disabled={busy !== null}
+                          className="rounded-lg border border-red-800 text-red-400 hover:bg-red-950 disabled:opacity-50 disabled:cursor-not-allowed px-2.5 py-1 text-xs font-medium transition"
+                        >
+                          {isBusy(r.id, "discard") ? "Discarding…" : "Discard"}
+                        </button>
+                      </div>
                     </div>
+                    {rowErrors[r.id] && (
+                      <p className="mt-2 text-xs text-red-400">{rowErrors[r.id]}</p>
+                    )}
                   </div>
                 );
               })}

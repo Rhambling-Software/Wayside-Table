@@ -28,8 +28,15 @@ import {
   fetchRelationshipProposals,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
+import WikiSearch from "../components/WikiSearch.jsx";
 
 // ── Constants (shared with WikiArticle) ───────────────────────────────────────
+
+/**
+ * Shown when the suggestions read fails, so "we could not ask" never renders
+ * as "there is nothing" (#375). The same sentence appears on CampaignDetail.
+ */
+const PROPOSALS_ERROR = "Couldn't load suggested wiki updates.";
 
 const LORE_TYPES = [
   "player_character", "npc", "settlement", "country", "geography",
@@ -94,6 +101,10 @@ export default function CampaignStoryline() {
   const [allEntries, setAllEntries] = useState([]);
   const [entriesTotal, setEntriesTotal] = useState(0);
   const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
+  // #395 — a failed "Load more" used to go through the page-level `setError`,
+  // which replaces the whole storyline with one red line. The story is fine;
+  // the next page of the category list is what failed.
+  const [loadMoreError, setLoadMoreError] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [storyline, setStoryline] = useState(null); // null = not found yet
   const [loading, setLoading] = useState(true);
@@ -112,6 +123,10 @@ export default function CampaignStoryline() {
   // Proposals (GM only)
   const [proposals, setProposals] = useState([]);
   const [relProposals, setRelProposals] = useState([]);
+  // An empty queue and a queue we could not read are different facts, and this
+  // used to render both as "no badge" (#375). A GM who cannot see the count
+  // should at least be told the count is missing.
+  const [proposalsError, setProposalsError] = useState(null);
 
   // Sidebar
   const [openSections, setOpenSections] = useState(() => {
@@ -162,9 +177,21 @@ export default function CampaignStoryline() {
 
   useEffect(() => {
     if (!isGm) return;
-    fetchLoreProposals(campaignId).then(setProposals).catch(() => {});
-    fetchRelationshipProposals(campaignId).then(setRelProposals).catch(() => {});
+    setProposalsError(null);
+    Promise.all([
+      fetchLoreProposals(campaignId),
+      fetchRelationshipProposals(campaignId),
+    ])
+      .then(([entryProposals, relationshipProposals]) => {
+        setProposals(entryProposals ?? []);
+        setRelProposals(relationshipProposals ?? []);
+      })
+      .catch(() => setProposalsError(PROPOSALS_ERROR));
   }, [campaignId, isGm]);
+
+  // Entries and relationships are both "suggested wiki updates" (vocabulary.js),
+  // so the badge counts both rather than only the half this page used to fetch.
+  const proposalCount = proposals.length + relProposals.length;
 
 
   // Can only generate if there's at least one completed session with a summary.
@@ -174,6 +201,7 @@ export default function CampaignStoryline() {
 
   async function loadMoreEntries() {
     setLoadingMoreEntries(true);
+    setLoadMoreError(null);
     try {
       const { items, total } = await fetchLoreEntriesPage(campaignId, {
         offset: allEntries.length,
@@ -181,7 +209,7 @@ export default function CampaignStoryline() {
       setAllEntries((prev) => [...prev, ...items]);
       setEntriesTotal(total);
     } catch (e) {
-      setError(e.message);
+      setLoadMoreError(`Couldn't load more articles: ${e.message}`);
     } finally {
       setLoadingMoreEntries(false);
     }
@@ -296,9 +324,9 @@ export default function CampaignStoryline() {
                 className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
               >
                 <span>{SUGGESTED_WIKI_UPDATES}</span>
-                {(proposals.length + relProposals.length) > 0 && (
+                {proposalCount > 0 && (
                   <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
-                    {proposals.length + relProposals.length}
+                    {proposalCount}
                   </span>
                 )}
               </Link>
@@ -326,6 +354,9 @@ export default function CampaignStoryline() {
               {loadingMoreEntries ? "Loading…" : `Load more (${allEntries.length} of ${entriesTotal})`}
             </button>
           )}
+          {loadMoreError && (
+            <p className="mt-1 px-2 text-xs text-red-400">{loadMoreError}</p>
+          )}
         </aside>
 
         {/* Main content */}
@@ -347,6 +378,22 @@ export default function CampaignStoryline() {
                     >
                       New article
                     </Link>
+                    {/* The only way into the suggestions queue used to be the
+                        category rail, which is `hidden md:flex` — so on a phone
+                        there was no route to it at all (#375). It lives beside
+                        "New article" now, in the main column, which every
+                        screen size renders. */}
+                    <Link
+                      to={`/campaigns/${campaignId}/wiki/proposals`}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-amber-700 text-amber-600 dark:text-amber-300 px-3 py-1.5 text-xs hover:bg-amber-50 dark:hover:bg-amber-950/30 transition"
+                    >
+                      {SUGGESTED_WIKI_UPDATES}
+                      {proposalCount > 0 && (
+                        <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-[10px] leading-none text-white">
+                          {proposalCount}
+                        </span>
+                      )}
+                    </Link>
                     <button
                       onClick={openEdit}
                       className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs hover:bg-gray-100 dark:hover:bg-gray-800 transition"
@@ -361,10 +408,17 @@ export default function CampaignStoryline() {
                     >
                       {actionBusy ? "Working…" : "Append chapter"}
                     </button>
+                    {/* The one destructive action on this page, and the only
+                        one that had no confirm — "Discard draft", "Discard
+                        this suggestion" and "Restore to version" all ask
+                        (#395). Appending a chapter only adds, so it does not. */}
                     <button
                       disabled={actionBusy || !hasGeneratableSessions}
                       title={!hasGeneratableSessions ? "No completed sessions with summaries yet" : undefined}
-                      onClick={() => doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.")}
+                      onClick={() => {
+                        if (!confirm("Regenerate the whole campaign story from scratch? The story as it stands now will be replaced.")) return;
+                        doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.");
+                      }}
                       className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 disabled:cursor-not-allowed transition"
                     >
                       {actionBusy ? "Working…" : "Full regenerate"}
@@ -374,6 +428,18 @@ export default function CampaignStoryline() {
               </div>
             )}
           </div>
+
+          {/* Search lives in the main column, not the rail, so it is reachable
+              at every screen size and there is exactly one of it per page
+              (#396). The article page puts its copy in the rail, which is that
+              page's only navigation surface. */}
+          <WikiSearch campaignId={campaignId} className="mb-6 max-w-md" />
+
+          {/* The suggestions read failed — say so beside the link it belongs
+              to, rather than leaving the badge silently absent (#375). */}
+          {isGm && proposalsError && (
+            <p className="mb-4 text-xs text-amber-600 dark:text-amber-400">{proposalsError}</p>
+          )}
 
           {/* Action feedback */}
           {actionMsg && (

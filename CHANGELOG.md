@@ -70,6 +70,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   out a new bot's slash commands, because the first impression of a working
   install was otherwise a server where `/help` did not exist.
 
+- **[webapp] The wiki has a search box** (#396). Until now the only way to
+  reach an article was to know which of thirteen categories it had been filed
+  under and scroll the list — fine for a campaign with twenty articles, useless
+  for one that has been recorded for a year. There is now a search box on the
+  wiki's front page and in the article page's category rail. It searches every
+  article in the campaign rather than just the ones already on screen, and it
+  looks at each article's text and its alternative names as well as its title,
+  so "the innkeeper with the limp" finds the innkeeper even when nobody at the
+  table remembers his name.
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept
@@ -91,6 +101,28 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   is unchanged, so bookmarks and Discord links still work. A character's
   timeline also stops rendering twice on a wiki article — the full section
   stays, the cramped duplicate in the infobox is gone.
+
+- **[webapp] "Approve" on a suggested wiki update stops meaning two different
+  things** (#385). One button either wrote the article straight into the wiki
+  or carried you off to a merge-review page you had not asked for, depending on
+  whether the suggestion changed an article you already had — a difference
+  signalled only by a small "Update" chip. A suggestion that creates a new
+  article now says **Approve**; one that changes an existing article says
+  **Review merge…**, so the destination is on the button. The words either side
+  of that click have been made true as well: the queue promised the suggestion
+  would be "appended" and the review page then offered to "replace the
+  article"; every draft that was not a merge or a stat conversion called itself
+  an "LLM rephrase", generated backstories included; and the approve button
+  read "Approve and replace article" even for the two kinds of draft that
+  replace nothing at all. Each kind is now named for what it is and its button
+  for what it does — "Generated backstory for…" approves as **Add to article**,
+  a stat block approves as **Approve stat block** and says the article's text is
+  left alone. Alongside that: all four actions in the queue now show they are
+  working, so a second click cannot approve or discard the same thing twice;
+  when one fails it says so on the suggestion that failed, instead of in a
+  browser alert box — the last one in the product; and approving an article
+  confirms it and offers a link to the article you just made, rather than
+  making the row vanish and leaving you to guess.
 
 **Fixed**
 
@@ -202,6 +234,45 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it now says so loudly at the moment it starts, and logs every reaction it
   drops, because the symptom otherwise is a channel full of polls that look
   perfectly alive and record nothing.
+
+- **[webapp] The wiki updates the app suggests are findable again** (#375). On
+  the wiki's own front page the only way into the suggestions queue was a link
+  in the left-hand rail, and that rail is hidden on anything narrower than a
+  tablet — so from a phone there was no route to it at all. It now sits beside
+  **New article** in the main column, with the number of pending suggestions on
+  it, at every screen size. The campaign page carried a second, cut-down copy
+  of the queue: it left out suggested *relationships* entirely, truncated every
+  suggested article to three lines, and disappeared when the queue was empty —
+  which is exactly the moment a GM hunting for it needed to be told there was
+  nothing waiting. That copy is gone, replaced by one row that is always there
+  and always says which of "3 suggested wiki updates", "no pending suggestions"
+  or "couldn't load them" is true, with **Review** going to the one page that
+  shows the whole queue. Both pages now tell a failed read apart from an empty
+  one, instead of showing you an empty queue when the request simply failed.
+
+- **[webapp] A wiki draft can no longer claim to be generating for ever, and a
+  failure in one panel stops taking the whole page with it** (#395). While the
+  LLM writes a draft, the review page asks the server for it every couple of
+  seconds — and that check only understood one kind of failure. A server error,
+  a dropped connection or a worker that died mid-run left "Generating draft…"
+  on screen indefinitely, with nothing to suggest anything had gone wrong. The
+  page now says when a check fails, stops pretending it is still watching after
+  three minutes, and offers **Check again** beside the existing reset. Three
+  other failures used to replace an entire page with a single red line: a wiki
+  article's edit history failing to load, a **Restore** of an old version
+  failing, and the wiki's **Load more** failing each wiped out the article — or
+  the whole campaign story — you were reading. Each now reports itself beside
+  the control that failed and leaves the page alone. And **Full regenerate**,
+  which throws the campaign story away and rewrites it from every session, now
+  asks first, like every other destructive action in the wiki.
+
+- **[webapp] The wiki's category list stops running out after 200 articles**
+  (#396). The article page's category rail asked for the entire wiki in one
+  request, and the server sends at most 200 entries — so on a campaign with
+  more than that the rail simply ended, with nothing to say anything was
+  missing, and every article past the cut-off was unreachable by browsing. It
+  now pages the way the wiki's front page already did, with the same **Load
+  more (200 of 250)** button, so both lists reach the end of the wiki.
 
 ## [4.2.3] — 2026-09-06
 
