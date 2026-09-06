@@ -197,5 +197,5 @@ table knows that before you press start.
   globally and Discord can take up to an hour to roll them out to a server.
 - **Someone's votes or notes are not counting.** They have not run `/link`, or
   they linked a different Quest Board account.
-- **A transcript came out badly.** Retry it from the recording page. The audio
-  is kept until you approve.
+- **A transcript came out badly.** Retry it from **Transcript & Summary** on
+  the session page. The audio is kept until you approve.
