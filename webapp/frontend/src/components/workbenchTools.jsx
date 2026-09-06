@@ -49,7 +49,9 @@ import {
   updateBeatNotes,
 } from "../api/planning.js";
 import { updateSession } from "../api/sessions.js";
+import { addShelfCard } from "../api/shelf.js";
 import WorkbenchResultActions from "./WorkbenchResultActions.jsx";
+import { sessionPickerLabel } from "../utils/datetime.js";
 import { TOOL_LABELS } from "../vocabulary.js";
 
 // ── description ──────────────────────────────────────────────────────────────
@@ -576,9 +578,18 @@ function formatPrepSheet(output) {
   return sections.join("\n\n");
 }
 
-function PrepResult({ output, campaignId, sessionId, loreEntries = [], onNotesWritten }) {
-  const [saveBusy, setSaveBusy] = useState(null); // "append" | "replace" | null
-  const [saveStatus, setSaveStatus] = useState(null); // { kind, msg } | null
+function PrepResult({
+  output,
+  campaignId,
+  sessionId,
+  sessionLabel,
+  resultId,
+  loreEntries = [],
+  onNotesWritten,
+}) {
+  const [saveBusy, setSaveBusy] = useState(null); // "notes" | "shelf" | null
+  // { kind, msg, link?, linkLabel? } | null
+  const [saveStatus, setSaveStatus] = useState(null);
   // Whether this session's stored notes are readable at all (#303). Append is
   // held until the answer is known: a button that appends to a value it cannot
   // read is the bug, and offering it while the answer is outstanding invites
@@ -594,8 +605,14 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [], onNotesWr
     return () => { aborted = true; };
   }, [campaignId, sessionId]);
 
-  const handleAppend = async () => {
-    setSaveBusy("append");
+  // #374 — this used to be three buttons that named no destination: "Append
+  // to prep notes", "Replace prep notes", and a generic session-picker "Add to
+  // shelf" beneath them. Two of the three wrote to the same field, one of them
+  // destructively, and none of them said what would happen or where to go
+  // afterwards. It is now one primary destination and one secondary, each
+  // naming the session and each ending in a link to it.
+  const handleSaveToSession = async () => {
+    setSaveBusy("notes");
     setSaveStatus(null);
     try {
       const formatted = formatPrepSheet(output);
@@ -610,7 +627,12 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [], onNotesWr
       const existing = current.beat_notes || "";
       const next = existing ? `${existing}\n\n${formatted}` : formatted;
       await updateBeatNotes(campaignId, sessionId, next, current.updated_at);
-      setSaveStatus({ kind: "ok", msg: "Appended to prep notes." });
+      setSaveStatus({
+        kind: "ok",
+        msg: `Added to ${sessionLabel}'s prep notes — the notes box above now shows it.`,
+        link: `/sessions/${sessionId}`,
+        linkLabel: "Open the session",
+      });
       onNotesWritten?.();
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
@@ -619,14 +641,25 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [], onNotesWr
     }
   };
 
-  const handleReplace = async () => {
-    setSaveBusy("replace");
+  const handleAddToShelf = async () => {
+    setSaveBusy("shelf");
     setSaveStatus(null);
     try {
-      const formatted = formatPrepSheet(output);
-      await updateBeatNotes(campaignId, sessionId, formatted);
-      setSaveStatus({ kind: "ok", msg: "Beat notes replaced." });
-      onNotesWritten?.();
+      // This sheet is *about* one session, so it goes on that session's shelf.
+      // The generic picker asked which shelf, which is a question the tool
+      // already knows the answer to.
+      await addShelfCard(sessionId, {
+        card_kind: "generation",
+        ...(resultId
+          ? { generation_result_id: resultId }
+          : { generation_tool_id: "session_prep", generation_output: output }),
+      });
+      setSaveStatus({
+        kind: "ok",
+        msg: `Added to ${sessionLabel}'s shelf.`,
+        link: `/sessions/${sessionId}/shelf`,
+        linkLabel: "Open the shelf",
+      });
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
     } finally {
@@ -716,31 +749,31 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [], onNotesWr
       </div>
 
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleAppend}
+            onClick={handleSaveToSession}
             disabled={saveBusy !== null || notesReadable !== true}
             title={
               notesReadable === false
-                ? "This session's existing prep notes could not be read, so there is nothing safe to append to."
+                ? "This session's existing prep notes could not be read, so there is nothing safe to add to."
                 : undefined
             }
-            className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
+            className="rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
           >
-            {saveBusy === "append"
-              ? "Appending…"
+            {saveBusy === "notes"
+              ? "Saving…"
               : notesReadable === null
                 ? "Checking prep notes…"
-                : "Append to prep notes"}
+                : "Save to this session"}
           </button>
           <button
             type="button"
-            onClick={handleReplace}
+            onClick={handleAddToShelf}
             disabled={saveBusy !== null}
-            className="text-xs font-medium text-gray-500 hover:text-gray-300 disabled:opacity-50 transition"
+            className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-sm font-medium text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white disabled:opacity-50 transition"
           >
-            {saveBusy === "replace" ? "Replacing…" : "Replace prep notes"}
+            {saveBusy === "shelf" ? "Adding…" : "Add to shelf"}
           </button>
         </div>
         {saveStatus && (
@@ -750,6 +783,14 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [], onNotesWr
             }`}
           >
             {saveStatus.msg}
+            {saveStatus.link && (
+              <>
+                {" "}
+                <Link to={saveStatus.link} className="underline hover:text-emerald-200">
+                  {saveStatus.linkLabel} →
+                </Link>
+              </>
+            )}
           </p>
         )}
       </div>
@@ -774,10 +815,9 @@ export const sessionPrepConfig = {
       autoSelectFirst: true,
       clearsResultOnChange: true,
       filter: (sessions) => sessions.filter((s) => UPCOMING_SESSION_STATUSES.includes(s.status)),
-      // Matches SessionPrepGenerator.jsx's option label exactly (falls back
-      // to "Untitled session" rather than GeneratorPanel's default of the
-      // raw session id).
-      optionLabel: (s) => s.title || "Untitled session",
+      // An untitled session still has a date, and four identical "Untitled
+      // session" rows is not a picker (#374).
+      optionLabel: (s, ctx) => sessionPickerLabel(s, ctx.timeZone),
     },
     // The prep sheet's only forward-looking input used to be `beat_notes`,
     // which was almost always empty because nothing readable ever loaded it
@@ -833,11 +873,19 @@ export const sessionPrepConfig = {
       p.session_id === values.session_id &&
       (p.direction ?? "") === (values.direction ?? "").trim(),
   },
-  renderResult: (output, { campaignId, values, loreEntries, onWrote }) => (
+  // The sheet is about one named session, so it renders its own two
+  // destinations rather than the generic which-shelf picker (#374).
+  ownsSaveActions: true,
+  renderResult: (output, { campaignId, values, ctx, loreEntries, resultId, onWrote }) => (
     <PrepResult
       output={output}
       campaignId={campaignId}
       sessionId={values.session_id}
+      sessionLabel={sessionPickerLabel(
+        (ctx.sessions || []).find((s) => s.id === values.session_id),
+        ctx.timeZone,
+      )}
+      resultId={resultId}
       loreEntries={loreEntries || []}
       onNotesWritten={onWrote}
     />
@@ -1001,8 +1049,8 @@ export const npcVoiceConfig = {
 
 const SERIES_UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
-function seriesOccurrenceLabel(s) {
-  const title = s.title || "Untitled session";
+function seriesOccurrenceLabel(s, ctx) {
+  const title = sessionPickerLabel(s, ctx?.timeZone);
   return s.series_occurrence_date ? `${title} — ${s.series_occurrence_date}` : title;
 }
 

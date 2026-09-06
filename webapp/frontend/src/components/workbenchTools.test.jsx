@@ -19,6 +19,7 @@ import * as campaignsApi from "../api/campaigns.js";
 import * as planningApi from "../api/planning.js";
 import * as lootApi from "../api/loot.js";
 import * as sessionsApi from "../api/sessions.js";
+import * as shelfApi from "../api/shelf.js";
 
 vi.mock("../api/workbench.js", () => ({
   generateWorkbenchTool: vi.fn(),
@@ -42,6 +43,10 @@ vi.mock("../api/planning.js", () => ({
 
 vi.mock("../api/loot.js", () => ({
   createLoot: vi.fn(),
+}));
+
+vi.mock("../api/shelf.js", () => ({
+  addShelfCard: vi.fn(),
 }));
 
 vi.mock("../api/sessions.js", () => ({
@@ -531,7 +536,7 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(await screen.findByRole("button", { name: "Append to prep notes" }));
+    await user.click(await screen.findByRole("button", { name: "Save to this session" }));
 
     const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
@@ -542,7 +547,13 @@ describe("session_prep", () => {
         "2026-05-02T15:30:00Z",
       ),
     );
-    expect(await screen.findByText("Appended to prep notes.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Added to The Salt Marsh Job's prep notes/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the session/ })).toHaveAttribute(
+      "href",
+      "/sessions/s1",
+    );
   });
 
   it("reads the notes again at the moment of the append, not when the sheet arrived", async () => {
@@ -568,7 +579,7 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(await screen.findByRole("button", { name: "Append to prep notes" }));
+    await user.click(await screen.findByRole("button", { name: "Save to this session" }));
 
     const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
@@ -598,15 +609,19 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    // Failing closed is the point. A button offering to append to a value it
+    // Failing closed is the point. A button offering to add to a value it
     // cannot read is precisely how "Append" came to mean "replace".
-    const append = await screen.findByRole("button", { name: "Append to prep notes" });
-    await waitFor(() => expect(append).toBeDisabled());
-    await user.click(append);
+    const save = await screen.findByRole("button", { name: "Save to this session" });
+    await waitFor(() => expect(save).toBeDisabled());
+    await user.click(save);
     expect(planningApi.updateBeatNotes).not.toHaveBeenCalled();
   });
 
-  it("replaces the prep notes, which is what that button says", async () => {
+  // #374 — "Replace prep notes" is gone. It sat next to "Append to prep
+  // notes", wrote the same field destructively, and named no destination; the
+  // two are now one primary "Save to this session" and one secondary shelf
+  // action, each of which says where its output went and links there.
+  it("adds the sheet to this session's shelf, and links to it", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({
@@ -614,7 +629,7 @@ describe("session_prep", () => {
       status: "ready",
       output: OUTPUT,
     });
-    planningApi.updateBeatNotes.mockResolvedValue({});
+    shelfApi.addShelfCard.mockResolvedValue({ id: "card1" });
     renderPanel();
 
     await user.click(screen.getByRole("button", { name: "Generate" }));
@@ -623,13 +638,41 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Replace prep notes" }));
+    await user.click(screen.getByRole("button", { name: "Add to shelf" }));
 
-    const formatted = formatPrepSheet(OUTPUT);
+    // This session's shelf — not a picker asking which, when the sheet is
+    // already about one session.
     await waitFor(() =>
-      expect(planningApi.updateBeatNotes).toHaveBeenLastCalledWith("c1", "s1", formatted),
+      expect(shelfApi.addShelfCard).toHaveBeenCalledWith("s1", {
+        card_kind: "generation",
+        generation_result_id: "r1",
+      }),
     );
-    expect(await screen.findByText("Beat notes replaced.")).toBeInTheDocument();
+    expect(
+      await screen.findByText(/Added to The Salt Marsh Job's shelf/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open the shelf/ })).toHaveAttribute(
+      "href",
+      "/sessions/s1/shelf",
+    );
+  });
+
+  it("there is exactly one shelf control, not two", () => {
+    // The generic AddToShelf picker used to render underneath these buttons as
+    // well, so a GM was offered "add to shelf" twice with different semantics.
+    render(
+      <MemoryRouter>
+        <GeneratorPanel
+          config={sessionPrepConfig}
+          campaignId="c1"
+          sessions={SESSIONS}
+          initialRun={{ id: "r7", params: { session_id: "s1" }, output: OUTPUT }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.queryByLabelText("Session shelf")).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add to shelf" })).toHaveLength(1);
   });
 
   // ── the forward-looking inputs (#305) ─────────────────────────────────────
@@ -706,7 +749,7 @@ describe("session_prep", () => {
       beat_notes: "Before. And the sheet.",
       updated_at: "t1",
     });
-    await user.click(await screen.findByRole("button", { name: "Append to prep notes" }));
+    await user.click(await screen.findByRole("button", { name: "Save to this session" }));
 
     // The box the GM is looking at must show what was just written to it.
     expect(
@@ -729,7 +772,7 @@ describe("session_prep", () => {
     expect(screen.getByLabelText("Session")).toHaveValue("s2");
     expect(screen.getByText(OUTPUT.strong_start)).toBeInTheDocument();
     // Let the sheet's own beat-notes probe settle before the test ends.
-    await screen.findByRole("button", { name: "Append to prep notes" });
+    await screen.findByRole("button", { name: "Save to this session" });
   });
 
   it("refuses to re-open a run whose session is no longer upcoming", async () => {

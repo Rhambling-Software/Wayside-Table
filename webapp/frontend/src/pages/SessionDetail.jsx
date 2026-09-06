@@ -1050,6 +1050,19 @@ export default function SessionDetail() {
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">{session.title ?? "Untitled Session"}</span>
+          {/* Prep's way in from the session it is about (#374). Prep was
+              reachable only from the campaign page and the nav bar, and landed
+              on a campaign-wide picker that had already defaulted to the wrong
+              session — so the GM looking at Tuesday had to find Tuesday again.
+              This carries the session with it. */}
+          {isGm && (
+            <Link
+              to={`/campaigns/${session.campaign_id}/planning?tool=session_prep&session=${session.id}`}
+              className="rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-indigo-500 transition"
+            >
+              Prep this session
+            </Link>
+          )}
           {isGm && (
             <Link
               to={`/sessions/${session.id}/shelf`}

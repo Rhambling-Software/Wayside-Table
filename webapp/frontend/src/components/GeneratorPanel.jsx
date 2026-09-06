@@ -16,6 +16,8 @@
  *     renderResult: (output, helpers) => JSX,
  *     renderFooter?: (helpers) => JSX,      // always rendered (e.g. a manual form)
  *     emptyDrawMessage?: string,            // draw mode: cold-pool message
+ *     ownsSaveActions?: boolean,            // renderer supplies its own
+ *                                           // save destinations (#374)
  *     restore?: { toValues, matches } }     // see below (#304)
  *
  * A FieldDef is { name, label, control, default?, options?, min?, max?,
@@ -51,7 +53,7 @@
  * the GM named the run, so the panel follows it.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LorePicker from "./LorePicker.jsx";
 import BeatNotesEditor from "./BeatNotesEditor.jsx";
 import AddToShelf, { defaultSessionId } from "./AddToShelf.jsx";
@@ -91,14 +93,24 @@ function initialValues(config, ctx) {
       values[field.name] = field.multiple === false ? null : [];
     } else if (field.control === "sessionSelect") {
       const opts = sessionOptions(field, ctx);
+      // A `?session=` in the URL names the session the GM came here to prep
+      // (#374) and wins over the default — but only if this field would have
+      // offered it anyway, so a link cannot point a picker at something it is
+      // not allowed to select.
+      const asked =
+        ctx.preselectSessionId &&
+        opts.some((o) => o.id === ctx.preselectSessionId)
+          ? ctx.preselectSessionId
+          : null;
       // `autoSelectFirst` now means "the session AddToShelf would pick" —
       // in-progress, else soonest upcoming (#302). Falling back to opts[0]
       // keeps a field whose filter admits sessions defaultSessionId ignores
       // (it re-filters to upcoming statuses) from starting on nothing.
       values[field.name] =
-        field.autoSelectFirst && opts.length
+        asked ??
+        (field.autoSelectFirst && opts.length
           ? defaultSessionId(opts) || opts[0].id
-          : field.default ?? "";
+          : field.default ?? "");
     } else if (field.control === "number") {
       values[field.name] = field.default ?? 0;
     } else {
@@ -108,7 +120,7 @@ function initialValues(config, ctx) {
   return values;
 }
 
-function Field({ field, value, values, onChange, ctx, writeVersion }) {
+function Field({ field, value, values, onChange, ctx, writeVersion, onNotesDirty }) {
   if (field.control === "beatNotes") {
     // Not an input: an editor for the *stored* notes of whichever session
     // another field has selected (#305). It contributes nothing to
@@ -128,6 +140,7 @@ function Field({ field, value, values, onChange, ctx, writeVersion }) {
         hint={field.hint}
         placeholder={field.placeholder}
         refreshToken={writeVersion}
+        onDirtyChange={onNotesDirty}
       />
     );
   }
@@ -156,7 +169,7 @@ function Field({ field, value, values, onChange, ctx, writeVersion }) {
         >
           {opts.map((s) => (
             <option key={s.id} value={s.id}>
-              {field.optionLabel ? field.optionLabel(s) : s.title || s.id}
+              {field.optionLabel ? field.optionLabel(s, ctx) : s.title || s.id}
             </option>
           ))}
         </select>
@@ -247,10 +260,16 @@ export default function GeneratorPanel({
   config,
   campaignId,
   sessions = [],
+  timeZone,
+  preselectSessionId = null,
   onWrote,
+  onRunComplete,
   initialRun = null,
 }) {
-  const ctx = useMemo(() => ({ campaignId, sessions }), [campaignId, sessions]);
+  const ctx = useMemo(
+    () => ({ campaignId, sessions, timeZone, preselectSessionId }),
+    [campaignId, sessions, timeZone, preselectSessionId],
+  );
   // Computed once, at mount: a "Re-open" remounts the panel (the shell keys it
   // by the run), so there is no later moment at which this should re-apply and
   // overwrite whatever the GM has generated since.
@@ -269,6 +288,13 @@ export default function GeneratorPanel({
   // Read by the on-mount restore without making it depend on `values`.
   const valuesRef = useRef(values);
   valuesRef.current = values;
+  // Whether a `beatNotes` field in this panel is holding unsaved text. A ref,
+  // and a stable setter: the editor reports this from an effect, so an unstable
+  // callback would re-fire it on every render of this panel.
+  const notesDirtyRef = useRef(false);
+  const setNotesDirty = useCallback((dirty) => {
+    notesDirtyRef.current = dirty;
+  }, []);
 
   // Reset when the tool changes (the shell also keys us by toolId). Skipped on
   // the first run: the initial state above already reflects a restored run, and
@@ -351,7 +377,28 @@ export default function GeneratorPanel({
     onWrote?.();
   };
 
+  // A persisted run appeared or changed state, so Generation History is now a
+  // request behind (#374). It used to fetch once on mount and never again,
+  // which meant the rail beside the panel did not list the run you had just
+  // watched finish — the one place a GM would look for it.
+  const notifyRunComplete = () => onRunComplete?.();
+
   const setField = (name, val) => {
+    const changing = (config.inputs || []).find((f) => f.name === name);
+    // Changing the session remounts the notes editor for the new one, which
+    // would throw away typing the GM has not saved (#410's shape, in the panel
+    // #305 moved that editor into). Their own control, so ask first.
+    if (
+      changing?.control === "sessionSelect" &&
+      val !== values[name] &&
+      notesDirtyRef.current &&
+      !confirm(
+        "You have unsaved prep notes for the current session. " +
+          "Switching sessions will discard them. Continue?",
+      )
+    ) {
+      return;
+    }
     setValues((v) => ({ ...v, [name]: val }));
     // Some fields invalidate the shown result (e.g. changing the target session
     // for session_prep / series_titles — the old panels reset on that change).
@@ -366,6 +413,8 @@ export default function GeneratorPanel({
     const params = config.buildParams(values, ctx);
     const run = await generateWorkbenchTool(campaignId, config.toolId, params);
     setResultId(run.id);
+    // The row exists from here on, pending or not — history should show it.
+    notifyRunComplete();
     if (run.status === "ready") {
       setResult(run.output);
       return false;
@@ -382,11 +431,13 @@ export default function GeneratorPanel({
         if (r.status === "ready") {
           setResult(r.output);
           setBusy(false);
+          notifyRunComplete();
           return;
         }
         if (r.status === "failed") {
           setError(r.error || "Generation failed. Try again.");
           setBusy(false);
+          notifyRunComplete();
           return;
         }
         if (attempts >= MAX_POLLS) {
@@ -424,6 +475,7 @@ export default function GeneratorPanel({
     }
     setResult(run.output);
     setResultId(run.id);
+    notifyRunComplete();
   };
 
   const handleGenerate = async () => {
@@ -456,6 +508,9 @@ export default function GeneratorPanel({
     values,
     ctx,
     loreEntries,
+    // The persisted run behind the shown result, when there is one (draw-pool
+    // items have none). A renderer that offers its own "add to shelf" needs it.
+    resultId,
     reset: () => setResult(null),
     // A result renderer calls this after it writes campaign state that another
     // Prep surface may be showing — e.g. the prep sheet writing beat notes the
@@ -500,6 +555,7 @@ export default function GeneratorPanel({
               onChange={(v) => setField(field.name, v)}
               ctx={ctx}
               writeVersion={writeVersion}
+              onNotesDirty={setNotesDirty}
             />
           ),
         )}
@@ -529,9 +585,12 @@ export default function GeneratorPanel({
 
       {result != null && config.renderResult(result, helpers)}
 
-      {result != null && (
+      {/* `ownsSaveActions` tools render their own, session-specific save
+          destinations instead of this generic picker (#374). */}
+      {result != null && !config.ownsSaveActions && (
         <AddToShelf
           sessions={sessions}
+          timeZone={timeZone}
           card={
             resultId
               ? { card_kind: "generation", generation_result_id: resultId }

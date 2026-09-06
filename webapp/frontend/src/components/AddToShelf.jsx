@@ -12,6 +12,7 @@
 import { useMemo, useState } from "react";
 import { addShelfCard } from "../api/shelf.js";
 import { soonestFirst } from "../utils/sessionOrder.js";
+import { sessionPickerLabel } from "../utils/datetime.js";
 
 const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
@@ -33,7 +34,7 @@ export function defaultSessionId(sessions) {
   return list[0]?.id ?? "";
 }
 
-export default function AddToShelf({ sessions, card, label = "Add to shelf" }) {
+export default function AddToShelf({ sessions, card, timeZone, label = "Add to shelf" }) {
   const options = useMemo(() => shelfSessions(sessions), [sessions]);
   const [sessionId, setSessionId] = useState(() => defaultSessionId(sessions));
   const [busy, setBusy] = useState(false);
@@ -65,7 +66,7 @@ export default function AddToShelf({ sessions, card, label = "Add to shelf" }) {
       >
         {options.map((s) => (
           <option key={s.id} value={s.id}>
-            {s.title || "Untitled session"}
+            {sessionPickerLabel(s, timeZone)}
           </option>
         ))}
       </select>

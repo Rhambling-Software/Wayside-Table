@@ -110,6 +110,30 @@ export function formatZoned(instant, timeZone, options = {}) {
   });
 }
 
+/** A session's calendar date in the campaign zone, e.g. "9/10/2026". */
+export function sessionDateLabel(instant, timeZone) {
+  return formatZoned(instant, timeZone, {
+    year: "numeric",
+    month: "numeric",
+    day: "numeric",
+  });
+}
+
+/**
+ * How a session reads in a picker (#374).
+ *
+ * Untitled sessions used to render as "Untitled session" — every one of them,
+ * identically — which made a dropdown of four unnamed occurrences of a weekly
+ * game unusable: there was nothing in it to choose *between*. A session that
+ * has no title still has a date, and the date is what a GM knows it by.
+ */
+export function sessionPickerLabel(session, timeZone) {
+  if (!session) return "";
+  if (session.title) return session.title;
+  if (session.confirmed_time) return sessionDateLabel(session.confirmed_time, timeZone);
+  return "Untitled session";
+}
+
 /** Short zone label for an instant, e.g. "CDT" / "GMT+1". "" if unavailable. */
 export function zoneShortLabel(instant, timeZone) {
   if (!instant) return "";

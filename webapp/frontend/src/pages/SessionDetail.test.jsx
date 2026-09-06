@@ -958,4 +958,25 @@ describe("SessionDetail", () => {
     ).toBeInTheDocument();
   });
 
+  it("gives the GM a way into Prep that carries this session with it (#374)", async () => {
+    await renderPage("confirmed");
+
+    // Prep was reachable only from the campaign page and the nav bar, and
+    // landed on a picker that had already defaulted to some other session.
+    expect(screen.getByRole("link", { name: "Prep this session" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/planning?tool=session_prep&session=session-1",
+    );
+  });
+
+  it("does not offer Prep to players", async () => {
+    mockUser = { id: "user-9", display_name: "Player", is_admin: false };
+    await renderPage("confirmed");
+
+    await screen.findByRole("heading", { level: 2, name: "Session One" });
+    expect(
+      screen.queryByRole("link", { name: "Prep this session" })
+    ).not.toBeInTheDocument();
+  });
+
 });

@@ -172,6 +172,23 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   required to move past where they left off, and only "loose ends" allowed to
   look backwards.
 
+- **[webapp] Prep has a front door, opens on the right tool, and its output
+  goes somewhere you can find** (#374). You could only reach Prep from the
+  campaign page or the nav bar, and it opened on the Beat Planner with a
+  campaign-wide picker that had already chosen a session — usually not yours.
+  Every upcoming session row on the campaign page, and every session page you
+  run, now has a **Prep this session** button that takes you straight to the
+  prep sheet for *that* session. Prep opens on Session Prep. Untitled sessions
+  read as their date in every picker instead of four identical rows saying
+  "Untitled session". The three unlabelled buttons under a generated sheet
+  ("Append to prep notes", "Replace prep notes", and a second shelf picker) are
+  now one **Save to this session** and one **Add to shelf**, each of which names
+  the session it wrote to and links there. Generation History refreshes when a
+  run finishes, instead of insisting there were no generations while one sat on
+  the screen beside it. And the tool palette is six entries — Session Prep,
+  Story Arcs, Quests, NPCs, Names, At the Table — instead of thirteen siblings:
+  nothing was removed, the smaller tools now sit inside the job they serve.
+
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
   the ways linking can fail answered the browser with raw JSON — literally
   `{"detail":"Link token is invalid or expired"}` on a blank page — and one of
