@@ -16,13 +16,13 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { PREP, toolLabel } from "../vocabulary.js";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
+import BeatNotesEditor from "../components/BeatNotesEditor.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
 import { defaultSessionId as defaultShelfSessionId } from "../components/AddToShelf.jsx";
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
-import { fetchSession, fetchSessions, generateNameOptions } from "../api/sessions.js";
+import { fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
 import { soonestFirst } from "../utils/sessionOrder.js";
-import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
 
 /** A session's calendar date in the campaign zone, for title-fallback labels. */
 function sessionDateLabel(iso, timeZone) {
@@ -35,7 +35,6 @@ function sessionDateLabel(iso, timeZone) {
 import {
   triggerNamePrefetch, getCachedNameOptions, saveCanonicalName,
   fetchArcs, createArc, updateArc, deleteArc,
-  updateBeatNotes,
   fetchThreads, createThread, updateThread, deleteThread,
 } from "../api/planning.js";
 
@@ -249,23 +248,11 @@ function ArcBoard({ campaignId }) {
 
 // ── Beat Planner ─────────────────────────────────────────────────────────────
 
-function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
+function BeatPlanner({ campaignId, sessions, campaignTimeZone, refreshToken = 0 }) {
   const [selectedId, setSelectedId] = useState("");
-  const [draft, setDraft] = useState("");
-  const [saved, setSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(null);
-  // Concurrency token (#403), from the same fetch that loads the notes.
-  const [updatedAt, setUpdatedAt] = useState(null);
-  // #454 — beat_notes is readable only from the session detail endpoint, and
-  // only by a GM. Reading it off `sessions` (the campaign list) is what made
-  // this editor open blank no matter what was stored.
-  const [loadingNotes, setLoadingNotes] = useState(false);
-  // What was last loaded or saved, so an edit can be told from a reload (#410).
-  const [committed, setCommitted] = useState("");
-
-  const isDirty = !loadingNotes && draft !== committed;
-  useUnsavedChangesWarning(isDirty);
+  // Reported up by the editor so this component can guard its own dropdown
+  // (#410) without owning the draft.
+  const [dirty, setDirty] = useState(false);
 
   // Soonest-first, and defaulted to the session a GM is about to run rather
   // than the furthest-out occurrence the API happens to list first (#302).
@@ -275,36 +262,9 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
 
   useEffect(() => {
     if (activeSessions.length > 0 && !selectedId) {
-      const next = defaultShelfSessionId(activeSessions) || activeSessions[0].id;
-      setSelectedId(next);
-      loadNotes(next);
+      setSelectedId(defaultShelfSessionId(activeSessions) || activeSessions[0].id);
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  /** Load a session's stored prep notes (`beat_notes`) and its concurrency
-   *  token together.
-   *
-   * On failure the draft is left empty and the error shown, rather than
-   * silently presenting a blank box that would replace the stored notes on
-   * the next save (#454).
-   */
-  async function loadNotes(id) {
-    setLoadingNotes(true);
-    setError(null);
-    try {
-      const full = await fetchSession(id);
-      setDraft(full.beat_notes || "");
-      setCommitted(full.beat_notes || "");
-      setUpdatedAt(full.updated_at ?? null);
-    } catch (e) {
-      setDraft("");
-      setCommitted("");
-      setUpdatedAt(null);
-      setError(`Couldn't load this session's prep notes: ${e.message}`);
-    } finally {
-      setLoadingNotes(false);
-    }
-  }
 
   const handleSessionChange = (id) => {
     // #410 — this used to overwrite the draft unconditionally. Switching
@@ -312,7 +272,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     // GM was mid-typing; not an external navigation they might expect to cost
     // them something, but the tool's own control.
     if (
-      isDirty &&
+      dirty &&
       !confirm(
         "You have unsaved prep notes for the current session. " +
           "Switching sessions will discard them. Continue?"
@@ -321,23 +281,6 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
       return;
     }
     setSelectedId(id);
-    setSaved(false);
-    loadNotes(id);
-  };
-
-  const handleSave = async () => {
-    if (!selectedId) return;
-    setBusy(true);
-    setError(null);
-    setSaved(false);
-    try {
-      const result = await updateBeatNotes(campaignId, selectedId, draft || null, updatedAt);
-      setUpdatedAt(result.updated_at);
-      // The draft is now what the server holds, so it is no longer unsaved.
-      setCommitted(draft);
-      setSaved(true);
-    } catch (e) { setError(e.message); }
-    finally { setBusy(false); }
   };
 
   return (
@@ -345,7 +288,6 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
       title="Beat Planner"
       description="GM-only notes for an upcoming session — intended outcome, planned encounters, hooks to introduce."
     >
-      <InlineError msg={error} />
       {activeSessions.length === 0 ? (
         <p className="text-xs text-gray-500 dark:text-gray-600">No upcoming sessions.</p>
       ) : (
@@ -353,6 +295,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
           <select
             value={selectedId}
             onChange={(e) => handleSessionChange(e.target.value)}
+            aria-label="Session"
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             {activeSessions.map((s) => (
@@ -362,26 +305,18 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
               </option>
             ))}
           </select>
-          <textarea
-            rows={6}
-            value={draft}
-            onChange={(e) => { setDraft(e.target.value); setSaved(false); }}
-            disabled={loadingNotes}
-            placeholder={loadingNotes ? "Loading…" : "Intended outcome, planned encounters, hooks to introduce…"}
-            className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-y"
-          />
-          <div className="flex items-center justify-between">
-            {saved && <span className="text-xs text-emerald-400">Saved.</span>}
-            <button
-              onClick={handleSave}
-              // Saving mid-load would write the empty draft over the stored
-              // notes — the shape of the bug this fixes (#454).
-              disabled={busy || loadingNotes}
-              className="ml-auto rounded-lg bg-indigo-600 px-3 py-1.5 text-sm font-medium hover:bg-indigo-500 disabled:opacity-50 transition"
-            >
-              {busy ? "Saving…" : "Save Notes"}
-            </button>
-          </div>
+          {/* The editor owns load/dirty/save; keying it by session means a
+              switch starts from a clean load rather than the previous
+              session's draft. */}
+          {selectedId && (
+            <BeatNotesEditor
+              key={selectedId}
+              campaignId={campaignId}
+              sessionId={selectedId}
+              refreshToken={refreshToken}
+              onDirtyChange={setDirty}
+            />
+          )}
         </div>
       )}
     </SectionCard>
@@ -894,7 +829,13 @@ export default function CampaignPlanning() {
   // Default to the primary planning organizer so the page opens on familiar
   // ground; the palette reaches every generator from there.
   const [activeToolId, setActiveToolId] = useState("beats");
+  // Bumped when a tool writes a session's prep notes (#303), so an editor
+  // showing those notes re-reads instead of sitting on a copy that is now a
+  // revision behind.
+  const [prepNotesVersion, setPrepNotesVersion] = useState(0);
   const prefetchFiredRef = useRef(false);
+
+  const handleWrote = useCallback(() => setPrepNotesVersion((v) => v + 1), []);
 
   useEffect(() => {
     Promise.all([fetchCampaign(campaignId), fetchMembers(campaignId), fetchSessions(campaignId)])
@@ -949,6 +890,7 @@ export default function CampaignPlanning() {
       config={WORKBENCH_TOOL_CONFIGS[id]}
       campaignId={campaignId}
       sessions={sessions}
+      onWrote={handleWrote}
     />
   );
 
@@ -958,7 +900,7 @@ export default function CampaignPlanning() {
     { id: "arcs", group: "Campaign structure",
       render: () => <ArcBoard campaignId={campaignId} /> },
     { id: "beats", group: "Campaign structure",
-      render: () => <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
+      render: () => <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} refreshToken={prepNotesVersion} /> },
     { id: "threads", group: "Campaign structure",
       render: () => <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
     { id: "arc_suggester", group: "Campaign structure",

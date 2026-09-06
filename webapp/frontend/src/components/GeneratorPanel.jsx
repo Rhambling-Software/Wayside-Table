@@ -183,7 +183,7 @@ function Field({ field, value, onChange, ctx }) {
   );
 }
 
-export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
+export default function GeneratorPanel({ config, campaignId, sessions = [], onWrote }) {
   const ctx = useMemo(() => ({ campaignId, sessions }), [campaignId, sessions]);
   const [values, setValues] = useState(() => initialValues(config, ctx));
   const [busy, setBusy] = useState(false);
@@ -330,7 +330,18 @@ export default function GeneratorPanel({ config, campaignId, sessions = [] }) {
     }
   };
 
-  const helpers = { campaignId, values, ctx, loreEntries, reset: () => setResult(null) };
+  const helpers = {
+    campaignId,
+    values,
+    ctx,
+    loreEntries,
+    reset: () => setResult(null),
+    // A result renderer calls this after it writes campaign state that another
+    // Prep surface may be showing — e.g. the prep sheet writing beat notes the
+    // Beat Planner has open (#303). The shell does not care what changed; it
+    // just tells its owner, which re-reads.
+    onWrote: onWrote ?? (() => {}),
+  };
 
   if (config.emptyState) {
     const msg = config.emptyState(ctx);

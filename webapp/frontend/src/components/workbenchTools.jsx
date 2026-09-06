@@ -19,12 +19,17 @@
  * GeneratorPanel itself only tracks generate-level busy/error/result.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { createLoreEntry } from "../api/campaigns.js";
 import { createLoot } from "../api/loot.js";
-import { createArc, createThread, updateBeatNotes } from "../api/planning.js";
-import { fetchSession, updateSession } from "../api/sessions.js";
+import {
+  createArc,
+  createThread,
+  fetchBeatNotes,
+  updateBeatNotes,
+} from "../api/planning.js";
+import { updateSession } from "../api/sessions.js";
 import WorkbenchResultActions from "./WorkbenchResultActions.jsx";
 import { TOOL_LABELS } from "../vocabulary.js";
 
@@ -532,25 +537,42 @@ function formatPrepSheet(output) {
   return sections.join("\n\n");
 }
 
-function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
+function PrepResult({ output, campaignId, sessionId, loreEntries = [], onNotesWritten }) {
   const [saveBusy, setSaveBusy] = useState(null); // "append" | "replace" | null
   const [saveStatus, setSaveStatus] = useState(null); // { kind, msg } | null
+  // Whether this session's stored notes are readable at all (#303). Append is
+  // held until the answer is known: a button that appends to a value it cannot
+  // read is the bug, and offering it while the answer is outstanding invites
+  // exactly the click that used to lose the GM's prep.
+  const [notesReadable, setNotesReadable] = useState(null); // null = unknown
+
+  useEffect(() => {
+    let aborted = false;
+    setNotesReadable(null);
+    fetchBeatNotes(campaignId, sessionId)
+      .then(() => { if (!aborted) setNotesReadable(true); })
+      .catch(() => { if (!aborted) setNotesReadable(false); });
+    return () => { aborted = true; };
+  }, [campaignId, sessionId]);
 
   const handleAppend = async () => {
     setSaveBusy("append");
     setSaveStatus(null);
     try {
       const formatted = formatPrepSheet(output);
-      // #454 — this used to read `beat_notes` off the campaign session list,
-      // which has never carried that field. `current` was therefore always
-      // "", so Append composed the sheet alone and replaced the GM's prep,
-      // then reported "Appended". Fetch the session, which is the only place
-      // beat_notes is readable, and which returns it to GMs only.
-      const full = await fetchSession(sessionId);
-      const current = full.beat_notes || "";
-      const next = current ? `${current}\n\n${formatted}` : formatted;
-      await updateBeatNotes(campaignId, sessionId, next, full.updated_at);
+      // #454/#303 — this used to read `beat_notes` off the campaign session
+      // list, which has never carried that field. `current` was therefore
+      // always "", so Append composed the sheet alone and replaced the GM's
+      // prep, then reported "Appended". The read happens here, immediately
+      // before the write, and against the GM-only beat-notes endpoint that
+      // mirrors the PATCH — no cache, no stale copy held since the panel
+      // opened. If it fails, nothing is written.
+      const current = await fetchBeatNotes(campaignId, sessionId);
+      const existing = current.beat_notes || "";
+      const next = existing ? `${existing}\n\n${formatted}` : formatted;
+      await updateBeatNotes(campaignId, sessionId, next, current.updated_at);
       setSaveStatus({ kind: "ok", msg: "Appended to prep notes." });
+      onNotesWritten?.();
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
     } finally {
@@ -565,6 +587,7 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
       const formatted = formatPrepSheet(output);
       await updateBeatNotes(campaignId, sessionId, formatted);
       setSaveStatus({ kind: "ok", msg: "Beat notes replaced." });
+      onNotesWritten?.();
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
     } finally {
@@ -658,10 +681,19 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
           <button
             type="button"
             onClick={handleAppend}
-            disabled={saveBusy !== null}
+            disabled={saveBusy !== null || notesReadable !== true}
+            title={
+              notesReadable === false
+                ? "This session's existing prep notes could not be read, so there is nothing safe to append to."
+                : undefined
+            }
             className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
           >
-            {saveBusy === "append" ? "Appending…" : "Append to prep notes"}
+            {saveBusy === "append"
+              ? "Appending…"
+              : notesReadable === null
+                ? "Checking prep notes…"
+                : "Append to prep notes"}
           </button>
           <button
             type="button"
@@ -716,12 +748,13 @@ export const sessionPrepConfig = {
     return upcoming.length === 0 ? "No upcoming sessions." : null;
   },
   buildParams: (values) => ({ session_id: values.session_id }),
-  renderResult: (output, { campaignId, values, loreEntries }) => (
+  renderResult: (output, { campaignId, values, loreEntries, onWrote }) => (
     <PrepResult
       output={output}
       campaignId={campaignId}
       sessionId={values.session_id}
       loreEntries={loreEntries || []}
+      onNotesWritten={onWrote}
     />
   ),
 };

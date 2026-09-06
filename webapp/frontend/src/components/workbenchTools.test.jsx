@@ -35,6 +35,7 @@ vi.mock("../api/campaigns.js", () => ({
 
 vi.mock("../api/planning.js", () => ({
   createThread: vi.fn(),
+  fetchBeatNotes: vi.fn(),
   updateBeatNotes: vi.fn(),
 }));
 
@@ -463,6 +464,9 @@ describe("session_prep", () => {
 
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    // PrepResult reads the session's stored notes as soon as it mounts, so it
+    // knows whether "Append" has anything safe to append to (#303).
+    planningApi.fetchBeatNotes.mockResolvedValue({ beat_notes: null, updated_at: null });
   });
 
   afterEach(() => {
@@ -501,8 +505,8 @@ describe("session_prep", () => {
   // the feature was broken: the campaign session list has never returned that
   // field, so in production `current` was always "" and Append silently
   // replaced the GM's prep (#454). The composition logic was right; the test
-  // fabricated a source shape that did not exist. Notes now come from
-  // fetchSession, which is the only place beat_notes is readable.
+  // fabricated a source shape that did not exist. Notes now come from the
+  // GM-only beat-notes endpoint that mirrors the write (#303).
   it("appends to the prep notes the server actually holds", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
@@ -511,8 +515,7 @@ describe("session_prep", () => {
       status: "ready",
       output: OUTPUT,
     });
-    sessionsApi.fetchSession.mockResolvedValue({
-      id: "s1",
+    planningApi.fetchBeatNotes.mockResolvedValue({
       beat_notes: "Existing notes.",
       updated_at: "2026-05-02T15:30:00Z",
     });
@@ -525,7 +528,7 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Append to prep notes" }));
+    await user.click(await screen.findByRole("button", { name: "Append to prep notes" }));
 
     const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
@@ -539,7 +542,10 @@ describe("session_prep", () => {
     expect(await screen.findByText("Appended to prep notes.")).toBeInTheDocument();
   });
 
-  it("refuses to append when the current notes cannot be read", async () => {
+  it("reads the notes again at the moment of the append, not when the sheet arrived", async () => {
+    // The window that matters: the GM generates a sheet, edits their notes in
+    // another tab, then clicks Append. Composing against the copy fetched when
+    // the panel opened would drop the newer edit.
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({
@@ -547,7 +553,10 @@ describe("session_prep", () => {
       status: "ready",
       output: OUTPUT,
     });
-    sessionsApi.fetchSession.mockRejectedValue(new Error("Network error"));
+    planningApi.fetchBeatNotes
+      .mockResolvedValueOnce({ beat_notes: "Old.", updated_at: "2026-05-02T15:30:00Z" })
+      .mockResolvedValue({ beat_notes: "Newer.", updated_at: "2026-05-02T16:00:00Z" });
+    planningApi.updateBeatNotes.mockResolvedValue({});
     renderPanel();
 
     await user.click(screen.getByRole("button", { name: "Generate" }));
@@ -556,11 +565,41 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Append to prep notes" }));
+    await user.click(await screen.findByRole("button", { name: "Append to prep notes" }));
 
-    // Failing loudly is the point. Composing against "" when the real value is
-    // unknown is precisely how a button labelled Append came to replace.
-    await screen.findByText("Network error");
+    const formatted = formatPrepSheet(OUTPUT);
+    await waitFor(() =>
+      expect(planningApi.updateBeatNotes).toHaveBeenCalledWith(
+        "c1",
+        "s1",
+        "Newer." + "\n\n" + formatted,
+        "2026-05-02T16:00:00Z",
+      ),
+    );
+  });
+
+  it("will not offer Append at all when the current notes cannot be read", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    planningApi.fetchBeatNotes.mockRejectedValue(new Error("Network error"));
+    renderPanel();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await screen.findByText(OUTPUT.strong_start);
+
+    // Failing closed is the point. A button offering to append to a value it
+    // cannot read is precisely how "Append" came to mean "replace".
+    const append = await screen.findByRole("button", { name: "Append to prep notes" });
+    await waitFor(() => expect(append).toBeDisabled());
+    await user.click(append);
     expect(planningApi.updateBeatNotes).not.toHaveBeenCalled();
   });
 

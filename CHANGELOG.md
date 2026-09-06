@@ -137,6 +137,18 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   first (undated ones last), and default to the session in progress if there is
   one, otherwise the next one up.
 
+- **[webapp] Prep notes can no longer be wiped by a button you did not mean to
+  press** (#303). "Save Notes" in the Beat Planner is now inert until you have
+  actually changed something, so an editor you opened and did not type in
+  cannot write an empty note over what was stored — and if the notes fail to
+  load at all, the box and the Save button are both disabled and say why,
+  rather than presenting a blank page you could save. "Append to prep notes" on
+  a generated prep sheet re-reads the stored notes at the moment you click it,
+  so notes you edited in another tab since the sheet appeared are kept, and the
+  button is not offered at all when those notes cannot be read. Notes written
+  by the prep sheet also show up in the Beat Planner without a reload, and if
+  you had unsaved typing when that happened, your typing wins and you are told.
+
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
   the ways linking can fail answered the browser with raw JSON — literally
   `{"detail":"Link token is invalid or expired"}` on a blank page — and one of
