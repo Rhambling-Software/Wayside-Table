@@ -15,7 +15,8 @@
  *     emptyState?: (ctx) => string|null,    // swaps the whole body for a message
  *     renderResult: (output, helpers) => JSX,
  *     renderFooter?: (helpers) => JSX,      // always rendered (e.g. a manual form)
- *     emptyDrawMessage?: string }           // draw mode: cold-pool message
+ *     emptyDrawMessage?: string,            // draw mode: cold-pool message
+ *     restore?: { toValues, matches } }     // see below (#304)
  *
  * A FieldDef is { name, label, control, default?, options?, min?, max?,
  *   placeholder?, rows?, multiple?, entryType?, filter?, optionLabel?,
@@ -24,6 +25,27 @@
  *
  * The shell must mount one GeneratorPanel per tool with `key={config.toolId}` so
  * switching tools resets state; the toolId effect below is a belt-and-braces.
+ *
+ * ── Restoring a run (#304) ───────────────────────────────────────────────────
+ *
+ * The panel unmounts on every tool switch, so a generated sheet used to be
+ * gone the moment a GM looked at anything else — even though it was persisted
+ * server-side the whole time. Two ways back, both driven by `config.restore`,
+ * because only the tool knows how to turn its own persisted `params` back into
+ * input `values`:
+ *
+ *   toValues(params, ctx) -> values | null
+ *       Rebuild the inputs a stored run was made with. `null` means "cannot
+ *       faithfully restore this run" — e.g. its session is no longer upcoming —
+ *       and the run is then not restored at all rather than shown against the
+ *       wrong target.
+ *   matches(params, values) -> boolean
+ *       Is that stored run about what this panel is *currently* pointed at?
+ *       Used for the on-mount restore only, which must never resurrect a sheet
+ *       for last month's session just because it was the most recent run.
+ *
+ * An explicit "Re-open" (`initialRun`) uses `toValues` and skips `matches` —
+ * the GM named the run, so the panel follows it.
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -32,6 +54,7 @@ import AddToShelf, { defaultSessionId } from "./AddToShelf.jsx";
 import { soonestFirst } from "../utils/sessionOrder.js";
 import {
   drawWorkbenchItem,
+  fetchWorkbenchHistory,
   fetchWorkbenchResult,
   generateWorkbenchTool,
   triggerWorkbenchPrefetch,
@@ -183,18 +206,46 @@ function Field({ field, value, onChange, ctx }) {
   );
 }
 
-export default function GeneratorPanel({ config, campaignId, sessions = [], onWrote }) {
+/** Turn a persisted run into panel state, or null if this tool can't restore it. */
+function seedFromRun(config, run, ctx) {
+  if (!run || !config.restore?.toValues) return null;
+  const values = config.restore.toValues(run.params || {}, ctx);
+  if (!values) return null;
+  return { values, output: run.output ?? null, id: run.id ?? null };
+}
+
+export default function GeneratorPanel({
+  config,
+  campaignId,
+  sessions = [],
+  onWrote,
+  initialRun = null,
+}) {
   const ctx = useMemo(() => ({ campaignId, sessions }), [campaignId, sessions]);
-  const [values, setValues] = useState(() => initialValues(config, ctx));
+  // Computed once, at mount: a "Re-open" remounts the panel (the shell keys it
+  // by the run), so there is no later moment at which this should re-apply and
+  // overwrite whatever the GM has generated since.
+  const [seed] = useState(() => seedFromRun(config, initialRun, ctx));
+  const [values, setValues] = useState(() => seed?.values ?? initialValues(config, ctx));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
-  const [result, setResult] = useState(null);
-  const [resultId, setResultId] = useState(null);
+  const [result, setResult] = useState(() => seed?.output ?? null);
+  const [resultId, setResultId] = useState(() => seed?.id ?? null);
   const [loreEntries, setLoreEntries] = useState([]);
   const pollRef = useRef(null);
+  const mountedRef = useRef(false);
+  // Read by the on-mount restore without making it depend on `values`.
+  const valuesRef = useRef(values);
+  valuesRef.current = values;
 
-  // Reset when the tool changes (the shell also keys us by toolId).
+  // Reset when the tool changes (the shell also keys us by toolId). Skipped on
+  // the first run: the initial state above already reflects a restored run, and
+  // re-deriving it here would throw that away before it was ever painted.
   useEffect(() => {
+    if (!mountedRef.current) {
+      mountedRef.current = true;
+      return undefined;
+    }
     setValues(initialValues(config, ctx));
     setResult(null);
     setResultId(null);
@@ -205,6 +256,39 @@ export default function GeneratorPanel({ config, campaignId, sessions = [], onWr
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config.toolId]);
+
+  // Clear any poll still in flight when the panel goes away.
+  useEffect(
+    () => () => {
+      if (pollRef.current) clearTimeout(pollRef.current);
+    },
+    [],
+  );
+
+  // Bring back this tool's last run on mount — but only if it is still about
+  // what the panel is pointed at (#304). "The most recent run" is not the same
+  // question as "the run for this session", and showing one for the other is
+  // how a GM ends up reading a sheet for a session that already happened.
+  useEffect(() => {
+    if (initialRun || !config.restore?.toValues || !config.restore?.matches) {
+      return undefined;
+    }
+    let aborted = false;
+    fetchWorkbenchHistory(campaignId, { tool_id: config.toolId })
+      .then((rows) => {
+        if (aborted) return;
+        const last = (rows || []).find((r) => r.status === "ready" && r.output);
+        if (!last) return;
+        if (!config.restore.matches(last.params || {}, valuesRef.current)) return;
+        setResult(last.output);
+        setResultId(last.id);
+      })
+      .catch(() => {});
+    return () => {
+      aborted = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config.toolId, campaignId]);
 
   // Warm the prefetch pool on mount for draw-mode tools.
   useEffect(() => {

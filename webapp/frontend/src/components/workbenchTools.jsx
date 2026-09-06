@@ -17,6 +17,25 @@
  * Any renderer that needs its own busy/status state (per-item actions,
  * multi-step forms) gets a small local component defined in this file —
  * GeneratorPanel itself only tracks generate-level busy/error/result.
+ *
+ * ── `restore` (#304) ─────────────────────────────────────────────────────────
+ *
+ * `restore.toValues(params, ctx)` turns a persisted run's params back into
+ * input values so "Re-open" brings the whole sheet back, not just the tool.
+ * One rule applies throughout: **wiki-article pickers are not restored.** A
+ * run records `entry_id`/`entry_ids`, but a LorePicker's value is the entry
+ * *object* (it renders the title), and there is nothing to hydrate it from at
+ * mount. So a run that was grounded in wiki articles reopens with its output
+ * intact and the grounding cleared — re-generating from there would not repeat
+ * it. Where the picker is the tool's only input (`npc_voice`) there is nothing
+ * left worth restoring, so those tools declare no `restore` and "Re-open"
+ * just switches to the tool.
+ *
+ * `restore.matches(params, values)` is only declared for the session-keyed
+ * tools. It gates the on-mount restore, and "the current selection" has to
+ * mean something for that to be safe: a free-text tool has no selection to
+ * compare against, and silently resurrecting its last output would be a
+ * stale sheet, not a restored one.
  */
 
 import { useEffect, useState } from "react";
@@ -89,6 +108,13 @@ export const descriptionConfig = {
     if (values.entry) params.entry_id = values.entry.id;
     if (values.tone) params.tone = values.tone;
     return params;
+  },
+  restore: {
+    toValues: (p) => ({
+      subject: p.subject ?? "",
+      entry: null,
+      tone: p.tone ?? "",
+    }),
   },
   renderResult: (output, { campaignId, values }) => {
     const saveTitle = values.subject?.trim() || values.entry?.title || "";
@@ -253,6 +279,9 @@ export const rumorConfig = {
     if (ids.length > 0) params.entry_ids = ids;
     return params;
   },
+  restore: {
+    toValues: (p) => ({ count: p.count ?? RUMOR_DEFAULT_COUNT, entries: [] }),
+  },
   renderResult: (output, { campaignId }) => (
     <RumorResult output={output} campaignId={campaignId} />
   ),
@@ -311,6 +340,13 @@ export const randomTableConfig = {
     const ids = (values.entries || []).map((e) => e.id);
     if (ids.length > 0) params.entry_ids = ids;
     return params;
+  },
+  restore: {
+    toValues: (p) => ({
+      prompt: p.prompt ?? "",
+      die_size: p.die_size ?? DEFAULT_DIE_SIZE,
+      entries: [],
+    }),
   },
   renderResult: (output, { campaignId, values }) => (
     <div className="rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800/60 p-4 space-y-3">
@@ -501,6 +537,9 @@ export const lootParcelConfig = {
     const params = { source: values.source.trim() };
     if (values.party_level?.trim()) params.party_level = values.party_level.trim();
     return params;
+  },
+  restore: {
+    toValues: (p) => ({ source: p.source ?? "", party_level: p.party_level ?? "" }),
   },
   renderResult: (output, { campaignId }) => (
     <LootResult output={output} campaignId={campaignId} />
@@ -748,6 +787,18 @@ export const sessionPrepConfig = {
     return upcoming.length === 0 ? "No upcoming sessions." : null;
   },
   buildParams: (values) => ({ session_id: values.session_id }),
+  restore: {
+    // Only if that session is still one this panel would offer. A prep sheet
+    // shown against a session that has since been played or cancelled is worse
+    // than no sheet: every action on it writes somewhere.
+    toValues: (p, ctx) =>
+      (ctx.sessions || []).some(
+        (s) => s.id === p.session_id && UPCOMING_SESSION_STATUSES.includes(s.status),
+      )
+        ? { session_id: p.session_id }
+        : null,
+    matches: (p, values) => Boolean(p.session_id) && p.session_id === values.session_id,
+  },
   renderResult: (output, { campaignId, values, loreEntries, onWrote }) => (
     <PrepResult
       output={output}
@@ -1093,6 +1144,18 @@ export const seriesTitlesConfig = {
     return upcoming.length === 0 ? "No upcoming recurring-series sessions to title." : null;
   },
   buildParams: (values) => ({ session_id: values.session_id }),
+  restore: {
+    toValues: (p, ctx) =>
+      (ctx.sessions || []).some(
+        (s) =>
+          s.id === p.session_id &&
+          s.series_id &&
+          SERIES_UPCOMING_STATUSES.includes(s.status),
+      )
+        ? { session_id: p.session_id }
+        : null,
+    matches: (p, values) => Boolean(p.session_id) && p.session_id === values.session_id,
+  },
   // NOTE: unlike the bespoke SeriesTitleSuggester, which shared one
   // confirmation banner between "Use this title" and the manual form (they
   // were one component), renderResult and renderFooter are two independent
@@ -1206,6 +1269,9 @@ export const arcSuggesterConfig = {
     },
   ],
   buildParams: (values) => ({ count: Number(values.count) }),
+  restore: {
+    toValues: (p) => ({ count: p.count ?? ARC_SUGGESTER_DEFAULT_COUNT }),
+  },
   renderResult: (output, { campaignId }) => (
     <ArcSuggestionsResult output={output} campaignId={campaignId} />
   ),

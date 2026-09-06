@@ -149,6 +149,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   by the prep sheet also show up in the Beat Planner without a reload, and if
   you had unsaved typing when that happened, your typing wins and you are told.
 
+- **[webapp] Prep no longer throws away what it just generated** (#304). Switching
+  tools in Prep wiped the sheet you were reading, and "Re-open" in Generation
+  History only moved you to the right tool and then showed you an empty panel —
+  even though every run had been saved on the server the whole time. Re-open now
+  brings the run back: its output, and the inputs it was made with. Opening a
+  tool also brings back its last run when that run is still about what you are
+  looking at — the same session, say — and deliberately shows nothing when it is
+  not, rather than handing you a prep sheet for a session that already happened.
+
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
   the ways linking can fail answered the browser with raw JSON — literally
   `{"detail":"Link token is invalid or expired"}` on a blank page — and one of

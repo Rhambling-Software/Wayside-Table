@@ -833,6 +833,8 @@ export default function CampaignPlanning() {
   // showing those notes re-reads instead of sitting on a copy that is now a
   // revision behind.
   const [prepNotesVersion, setPrepNotesVersion] = useState(0);
+  // The history row a "Re-open" is currently showing, if any (#304).
+  const [reopenRun, setReopenRun] = useState(null);
   const prefetchFiredRef = useRef(false);
 
   const handleWrote = useCallback(() => setPrepNotesVersion((v) => v + 1), []);
@@ -856,12 +858,22 @@ export default function CampaignPlanning() {
       .finally(() => setLoading(false));
   }, [campaignId, user?.id, navigate]);
 
-  // "Re-open" from the history rail switches the active workbench tool to
-  // match the run's tool_id, when that tool_id maps onto a palette entry.
+  // "Re-open" from Generation History switches to the run's tool *and* hands
+  // the run itself to the panel, which seeds its inputs and its result sheet
+  // from it (#304). Switching the tool alone was the bug: the row said
+  // "Re-open" and delivered an empty panel, with the output it had just
+  // promised sitting in the row it came from.
   const handleReopen = useCallback((result) => {
-    if (result?.tool_id && WORKBENCH_REOPEN_TOOL_IDS.has(result.tool_id)) {
-      setActiveToolId(result.tool_id);
-    }
+    if (!result?.tool_id || !WORKBENCH_REOPEN_TOOL_IDS.has(result.tool_id)) return;
+    setActiveToolId(result.tool_id);
+    setReopenRun(result.status === "ready" && result.output ? result : null);
+  }, []);
+
+  // Any change the GM makes in a panel is theirs, not the reopened run's, so
+  // the run stops being the panel's seed as soon as they leave it.
+  const selectTool = useCallback((toolId) => {
+    setActiveToolId(toolId);
+    setReopenRun(null);
   }, []);
 
   if (loading) {
@@ -882,15 +894,19 @@ export default function CampaignPlanning() {
 
   const campaignTimeZone = campaign?.timezone;
 
-  // Every generative tool is one config-driven GeneratorPanel (#234). key={id}
-  // so switching tools in the palette remounts with fresh state.
+  // Every generative tool is one config-driven GeneratorPanel (#234). The key
+  // carries the reopened run's id as well as the tool id, so re-opening a
+  // second run of the same tool remounts the panel and re-seeds it (#304)
+  // instead of leaving the first run's sheet on screen.
+  const run = reopenRun?.tool_id === activeToolId ? reopenRun : null;
   const genPanel = (id) => (
     <GeneratorPanel
-      key={id}
+      key={`${id}:${run?.id ?? "new"}`}
       config={WORKBENCH_TOOL_CONFIGS[id]}
       campaignId={campaignId}
       sessions={sessions}
       onWrote={handleWrote}
+      initialRun={run}
     />
   );
 
@@ -983,7 +999,7 @@ export default function CampaignPlanning() {
                   <li key={tool.id}>
                     <button
                       type="button"
-                      onClick={() => setActiveToolId(tool.id)}
+                      onClick={() => selectTool(tool.id)}
                       aria-current={activeToolId === tool.id ? "true" : undefined}
                       className={`w-full rounded-lg px-2.5 py-1.5 text-left text-sm transition ${
                         activeToolId === tool.id
@@ -1005,7 +1021,7 @@ export default function CampaignPlanning() {
           <select
             aria-label="Prep tool"
             value={activeToolId}
-            onChange={(e) => setActiveToolId(e.target.value)}
+            onChange={(e) => selectTool(e.target.value)}
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 md:hidden"
           >
             {toolGroups.map(([group, tools]) => (

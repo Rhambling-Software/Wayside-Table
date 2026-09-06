@@ -22,6 +22,7 @@ import * as sessionsApi from "../api/sessions.js";
 
 vi.mock("../api/workbench.js", () => ({
   generateWorkbenchTool: vi.fn(),
+  fetchWorkbenchHistory: vi.fn(),
   fetchWorkbenchResult: vi.fn(),
   drawWorkbenchItem: vi.fn(),
   triggerWorkbenchPrefetch: vi.fn(),
@@ -52,6 +53,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   campaignsApi.fetchLoreEntries.mockResolvedValue([]);
   workbenchApi.triggerWorkbenchPrefetch.mockResolvedValue({});
+  // No stored runs unless a test says so (#304).
+  workbenchApi.fetchWorkbenchHistory.mockResolvedValue([]);
 });
 
 // ── description ──────────────────────────────────────────────────────────────
@@ -627,6 +630,54 @@ describe("session_prep", () => {
       expect(planningApi.updateBeatNotes).toHaveBeenLastCalledWith("c1", "s1", formatted),
     );
     expect(await screen.findByText("Beat notes replaced.")).toBeInTheDocument();
+  });
+
+  it("re-opens a stored run onto its own session, sheet and all (#304)", async () => {
+    render(
+      <MemoryRouter>
+        <GeneratorPanel
+          config={sessionPrepConfig}
+          campaignId="c1"
+          sessions={SESSIONS}
+          initialRun={{ id: "r7", params: { session_id: "s2" }, output: OUTPUT }}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByLabelText("Session")).toHaveValue("s2");
+    expect(screen.getByText(OUTPUT.strong_start)).toBeInTheDocument();
+    // Let the sheet's own beat-notes probe settle before the test ends.
+    await screen.findByRole("button", { name: "Append to prep notes" });
+  });
+
+  it("refuses to re-open a run whose session is no longer upcoming", async () => {
+    // Every action on a prep sheet writes to the session it names. Showing one
+    // against a session that has been played is worse than showing nothing.
+    render(
+      <MemoryRouter>
+        <GeneratorPanel
+          config={sessionPrepConfig}
+          campaignId="c1"
+          sessions={[...SESSIONS, { id: "s3", title: "Last week", status: "completed" }]}
+          initialRun={{ id: "r7", params: { session_id: "s3" }, output: OUTPUT }}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() =>
+      expect(screen.queryByText(OUTPUT.strong_start)).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("Session")).toHaveValue("s1");
+  });
+
+  it("does not resurrect the last run when it was for another session", async () => {
+    workbenchApi.fetchWorkbenchHistory.mockResolvedValue([
+      { id: "r7", status: "ready", params: { session_id: "s2" }, output: OUTPUT },
+    ]);
+    renderPanel();
+
+    await waitFor(() => expect(workbenchApi.fetchWorkbenchHistory).toHaveBeenCalled());
+    expect(screen.queryByText(OUTPUT.strong_start)).not.toBeInTheDocument();
   });
 
   it("links an NPC whose name matches an existing wiki article", async () => {
