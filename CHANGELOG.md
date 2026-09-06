@@ -12,6 +12,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
+- **[webapp] You can now RSVP to a session in Quest Board** (#370). Saying whether
+  you were coming used to mean reacting ✅ or ❌ to a message in Discord — so if
+  your group does not live in Discord, or you never linked your account, you
+  could not answer at all, and nobody could see who had. A confirmed or
+  tentative session now has an "Are you in?" control at the top of its page with
+  Yes, Maybe and No, and the whole party can see the roster of who has answered
+  and who is still to. It is the same answer either way: a reaction in Discord
+  shows up in the roster, and an answer given here shows up for everyone. Your
+  GM's after-the-fact attendance list is untouched — saying you are coming is not
+  the same as having been there.
+
 - **[webapp] A navigation bar that is the same on every page** (#378). Until now
   the only thing every screen shared was a corner strip with your name, Profile
   and Sign out; getting from a session to the wiki meant walking back up the

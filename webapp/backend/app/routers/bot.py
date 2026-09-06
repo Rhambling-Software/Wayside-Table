@@ -375,7 +375,16 @@ async def bot_set_attendance(
     _: None = Depends(require_bot_auth),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Mark a Discord user as attended/not attended."""
+    """Record a ✅/❌ reaction on a session_confirmed embed.
+
+    Called by the voting cog when a player reacts. Despite the endpoint's name
+    this is the Discord *RSVP* path, so as of #370 it writes both facts on the
+    row: ``attended`` exactly as before (nothing downstream changes), and
+    ``rsvp_status`` so the reaction shows up in the web RSVP roster alongside
+    answers given in the browser.
+
+    Purely additive to the request/response shape, so no bot contract bump.
+    """
     link = await _get_verified_discord_link(db, discord_user_id)
     if link is None:
         raise HTTPException(
@@ -383,7 +392,7 @@ async def bot_set_attendance(
             detail="No verified Questboard user linked to that Discord ID",
         )
 
-    await attendance_service.upsert_attendance(
+    await attendance_service.set_rsvp_from_reaction(
         db, session_id, link.user_id, data.attended
     )
     return {"detail": "Attendance recorded"}

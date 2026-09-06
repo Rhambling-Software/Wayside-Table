@@ -20,6 +20,7 @@ Authentication is via an `HttpOnly` session cookie (`qb_session`) set after a su
 - [Session Notes](#session-notes)
 - [Session Shelf](#session-shelf)
 - [Attendance](#attendance)
+- [RSVP](#rsvp)
 - [Time Slots](#time-slots)
 - [Votes](#votes)
 - [Milestones](#milestones)
@@ -1440,6 +1441,62 @@ Marks a member as attended or not attended. Requires GM role.
 
 ---
 
+## RSVP
+
+Attendance above is the GM's retrospective record ("who turned up"). RSVP is the
+prospective one ("who is coming"), owned by each member for themselves. Both live
+on the same `session_attendance` row, and the RSVP field is also what a ✅ / ❌
+reaction on the Discord `session_confirmed` embed writes — so the two paths never
+diverge.
+
+### `GET /api/sessions/{session_id}/rsvps`
+
+Returns the RSVP roster: one entry per campaign member, including members who
+have not answered. Requires campaign membership. Readable whatever the session's
+status.
+
+**Response `200`:**
+```json
+[
+  {
+    "user_id": "uuid",
+    "display_name": "string",
+    "status": "yes | maybe | no | null",
+    "responded_at": "datetime | null"
+  }
+]
+```
+
+`status: null` means that member has not answered yet.
+
+---
+
+### `PUT /api/sessions/{session_id}/rsvp`
+
+Sets the **signed-in member's own** RSVP. Requires campaign membership; there is
+no `{user_id}` in the path, so nobody can answer on another member's behalf.
+Rate limited to 60/minute.
+
+Open only on `confirmed` sessions and on `tentative`-mode sessions that are still
+`proposed`. A vote-mode proposed session is excluded — its time-slot vote already
+asks the same question.
+
+Does not touch `attended`.
+
+**Request body:**
+```json
+{ "status": "yes | maybe | no" }
+```
+
+**Response `200`:** The caller's `RsvpEntry`.
+
+**Error responses:**
+- `400` — RSVPs are only open on confirmed or tentative sessions
+- `403` — Not a member of this campaign
+- `404` — Session not found
+
+---
+
 ## Time Slots
 
 ### `GET /api/sessions/{session_id}/timeslots`
@@ -2100,7 +2157,9 @@ Casts or updates a vote on behalf of a Discord user. The Discord user is resolve
 
 ### `PUT /api/bot/sessions/{session_id}/attendance/{discord_user_id}`
 
-Marks attendance for a Discord user. The Discord user is resolved via their linked platform account.
+Records a ✅ / ❌ reaction on a `session_confirmed` embed. The Discord user is resolved via their linked platform account.
+
+Despite the endpoint's name this is the Discord **RSVP** path, so it writes both facts on the `session_attendance` row: `attended` exactly as before, and `rsvp_status` (`true` → `yes`, `false` → `no`) so the reaction appears in the web RSVP roster (#370). Purely additive — the request and response shapes are unchanged and the bot contract version is not affected.
 
 **Request body:**
 ```json

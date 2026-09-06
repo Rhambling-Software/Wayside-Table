@@ -30,9 +30,11 @@ from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import (
     AudioProcessingStatus,
     LoreGenerationStatus,
+    SchedulingMode,
     Session,
     SessionStatus,
 )
+from app.models.session_attendance import RsvpStatus
 from app.models.user import User
 from app.schemas.campaign import SessionCharacterOverrideUpdate
 from app.schemas.session_beat import SummarisationRunResponse
@@ -48,6 +50,8 @@ from app.schemas.session import (
     NameGenerationRequest,
     NameGenerationResponse,
     ReopenForVotingRequest,
+    RsvpEntry,
+    RsvpUpsert,
     SessionCreate,
     SessionListItem,
     SessionNoteResponse,
@@ -663,6 +667,94 @@ async def set_attendance(
         user_id=user_id,
         display_name=u.effective_display_name if u else str(user_id),
         attended=record.attended,
+    )
+
+
+# ── RSVP (#370) ────────────────────────────────────────────────────────────────
+#
+# The GM's ``/attendance`` endpoints above stay exactly as they are: they are
+# the retrospective record ("who turned up"), gated to the GM, and used on
+# completed sessions. These two are the prospective one ("who is coming"), open
+# to every member for themselves, and they write the same row — the same row a
+# ✅/❌ reaction on the Discord session_confirmed embed writes.
+#
+# Nothing is published to Discord when a web RSVP changes: the bot path
+# (`PUT /api/bot/sessions/{id}/attendance/{discord_id}`) publishes no event
+# either, so there is no existing notification to mirror and inventing one is
+# out of scope for #370.
+
+
+def _rsvp_is_open(session: Session) -> bool:
+    """Whether a session is at a point where RSVPing means anything.
+
+    A confirmed session has a time to answer about. A tentative one is the
+    other case the GM is explicitly asking the party about — it stays
+    ``proposed`` until somebody says whether the evening is happening, so
+    "would you come?" is the question it exists to ask.
+
+    Vote-mode proposed sessions are excluded: the time-slot vote *is* their
+    RSVP, and offering both would ask the same person the same question twice
+    with two different answers stored.
+    """
+    if session.status == SessionStatus.confirmed:
+        return True
+    return (
+        session.scheduling_mode == SchedulingMode.tentative
+        and session.status == SessionStatus.proposed
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/rsvps",
+    response_model=list[RsvpEntry],
+)
+async def get_rsvps(
+    session_id: uuid.UUID,
+    session: Session = Depends(get_session_for_member),
+    db: AsyncSession = Depends(get_db),
+) -> list[RsvpEntry]:
+    """Return the RSVP roster for every campaign member (any member can view).
+
+    Readable whatever the session's status — who said they were coming stays
+    worth reading afterwards — while :func:`_rsvp_is_open` gates only writes.
+    """
+    return await attendance_service.get_session_rsvps(
+        db, session_id, session.campaign_id
+    )
+
+
+@router.put(
+    "/sessions/{session_id}/rsvp",
+    response_model=RsvpEntry,
+)
+@limiter.limit("60/minute")
+async def set_my_rsvp(
+    request: Request,
+    session_id: uuid.UUID,
+    data: RsvpUpsert,
+    session: Session = Depends(get_session_for_member),
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> RsvpEntry:
+    """Set the signed-in member's own RSVP for this session.
+
+    Members only, and only for themselves — there is no ``{user_id}`` in the
+    path, so no member can answer on another's behalf.
+    """
+    if not _rsvp_is_open(session):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="RSVPs are only open on confirmed or tentative sessions",
+        )
+
+    record = await attendance_service.upsert_rsvp(
+        db, session_id, current_user.id, RsvpStatus(data.status)
+    )
+    return RsvpEntry(
+        user_id=current_user.id,
+        display_name=current_user.effective_display_name,
+        status=record.rsvp_status.value if record.rsvp_status else None,
+        responded_at=record.rsvp_at,
     )
 
 

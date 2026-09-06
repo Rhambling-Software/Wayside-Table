@@ -131,6 +131,21 @@ export const setAttendance = (sessionId, userId, attended) =>
     body: JSON.stringify({ attended }),
   });
 
+// ── RSVP (#370) — member-facing, self-service ──────────────────────────────────
+//
+// Distinct from the attendance calls above, which are the GM's after-the-fact
+// record. These write the same row's `rsvp_status`, which is also what a
+// ✅/❌ reaction on the Discord session_confirmed embed writes.
+
+export const fetchRsvps = (sessionId, options = {}) =>
+  request(`/api/sessions/${sessionId}/rsvps`, options);
+
+export const setMyRsvp = (sessionId, status) =>
+  request(`/api/sessions/${sessionId}/rsvp`, {
+    method: "PUT",
+    body: JSON.stringify({ status }),
+  });
+
 // ── Attendance auto-fill proposals (#114) — GM-only ────────────────────────────
 
 export const fetchAttendanceProposals = (sessionId, options = {}) =>

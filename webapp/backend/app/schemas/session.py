@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field, model_validator
 
@@ -286,6 +287,29 @@ class AttendanceEntry(BaseModel):
 
 class AttendanceUpsert(BaseModel):
     attended: bool
+
+
+# ── RSVP (#370) ────────────────────────────────────────────────────────────────
+
+
+class RsvpEntry(BaseModel):
+    """One member's answer to "are you coming?", or the absence of one.
+
+    ``status`` is None when that member has not answered. The roster returns an
+    entry for every campaign member precisely so the un-answered are visible —
+    the party can see who is still to reply, not only who replied.
+    """
+
+    user_id: uuid.UUID
+    display_name: str
+    status: Literal["yes", "maybe", "no"] | None = None
+    responded_at: datetime | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class RsvpUpsert(BaseModel):
+    status: Literal["yes", "maybe", "no"]
 
 
 # ── Attendance proposals (#114) ────────────────────────────────────────────────
