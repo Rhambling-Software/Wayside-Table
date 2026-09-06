@@ -4,9 +4,12 @@
  * #375 — the only route to the suggestions queue was inside a `hidden md:flex`
  * rail, so a phone could not reach it; and a failed read of the queue rendered
  * identically to an empty queue.
+ * #395 — a failed "Load more" replaced the whole storyline with a red string,
+ * and "Full regenerate" rewrote the campaign story with no confirmation.
  */
 
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import CampaignStoryline from "./CampaignStoryline.jsx";
 import * as campaignsApi from "../api/campaigns.js";
@@ -126,5 +129,60 @@ describe("CampaignStoryline — reaching the suggestions queue (#375)", () => {
     expect(
       screen.queryByRole("link", { name: /suggested wiki updates/i })
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("CampaignStoryline — failures stay local, destruction asks first (#395)", () => {
+  beforeEach(() => {
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  it("keeps the story on screen when 'Load more' fails", async () => {
+    await renderStoryline({
+      entriesPage: { items: [{ id: "entry-1", entry_type: "npc", title: "Mira" }], total: 5 },
+    });
+
+    campaignsApi.fetchLoreEntriesPage.mockRejectedValueOnce(new Error("500"));
+    await userEvent.click(screen.getByRole("button", { name: /load more/i }));
+
+    expect(await screen.findByText(/couldn't load more articles/i)).toBeInTheDocument();
+    expect(screen.getByText("They set out.")).toBeInTheDocument();
+  });
+
+  it("asks before a full regenerate, and does nothing if the GM says no", async () => {
+    await renderStoryline();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    await userEvent.click(screen.getByRole("button", { name: "Full regenerate" }));
+
+    expect(confirmSpy).toHaveBeenCalled();
+    expect(campaignsApi.regenerateStoryline).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it("regenerates once the GM confirms", async () => {
+    campaignsApi.regenerateStoryline.mockResolvedValue({});
+    await renderStoryline();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Full regenerate" }));
+
+    await waitFor(() =>
+      expect(campaignsApi.regenerateStoryline).toHaveBeenCalledWith("campaign-1")
+    );
+    confirmSpy.mockRestore();
+  });
+
+  it("does not ask before appending a chapter, which only adds", async () => {
+    campaignsApi.appendStorylineChapter.mockResolvedValue({});
+    await renderStoryline();
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    await userEvent.click(screen.getByRole("button", { name: "Append chapter" }));
+
+    await waitFor(() => expect(campaignsApi.appendStorylineChapter).toHaveBeenCalled());
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 });

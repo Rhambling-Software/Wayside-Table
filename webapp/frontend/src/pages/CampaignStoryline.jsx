@@ -100,6 +100,10 @@ export default function CampaignStoryline() {
   const [allEntries, setAllEntries] = useState([]);
   const [entriesTotal, setEntriesTotal] = useState(0);
   const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
+  // #395 — a failed "Load more" used to go through the page-level `setError`,
+  // which replaces the whole storyline with one red line. The story is fine;
+  // the next page of the category list is what failed.
+  const [loadMoreError, setLoadMoreError] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [storyline, setStoryline] = useState(null); // null = not found yet
   const [loading, setLoading] = useState(true);
@@ -196,6 +200,7 @@ export default function CampaignStoryline() {
 
   async function loadMoreEntries() {
     setLoadingMoreEntries(true);
+    setLoadMoreError(null);
     try {
       const { items, total } = await fetchLoreEntriesPage(campaignId, {
         offset: allEntries.length,
@@ -203,7 +208,7 @@ export default function CampaignStoryline() {
       setAllEntries((prev) => [...prev, ...items]);
       setEntriesTotal(total);
     } catch (e) {
-      setError(e.message);
+      setLoadMoreError(`Couldn't load more articles: ${e.message}`);
     } finally {
       setLoadingMoreEntries(false);
     }
@@ -348,6 +353,9 @@ export default function CampaignStoryline() {
               {loadingMoreEntries ? "Loading…" : `Load more (${allEntries.length} of ${entriesTotal})`}
             </button>
           )}
+          {loadMoreError && (
+            <p className="mt-1 px-2 text-xs text-red-400">{loadMoreError}</p>
+          )}
         </aside>
 
         {/* Main content */}
@@ -399,10 +407,17 @@ export default function CampaignStoryline() {
                     >
                       {actionBusy ? "Working…" : "Append chapter"}
                     </button>
+                    {/* The one destructive action on this page, and the only
+                        one that had no confirm — "Discard draft", "Discard
+                        this suggestion" and "Restore to version" all ask
+                        (#395). Appending a chapter only adds, so it does not. */}
                     <button
                       disabled={actionBusy || !hasGeneratableSessions}
                       title={!hasGeneratableSessions ? "No completed sessions with summaries yet" : undefined}
-                      onClick={() => doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.")}
+                      onClick={() => {
+                        if (!confirm("Regenerate the whole campaign story from scratch? The story as it stands now will be replaced.")) return;
+                        doAction(() => regenerateStoryline(campaignId), "Full regeneration queued — refresh in a moment.");
+                      }}
                       className="rounded-lg border border-red-800 text-red-400 px-3 py-1.5 text-xs hover:bg-red-950/30 disabled:opacity-50 disabled:cursor-not-allowed transition"
                     >
                       {actionBusy ? "Working…" : "Full regenerate"}

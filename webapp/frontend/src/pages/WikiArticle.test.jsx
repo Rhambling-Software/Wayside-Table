@@ -317,3 +317,56 @@ describe("BodyWithLinks", () => {
     );
   });
 });
+
+describe("WikiArticle — history failures stay in the history panel (#395)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("keeps the article on screen when the edit history cannot be read", async () => {
+    campaignsApi.fetchLoreVersions.mockRejectedValue(new Error("500 Internal Server Error"));
+    await renderArticle();
+
+    await userEvent.click(screen.getByRole("button", { name: "History" }));
+
+    expect(await screen.findByText(/couldn't load the edit history/i)).toBeInTheDocument();
+    // The whole page used to be replaced by a bare red string.
+    expect(screen.getByRole("heading", { name: "Mira the Merchant" })).toBeInTheDocument();
+    expect(screen.getByText("A trader in the market district.")).toBeInTheDocument();
+    // ...and it does not also claim there is no history.
+    expect(screen.queryByText("No edit history yet.")).not.toBeInTheDocument();
+  });
+
+  it("keeps the article on screen when a restore fails", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    campaignsApi.fetchLoreVersions.mockResolvedValue([
+      {
+        id: "version-1",
+        created_at: "2026-04-01T12:00:00Z",
+        entry_type: "npc",
+        title: "Mira",
+        pronouns: null,
+        body: "An older bio.",
+        sidebar_fields: [],
+        timeline_events: [],
+        player_private_notes: null,
+      },
+    ]);
+    campaignsApi.updateLoreEntry.mockRejectedValue(new Error("Someone else edited this"));
+    await renderArticle();
+
+    await userEvent.click(screen.getByRole("button", { name: "History" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Restore" }));
+
+    expect(await screen.findByText(/couldn't restore that version/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Mira the Merchant" })).toBeInTheDocument();
+    // The version list is still there to try again.
+    expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+});

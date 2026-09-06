@@ -437,3 +437,57 @@ describe("WikiDraftReview — the draft says what it is and what approving does 
     expect(screen.getByText(/the whole article, not just the new part/i)).toBeInTheDocument();
   });
 });
+
+describe("WikiDraftReview — the generation poll gives up honestly (#395)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.clearAllMocks();
+  });
+
+  it("says a poll failed instead of swallowing everything that is not a 404", async () => {
+    await renderReview({ draft: buildDraft({ status: "generating" }) });
+    campaignsApi.fetchLoreDraft.mockRejectedValue(new Error("500 Internal Server Error"));
+
+    expect(
+      await screen.findByText(/couldn't check on the draft/i, {}, { timeout: 6000 })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/500 Internal Server Error/)).toBeInTheDocument();
+    // It has not given up yet — it is still saying the LLM is working.
+    expect(screen.getByText("The LLM is working on this draft.")).toBeInTheDocument();
+  }, 15000);
+
+  it("recovers when the GM checks again", async () => {
+    await renderReview({ draft: buildDraft({ status: "generating" }) });
+    campaignsApi.fetchLoreDraft.mockRejectedValue(new Error("500 Internal Server Error"));
+    await screen.findByText(/couldn't check on the draft/i, {}, { timeout: 6000 });
+
+    campaignsApi.fetchLoreDraft.mockResolvedValue(buildDraft({ status: "ready" }));
+    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
+
+    expect(
+      await screen.findByRole("button", { name: "Approve and replace article" })
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/couldn't check on the draft/i)).not.toBeInTheDocument();
+  }, 15000);
+
+  // Only Date is faked: setInterval stays real so the poll (and
+  // testing-library's own waiting) behave normally, while the clock can jump
+  // past the give-up deadline.
+  it("stops claiming the draft is generating once it has waited too long", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    await renderReview({ draft: buildDraft({ status: "generating" }) });
+
+    vi.setSystemTime(Date.now() + 10 * 60 * 1000);
+
+    expect(
+      await screen.findByText(/this page has stopped waiting/i, {}, { timeout: 6000 })
+    ).toBeInTheDocument();
+    expect(screen.getByText(/no longer refreshing itself/i)).toBeInTheDocument();
+    expect(screen.queryByText("Generating draft…")).not.toBeInTheDocument();
+  }, 15000);
+});

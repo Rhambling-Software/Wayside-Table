@@ -1249,6 +1249,10 @@ export default function WikiArticle({ mode = "read" }) {
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
+  // #395 — a failed history read or restore used to go through the page-level
+  // `setError`, which replaces the entire article with one red line. The
+  // article is fine; only this panel failed, so only this panel says so.
+  const [versionsError, setVersionsError] = useState(null);
   const [currentDraft, setCurrentDraft] = useState(null);
   // null | "rephrase" | "expand_backstory" | "generate_statblock"
   const [draftModalMode, setDraftModalMode] = useState(null);
@@ -1472,15 +1476,17 @@ export default function WikiArticle({ mode = "read" }) {
     if (versionsOpen) {
       setVersionsOpen(false);
       setVersions([]);
+      setVersionsError(null);
       return;
     }
     setVersionsOpen(true);
     setVersionsLoading(true);
+    setVersionsError(null);
     try {
       const result = await fetchLoreVersions(campaignId, entryId);
       setVersions(result);
     } catch (e) {
-      setError(e.message);
+      setVersionsError(`Couldn't load the edit history: ${e.message}`);
     } finally {
       setVersionsLoading(false);
     }
@@ -1488,6 +1494,7 @@ export default function WikiArticle({ mode = "read" }) {
 
   const handleRestoreVersion = useCallback(async (version) => {
     if (!confirm(`Restore to version from ${new Date(version.created_at).toLocaleString()}?`)) return;
+    setVersionsError(null);
     try {
       const payload = {
         entry_type: version.entry_type,
@@ -1505,7 +1512,7 @@ export default function WikiArticle({ mode = "read" }) {
       setVersionsOpen(false);
       setVersions([]);
     } catch (e) {
-      setError(e.message);
+      setVersionsError(`Couldn't restore that version: ${e.message}`);
     }
   }, [article?.entry?.can_view_private_notes, campaignId, entryId]);
 
@@ -2161,10 +2168,15 @@ export default function WikiArticle({ mode = "read" }) {
                       Restore a previous public version{entry.can_view_private_notes ? " and private character notes" : ""}.
                     </p>
                   </div>
+                  {versionsError && (
+                    <p className="text-xs text-red-400">{versionsError}</p>
+                  )}
                   {versionsLoading ? (
                     <p className="text-xs text-gray-500">Loading…</p>
                   ) : versions.length === 0 ? (
-                    <p className="text-xs text-gray-500">No edit history yet.</p>
+                    // With an error above, "No edit history yet" would be a
+                    // second, contradictory claim: we do not know either way.
+                    versionsError ? null : <p className="text-xs text-gray-500">No edit history yet.</p>
                   ) : (
                     <div className="space-y-2">
                       {versions.map((version) => (

@@ -240,6 +240,22 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   shows the whole queue. Both pages now tell a failed read apart from an empty
   one, instead of showing you an empty queue when the request simply failed.
 
+- **[webapp] A wiki draft can no longer claim to be generating for ever, and a
+  failure in one panel stops taking the whole page with it** (#395). While the
+  LLM writes a draft, the review page asks the server for it every couple of
+  seconds — and that check only understood one kind of failure. A server error,
+  a dropped connection or a worker that died mid-run left "Generating draft…"
+  on screen indefinitely, with nothing to suggest anything had gone wrong. The
+  page now says when a check fails, stops pretending it is still watching after
+  three minutes, and offers **Check again** beside the existing reset. Three
+  other failures used to replace an entire page with a single red line: a wiki
+  article's edit history failing to load, a **Restore** of an old version
+  failing, and the wiki's **Load more** failing each wiped out the article — or
+  the whole campaign story — you were reading. Each now reports itself beside
+  the control that failed and leaves the page alone. And **Full regenerate**,
+  which throws the campaign story away and rewrites it from every session, now
+  asks first, like every other destructive action in the wiki.
+
 ## [4.2.3] — 2026-09-06
 
 _The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._

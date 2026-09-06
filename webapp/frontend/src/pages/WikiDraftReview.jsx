@@ -37,6 +37,13 @@ import { BodyWithLinks, buildWikiEntryLookup } from "./WikiArticle.jsx";
 const POLL_INTERVAL_MS = 2000;
 const AUTOSAVE_DEBOUNCE_MS = 1000;
 
+// How long this page keeps asking before it admits it does not know (#395).
+// The banner promises "usually under 30 seconds", and the backend's own
+// stale-draft threshold is 15 minutes, so three is long enough that a slow LLM
+// call is never called stuck and short enough to be worth showing.
+const POLL_TIMEOUT_MINUTES = 3;
+const POLL_TIMEOUT_MS = POLL_TIMEOUT_MINUTES * 60 * 1000;
+
 /**
  * What each draft flow is called, what its Approve button does, and the one
  * sentence that says so — in one place (#385).
@@ -183,6 +190,14 @@ export default function WikiDraftReview() {
   const [submitting, setSubmitting] = useState(false);
   const [resetting, setResetting] = useState(false); // #416 — reset a stuck `generating` draft
   const [resetError, setResetError] = useState(null);
+  // #395 — the generation poll used to handle exactly one failure ("not
+  // found") and swallow every other one, so a 500 or a dropped connection left
+  // "Generating draft…" on screen for ever. A failed poll now says so, and
+  // after POLL_TIMEOUT_MS the page stops pretending it is still watching.
+  const [pollError, setPollError] = useState(null);
+  const [pollStalled, setPollStalled] = useState(false);
+  const [checkingAgain, setCheckingAgain] = useState(false);
+  const [pollEpoch, setPollEpoch] = useState(0); // bumped to restart the watch
 
   const lastSyncedRef = useRef({ body: "", title: "", pronouns: "", sidebarFields: null });
 
@@ -289,46 +304,82 @@ export default function WikiDraftReview() {
     setEditedSidebarFields((prev) => (prev ?? []).map((f, i) => (i === index ? { ...f, ...patch } : f)));
   }
 
+  // Adopt a freshly-polled draft, resetting the editor to the new body unless
+  // the GM has typed since the last sync.
+  function adoptFreshDraft(fresh) {
+    setDraft(fresh);
+    if (fresh.status === "generating") return;
+    const local = lastSyncedRef.current;
+    if (
+      local.body === editedBody &&
+      local.title === editedTitle &&
+      local.pronouns === editedPronouns &&
+      JSON.stringify(local.sidebarFields) === JSON.stringify(editedSidebarFields)
+    ) {
+      const sidebarFields = sidebarFromDraft(fresh);
+      setEditedBody(fresh.current_body ?? "");
+      setEditedTitle(fresh.current_title ?? "");
+      setEditedPronouns(fresh.current_pronouns ?? "");
+      setEditedSidebarFields(sidebarFields);
+      setEditedStats(statsFromDraft(fresh));
+      lastSyncedRef.current = {
+        body: fresh.current_body ?? "",
+        title: fresh.current_title ?? "",
+        pronouns: fresh.current_pronouns ?? "",
+        sidebarFields,
+      };
+    }
+  }
+
   // ── Poll while generating ──────────────────────────────────────────────────
   useEffect(() => {
     if (!draft || draft.status !== "generating") return;
+    const startedAt = Date.now();
     const id = setInterval(async () => {
+      // Stop asking eventually. A poll that never gives up is why a worker that
+      // died mid-generation left this page saying "Generating draft…" for as
+      // long as the tab stayed open (#395).
+      if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
+        clearInterval(id);
+        setPollStalled(true);
+        return;
+      }
       try {
         const fresh = await fetchLoreDraft(campaignId, entryId);
-        setDraft(fresh);
-        if (fresh.status !== "generating") {
-          // LLM just finished — reset editor to the new body unless GM has typed.
-          const local = lastSyncedRef.current;
-          if (
-            local.body === editedBody &&
-            local.title === editedTitle &&
-            local.pronouns === editedPronouns &&
-            JSON.stringify(local.sidebarFields) === JSON.stringify(editedSidebarFields)
-          ) {
-            const sidebarFields = sidebarFromDraft(fresh);
-            setEditedBody(fresh.current_body ?? "");
-            setEditedTitle(fresh.current_title ?? "");
-            setEditedPronouns(fresh.current_pronouns ?? "");
-            setEditedSidebarFields(sidebarFields);
-            setEditedStats(statsFromDraft(fresh));
-            lastSyncedRef.current = {
-              body: fresh.current_body ?? "",
-              title: fresh.current_title ?? "",
-              pronouns: fresh.current_pronouns ?? "",
-              sidebarFields,
-            };
-          }
-        }
+        setPollError(null);
+        adoptFreshDraft(fresh);
       } catch (e) {
-        // Likely 404 if draft was discarded elsewhere — bail to article view.
+        // A 404 means the draft was discarded elsewhere — bail to the article.
+        // Anything else (a 500, a dropped connection) is worth saying out loud
+        // while we keep trying, rather than silently swallowing.
         if (/not found/i.test(e.message)) {
           navigate(`/campaigns/${campaignId}/wiki/${entryId}`);
+          return;
         }
+        setPollError(e.message);
       }
     }, POLL_INTERVAL_MS);
     return () => clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draft?.status, campaignId, entryId]);
+  }, [draft?.status, campaignId, entryId, pollEpoch]);
+
+  // "Check again" after the watch has timed out (or a poll has been failing):
+  // one immediate read, then restart the interval with a fresh deadline.
+  async function handleCheckAgain() {
+    if (checkingAgain) return;
+    setCheckingAgain(true);
+    setPollError(null);
+    try {
+      const fresh = await fetchLoreDraft(campaignId, entryId);
+      adoptFreshDraft(fresh);
+      setPollStalled(false);
+      setPollEpoch((n) => n + 1);
+    } catch (e) {
+      setPollError(e.message);
+    } finally {
+      setCheckingAgain(false);
+    }
+  }
 
   // ── Stat schema for the schema-targeted stat drafts (#145 / #142 / #213) ────
   // convert_stats and generate_statblock drafts render an editable, typed stat
@@ -581,6 +632,7 @@ export default function WikiDraftReview() {
           status={draft.status}
           iteration={draft.iteration_count}
           error={draft.last_error}
+          stalled={pollStalled}
         />
 
         {actionError && (
@@ -630,17 +682,44 @@ export default function WikiDraftReview() {
 
             {isGenerating && (
               <div className="rounded-lg border border-amber-700 bg-amber-950 px-4 py-6 text-sm text-amber-200">
-                <p className="font-medium">The LLM is working on this draft.</p>
-                <p className="mt-1 text-amber-300/80">
-                  This page will refresh automatically when it is ready (usually under 30 seconds).
-                </p>
-                <button
-                  onClick={handleResetDraft}
-                  disabled={resetting}
-                  className="mt-3 text-xs text-amber-300/70 underline hover:text-amber-200 disabled:opacity-50 transition"
-                >
-                  {resetting ? "Resetting…" : "This looks stuck — reset"}
-                </button>
+                {pollStalled ? (
+                  <>
+                    <p className="font-medium">This page has stopped waiting.</p>
+                    <p className="mt-1 text-amber-300/80">
+                      The draft has been generating for over {POLL_TIMEOUT_MINUTES} minutes, so
+                      the automatic refresh has stopped. Check again, or reset the draft and
+                      start over.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-medium">The LLM is working on this draft.</p>
+                    <p className="mt-1 text-amber-300/80">
+                      This page will refresh automatically when it is ready (usually under 30 seconds).
+                    </p>
+                  </>
+                )}
+                {pollError && (
+                  <p className="mt-2 text-xs text-red-300">
+                    Couldn&apos;t check on the draft: {pollError}
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap items-center gap-4">
+                  <button
+                    onClick={handleCheckAgain}
+                    disabled={checkingAgain}
+                    className="text-xs text-amber-300/70 underline hover:text-amber-200 disabled:opacity-50 transition"
+                  >
+                    {checkingAgain ? "Checking…" : "Check again"}
+                  </button>
+                  <button
+                    onClick={handleResetDraft}
+                    disabled={resetting}
+                    className="text-xs text-amber-300/70 underline hover:text-amber-200 disabled:opacity-50 transition"
+                  >
+                    {resetting ? "Resetting…" : "This looks stuck — reset"}
+                  </button>
+                </div>
                 {resetError && (
                   <p className="mt-2 text-xs text-red-300">{resetError}</p>
                 )}
@@ -978,8 +1057,18 @@ function StatFieldsForm({
   );
 }
 
-function DraftStatusBanner({ status, iteration, error }) {
+function DraftStatusBanner({ status, iteration, error, stalled }) {
   if (status === "generating") {
+    // Once the watch has given up, "Generating draft…" is no longer something
+    // this page knows to be true — it is just the last thing it heard (#395).
+    if (stalled) {
+      return (
+        <div className="mb-6 rounded-lg border border-red-700 bg-red-950 px-4 py-3 text-sm text-red-200">
+          <span className="font-medium">Still marked as generating.</span>{" "}
+          The draft has not come back, and this page is no longer refreshing itself.
+        </div>
+      );
+    }
     return (
       <div className="mb-6 rounded-lg border border-amber-700 bg-amber-950/60 px-4 py-3 text-sm text-amber-200">
         <span className="font-medium">Generating draft…</span>{" "}
