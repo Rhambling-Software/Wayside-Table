@@ -482,11 +482,22 @@ describe("WikiDraftReview — the generation poll gives up honestly (#395)", () 
     vi.useFakeTimers({ toFake: ["Date"] });
     await renderReview({ draft: buildDraft({ status: "generating" }) });
 
+    // The poll's deadline is `Date.now()` captured when its effect mounts, and
+    // a passive effect can flush *after* renderReview has resolved on a slow
+    // runner. Jumping the clock before that point makes the deadline
+    // unreachable: the effect then starts at the jumped time and nothing is
+    // ever "over 3 minutes". So wait for the first real poll tick, which
+    // proves the deadline exists, and only then move the clock. Widening the
+    // final wait (the previous fix for this flake) could never close that gap.
+    const pollsBefore = campaignsApi.fetchLoreDraft.mock.calls.length;
+    await waitFor(
+      () => expect(campaignsApi.fetchLoreDraft.mock.calls.length).toBeGreaterThan(pollsBefore),
+      { timeout: 10000 }
+    );
+
     vi.setSystemTime(Date.now() + 10 * 60 * 1000);
 
-    // The give-up check runs on the poll's real 2 s interval tick. On a loaded
-    // CI runner that tick can arrive well after the default wait, which is
-    // what made this test flake; give it room without faking the interval.
+    // The give-up check runs on the next real 2 s interval tick.
     expect(
       await screen.findByText(/this page has stopped waiting/i, {}, { timeout: 20000 })
     ).toBeInTheDocument();
