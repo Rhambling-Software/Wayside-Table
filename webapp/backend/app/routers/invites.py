@@ -85,7 +85,7 @@ async def preview_invite(
             CampaignMember.campaign_id == campaign.id,
             CampaignMember.role == MemberRole.gm,
         )
-        .order_by(CampaignMember.joined_at)
+        .order_by(CampaignMember.joined_at, CampaignMember.user_id)
         .limit(1)
     )
 

@@ -12,6 +12,7 @@ group chat:
 """
 
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -119,8 +120,16 @@ async def test_the_founding_gm_is_named_not_a_later_co_gm(
     )
     db.add(later)
     await db.flush()
+    # Both memberships would otherwise share the transaction's now(), and a
+    # tie on joined_at is decided by user_id, which is random — the whole
+    # point of the test is that a *later* GM loses, so say when they joined.
     db.add(
-        CampaignMember(campaign_id=campaign.id, user_id=later.id, role=MemberRole.gm)
+        CampaignMember(
+            campaign_id=campaign.id,
+            user_id=later.id,
+            role=MemberRole.gm,
+            joined_at=datetime.now(timezone.utc) + timedelta(days=1),
+        )
     )
     await _with_code(db, campaign, "two-gms")
 
