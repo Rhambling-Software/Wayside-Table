@@ -41,6 +41,7 @@ from app.models.plot_thread import QuestStatus
 from app.models.session import Session
 from app.models.user import User
 from app.schemas.campaign import (
+    CampaignArchiveResponse,
     CampaignCreate,
     CampaignResponse,
     CampaignSummary,
@@ -1104,17 +1105,24 @@ async def undelete_campaign(
     return campaign_service.to_campaign_response(restored)
 
 
-@router.post("/{campaign_id}/archive", response_model=CampaignResponse)
+@router.post("/{campaign_id}/archive", response_model=CampaignArchiveResponse)
 async def archive_campaign(
     campaign_id: uuid.UUID,
     current_user: User = Depends(require_gm),
     db: AsyncSession = Depends(get_db),
-) -> CampaignResponse:
+) -> CampaignArchiveResponse:
+    """Archive a campaign, and say how many future sessions just went quiet.
+
+    Archiving warns rather than refuses (#479): future sessions already
+    materialised by a recurring series are kept and simply stop being announced,
+    so the count comes back with the campaign for the archived banner to show.
+    """
     campaign = await campaign_service.get_campaign(db, campaign_id)
     if campaign is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
+    silenced = await campaign_service.count_future_sessions(db, campaign_id)
     try:
         archived = await campaign_service.archive_campaign(db, campaign)
     except ValueError as exc:
@@ -1127,10 +1135,13 @@ async def archive_campaign(
         campaign_id=campaign_id,
         target_type="campaign",
         target_id=str(campaign_id),
-        context={"campaign_id": str(campaign_id)},
+        context={"campaign_id": str(campaign_id), "silenced_future_sessions": silenced},
     )
     await db.commit()
-    return campaign_service.to_campaign_response(archived)
+    return CampaignArchiveResponse(
+        **campaign_service.to_campaign_response(archived).model_dump(),
+        silenced_future_sessions=silenced,
+    )
 
 
 @router.post("/{campaign_id}/restore", response_model=CampaignResponse)

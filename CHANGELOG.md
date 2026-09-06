@@ -17,6 +17,32 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of sitting beside it below the `lg` breakpoint, so the article body gets the
   full screen width on narrow screens.
 
+- **[webapp] Archiving a campaign now makes it go quiet** (#479). Archiving was
+  a display state and nothing more: it changed which list a campaign appeared
+  in, and every scheduled task went on treating it as fully live. The root was
+  not the reminders — it was session creation. The hourly materialiser selected
+  active recurring series with no campaign check at all, so an archived campaign
+  with a weekly game kept minting confirmed sessions 28 days ahead, every hour,
+  and the reminder poller then correctly reminded a group that had stopped
+  playing about every one of them. A campaign a GM had explicitly retired could
+  therefore be the noisiest thing on a Discord server. Materialisation now skips
+  archived campaigns (and trashed ones, which had the same hole), and the five
+  notifications that fire with nobody in the loop — the session reminder, the
+  at-risk warning, the three-day vote nudge, the recap email and the
+  end-of-session attendance post — are suppressed for a campaign that is
+  archived, each logging the campaign id once so an operator can see why nothing
+  was sent. Nothing else changes: an archived campaign still transcribes and
+  summarises its recordings, still writes journal entries, still warns before
+  retention deletes its audio, and still answers a vote or a "reveal to Discord"
+  that somebody actually asked for — the line is *unprompted*, not
+  *Discord-facing*, because swallowing a button press would be a worse bug than
+  the one being fixed. Future sessions that a series already materialised are
+  **kept, and archiving is never refused because of them**: deleting them would
+  destroy rows a group may have notes and attendance on, and refusing would make
+  archiving fail on exactly the campaigns it exists for. They simply stop
+  speaking, and the archive response now returns how many just went quiet.
+  Un-archiving resumes everything, materialisation included.
+
 **Internal** (no operator-visible change)
 
 - Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`

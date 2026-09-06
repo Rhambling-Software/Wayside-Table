@@ -69,7 +69,9 @@ class _FakeSMTP:
         type(self).sent.append(message)
 
 
-async def _seed_recap(title: str, summary: str, campaign_name: str):
+async def _seed_recap(
+    title: str, summary: str, campaign_name: str, *, is_archived: bool = False
+):
     suffix = uuid.uuid4()
     async with _pg_session() as db:
         user = User(
@@ -81,7 +83,11 @@ async def _seed_recap(title: str, summary: str, campaign_name: str):
         )
         db.add(user)
         await db.flush()
-        campaign = Campaign(name=campaign_name, recap_email_enabled=True)
+        campaign = Campaign(
+            name=campaign_name,
+            recap_email_enabled=True,
+            is_archived=is_archived,
+        )
         db.add(campaign)
         await db.flush()
         session = Session(
@@ -126,7 +132,8 @@ async def _cleanup(session_id, campaign_id, user_id):
         await db.commit()
 
 
-async def _run_recap(session_id) -> str:
+async def _attempt_recap(session_id) -> list[str]:
+    """Run the task and return whatever it actually sent (possibly nothing)."""
     _FakeSMTP.sent = []
     engine, factory = _nullpool_sessionmaker()
     try:
@@ -136,8 +143,13 @@ async def _run_recap(session_id) -> str:
             await asyncio.to_thread(send_recap_email.run, str(session_id))
     finally:
         await engine.dispose()
-    assert len(_FakeSMTP.sent) == 1
-    return _FakeSMTP.sent[0]
+    return list(_FakeSMTP.sent)
+
+
+async def _run_recap(session_id) -> str:
+    sent = await _attempt_recap(session_id)
+    assert len(sent) == 1
+    return sent[0]
 
 
 def _html_body(raw: str) -> str:
@@ -188,6 +200,39 @@ async def test_recap_email_subject_cannot_inject_headers(engine):
     )
     assert "\n" not in subject and "\r" not in subject
     assert "Bcc: evil@attacker.example" in subject  # neutralised into the subject text
+
+
+# ── An archived campaign sends no recap (#479) ─────────────────────────────────
+
+
+async def test_no_recap_email_is_sent_for_an_archived_campaign(engine):
+    """The recap fires off the back of the audio pipeline, with nobody in the
+    loop, so it is one of the five unprompted notifications archiving stops.
+
+    The live seed first is the control: it is the same fixture with one boolean
+    flipped, so a harness broken in any other way fails here rather than passing
+    the archived assertion for the wrong reason.
+    """
+    live = await _seed_recap(
+        title="Session 12",
+        summary="They crossed the river.",
+        campaign_name="Still Playing",
+    )
+    try:
+        assert len(await _attempt_recap(live[0])) == 1
+    finally:
+        await _cleanup(*live)
+
+    archived = await _seed_recap(
+        title="Session 13",
+        summary="They crossed the river again.",
+        campaign_name="Finished",
+        is_archived=True,
+    )
+    try:
+        assert await _attempt_recap(archived[0]) == []
+    finally:
+        await _cleanup(*archived)
 
 
 # ── /ask error hygiene ─────────────────────────────────────────────────────────

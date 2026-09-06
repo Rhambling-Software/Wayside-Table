@@ -292,6 +292,19 @@ class CampaignResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class CampaignArchiveResponse(CampaignResponse):
+    """The archived campaign, plus what archiving just silenced (#479).
+
+    Archiving keeps already-materialised future sessions rather than deleting
+    them or refusing to archive — see `campaign_service.archive_campaign` for
+    why — so the one thing the GM is owed is the number that just went quiet.
+    Returned as a superset of `CampaignResponse`, so a client that only knows
+    about the campaign fields is unaffected.
+    """
+
+    silenced_future_sessions: int = 0
+
+
 class CharacterResponse(BaseModel):
     """One character a member runs in a campaign (#330)."""
 

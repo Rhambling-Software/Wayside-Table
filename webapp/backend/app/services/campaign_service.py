@@ -278,6 +278,62 @@ async def get_live_campaign(
     return campaign
 
 
+def campaign_accepts_outbound(campaign: Campaign) -> bool:
+    """Whether *campaign* may still send notifications nobody asked for (#479).
+
+    Archiving is a GM saying "this campaign is finished". Until #479 it only
+    decided which list the campaign appeared in, so an archived campaign with
+    an active recurring series went on inventing confirmed sessions every hour
+    and reminding a group that had stopped playing about every one of them.
+
+    Deliberately *not* folded into `get_live_campaign`. That helper resolves a
+    campaign for every scheduled task, and most of those resolutions are not
+    notifications: `process_audio` needs it for speaker attribution and the
+    system-prompt context, `generate_journal_entry` for the flag that says
+    whether to write the entry at all, and `warn_before_audio_deletion` for the
+    channel to warn in — retention still deletes an archived campaign's audio,
+    so that warning matters *more* when nobody is watching, not less. Making
+    the resolver return None for an archived campaign would turn each of those
+    into a silent no-op and trade a stream of unwanted pings for data loss
+    nobody is told about. Hence a separate predicate, applied only where the
+    outcome is an unprompted message.
+
+    The line is *unprompted*, not *Discord-facing*. A GM who clicks "reveal to
+    Discord", a player who casts a vote, a session someone confirms or cancels
+    by hand — those still say what they were asked to say, because swallowing
+    a button press is a worse bug than the one this fixes. What goes quiet is
+    everything that fires with nobody in the loop: the reminder poller, the
+    at-risk warning, the three-day vote nudge, the recap email and the
+    end-of-session attendance post.
+    """
+    return not campaign.is_archived
+
+
+async def count_future_sessions(db: AsyncSession, campaign_id: uuid.UUID) -> int:
+    """Sessions that will stop being reminded about if this campaign archives.
+
+    Exactly the set `poll_session_reminders` fans out over — confirmed or
+    in-progress, with a start time still ahead — so the number a GM is shown
+    when archiving is the number of sessions that actually go quiet, not a
+    count of every row with a date on it.
+    """
+    from app.models.session import Session, SessionStatus
+
+    return (
+        await db.scalar(
+            select(func.count())
+            .select_from(Session)
+            .where(
+                Session.campaign_id == campaign_id,
+                Session.status.in_(
+                    (SessionStatus.confirmed, SessionStatus.in_progress)
+                ),
+                Session.confirmed_time > datetime.now(timezone.utc),
+            )
+        )
+    ) or 0
+
+
 async def list_trashed_campaigns(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -306,7 +362,20 @@ async def archive_campaign(
     db: AsyncSession,
     campaign: Campaign,
 ) -> Campaign:
-    """Soft-archive a campaign so it drops out of default active views."""
+    """Soft-archive a campaign so it drops out of default active views.
+
+    Already-materialised future sessions are **kept, not deleted, and archiving
+    is never refused because of them** (#479). Deleting them would destroy rows
+    a GM may have notes and attendance on, to save them a tidy-up they can do
+    themselves; refusing would make archiving fail on precisely the campaigns
+    it exists for — a group that stopped playing mid-series is the common case,
+    not the exception. So the sessions stay, they simply stop speaking: nothing
+    materialises after this point and nothing already materialised is announced.
+
+    What the GM gets instead is the count — see `count_future_sessions`, which
+    the archive endpoint returns as `silenced_future_sessions` so the archived
+    banner can say how many sessions just went quiet.
+    """
     if campaign.is_archived:
         raise ValueError("Campaign is already archived")
     campaign.is_archived = True
