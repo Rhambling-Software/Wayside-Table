@@ -492,3 +492,67 @@ async def test_a_closed_dm_falls_back_to_marking_the_message(
     await cog._handle_reaction(payload, reaction_added=True)
 
     mock_message.add_reaction.assert_called_once_with("❗")
+
+
+# ── The "you need to link" prompt survives closed DMs (#392) ──────────────────
+#
+# This branch fires *before* any vote is attempted, and it was
+# `except discord.Forbidden: pass` — so a player with DMs closed reacted to a
+# poll, watched their reaction sit there, and was never told it had not counted.
+# Exactly the silence #409 set out to remove, surviving in the one path that
+# runs first.
+
+
+async def test_an_unlinked_user_with_closed_dms_is_told_in_the_channel(cog, bot):
+    user = AsyncMock()
+    user.id = 555
+    user.mention = "<@555>"
+    user.send.side_effect = discord.Forbidden(MagicMock(status=403), "DMs closed")
+    bot.get_user = MagicMock(return_value=user)
+    channel = AsyncMock()
+    bot.get_channel = MagicMock(return_value=channel)
+
+    payload = MagicMock()
+    payload.user_id = 555
+    payload.channel_id = 999
+
+    await cog._prompt_link(payload)
+
+    posted = channel.send.call_args.args[0]
+    assert "<@555>" in posted
+    assert "/link" in posted
+    assert channel.send.call_args.kwargs["delete_after"] > 0
+
+
+async def test_an_unlinked_user_with_open_dms_is_not_named_in_public(cog, bot):
+    user = AsyncMock()
+    user.id = 555
+    bot.get_user = MagicMock(return_value=user)
+    channel = AsyncMock()
+    bot.get_channel = MagicMock(return_value=channel)
+
+    payload = MagicMock()
+    payload.user_id = 555
+    payload.channel_id = 999
+
+    await cog._prompt_link(payload)
+
+    user.send.assert_awaited_once()
+    channel.send.assert_not_called()
+
+
+async def test_the_prompt_never_raises_into_the_reaction_handler(cog, bot):
+    user = AsyncMock()
+    user.id = 555
+    user.mention = "<@555>"
+    user.send.side_effect = discord.Forbidden(MagicMock(status=403), "DMs closed")
+    bot.get_user = MagicMock(return_value=user)
+    channel = AsyncMock()
+    channel.send.side_effect = Exception("cannot post here either")
+    bot.get_channel = MagicMock(return_value=channel)
+
+    payload = MagicMock()
+    payload.user_id = 555
+    payload.channel_id = 999
+
+    await cog._prompt_link(payload)  # must not raise

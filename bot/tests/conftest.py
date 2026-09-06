@@ -29,19 +29,39 @@ class _PassthroughGroup:
     def describe(self, **kwargs):
         return lambda f: f
 
+class _Choice:
+    """Stands in for app_commands.Choice in autocomplete results (#393).
+
+    Subscriptable because the real one is generic and the cog annotates its
+    autocomplete callback with ``list[app_commands.Choice[str]]``, which is
+    evaluated at import time.
+    """
+
+    def __init__(self, name=None, value=None):
+        self.name = name
+        self.value = value
+
+    def __class_getitem__(cls, _item):
+        return cls
+
 class _AppCommandsShim:
     Group = _PassthroughGroup
+    Choice = _Choice
     @staticmethod
     def command(**kwargs):
         return lambda f: f
     @staticmethod
     def describe(**kwargs):
         return lambda f: f
+    @staticmethod
+    def autocomplete(**kwargs):
+        return lambda f: f
 
 discord.app_commands = _AppCommandsShim()
 
 from questboard_bot.api_client import (
     BotSettingsResponse,
+    GuildCampaignItem,
     LinkStatusResponse,
     NextSessionResponse,
     PlatformLinkResponse,
@@ -51,6 +71,15 @@ from questboard_bot.api_client import (
     TimeSlotVoteCounts,
     UpcomingSession,
 )
+
+
+# ── Common UUIDs ──────────────────────────────────────────────────────────────
+
+
+SESSION_ID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
+CAMPAIGN_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
+SLOT_ID_A = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
+SLOT_ID_B = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000002")
 
 
 # ── Settings ──────────────────────────────────────────────────────────────────
@@ -82,6 +111,17 @@ def mock_api():
     api.get_bot_settings = AsyncMock(return_value=BotSettingsResponse())
     api.get_next_session = AsyncMock(return_value=None)
     api.get_guild_gms = AsyncMock(return_value=[])
+    # Default: a campaign *is* bound to the guild, which is the ordinary state
+    # of a working server. Tests for the "nobody finished the setup" path
+    # (#373) override this with an empty list.
+    api.get_recordable_sessions = AsyncMock(return_value=[])
+    api.get_guild_campaigns = AsyncMock(
+        return_value=[
+            GuildCampaignItem(
+                campaign_id=CAMPAIGN_ID, name="Test Campaign", game_system="D&D 5e"
+            )
+        ]
+    )
     api.get_session_summary = AsyncMock()
     api.get_session_history = AsyncMock(return_value=[])
     api.put_vote = AsyncMock(return_value={})
@@ -163,15 +203,6 @@ def interaction(guild):
     inter.response = AsyncMock()
     inter.followup = AsyncMock()
     return inter
-
-
-# ── Common UUIDs ──────────────────────────────────────────────────────────────
-
-
-SESSION_ID = uuid.UUID("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee")
-CAMPAIGN_ID = uuid.UUID("11111111-2222-3333-4444-555555555555")
-SLOT_ID_A = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000001")
-SLOT_ID_B = uuid.UUID("aaaaaaaa-0000-0000-0000-000000000002")
 
 
 @pytest.fixture

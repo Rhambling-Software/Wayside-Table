@@ -33,6 +33,7 @@ import logging
 import struct
 import time
 import uuid
+from datetime import timezone
 from pathlib import Path
 
 import discord
@@ -40,7 +41,13 @@ from discord import app_commands
 from discord.ext import commands
 from discord.ext import voice_recv
 
-from questboard_bot.api_client import AudioAlreadySubmittedError
+from questboard_bot.api_client import AudioAlreadySubmittedError, QuestBoardApiError
+from questboard_bot.services.recording_state import (
+    clear_active_recording,
+    load_active_recording,
+    load_all_active_recordings,
+    save_active_recording,
+)
 from questboard_bot.services.recording_status import (
     build_recording_status,
     inactive_recording_status,
@@ -304,12 +311,65 @@ def has_captured_audio(path: Path) -> bool:
 # that a retry may resolve.
 DENIED_NOT_AUTHORIZED = (
     "Only the campaign GM or a member with **Manage Server** can start or stop "
-    "a recording."
+    "a recording.\n\n"
+    "If you *are* the GM: Quest Board only recognises you here once your "
+    "Discord account is linked to your Quest Board account. Run `/link`, "
+    "finish it in the browser, then try again."
 )
 DENIED_UNVERIFIABLE = (
     "Could not verify your permission to do that right now — Quest Board is "
-    "unreachable, or no campaign is linked to this server. Try again shortly."
+    "unreachable, or no campaign is linked to this server.\n\n"
+    "If this server has just been set up, a GM needs to put this server's ID "
+    "into the campaign's **Discord Server ID / Guild ID** field in Quest Board. "
+    "Otherwise, try again shortly."
 )
+
+
+# Refused at start rather than discovered at stop (#393). The metadata fetch
+# used to be best-effort, so a well-formed UUID for a session that does not
+# exist started a recording quite happily and the 404 only surfaced when the
+# upload was attempted — hours later, with the audio already captured against
+# an id nothing would accept.
+SESSION_NOT_FOUND = (
+    "I could not find that session in Quest Board, so there is nothing to "
+    "attach a recording to and I have not started one.\n\n"
+    "Pick the session from the list that appears as you type — `/record start` "
+    "offers this server's upcoming and in-progress sessions."
+)
+
+
+def session_url(bot, session_id) -> str:
+    """Public URL of a session's page, or "" if no public URL is configured."""
+    base = str(getattr(bot.settings, "questboard_public_url", "") or "").rstrip("/")
+    return f"{base}/sessions/{session_id}" if base else ""
+
+
+def retry_hint(bot, session_id) -> str:
+    """"A GM can retry from the session page", with the address if we have one.
+
+    The failure messages used to end with "an admin can retry processing from
+    the console" (#393) — advice for whoever runs the server, not for the table
+    reading it, who on a hosted instance is not that person and has no console
+    to go to.
+    """
+    url = session_url(bot, session_id)
+    if url:
+        return f"A GM can retry processing from the session page: {url}"
+    return "A GM can retry processing from the session's page in Quest Board."
+
+
+def _started_at_stamp(state: dict) -> str:
+    """" at <Discord timestamp>" for a persisted start time, or "" if absent.
+
+    Rendered as a Discord timestamp so everyone reads it in their own timezone,
+    which for a party spread across three of them is the difference between a
+    fact and a puzzle.
+    """
+    started_at = state.get("started_at")
+    try:
+        return f" that started <t:{int(float(started_at))}:t>"
+    except (TypeError, ValueError):
+        return ""
 
 
 # ── Per-user audio sink ────────────────────────────────────────────────────────
@@ -704,6 +764,69 @@ class PerUserPCMSink(voice_recv.AudioSink):
         return dict(self._speech_bytes)
 
 
+# ── /record start session picker ──────────────────────────────────────────────
+
+
+def _session_choice_label(item) -> str:
+    """"Tuesday's Heist — 12 Mar 2026" — a title and a date, inside 100 chars."""
+    title = (item.title or "Untitled session").strip()
+    when = ""
+    if item.confirmed_time is not None:
+        dt = item.confirmed_time
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        when = dt.strftime("%d %b %Y")
+    live = " • in progress" if str(item.status).endswith("in_progress") else ""
+    label = f"{title} — {when}{live}" if when else f"{title}{live}"
+    return label[:100]
+
+
+async def session_id_autocomplete(
+    interaction: discord.Interaction, current: str
+) -> list[app_commands.Choice[str]]:
+    """Offer this guild's recordable sessions for `/record start`'s argument.
+
+    The command used to require a UUID that no other command in the bot could
+    give you (#393): `/next` shows one session and omits its id, `/history`
+    lists only completed ones, and what was left was copying it out of a
+    browser's address bar. A GM about to start a session is not sitting in
+    front of the web app.
+
+    Deliberately silent on failure: an autocomplete that raises puts Discord's
+    own generic error over the typing box, which is worse than an empty list —
+    with an empty list a GM can still paste an id, which is exactly what the
+    command did before.
+
+    Not a cog method. ``app_commands.autocomplete`` invokes the callback as
+    ``callback(interaction, value)`` with no binding (only the
+    ``@command.autocomplete`` decorator form passes one), so the bot is reached
+    through the interaction rather than through ``self``.
+    """
+    guild = interaction.guild
+    client = getattr(interaction, "client", None)
+    if guild is None or client is None:
+        return []
+    try:
+        sessions = await client.api.get_recordable_sessions(str(guild.id))
+    except Exception as exc:
+        log.warning(
+            "Could not load recordable sessions for guild %s: %s", guild.id, exc
+        )
+        return []
+
+    needle = (current or "").strip().lower()
+    choices = []
+    for item in sessions:
+        label = _session_choice_label(item)
+        session_id = str(item.session_id)
+        if needle and needle not in label.lower() and needle not in session_id:
+            continue
+        choices.append(app_commands.Choice(name=label, value=session_id))
+        if len(choices) == 25:  # Discord's hard limit on autocomplete results.
+            break
+    return choices
+
+
 # ── Cog ───────────────────────────────────────────────────────────────────────
 
 
@@ -765,7 +888,8 @@ class RecordingCog(commands.Cog, name="Recording"):
     )
 
     @record.command(name="start", description="Start recording the current voice session.")
-    @app_commands.describe(session_id="Quest Board session ID to attach the recording to.")
+    @app_commands.describe(session_id="The session to attach this recording to.")
+    @app_commands.autocomplete(session_id=session_id_autocomplete)
     async def record_start(
         self, interaction: discord.Interaction, session_id: str
     ) -> None:
@@ -795,8 +919,9 @@ class RecordingCog(commands.Cog, name="Recording"):
             session_uuid = uuid.UUID(session_id)
         except ValueError:
             await interaction.response.send_message(
-                f"`{session_id}` is not a valid session ID. "
-                "Copy the UUID from the Quest Board session page.",
+                f"`{session_id}` is not a session ID I recognise.\n\n"
+                "Pick the session from the list that appears as you type, "
+                "rather than typing one in.",
                 ephemeral=True,
             )
             return
@@ -816,18 +941,47 @@ class RecordingCog(commands.Cog, name="Recording"):
         # from the same guild fails the guard above rather than racing through.
         self._starting.add(guild.id)
         try:
-            # Fetch session metadata for the announcement (best-effort).
+            # Deferred before the lookup rather than after it: Discord gives an
+            # interaction three seconds to be acknowledged and the call below
+            # has a thirty-second timeout, so a slow backend used to eat the
+            # interaction outright.
+            await interaction.response.defer()
+
             session_title = "Unknown Session"
             campaign_name = "Quest Board"
             game_system: str | None = None
             try:
                 timeslots = await self.bot.api.get_session_timeslots(session_uuid)
+            except QuestBoardApiError as exc:
+                if exc.status_code == 404:
+                    # A definite answer that this session does not exist. Refuse
+                    # now, rather than record four hours against an id nothing
+                    # will accept and surface the 404 at stop (#393).
+                    await interaction.followup.send(SESSION_NOT_FOUND, ephemeral=True)
+                    return
+                log.warning(
+                    "Could not fetch session metadata for %s: %s", session_id, exc
+                )
+                timeslots = None
+            except Exception as exc:
+                # Anything short of a 404 — a timeout, a 5xx, DNS — is not
+                # evidence that the session is wrong, and capture is the part
+                # that cannot be redone later. Start anyway, and label the
+                # embed with what little we have.
+                log.warning(
+                    "Could not fetch session metadata for %s: %s", session_id, exc
+                )
+                timeslots = None
+
+            if timeslots is not None:
+                # This block assigned campaign_name and game_system and silently
+                # skipped the title, so every recording started from the slash
+                # command announced itself as "Unknown Session" and said it
+                # again at upload — while the identical block on the API path
+                # (start_from_api, below) had always set it (#393).
+                session_title = timeslots.title or session_title
                 campaign_name = timeslots.campaign_name or campaign_name
                 game_system = timeslots.game_system
-            except Exception as exc:
-                log.warning("Could not fetch session metadata for %s: %s", session_id, exc)
-
-            await interaction.response.defer()
 
             # Join the voice channel using VoiceRecvClient for audio receiving.
             try:
@@ -872,6 +1026,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 started_at=started_at,
             )
             self._active[guild.id] = rec
+            await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
 
             # Schedule the auto-stop.
@@ -971,6 +1126,7 @@ class RecordingCog(commands.Cog, name="Recording"):
                 started_at=started_at,
             )
             self._active[guild.id] = rec
+            await self._remember_active_recording(rec)
             self._start_status_publisher(guild.id)
 
             max_seconds = self.bot.settings.max_recording_hours * 3600
@@ -1019,14 +1175,32 @@ class RecordingCog(commands.Cog, name="Recording"):
             return
 
         if guild.id not in self._active:
+            # Nothing in *this process*, which is not the same as nothing
+            # happening (#393). A restart used to make the bot flatly deny a
+            # recording it had announced an hour earlier and whose audio it was
+            # still holding.
+            lost = await self._interrupted_recording_notice(guild.id)
             await interaction.response.send_message(
-                "No recording is currently active in this server.",
+                lost or "No recording is currently active in this server.",
                 ephemeral=True,
             )
             return
 
-        await interaction.response.defer()
+        # Ephemeral: the public announcement is the channel message that
+        # _stop_recording posts, and the GM's acknowledgement does not need to
+        # be a second copy of it.
+        await interaction.response.defer(ephemeral=True)
+        title = self._active[guild.id].session_title
         await self._stop_recording(guild.id, interaction.channel)
+        # A deferred interaction has to be answered or Discord leaves "Quest
+        # Board is thinking…" on screen for ever. This one only ever posted to
+        # the channel, so the GM who ran the command was left looking at the
+        # one thing on screen that reads like a failure (#393).
+        await interaction.followup.send(
+            f"⏹️ Stopped recording **{title}**. The audio is being processed — "
+            "I'll post the summary in this channel when it is ready.",
+            ephemeral=True,
+        )
 
     # ── Internal stop / pipeline ──────────────────────────────────────────────
 
@@ -1047,6 +1221,10 @@ class RecordingCog(commands.Cog, name="Recording"):
         rec = self._active.pop(guild_id, None)
         if rec is None:
             return
+
+        # This recording now has an ending, so it is no longer something a
+        # restart has to explain (#393).
+        await clear_active_recording(self._redis_url(), guild_id)
 
         self._stop_status_publisher(guild_id)
         await self._publish_status(guild_id, inactive_recording_status())
@@ -1086,6 +1264,49 @@ class RecordingCog(commands.Cog, name="Recording"):
         asyncio.create_task(
             self._process(rec, channel, duration_s, uncaptured_member_ids),
             name=f"process-{rec.session_id}",
+        )
+
+    # ── State that outlives the process (#393) ────────────────────────────────
+
+    def _redis_url(self) -> str:
+        return str(getattr(self.bot.settings, "redis_url", "") or "")
+
+    async def _remember_active_recording(self, rec: "_RecordingSession") -> None:
+        """Persist enough about this recording to explain it after a restart.
+
+        Best-effort by design: ``save_active_recording`` swallows its own
+        failures, because a Redis outage must cost the restart message and not
+        the session.
+        """
+        await save_active_recording(
+            self._redis_url(),
+            rec.guild_id,
+            session_id=rec.session_id,
+            session_title=rec.session_title,
+            channel_id=rec.channel_id,
+        )
+
+    async def _interrupted_recording_notice(self, guild_id: int) -> str | None:
+        """What to tell a GM who runs `/record stop` after a restart, or None.
+
+        The channel is normally told at startup (see
+        :func:`announce_interrupted_recordings`), which also clears the state.
+        This is the path where that could not happen — the channel was deleted,
+        or the bot may no longer post in it — and the only person asking is the
+        GM in front of us.
+        """
+        state = await load_active_recording(self._redis_url(), guild_id)
+        if state is None:
+            return None
+        await clear_active_recording(self._redis_url(), guild_id)
+        title = state.get("session_title") or "that session"
+        return (
+            f"No recording is running now. The recording of **{title}**"
+            f"{_started_at_stamp(state)} was interrupted when Quest Board's bot "
+            "restarted.\n\n"
+            "Any audio it had already captured is picked up and processed "
+            "automatically when the bot comes back, so nothing has been thrown "
+            f"away. {retry_hint(self.bot, state.get('session_id'))}"
         )
 
     def _start_status_publisher(self, guild_id: int) -> None:
@@ -1348,10 +1569,11 @@ class RecordingCog(commands.Cog, name="Recording"):
                 )
                 await channel.send(
                     "⚠️ This session already has a transcript, so Quest Board did "
-                    "not replace it. **Nothing was lost** — this recording is saved "
-                    f"separately as `{session_dir.name}`. A GM can review the "
-                    "existing transcript, and an admin can process this take "
-                    "instead if you meant to replace it."
+                    "not replace it. **Nothing was lost** — this recording has "
+                    "been kept separately.\n\n"
+                    "If you meant to replace the existing transcript, a GM can "
+                    "say so from the session page: "
+                    f"{session_url(self.bot, rec.session_id)}"
                 )
                 return
             except Exception as exc:
@@ -1367,10 +1589,10 @@ class RecordingCog(commands.Cog, name="Recording"):
                     session_dir, handed_off=False, last_error=str(exc)[:500], retry=True
                 )
                 await channel.send(
-                    "⚠️ The recording was saved but could not be submitted to Quest "
-                    "Board yet. **It is safe on disk** and the bot will try again "
-                    "automatically when it next restarts. An admin can also retry "
-                    "processing from the console."
+                    "⚠️ The recording was saved but could not be submitted to "
+                    "Quest Board yet. **Nothing was lost** — the audio is kept "
+                    "and the bot retries by itself the next time it starts.\n\n"
+                    f"{retry_hint(self.bot, rec.session_id)}"
                 )
                 return
 
@@ -1383,9 +1605,14 @@ class RecordingCog(commands.Cog, name="Recording"):
                 "Unhandled error in recording pipeline for session %s: %s",
                 rec.session_id, exc,
             )
+            # The exception goes to the log, never to the channel (#393). It
+            # can carry internal paths and library internals, it means nothing
+            # to the table, and on a hosted instance the people reading it are
+            # not the people who could act on it.
             await channel.send(
-                f"⚠️ An error occurred while processing the recording: {exc}\n"
-                "Check the bot logs for details."
+                "⚠️ Quest Board ran into a problem while processing this "
+                "recording, and the details have been logged.\n\n"
+                f"{retry_hint(self.bot, rec.session_id)}"
             )
 
         finally:
@@ -1658,6 +1885,128 @@ async def _recover_one_recording(
         duration_s,
     )
     return True
+
+
+async def announce_interrupted_recordings(bot, audio_temp_dir: str) -> int:
+    """Tell each channel what became of the recording a restart cut short (#393).
+
+    #399 made the *audio* survive a crash: raw tracks are converted and handed
+    off at the next start, and the sweep no longer deletes them. What it could
+    not do is say so, because everything needed to say it — which channel,
+    which session, what it was called — lived in a dict in the dead process.
+    The channel was left showing "🔴 Recording started" from four hours earlier,
+    with no stop message and no explanation, which is indistinguishable from
+    the bot having quietly eaten the session.
+
+    Runs after :func:`recover_interrupted_recordings` so it can report what
+    actually happened rather than what was hoped for. Three outcomes, and the
+    difference between them matters to whoever is reading:
+
+    * handed off — the audio was recovered and is being transcribed;
+    * raw tracks still present — the handoff has not succeeded yet (the backend
+      may have been down at boot); it is kept and retried, nothing is lost;
+    * neither — nothing had been captured before the restart, so there is no
+      recording for that session.
+
+    Returns the number of announcements posted. Never raises: this runs
+    fire-and-forget from ``on_ready`` and must not take the bot down with it.
+    """
+    redis_url = str(getattr(bot.settings, "redis_url", "") or "")
+    if not redis_url:
+        # Nothing was persisted, so there is nothing to explain. A deployment
+        # without Redis keeps the old silence; #399's recovery still runs.
+        return 0
+
+    states = await load_all_active_recordings(redis_url)
+    if not states:
+        return 0
+
+    base = Path(audio_temp_dir)
+    raw_sessions = set(group_raw_tracks(base)) if base.is_dir() else set()
+
+    posted = 0
+    for state in states:
+        guild_id = state.get("guild_id") or ""
+        session_id = str(state.get("session_id") or "")
+        try:
+            if await _announce_one_interruption(bot, base, raw_sessions, state):
+                posted += 1
+        except Exception as exc:
+            log.warning(
+                "Could not announce the interrupted recording for guild %s "
+                "(session %s): %s",
+                guild_id,
+                session_id,
+                exc,
+            )
+        finally:
+            # Cleared either way. A message that could not be delivered will
+            # not become deliverable by being retried at every restart, and
+            # `/record stop` has its own answer for the GM who asks.
+            await clear_active_recording(redis_url, guild_id)
+    if posted:
+        log.info("Explained %d recording(s) interrupted by a restart.", posted)
+    return posted
+
+
+async def _announce_one_interruption(
+    bot, base: Path, raw_sessions: set, state: dict
+) -> bool:
+    """Post one interruption notice. True if it reached a channel."""
+    session_id = str(state.get("session_id") or "")
+    channel_id = state.get("channel_id") or ""
+    if not session_id or not channel_id:
+        return False
+
+    channel = bot.get_channel(int(channel_id))
+    if channel is None:
+        channel = await bot.fetch_channel(int(channel_id))
+    if channel is None:
+        return False
+
+    title = state.get("session_title") or "your session"
+    when = _started_at_stamp(state)
+
+    if handed_off_dirs(base, session_id):
+        outcome = (
+            "The audio it had already captured **was recovered** and is being "
+            "transcribed now — the summary will appear here when it is ready."
+        )
+    elif session_id in raw_sessions:
+        outcome = (
+            "The audio it had already captured **is safe** but has not reached "
+            "Quest Board yet. The bot keeps retrying on its own; nothing has "
+            f"been deleted. {retry_hint(bot, session_id)}"
+        )
+    else:
+        outcome = (
+            "Nothing had been captured before it stopped, so there is no "
+            "recording for this session. You can start a new one with "
+            "`/record start`."
+        )
+
+    await channel.send(
+        f"⚠️ The recording of **{title}**{when} was interrupted when Quest "
+        f"Board's bot restarted.\n\n{outcome}"
+    )
+    log.info(
+        "Announced the interrupted recording of session %s in channel %s.",
+        session_id,
+        channel_id,
+    )
+    return True
+
+
+def handed_off_dirs(base: Path, session_id: str) -> list[Path]:
+    """Session directories for *session_id* the backend has acknowledged.
+
+    Takes are suffixed (``{session_id}-take2``) when a session is recorded
+    twice (#397), so the bare name is not the only place to look.
+    """
+    if not base.is_dir():
+        return []
+    candidates = [base / session_id, *sorted(base.glob(f"{session_id}-take*"))]
+    return [d for d in candidates if (d / HANDOFF_MARKER).exists()]
 
 
 def _resolve_speaker_name(bot, guild_id: str, user_id_str: str) -> str:

@@ -6,8 +6,8 @@ import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, status
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Cookie, Depends, Query, Request
+from fastapi.responses import RedirectResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -280,17 +280,19 @@ async def discord_link(
     token: str = Query(...),
     qb_session: str | None = Cookie(default=None, alias=_COOKIE_NAME),
     db: AsyncSession = Depends(get_db),
-) -> RedirectResponse:
+) -> Response:
     """Consume a bot-generated Discord linking token and create a platform_link record.
 
     If the user is not logged in they are redirected to /auth/login with a
     next= param so they land back here after authenticating.
     On success, redirects to /profile?linked=discord.
     """
+    from app.auth.link_pages import link_conflict_page, link_expired_page
     from app.auth.session import (
         consume_discord_link_token,
         get_session,
         store_discord_link_done,
+        store_discord_link_failure,
     )
     from app.models.platform_link import PlatformLink, PlatformType
 
@@ -312,10 +314,11 @@ async def discord_link(
     # 1. Consume the token (GETDEL — single use, 10-minute TTL set by bot)
     discord_user_id = await consume_discord_link_token(token)
     if not discord_user_id:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Link token is invalid or expired",
-        )
+        # A browser opened this from a DM, so it gets a page rather than
+        # `{"detail": "..."}` (#392). The bot is told too, so its poller can
+        # stop waiting and say the right thing instead of the timeout message.
+        await store_discord_link_failure(token, "expired")
+        return link_expired_page()
 
     # 2. Reject if this Discord ID is already linked to a DIFFERENT Questboard user
     existing_other = await db.scalar(
@@ -326,10 +329,12 @@ async def discord_link(
         )
     )
     if existing_other:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="This Discord account is already linked to a different Questboard user",
-        )
+        # The one dead end a player cannot reason their way out of: running
+        # `/link` again produces this same answer for ever, because the
+        # conflict is on the *other* account. The page names `/unlink`, and the
+        # recorded failure makes the bot's DM name it too (#392).
+        await store_discord_link_failure(token, "conflict")
+        return link_conflict_page()
 
     # 3. Upsert the platform_link for the current user
     existing_mine = await db.scalar(

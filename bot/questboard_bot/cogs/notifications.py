@@ -521,6 +521,10 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             value = "\n".join(names)
             if overflow:
                 value += f"\n...and {overflow} more"
+            # Naming the remedy (#392): this field listed people who cannot be
+            # reminded and left it at that, so the one action that would fix it
+            # went unsaid to the very people who needed to take it.
+            value += "\n\nRun `/link` in this server to connect your account."
             embed.add_field(name="Not linked in Discord", value=value, inline=False)
         embed.set_footer(text=campaign_name)
 

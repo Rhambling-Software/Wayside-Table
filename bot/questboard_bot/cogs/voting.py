@@ -77,6 +77,20 @@ _LOST_MAPPING_MSG = (
 )
 
 
+# Shown to someone whose reaction cannot be counted because their Discord
+# account is not linked. Named at module level so the channel fallback and the
+# DM say exactly the same thing.
+_LINK_PROMPT = (
+    "Your reaction was noted, but your Discord account isn't linked to "
+    "Quest Board yet, so your vote wasn't recorded.\n\n"
+    "Run `/link` in the server to connect your accounts — it only takes "
+    "a moment!"
+)
+
+# The channel copy is a private matter posted in public, so it goes away again.
+_LINK_PROMPT_DELETE_AFTER = 120
+
+
 class VotingCog(commands.Cog, name="Voting"):
     """Translates Discord emoji reactions into Quest Board availability votes."""
 
@@ -160,7 +174,7 @@ class VotingCog(commands.Cog, name="Voting"):
             return
 
         if link is None:
-            await self._prompt_link(payload.user_id)
+            await self._prompt_link(payload)
             return
 
         if map_type == "attendance":
@@ -373,20 +387,43 @@ class VotingCog(commands.Cog, name="Voting"):
                 payload.user_id, payload.message_id, exc,
             )
 
-    async def _prompt_link(self, user_id: int) -> None:
-        """DM an unlinked user to run /link."""
+    async def _prompt_link(self, payload: discord.RawReactionActionEvent) -> None:
+        """Tell an unlinked user to run /link, in the channel if DMs are shut.
+
+        This was `except discord.Forbidden: pass` (#392), so a player with DMs
+        closed reacted to a poll, saw their reaction sit there, and was never
+        told it had not counted — the exact silence #409 set out to remove,
+        surviving in the one branch that fires before any vote is attempted.
+        """
+        user_id = payload.user_id
         try:
             user = self.bot.get_user(user_id) or await self.bot.fetch_user(user_id)
-            await user.send(
-                "Your reaction was noted, but your Discord account isn't linked to "
-                "Quest Board yet, so your vote wasn't recorded.\n\n"
-                "Run `/link` in the server to connect your accounts — it only takes "
-                "a moment!"
-            )
+        except Exception as exc:
+            log.warning("Could not resolve unlinked user %s: %s", user_id, exc)
+            return
+
+        try:
+            await user.send(_LINK_PROMPT)
+            return
         except discord.Forbidden:
-            log.debug("Cannot DM user %s (DMs disabled).", user_id)
+            log.info("Cannot DM user %s (DMs closed); using the channel.", user_id)
         except Exception as exc:
             log.warning("Failed to DM unlinked user %s: %s", user_id, exc)
+
+        try:
+            channel = self.bot.get_channel(payload.channel_id)
+            if channel is None:
+                return
+            await channel.send(
+                f"{user.mention} {_LINK_PROMPT}",
+                delete_after=_LINK_PROMPT_DELETE_AFTER,
+            )
+        except Exception as exc:
+            log.warning(
+                "Could not tell user %s their reaction was not counted: %s",
+                user_id,
+                exc,
+            )
 
     # ── Event listeners ───────────────────────────────────────────────────────
 

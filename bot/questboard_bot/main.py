@@ -27,6 +27,7 @@ from questboard_bot.api_client import (
 )
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
+    announce_interrupted_recordings,
     has_captured_audio,
     read_recording_manifest,
     recover_interrupted_recordings,
@@ -44,7 +45,14 @@ _COGS = [
     "questboard_bot.cogs.voting",
     "questboard_bot.cogs.recording",
     "questboard_bot.cogs.sessions",
+    "questboard_bot.cogs.help",
 ]
+
+# What Discord shows under the bot's name in the member list. The only place
+# the bot could introduce itself without being asked, and it was empty (#373):
+# a member who wondered what this account was had nothing to click and no
+# command to guess at.
+PRESENCE_TEXT = "Quest Board · /help"
 
 _PLACEHOLDER_DISCORD_TOKENS = {
     "",
@@ -117,6 +125,29 @@ async def run_version_handshake(api: QuestBoardClient) -> None:
         )
 
 
+async def _recover_and_announce(bot) -> None:
+    """Finish what a crash interrupted, then say so in the channel (#399, #393).
+
+    Order matters: the announcement reports what recovery actually achieved —
+    "the audio was recovered and is being transcribed" is a different message
+    from "it is safe but has not reached Quest Board yet", and only the second
+    pass can tell which is true.
+
+    Neither call raises by contract; both are wrapped anyway because this runs
+    fire-and-forget from ``on_ready`` and an exception here would be logged by
+    asyncio as an unhandled task error and nothing else.
+    """
+    audio_temp_dir = bot.settings.audio_temp_dir
+    try:
+        await recover_interrupted_recordings(bot, audio_temp_dir)
+    except Exception:
+        log.exception("Recovery of interrupted recordings failed.")
+    try:
+        await announce_interrupted_recordings(bot, audio_temp_dir)
+    except Exception:
+        log.exception("Could not announce interrupted recordings.")
+
+
 class QuestBoardBot(commands.Bot):
     """Discord bot client with Quest Board API client attached."""
 
@@ -143,8 +174,26 @@ class QuestBoardBot(commands.Bot):
         intents = discord.Intents.default()
         intents.members = True
         # command_prefix is a required argument of commands.Bot even for a bot
-        # with no prefix commands; with MESSAGE_CONTENT off it can never match.
-        super().__init__(command_prefix="!", intents=intents)
+        # with no prefix commands — every command here is a slash command.
+        # when_mentioned rather than "!": discord.py warns at every startup
+        # ("Privileged message content intent is missing, commands may not work
+        # as expected") for any prefix it cannot match without MESSAGE_CONTENT,
+        # and when_mentioned is the one it exempts, because a mention is
+        # readable without the intent. The warning was noise — there are no
+        # prefix commands to break — but a warning nobody can act on is exactly
+        # what makes a real one easy to miss.
+        #
+        # The activity is passed here rather than set from on_ready because
+        # discord.py sends it in the IDENTIFY payload: it is therefore correct
+        # from the first moment the bot appears online, and it survives every
+        # reconnect without a handler having to remember to reapply it.
+        super().__init__(
+            command_prefix=commands.when_mentioned,
+            intents=intents,
+            activity=discord.Activity(
+                type=discord.ActivityType.watching, name=PRESENCE_TEXT
+            ),
+        )
 
     async def setup_hook(self) -> None:
         # Verify bot/backend contract compatibility before doing anything else.
@@ -160,7 +209,14 @@ class QuestBoardBot(commands.Bot):
         # Runs exactly once per process (unlike on_ready, which fires on every
         # gateway reconnect/resume) — see _cleanup_audio_temp for why that matters.
         _cleanup_audio_temp(self.settings.audio_temp_dir)
-        log.info("Cogs loaded and slash commands synced.")
+        # Say the quiet part in the log too (#373). The sync is global, and
+        # Discord propagates a global command set on its own schedule — up to
+        # an hour. An operator watching a brand-new install had no way to tell
+        # "the commands have not arrived yet" from "the bot is broken".
+        log.info(
+            "Cogs loaded and slash commands synced globally. New or changed "
+            "commands can take up to an hour to appear in Discord."
+        )
 
     async def on_ready(self) -> None:
         log.info("Logged in as %s (id=%s)", self.user, self.user.id)
@@ -178,7 +234,7 @@ class QuestBoardBot(commands.Bot):
         if not self._recovery_started:
             self._recovery_started = True
             self._recovery_task = asyncio.create_task(
-                recover_interrupted_recordings(self, self.settings.audio_temp_dir),
+                _recover_and_announce(self),
                 name="recover-interrupted-recordings",
             )
 

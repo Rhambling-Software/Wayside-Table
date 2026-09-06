@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_bot_auth
@@ -424,6 +424,13 @@ async def bot_platform_link(
 class LinkStatusResponse(BaseModel):
     linked: bool
     user_id: uuid.UUID | None = None
+    #: How this linking attempt is going: pending | linked | expired | conflict
+    #: (#392). ``linked`` alone could not distinguish "not clicked yet" from
+    #: "refused because that Discord account belongs to somebody else", so the
+    #: bot waited out the full ten minutes and then DMed the player that their
+    #: link had expired — sending them round a loop `/link` cannot break.
+    #: Additive with a default, so an older bot ignores it: no contract bump.
+    state: str = "pending"
 
 
 @router.get("/bot/link-status/{token}", response_model=LinkStatusResponse)
@@ -431,13 +438,29 @@ async def bot_link_status(
     token: str,
     _: None = Depends(require_bot_auth),
 ) -> LinkStatusResponse:
-    """Poll whether a Discord account linking flow has completed."""
-    from app.auth.session import consume_discord_link_done
+    """Poll how a Discord account linking flow is going."""
+    from app.auth.session import (
+        consume_discord_link_done,
+        consume_discord_link_failure,
+        discord_link_token_pending,
+    )
 
     user_id_str = await consume_discord_link_done(token)
     if user_id_str:
-        return LinkStatusResponse(linked=True, user_id=uuid.UUID(user_id_str))
-    return LinkStatusResponse(linked=False)
+        return LinkStatusResponse(
+            linked=True, user_id=uuid.UUID(user_id_str), state="linked"
+        )
+
+    reason = await consume_discord_link_failure(token)
+    if reason:
+        return LinkStatusResponse(linked=False, state=reason)
+
+    # No outcome recorded. Either the player has not opened the link yet, or
+    # the token is gone — and a token that is gone with nothing to show for it
+    # expired.
+    if await discord_link_token_pending(token):
+        return LinkStatusResponse(linked=False, state="pending")
+    return LinkStatusResponse(linked=False, state="expired")
 
 
 class BotConfigResponse(BaseModel):
@@ -560,6 +583,62 @@ async def bot_guild_next_session(
         title=session.title,
         confirmed_time=session.confirmed_time,
     )
+
+
+class GuildCampaignItem(BaseModel):
+    """One campaign bound to a Discord guild (#373).
+
+    Exists so the bot can tell "no campaign is linked to this server" apart
+    from "nothing is scheduled". Every other guild endpoint answers both with
+    the same empty list or 404, so `/next`, `/quests` and `/history` all
+    reported an unconfigured server as an idle one and left the GM with
+    nothing to fix.
+    """
+
+    campaign_id: uuid.UUID
+    name: str
+    game_system: str | None
+
+
+@router.get(
+    "/bot/guilds/{guild_id}/campaigns",
+    response_model=list[GuildCampaignItem],
+)
+async def bot_guild_campaigns(
+    guild_id: str,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> list[GuildCampaignItem]:
+    """Return the campaigns bound to this Discord guild (empty list if none).
+
+    Purely additive — no contract bump. An empty list is the answer the bot
+    needs, not a 404: "no campaign is linked here" is an ordinary,
+    fully-expected state of a server the bot was just invited to, and the bot
+    turns it into an instruction rather than an error.
+
+    Soft-deleted campaigns are excluded, matching ``/bot/guilds/{id}/gms`` —
+    the two must agree, or a deleted campaign would authorise a recording the
+    diagnostics say cannot exist (#405).
+    """
+    from sqlalchemy.orm import selectinload
+
+    rows = await db.execute(
+        select(Campaign)
+        .options(selectinload(Campaign.game_system_ref))
+        .where(
+            Campaign.guild_id == guild_id,
+            Campaign.deleted_at.is_(None),
+        )
+        .order_by(Campaign.name.asc())
+    )
+    return [
+        GuildCampaignItem(
+            campaign_id=campaign.id,
+            name=campaign.name,
+            game_system=game_system_service.resolve_effective_system_name(campaign),
+        )
+        for campaign in rows.scalars().all()
+    ]
 
 
 class GuildQuestItem(BaseModel):
@@ -707,6 +786,73 @@ async def bot_guild_session_list(
             title=s.title,
             confirmed_time=s.confirmed_time,
             has_summary=bool(s.summary),
+        )
+        for s in rows.scalars().all()
+    ]
+
+
+class GuildRecordableSession(BaseModel):
+    """One session `/record start` can be pointed at (#393).
+
+    The command took a session UUID that no other bot command could supply:
+    `/next` returns one session and omits its id, `/history` lists only
+    completed ones, and the only remaining source was copying a UUID out of a
+    browser URL. This is what the slash command's autocomplete reads.
+    """
+
+    session_id: uuid.UUID
+    title: str | None
+    confirmed_time: datetime | None
+    status: SessionStatus
+
+
+@router.get(
+    "/bot/guilds/{guild_id}/sessions/recordable",
+    response_model=list[GuildRecordableSession],
+)
+async def bot_guild_recordable_sessions(
+    guild_id: str,
+    limit: int = 25,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> list[GuildRecordableSession]:
+    """Return the sessions in this guild that a recording could attach to.
+
+    Confirmed sessions from the recent past onwards, plus anything already
+    in progress. The backward window exists because the moment a GM reaches
+    for `/record start` is *after* the session's start time, not before it —
+    a picker that only showed the future would be empty exactly when it is
+    needed. Anything in progress is included regardless of when it was
+    scheduled, since that is by definition the session being played.
+
+    Purely additive; the limit is capped at Discord's 25-choice autocomplete
+    maximum because that is the only consumer.
+    """
+    limit = max(1, min(limit, 25))
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=12)
+    rows = await db.execute(
+        select(Session)
+        .join(Campaign, Campaign.id == Session.campaign_id)
+        .where(
+            Campaign.guild_id == guild_id,
+            Campaign.deleted_at.is_(None),
+            or_(
+                Session.status == SessionStatus.in_progress,
+                and_(
+                    Session.status == SessionStatus.confirmed,
+                    Session.confirmed_time >= cutoff,
+                ),
+            ),
+        )
+        .order_by(Session.confirmed_time.asc())
+        .limit(limit)
+    )
+    return [
+        GuildRecordableSession(
+            session_id=s.id,
+            title=s.title,
+            confirmed_time=s.confirmed_time,
+            status=s.status,
         )
         for s in rows.scalars().all()
     ]
@@ -1195,6 +1341,15 @@ class AskResponse(BaseModel):
     #: summary path there is no SummarisationRun to record it on. Additive with
     #: a default, so an older bot ignores it and no contract bump is needed.
     truncated: bool = False
+    #: Why there is no real answer, when there is not one (#373). The bot's
+    #: "no session recordings yet" branch was dead code: this endpoint returns
+    #: prose in that case ("No session summaries are available yet…"), so the
+    #: bot's ``if not answer`` test never fired and a brand-new campaign got a
+    #: sentence that reads like an answer instead of the instruction to record
+    #: a session. ``"no_transcripts"`` is currently the only value. Additive
+    #: with a default — an older bot ignores it and still shows the prose — so
+    #: no contract bump.
+    reason: str | None = None
 
 
 @router.post(
@@ -1233,6 +1388,7 @@ async def bot_ask_question(
         return AskResponse(
             answer="No session summaries are available yet for this campaign.",
             sessions_searched=0,
+            reason="no_transcripts",
         )
 
     session_objs, campaign_objs = zip(*results)

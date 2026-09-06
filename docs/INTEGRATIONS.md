@@ -90,6 +90,12 @@ Typical flow:
 3. Sign in to Quest Board if needed.
 4. Confirm the link.
 
+If it does not work, the page you land on says why and what to do: an expired
+link means running `/link` again, and "already linked" means the Discord account
+is on another Quest Board account — sign in as that account, run `/unlink`, then
+link again. The bot DMs the same answer, and falls back to a short self-deleting
+note in the channel if your DMs are closed.
+
 After linking:
 
 - reaction voting works
@@ -102,14 +108,33 @@ After linking:
 
 | Command | Purpose |
 |---|---|
+| `/help` | List every command, one line each |
 | `/next` | Show the next confirmed session |
+| `/quests` | List the campaign's active, player-visible quests |
+| `/history` | List recent completed sessions with their IDs |
 | `/recap <session_id>` | Show the stored recap for a session |
-| `/note <text>` | Add a private note |
 | `/ask <question>` | Ask about campaign history |
-| `/record start <session_id>` | Start voice recording |
-| `/record stop` | Stop recording and upload processing results |
+| `/note <text>` | Add a private note |
+| `/link` | Connect your Discord account to Quest Board |
+| `/unlink` | Disconnect your Discord account |
+| `/record start <session>` | Start voice recording (GM; the session argument autocompletes) |
+| `/record stop` | Stop recording and upload processing results (GM) |
 
 Some commands require a linked account.
+
+Slash commands are registered **globally**, and Discord propagates a global command
+set on its own schedule — up to an hour after the bot starts. A freshly invited
+bot whose commands have not appeared yet is not broken; the welcome it posts on
+join says so.
+
+### Recording and restarts
+
+`/record start` offers the server's upcoming and in-progress sessions as you type;
+a session that does not exist is refused at start rather than at stop. The active
+recording is also recorded in Redis (`qb:bot:recording:<guild_id>`), so if the bot
+restarts mid-session the channel is told what happened to the audio — recovered and
+being transcribed, kept and awaiting a retry, or never captured — instead of being
+left with a "Recording started" message that never gets an ending.
 
 ---
 

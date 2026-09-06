@@ -108,6 +108,7 @@ async def consume_pkce_state(state: str) -> dict | None:
 
 _DISCORD_LINK_PREFIX = "discord_link:"
 _DISCORD_LINK_DONE_PREFIX = "discord_link_done:"
+_DISCORD_LINK_FAILED_PREFIX = "discord_link_failed:"
 _DISCORD_LINK_TTL = 600  # 10 minutes — set by bot, consumed by /auth/link
 _DISCORD_LINK_DONE_TTL = 900  # 15 minutes — set by /auth/link, consumed by bot poll
 
@@ -138,3 +139,35 @@ async def consume_discord_link_done(token: str) -> str | None:
     """Atomically read and delete the completion record. Returns user_id str or None."""
     async with _redis() as r:
         return await r.getdel(f"{_DISCORD_LINK_DONE_PREFIX}{token}")
+
+
+async def store_discord_link_failure(token: str, reason: str) -> None:
+    """Record why a link attempt ended badly, for the bot's poller (#392).
+
+    The bot polls a token until it is linked or the window closes, and had only
+    two states to work with: linked, or not yet. So a *conflict* — this Discord
+    account already belongs to another Quest Board user — looked identical to
+    "not clicked yet", and after ten minutes the player was DMed that their
+    link had expired. It had not; it had been refused, for a reason no amount
+    of running `/link` again would change.
+    """
+    async with _redis() as r:
+        await r.setex(
+            f"{_DISCORD_LINK_FAILED_PREFIX}{token}", _DISCORD_LINK_DONE_TTL, reason
+        )
+
+
+async def consume_discord_link_failure(token: str) -> str | None:
+    """Atomically read and delete the failure record. Returns the reason or None."""
+    async with _redis() as r:
+        return await r.getdel(f"{_DISCORD_LINK_FAILED_PREFIX}{token}")
+
+
+async def discord_link_token_pending(token: str) -> bool:
+    """Is the one-time token still waiting to be used?
+
+    Distinguishes "the player has not clicked yet" from "the token is gone" —
+    which, with no completion and no failure recorded, means it expired.
+    """
+    async with _redis() as r:
+        return bool(await r.exists(f"{_DISCORD_LINK_PREFIX}{token}"))

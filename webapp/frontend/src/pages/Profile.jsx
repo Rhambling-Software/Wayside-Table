@@ -715,13 +715,31 @@ export default function Profile() {
                     </button>
                   )}
                 </div>
-                <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-                  {discordLink?.verified_at
-                    ? "Linked and verified through the Discord bot."
-                    : discordLink
-                      ? "Linked but not verified yet. Bot features stay disabled until verification completes."
-                      : "Link Discord from the bot using its account-linking flow. Manual Discord ID entry is disabled."}
-                </p>
+                {/* Naming the command (#392). This said a linking flow existed
+                    without saying how to start it, so the instruction lived only
+                    in the docs and in whoever had done it before. */}
+                <div className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                  {discordLink?.verified_at ? (
+                    <p>Linked and verified through the Discord bot.</p>
+                  ) : discordLink ? (
+                    <p>
+                      Linked but not verified yet. Bot features stay disabled until
+                      verification completes.
+                    </p>
+                  ) : (
+                    <>
+                      <p>
+                        Run <code className="font-mono">/link</code> in Discord, in a
+                        server where the Quest Board bot is present.
+                      </p>
+                      <p className="mt-1">
+                        The bot will DM you a link — open it while signed in here to
+                        finish connecting your account. Discord IDs cannot be entered
+                        by hand.
+                      </p>
+                    </>
+                  )}
+                </div>
               </div>
 
               {matrixLinks.length === 0 && (

@@ -144,6 +144,15 @@ If the user is **not logged in**, they are redirected to `/auth/login?next=/auth
 
 **Response:** `302 Redirect` to `{APP_URL}/profile?linked=discord` on success, or to `/auth/login` if not authenticated.
 
+Two outcomes render a small self-contained HTML page instead, because a browser opened this and `{"detail": "..."}` is not an answer a player can act on (#392):
+
+| Status | Page | Says |
+|--------|------|------|
+| `400` | Link expired | The token was already used or its ten minutes ran out; run `/link` again in Discord |
+| `409` | Already linked | This Discord account belongs to another Quest Board account; sign in as that account, run `/unlink`, then try again |
+
+Both outcomes are also recorded for the bot, so its poller reports the right one (see `GET /api/bot/link-status/{token}`) rather than waiting out the window and calling every failure an expiry.
+
 **Error responses:**
 - `400` — Token missing, expired (10-minute TTL), or already used
 - `409` — The Discord ID in the token is already linked to a different Questboard account
@@ -2128,6 +2137,47 @@ The session's campaign must belong to `guild_id`; a mismatch returns `404` (indi
 
 ---
 
+### `GET /api/bot/guilds/{guild_id}/sessions/recordable`
+
+Returns the sessions in a guild that `/record start` can attach a recording to: confirmed sessions from the last 12 hours onwards, plus anything already `in_progress`. The backward window exists because a GM reaches for `/record start` *after* the session's start time, not before it.
+
+Read by the slash command's session autocomplete (#393), so the command no longer needs a UUID that no other bot command could supply. `limit` is capped at 25, Discord's autocomplete maximum.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `limit` | integer | No | Maximum sessions to return (default 25, capped at 25) |
+
+**Response `200`:**
+```json
+[
+  {
+    "session_id": "uuid",
+    "title": "string",
+    "confirmed_time": "2026-03-12T19:00:00Z",
+    "status": "confirmed"
+  }
+]
+```
+
+---
+
+### `GET /api/bot/guilds/{guild_id}/campaigns`
+
+Returns the campaigns bound to a Discord guild. Unlike `/gms`, an unlinked guild is an **empty list, not a 404** — "no campaign is linked here" is an ordinary state of a server the bot was just invited to, and the bot turns it into setup instructions rather than an error. Soft-deleted campaigns are excluded, matching `/gms`.
+
+Used by `/next`, `/quests` and `/history` on their empty path, so they can tell "nothing is scheduled" apart from "nobody has linked a campaign to this server yet" (#373).
+
+**Response `200`:**
+```json
+[
+  { "campaign_id": "uuid", "name": "string", "game_system": "D&D 5e" }
+]
+```
+
+---
+
 ### `GET /api/bot/guilds/{guild_id}/gms`
 
 Returns the GMs of the guild's campaign(s) who have a verified Discord link. The bot uses this to authorize `/record start|stop`. A guild with no linked campaign returns `404` (not an empty list), so the bot can distinguish "cannot establish who the GM is" from "you are not the GM".
@@ -2158,9 +2208,13 @@ Answers a natural-language question about a campaign's history using session sum
 {
   "answer": "string",
   "sessions_searched": 12,
-  "lore_entries_searched": 7
+  "lore_entries_searched": 7,
+  "truncated": false,
+  "reason": null
 }
 ```
+
+`truncated` is `true` when the model ran out of output budget mid-answer. `reason` is `"no_transcripts"` when the campaign has no summarised sessions to search — `answer` still carries prose in that case, so an older bot shows something, but a current bot uses the field to give the "record a session first" instruction instead. Both fields are additive and default, so neither needs a contract bump.
 
 ---
 
@@ -2223,15 +2277,16 @@ Polls whether a Discord account linking flow has completed. The token is consume
 
 **Response `200`:**
 ```json
-{ "linked": false }
+{ "linked": false, "state": "pending" }
 ```
 
 or, when complete:
 
 ```json
-{ "linked": true, "user_id": "uuid" }
+{ "linked": true, "user_id": "uuid", "state": "linked" }
 ```
 
+`state` is one of `pending`, `linked`, `expired` or `conflict` (#392). It exists because `linked` has two values and the flow has four outcomes: a **conflict** — the Discord account is already on another Quest Board account — was indistinguishable from "hasn't clicked yet", so the bot waited the full ten minutes and then DMed the player that their link had expired, which was false and sent them round a loop `/link` could never resolve. The field is additive with a default, so an older bot ignores it: no contract bump.
 ---
 
 ### `GET /api/bot/settings`

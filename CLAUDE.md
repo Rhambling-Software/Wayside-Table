@@ -135,6 +135,15 @@ audio:
   resolving guild nicknames needs a warm member cache, and once per process
   because `on_ready` re-fires on every gateway reconnect.
 
+The recovery says so afterwards (#393). Each `/record start` writes the guild,
+channel, session, title and start time to Redis DB 0 under
+`qb:bot:recording:<guild_id>`, and `announce_interrupted_recordings` runs
+straight after the recovery pass to tell that channel which of three things
+happened — the audio was recovered and is being transcribed, it is kept but has
+not reached the backend yet, or nothing had been captured. Without that record
+the bot knows a session's audio exists but not who to tell, because the channel
+id lived only in the dead process.
+
 Recovery is safe to automate only because placement in the raw tracks is
 **absolute** — each is silence-padded from the session's t0 before every append
 — so the tracks are already mutually aligned and the session length is exactly

@@ -366,6 +366,13 @@ def test_the_bot_does_not_request_the_message_content_intent(settings):
     # MEMBERS stays: voice-recv resolves an SSRC to a user through the member
     # cache, so per-speaker attribution depends on it.
     assert bot.intents.members is True
+    # ...and the prefix has to stay when_mentioned. discord.py logs "Privileged
+    # message content intent is missing, commands may not work as expected" on
+    # every startup for any other prefix, which is noise on a bot with no
+    # prefix commands — and noise is how a warning that matters gets missed.
+    from discord.ext import commands as discord_commands
+
+    assert bot.command_prefix is discord_commands.when_mentioned
 
 
 # ── Startup failures that are configuration, not faults (#394) ────────────────
@@ -436,3 +443,27 @@ async def test_a_bot_that_starts_normally_reports_success():
     bot = _FakeGatewayBot()
     assert await main._run_discord_bot(bot, "a-real-token") is True
     assert bot.started_with == "a-real-token"
+
+
+# ── The bot says what it is (#373) ────────────────────────────────────────────
+
+
+def test_the_presence_points_at_help(settings):
+    """The member list was the one place the bot could introduce itself unasked.
+
+    Set in the constructor rather than from on_ready so it rides the IDENTIFY
+    payload and survives every reconnect without a handler reapplying it.
+    """
+    from questboard_bot.main import PRESENCE_TEXT, QuestBoardBot
+
+    bot = QuestBoardBot(settings)
+
+    assert bot.activity is not None
+    assert bot.activity.name == PRESENCE_TEXT
+    assert "/help" in PRESENCE_TEXT
+
+
+def test_the_help_cog_is_loaded():
+    from questboard_bot.main import _COGS
+
+    assert "questboard_bot.cogs.help" in _COGS
