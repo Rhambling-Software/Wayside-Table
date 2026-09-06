@@ -21,6 +21,7 @@ import { defaultSessionId as defaultShelfSessionId } from "../components/AddToSh
 import { fetchCampaign, fetchMembers } from "../api/campaigns.js";
 import { fetchSession, fetchSessions, generateNameOptions } from "../api/sessions.js";
 import { formatZoned } from "../utils/datetime.js";
+import { soonestFirst } from "../utils/sessionOrder.js";
 import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
 
 /** A session's calendar date in the campaign zone, for title-fallback labels. */
@@ -266,14 +267,17 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   const isDirty = !loadingNotes && draft !== committed;
   useUnsavedChangesWarning(isDirty);
 
-  const activeSessions = sessions.filter(
-    (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
+  // Soonest-first, and defaulted to the session a GM is about to run rather
+  // than the furthest-out occurrence the API happens to list first (#302).
+  const activeSessions = soonestFirst(
+    sessions.filter((s) => ["proposed", "confirmed", "in_progress"].includes(s.status))
   );
 
   useEffect(() => {
     if (activeSessions.length > 0 && !selectedId) {
-      setSelectedId(activeSessions[0].id);
-      loadNotes(activeSessions[0].id);
+      const next = defaultShelfSessionId(activeSessions) || activeSessions[0].id;
+      setSelectedId(next);
+      loadNotes(next);
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -673,13 +677,14 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
   const [isCached, setIsCached] = useState(false);
   const [selectedSessionId, setSelectedSessionId] = useState("");
 
-  const activeSessions = sessions.filter(
-    (s) => ["proposed", "confirmed", "in_progress"].includes(s.status)
+  // Same picker rule as everywhere else (#302).
+  const activeSessions = soonestFirst(
+    sessions.filter((s) => ["proposed", "confirmed", "in_progress"].includes(s.status))
   );
 
   useEffect(() => {
     if (activeSessions.length > 0 && !selectedSessionId) {
-      setSelectedSessionId(activeSessions[0].id);
+      setSelectedSessionId(defaultShelfSessionId(activeSessions) || activeSessions[0].id);
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
 

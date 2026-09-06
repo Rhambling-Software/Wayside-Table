@@ -74,6 +74,24 @@ const NUMBER_CONFIG = {
   renderResult: (output) => <p>{output.text}</p>,
 };
 
+const SESSION_SELECT_CONFIG = {
+  toolId: "session_tool",
+  title: "Session Tool",
+  generateLabel: "Generate",
+  mode: "sync",
+  inputs: [
+    {
+      name: "session_id",
+      label: "Session",
+      control: "sessionSelect",
+      autoSelectFirst: true,
+      optionLabel: (s) => s.title,
+    },
+  ],
+  buildParams: (values) => ({ session_id: values.session_id }),
+  renderResult: (output) => <p>{output.text}</p>,
+};
+
 describe("GeneratorPanel", () => {
   beforeEach(() => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -196,6 +214,64 @@ describe("GeneratorPanel", () => {
     expect(screen.getByText("Empty Tool")).toBeInTheDocument();
     expect(screen.getByText("Nothing to show.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
+  });
+
+  // ── sessionSelect ordering (#302) ──────────────────────────────────────────
+  //
+  // The API lists sessions newest-*created* first, and a recurring series
+  // materialises its occurrences in date order — so the raw first element is
+  // the occurrence months away, which is what these pickers used to default to.
+
+  const SERIES_IN_API_ORDER = [
+    { id: "week3", title: "Week 3", status: "confirmed", confirmed_time: "2026-10-01T18:00:00Z" },
+    { id: "week2", title: "Week 2", status: "confirmed", confirmed_time: "2026-09-24T18:00:00Z" },
+    { id: "week1", title: "Week 1", status: "confirmed", confirmed_time: "2026-09-17T18:00:00Z" },
+  ];
+
+  it("sessionSelect lists options soonest-first, not in API order", () => {
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={SERIES_IN_API_ORDER}
+      />,
+    );
+
+    const options = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(options).toEqual(["Week 1", "Week 2", "Week 3"]);
+  });
+
+  it("autoSelectFirst picks the soonest session, not the furthest out", () => {
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={SERIES_IN_API_ORDER}
+      />,
+    );
+
+    expect(screen.getByLabelText("Session")).toHaveValue("week1");
+  });
+
+  it("autoSelectFirst prefers an in-progress session over the soonest upcoming one", () => {
+    // Same rule as AddToShelf: the session actually being played wins.
+    render(
+      <GeneratorPanel
+        config={SESSION_SELECT_CONFIG}
+        campaignId="c1"
+        sessions={[
+          ...SERIES_IN_API_ORDER,
+          {
+            id: "tonight",
+            title: "Tonight",
+            status: "in_progress",
+            confirmed_time: "2026-11-01T18:00:00Z",
+          },
+        ]}
+      />,
+    );
+
+    expect(screen.getByLabelText("Session")).toHaveValue("tonight");
   });
 
   it("the number field clamps a NaN input back to the field's default", () => {

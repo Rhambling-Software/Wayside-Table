@@ -126,6 +126,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Prep's session pickers open on your next session, not the one
+  furthest away** (#302). Every session dropdown in Prep — Session Prep, Beat
+  Planner, the Name Generator's session context, Series Titles, "Add to shelf"
+  — was seeded from whichever session the API happened to list first, which is
+  the most recently *created* one. For a weekly game that is the last occurrence
+  on the calendar, so a GM who opened Prep to plan Tuesday was silently pointed
+  at a session three months out, and notes saved there landed on the wrong
+  night. Those lists are now ordered by when the session actually is, soonest
+  first (undated ones last), and default to the session in progress if there is
+  one, otherwise the next one up.
+
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
   the ways linking can fail answered the browser with raw JSON — literally
   `{"detail":"Link token is invalid or expired"}` on a blank page — and one of

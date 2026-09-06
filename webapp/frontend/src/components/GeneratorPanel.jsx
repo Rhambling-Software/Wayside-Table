@@ -28,7 +28,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import LorePicker from "./LorePicker.jsx";
-import AddToShelf from "./AddToShelf.jsx";
+import AddToShelf, { defaultSessionId } from "./AddToShelf.jsx";
+import { soonestFirst } from "../utils/sessionOrder.js";
 import {
   drawWorkbenchItem,
   fetchWorkbenchResult,
@@ -46,7 +47,11 @@ const LABEL_CLS = "flex flex-col gap-1 text-xs text-gray-500 dark:text-gray-500"
 
 function sessionOptions(field, ctx) {
   const all = ctx.sessions || [];
-  return field.filter ? field.filter(all) : all;
+  // Soonest-first (#302). The campaign session list arrives newest-*created*
+  // first, and a recurring series materialises in date order, so the raw
+  // opts[0] is the occurrence furthest in the future — the one a GM is least
+  // likely to be prepping.
+  return soonestFirst(field.filter ? field.filter(all) : all);
 }
 
 function initialValues(config, ctx) {
@@ -56,8 +61,14 @@ function initialValues(config, ctx) {
       values[field.name] = field.multiple === false ? null : [];
     } else if (field.control === "sessionSelect") {
       const opts = sessionOptions(field, ctx);
+      // `autoSelectFirst` now means "the session AddToShelf would pick" —
+      // in-progress, else soonest upcoming (#302). Falling back to opts[0]
+      // keeps a field whose filter admits sessions defaultSessionId ignores
+      // (it re-filters to upcoming statuses) from starting on nothing.
       values[field.name] =
-        field.autoSelectFirst && opts.length ? opts[0].id : field.default ?? "";
+        field.autoSelectFirst && opts.length
+          ? defaultSessionId(opts) || opts[0].id
+          : field.default ?? "";
     } else if (field.control === "number") {
       values[field.name] = field.default ?? 0;
     } else {
