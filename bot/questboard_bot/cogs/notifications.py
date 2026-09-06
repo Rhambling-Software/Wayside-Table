@@ -41,6 +41,10 @@ extra fields by event_type:
                           confirmed_time: ISO-8601 str, likely_attendance: int,
                           quorum: int
     session_summarised      — title: str, campaign_name: str, summary: str
+                              OR error: str — summarisation failed and there is
+                              no summary. The two are mutually exclusive and the
+                              handler must branch on `error` before reading
+                              `summary` (#372).
     session_summary_approved — title: str, campaign_name: str, summary: str,
                                summary_discord_message_id: str | None
     vote_update             — (no extra fields required; bot fetches from API)
@@ -92,6 +96,7 @@ _COLOR_SUMMARISED = 0x57F287  # Green — summary ready
 _COLOR_AT_RISK = 0xE67E22     # Orange — session at risk (below quorum)
 _COLOR_REVEAL = 0x9B59B6      # Purple — shelf card revealed to the table
 _COLOR_DELETION = 0xED4245    # Red — a recording is about to be deleted for good
+_COLOR_FAILED = 0xED4245      # Red — a job finished without producing what it promised
 
 # Transcript accuracy feedback reactions seeded on session_summarised embeds.
 _FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
@@ -720,7 +725,16 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         accurate. The voting cog maps those reactions to put_transcript_feedback
         / delete_transcript_feedback API calls. The GM sees the tally on Quest
         Board before approving the transcript.
+
+        The backend also sends this event when summarisation *failed*, with an
+        ``error`` in extra and no summary (#372). That is a different message —
+        it must not be announced as "Session Summary Ready", and it must not
+        seed feedback reactions, because there is nothing to rate.
         """
+        if extra.get("error"):
+            await self._post_summary_failed(channel, session_id, extra)
+            return
+
         title = extra.get("title") or "Untitled Session"
         campaign_name = extra.get("campaign_name") or "Quest Board"
         summary = extra.get("summary") or ""
@@ -762,6 +776,54 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.warning(
                 "Failed to store summary_message_id for session %s: %s", session_id, exc
             )
+
+    async def _post_summary_failed(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post the failure counterpart of session_summarised (#372).
+
+        Announcing a failed transcription as "Session Summary Ready" with the
+        body "No summary was generated." told the table nothing was wrong and
+        then asked them to rate an empty summary. This says what happened, that
+        the recording survived it, and who can do something about it.
+
+        The raw error is logged, never posted: it is an internal exception
+        string (endpoint URLs, provider messages) and the channel is the whole
+        party.
+        """
+        error = str(extra.get("error") or "")
+        campaign_name = extra.get("campaign_name") or "Quest Board"
+        session_url = extra.get("session_url") or ""
+
+        embed = discord.Embed(
+            title=f"⚠️ Summary Failed — {_session_label(extra)}",
+            description=(
+                "Quest Board could not generate a summary for this session.\n\n"
+                "The recording has **not** been deleted — a failed session keeps "
+                "its audio so it can be run again."
+            ),
+            color=_COLOR_FAILED,
+        )
+        embed.add_field(
+            name="What now?",
+            value=(
+                f"A GM can retry from the [session page]({session_url})."
+                if session_url
+                else "A GM can retry from the session page in Quest Board."
+            ),
+            inline=False,
+        )
+        embed.set_footer(text=campaign_name)
+        fit_embed(embed)
+
+        await channel.send(embed=embed)
+        # No feedback reactions and no message mapping: there is nothing to rate,
+        # and a transcript_feedback mapping would attach votes to a non-summary.
+        log.warning(
+            "Posted session_summarised failure (session_id=%s): %s",
+            session_id,
+            error,
+        )
 
     async def _handle_summary_approved(
         self, channel: discord.TextChannel, session_id: str, extra: dict
@@ -866,6 +928,40 @@ def _reminder_label(hours_until: float) -> str:
         return f"{h} hour{'s' if h != 1 else ''}"
     minutes = round(hours_until * 60)
     return f"{minutes} minute{'s' if minutes != 1 else ''}"
+
+
+def _session_label(extra: dict) -> str:
+    """Name a session for a message that has to make sense on its own (#372).
+
+    The happy-path templates fall back to the literal "Untitled Session", which
+    is fine next to a summary the reader can recognise. On a failure notice it
+    is the worst possible answer: the GM has to work out *which* session broke
+    before they can retry it. So an absent title falls through to the campaign,
+    then to the session's date, and only then to a generic phrase.
+    """
+    title = str(extra.get("title") or "").strip()
+    if title and title != "Untitled Session":
+        return title
+
+    campaign_name = str(extra.get("campaign_name") or "").strip()
+    when = _short_date(extra.get("confirmed_time"))
+    if campaign_name and when:
+        return f"{campaign_name}, {when}"
+    if campaign_name:
+        return campaign_name
+    if when:
+        return f"the session on {when}"
+    return "your latest session"
+
+
+def _short_date(iso_str: str | None) -> str:
+    """Return an unambiguous, locale-free date for *iso_str*, or "" if unusable."""
+    if not iso_str:
+        return ""
+    try:
+        return datetime.fromisoformat(str(iso_str)).strftime("%d %b %Y")
+    except (ValueError, TypeError):
+        return ""
 
 
 def _add_time_field(embed: discord.Embed, iso_str: str | None, name: str) -> None:

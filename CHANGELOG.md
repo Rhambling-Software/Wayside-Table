@@ -54,6 +54,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   (#383). Investigation found the underlying behaviour was already fixed as a
   side effect of the multi-character work in #330; no production code changed.
 
+- **[bot] A failed transcription no longer announces itself as "Session Summary
+  Ready"** (#372). When summarisation failed, the backend sent the same
+  `session_summarised` event with an error instead of a summary, and the bot
+  posted the success embed anyway: a green "Session Summary Ready" headline over
+  the body "No summary was generated.", followed by 👍/⚠️/❌ reactions inviting
+  the table to rate a summary that did not exist. The failure now gets its own
+  red notice that names the session, says the recording was kept so it can be
+  run again, and points a GM at the retry on the session page — with no feedback
+  reactions, because there is nothing to rate. The underlying error goes to the
+  bot's log rather than the channel.
+
 ## [4.2.2] — 2026-09-05
 
 _v4.2.1's headline fix did not hold on the bundled stack, so this patch follows within the hour. The hardware preflight now measures a reasoning model's throughput from the tokens it actually produced, whether or not it finished its answer, and reports a profile band on the default self-hosted configuration._

@@ -421,6 +421,11 @@ def fake_task_db(monkeypatch):
         canonical_names=[],
         audio_processing_status=AudioProcessingStatus.processing,
         audio_processing_error=None,
+        # Present on every real Session row, and read by the failure path when
+        # it tells the bot which session broke (#372). None here on purpose:
+        # an untitled, unconfirmed session is the case the bot has to survive.
+        title=None,
+        confirmed_time=None,
     )
     _FAKE_SESSION_ROWS[str(session_id)] = row
 

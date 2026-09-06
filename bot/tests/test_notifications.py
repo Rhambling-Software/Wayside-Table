@@ -363,6 +363,93 @@ async def test_handle_summarised_stores_transcript_feedback_mapping(cog, channel
     assert mapping["type"] == "transcript_feedback"
 
 
+# ── _handle_session_summarised — the failure branch (#372) ────────────────────
+
+
+FAILURE_EXTRA = {
+    "error": "HTTP 500 from http://asr.internal:8091/transcribe/session",
+    "title": "Dragon Slain",
+    "campaign_name": "Westmarch",
+}
+
+
+async def test_summarisation_failure_is_not_announced_as_summary_ready(cog, channel):
+    """A failed transcription must not claim a summary is ready."""
+    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
+
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Summary Ready" not in embed.title
+    assert "Failed" in embed.title
+    # It still says which session broke.
+    assert "Dragon Slain" in embed.title
+    # And what to do about it.
+    assert any("retry" in f.value.lower() for f in embed.fields)
+
+
+async def test_summarisation_failure_seeds_no_feedback_reactions(cog, channel, message):
+    """There is nothing to rate, so the 👍/⚠️/❌ prompt must not appear."""
+    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
+
+    assert message.add_reaction.call_count == 0
+    embed = channel.send.call_args.kwargs["embed"]
+    assert not any("Accuracy feedback" in f.name for f in embed.fields)
+    # No transcript_feedback mapping either — votes must not attach to a non-summary.
+    assert await cog.get_message_mapping(message.id) is None
+
+
+async def test_summarisation_failure_does_not_leak_the_raw_error(cog, channel):
+    """The channel is the whole party; the internal error text is for the log."""
+    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
+
+    embed = channel.send.call_args.kwargs["embed"]
+    rendered = " ".join(
+        [embed.title or "", embed.description or ""]
+        + [f"{f.name} {f.value}" for f in embed.fields]
+        + [embed.footer.text or ""]
+    )
+    assert "asr.internal" not in rendered
+    assert "HTTP 500" not in rendered
+
+
+async def test_summarisation_failure_never_says_untitled_session(cog, channel):
+    """An untitled session falls back to the campaign and date, not a placeholder."""
+    await cog.on_bot_notify(
+        _base_payload(
+            "session_summarised",
+            {
+                "error": "boom",
+                "title": "",
+                "campaign_name": "Westmarch",
+                "confirmed_time": "2026-04-01T19:00:00+00:00",
+            },
+        )
+    )
+
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Untitled Session" not in embed.title
+    assert "Westmarch" in embed.title
+    assert "01 Apr 2026" in embed.title
+
+
+async def test_summarisation_failure_with_nothing_to_name_it_still_posts(cog, channel):
+    """Worst case — error only. Never blank, never 'Untitled Session'."""
+    await cog.on_bot_notify(_base_payload("session_summarised", {"error": "boom"}))
+
+    channel.send.assert_called_once()
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "Untitled Session" not in embed.title
+    assert embed.title.strip()
+
+
+async def test_summarisation_failure_does_not_register_a_summary_message_id(
+    cog, channel, bot
+):
+    """Nothing was posted that approval would later delete and repost."""
+    await cog.on_bot_notify(_base_payload("session_summarised", FAILURE_EXTRA))
+    bot.api.post_summary_message_id.assert_not_called()
+
+
 # ── _handle_proposed ──────────────────────────────────────────────────────────
 
 

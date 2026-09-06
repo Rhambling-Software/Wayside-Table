@@ -3083,7 +3083,23 @@ def process_audio(
                     session_id_str,
                     guild_id,
                     channel_id,
-                    extra={"error": error_msg},
+                    # Name the session even though there is no summary (#372).
+                    # The bot posts a failure notice rather than a "Summary
+                    # Ready" embed, and a notice nobody can trace back to a
+                    # session is not actionable. `title` is deliberately the
+                    # raw value — "" when unset — so the bot can fall back to
+                    # the campaign and date instead of printing "Untitled
+                    # Session" at a GM.
+                    extra={
+                        "error": error_msg,
+                        "title": session.title or "",
+                        "campaign_name": campaign_name,
+                        **(
+                            {"confirmed_time": session.confirmed_time.isoformat()}
+                            if session.confirmed_time
+                            else {}
+                        ),
+                    },
                 )
                 raise
             finally:
@@ -3197,7 +3213,22 @@ async def _record_audio_queue_timeout(
             session.audio_processing_error = message
             await db.commit()
             await _notify_bot_summarised(
-                db, session_id_str, guild_id, channel_id, extra={"error": message}
+                db,
+                session_id_str,
+                guild_id,
+                channel_id,
+                # Same reasoning as the generic failure path (#372): the bot
+                # posts a failure notice, so it needs enough to name the
+                # session it is about.
+                extra={
+                    "error": message,
+                    "title": session.title or "",
+                    **(
+                        {"confirmed_time": session.confirmed_time.isoformat()}
+                        if session.confirmed_time
+                        else {}
+                    ),
+                },
             )
         await provider_slots.clear_session_wait(session_id_str)
     except Exception as exc:  # noqa: BLE001
