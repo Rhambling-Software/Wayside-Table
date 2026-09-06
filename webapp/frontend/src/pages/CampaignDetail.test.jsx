@@ -188,6 +188,7 @@ async function renderPage(
 
   const lootApi = await import("../api/loot.js");
   lootApi.fetchLoot.mockResolvedValue([]);
+  lootApi.fetchXp.mockResolvedValue([]);
   lootApi.fetchGold.mockResolvedValue([]);
   lootApi.fetchLedgerTotals.mockResolvedValue({
     xp: { party_xp: 0, per_member: {} },

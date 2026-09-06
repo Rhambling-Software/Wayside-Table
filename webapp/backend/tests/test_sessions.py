@@ -1018,8 +1018,79 @@ async def test_download_ics_confirmed_session(
 async def test_download_ics_proposed_session_rejected(
     gm_client: AsyncClient, vote_session: Session
 ):
+    """No scheduled time, nothing to put in a calendar. 400, not 404: the
+    session exists, it just has no date yet."""
     resp = await gm_client.get(f"/api/sessions/{vote_session.id}/calendar.ics")
     assert resp.status_code == 400
+
+
+async def test_download_ics_carries_the_session_times(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    """The event's times come from the session, computed server-side once."""
+    confirmed_session.confirmed_time = datetime(2026, 5, 1, 18, 30, tzinfo=timezone.utc)
+    confirmed_session.end_time = datetime(2026, 5, 1, 22, 0, tzinfo=timezone.utc)
+    await db.flush()
+
+    body = (
+        await gm_client.get(f"/api/sessions/{confirmed_session.id}/calendar.ics")
+    ).text
+    assert "BEGIN:VEVENT" in body
+    assert f"UID:{confirmed_session.id}@questboard" in body
+    assert "DTSTAMP:" in body
+    assert "DTSTART:20260501T183000Z" in body
+    assert "DTEND:20260501T220000Z" in body
+    assert "SUMMARY:Confirmed Session — Test Campaign" in body
+    assert (
+        'attachment; filename="Confirmed_Session.ics"'
+        in (
+            (
+                await gm_client.get(
+                    f"/api/sessions/{confirmed_session.id}/calendar.ics"
+                )
+            ).headers["content-disposition"]
+        )
+    )
+
+
+async def test_download_ics_is_open_to_any_member(
+    player_client: AsyncClient,
+    campaign_with_player: Campaign,
+    confirmed_session: Session,
+):
+    """Adding the game to your own calendar is not a GM action (#389)."""
+    resp = await player_client.get(f"/api/sessions/{confirmed_session.id}/calendar.ics")
+    assert resp.status_code == 200
+    assert "text/calendar" in resp.headers["content-type"]
+
+
+async def test_download_ics_is_closed_to_non_members(
+    player_client: AsyncClient, campaign: Campaign, confirmed_session: Session
+):
+    """`campaign` has no player member, so this is an outsider."""
+    resp = await player_client.get(f"/api/sessions/{confirmed_session.id}/calendar.ics")
+    assert resp.status_code == 403
+
+
+async def test_download_ics_follows_a_session_past_confirmed(
+    gm_client: AsyncClient, confirmed_session: Session, db: AsyncSession
+):
+    """The page offers this wherever it offers the Google link — i.e. whenever
+    the session has a time — so the endpoint must agree (#389)."""
+    confirmed_session.status = SessionStatus.completed
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/sessions/{confirmed_session.id}/calendar.ics")
+    assert resp.status_code == 200
+    assert "STATUS:CONFIRMED" in resp.text
+
+    confirmed_session.status = SessionStatus.cancelled
+    await db.flush()
+
+    resp = await gm_client.get(f"/api/sessions/{confirmed_session.id}/calendar.ics")
+    assert resp.status_code == 200
+    # How a calendar client is told to drop an event it already has.
+    assert "STATUS:CANCELLED" in resp.text
 
 
 # ── Recording dashboard live status ───────────────────────────────────────────

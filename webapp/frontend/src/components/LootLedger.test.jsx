@@ -47,6 +47,21 @@ function buildLoot(overrides = {}) {
   };
 }
 
+function buildXp(overrides = {}) {
+  return {
+    id: "xp-1",
+    campaign_id: "campaign-1",
+    session_id: null,
+    amount: 250,
+    scope: "party",
+    member_user_id: null,
+    note: "Cleared the crypt",
+    created_by_id: "user-1",
+    created_at: "2026-05-01T00:00:00Z",
+    ...overrides,
+  };
+}
+
 function buildGold(overrides = {}) {
   return {
     id: "gold-1",
@@ -62,8 +77,9 @@ function buildGold(overrides = {}) {
   };
 }
 
-async function renderLedger({ isGm = true, playersCanAddLoot = false, loot = [], gold = [], totals = EMPTY_TOTALS } = {}) {
+async function renderLedger({ isGm = true, playersCanAddLoot = false, loot = [], xp = [], gold = [], totals = EMPTY_TOTALS } = {}) {
   lootApi.fetchLoot.mockResolvedValue(loot);
+  lootApi.fetchXp.mockResolvedValue(xp);
   lootApi.fetchGold.mockResolvedValue(gold);
   lootApi.fetchLedgerTotals.mockResolvedValue(totals);
 
@@ -89,7 +105,79 @@ describe("LootLedger", () => {
 
     expect(screen.getByText("No loot recorded yet.")).toBeInTheDocument();
     expect(screen.getByText("No gold ledger entries yet.")).toBeInTheDocument();
+    expect(screen.getByText("No XP awarded yet.")).toBeInTheDocument();
     expect(screen.getByText(/Party XP pool:/)).toBeInTheDocument();
+  });
+
+  // ── Individual XP awards (#389) ────────────────────────────────────────
+  //
+  // XP was totals-only, so a mistyped award could be made but never unmade.
+
+  it("lists each XP award, party and member alike", async () => {
+    await renderLedger({
+      xp: [
+        buildXp(),
+        buildXp({ id: "xp-2", amount: 100, scope: "member", member_user_id: "user-2", note: null }),
+      ],
+    });
+
+    expect(screen.getByText("Cleared the crypt")).toBeInTheDocument();
+    expect(screen.getByText("250 XP")).toBeInTheDocument();
+    // "Player Pat" is also a holder-filter option, so scope to the row.
+    const memberRow = screen.getByText("100 XP").closest("li");
+    expect(within(memberRow).getByText("Player Pat")).toBeInTheDocument();
+  });
+
+  it("deletes an XP award after a confirmation that names it", async () => {
+    await renderLedger({ xp: [buildXp()] });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    lootApi.deleteXp.mockResolvedValue(undefined);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Delete 250 XP to the party — Cleared the crypt" }),
+    );
+
+    expect(confirmSpy).toHaveBeenCalledWith(
+      "Delete 250 XP to the party — Cleared the crypt?",
+    );
+    expect(lootApi.deleteXp).toHaveBeenCalledWith("campaign-1", "xp-1");
+    expect(screen.queryByText("Cleared the crypt")).not.toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+
+  it("names the member in the confirmation for a member award", async () => {
+    await renderLedger({
+      xp: [buildXp({ scope: "member", member_user_id: "user-2", note: null })],
+    });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Delete 250 XP to Player Pat" }),
+    );
+
+    expect(confirmSpy).toHaveBeenCalledWith("Delete 250 XP to Player Pat?");
+    expect(lootApi.deleteXp).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
+  });
+
+  it("keeps the award and says so when the delete fails", async () => {
+    await renderLedger({ xp: [buildXp()] });
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+    lootApi.deleteXp.mockRejectedValue(new Error("XP award not found"));
+
+    await userEvent.click(
+      screen.getByRole("button", { name: /^Delete 250 XP/ }),
+    );
+
+    expect(await screen.findByText("XP award not found")).toBeInTheDocument();
+    expect(screen.getByText("Cleared the crypt")).toBeInTheDocument();
+    confirmSpy.mockRestore();
+  });
+
+  it("offers a read-only player no way to delete an award", async () => {
+    await renderLedger({ isGm: false, playersCanAddLoot: false, xp: [buildXp()] });
+
+    expect(screen.queryByRole("button", { name: /^Delete 250 XP/ })).not.toBeInTheDocument();
   });
 
   it("renders loot rows with holder, value, and currency", async () => {

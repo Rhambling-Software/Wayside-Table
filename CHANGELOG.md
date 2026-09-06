@@ -127,6 +127,19 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   that device, but it comes back with one click — it is not a dismissal you can
   make by accident and never undo.
 
+- **[webapp] Three things you could do, but had no way to undo or reach**
+  (#389). Showing a card to the table was one-way: once revealed it stayed on
+  the players' table view for the rest of the session, however plainly you had
+  meant to reveal a different card. The shelf now lists what is currently up,
+  with an "Un-reveal" on each — and the players' view drops it on its next
+  refresh, exactly as it picks up a reveal. XP was the same shape of problem
+  from the other side: the ledger showed totals only, so a mistyped award could
+  be made and never unmade. Every award is now listed, party and per-member,
+  each with a delete that names the award it is about to remove. And "Add to
+  Calendar" offered Google and nothing else, which is a dead end if you keep
+  your calendar in Apple Calendar, Outlook or Thunderbird; there is now a
+  "Download .ics" beside it, offered wherever the Google link is.
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept

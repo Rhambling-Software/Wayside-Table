@@ -1287,11 +1287,25 @@ async def download_ics(
     session: Session = Depends(get_session_for_member),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
-    """Download a .ics calendar file for a confirmed session."""
-    if session.status != SessionStatus.confirmed:
+    """Download a .ics calendar file for a session that has a scheduled time.
+
+    Eligibility is "has a ``confirmed_time``", not "is in the confirmed
+    status" (#389). The session page offers this next to its Google Calendar
+    link, and that link is offered on the same condition; gating the two
+    differently meant a completed or in-progress session showed a download
+    that answered 400. It also matches the subscribable feed, which carries
+    in-progress, completed and cancelled sessions (see
+    ``calendar_service.FEED_STATUSES``) — and a cancelled session's VEVENT
+    carries ``STATUS:CANCELLED``, which is how a calendar client is told to
+    drop an event it already has.
+
+    A session with no scheduled time is a 400, not a 404: the session exists,
+    there is simply nothing to put in a calendar yet.
+    """
+    if session.confirmed_time is None:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Calendar download is only available for confirmed sessions",
+            detail="Calendar download is only available once a session has a scheduled time",
         )
     campaign = await db.get(Campaign, session.campaign_id)
     campaign_name = campaign.name if campaign else "Campaign"

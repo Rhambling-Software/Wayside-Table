@@ -1067,6 +1067,32 @@ describe("SessionDetail", () => {
     expect(screen.queryByTestId("elapsed-timer")).not.toBeInTheDocument();
   });
 
+  // ── Add to Calendar (#389) ─────────────────────────────────────────────
+  //
+  // Google was the only option offered, which is a hard stop for anyone on
+  // Apple Calendar, Outlook or Thunderbird.
+  describe("add to calendar", () => {
+    it("offers an .ics download next to the Google link", async () => {
+      await renderPage("confirmed");
+
+      const google = screen.getByRole("link", { name: /Google Calendar/ });
+      const ics = screen.getByRole("link", { name: "Download .ics" });
+      expect(google).toBeInTheDocument();
+      // Same section, and the download comes from the backend rather than a
+      // blob built here, so the times are computed once, server-side.
+      expect(ics).toHaveAttribute("href", "/api/sessions/session-1/calendar.ics");
+      expect(ics).toHaveAttribute("download");
+      expect(ics.closest("section")).toBe(google.closest("section"));
+    });
+
+    it("offers neither until the session has a time", async () => {
+      await renderPage("proposed", { confirmed_time: null });
+
+      expect(screen.queryByRole("link", { name: "Download .ics" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: /Google Calendar/ })).not.toBeInTheDocument();
+    });
+  });
+
   // ── Cold open for every member (#388) ──────────────────────────────────
   //
   // The recap used to be reachable only from the GM's shelf. These assert the
