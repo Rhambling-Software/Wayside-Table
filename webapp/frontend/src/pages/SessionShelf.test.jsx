@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import SessionShelf from "./SessionShelf.jsx";
@@ -321,5 +321,51 @@ describe("SessionShelf tonight-notes (#410)", () => {
     await user.tab();
 
     expect(shelfApi.updateShelfCard).not.toHaveBeenCalled();
+  });
+});
+
+describe("SessionShelf — a position that never reached the server (#377)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  /** Drag a card by its header and drop it. */
+  function dragCard(title) {
+    const header = screen.getByText(title).parentElement;
+    fireEvent.pointerDown(header, { clientX: 10, clientY: 10 });
+    fireEvent.pointerMove(window, { clientX: 60, clientY: 40 });
+    fireEvent.pointerUp(window);
+  }
+
+  it("says the layout was not saved instead of swallowing the failure", async () => {
+    await renderShelf();
+    shelfApi.updateShelfCard.mockRejectedValueOnce(new Error("Server said no"));
+
+    dragCard("Ravenshade");
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/Couldn't save where you put/);
+    expect(alert).toHaveTextContent("Ravenshade");
+    expect(alert).toHaveTextContent("Server said no");
+  });
+
+  it("re-sends the position from the retry and clears the note when it lands", async () => {
+    await renderShelf();
+    shelfApi.updateShelfCard.mockRejectedValueOnce(new Error("Server said no"));
+
+    dragCard("Ravenshade");
+    await screen.findByRole("alert");
+    expect(shelfApi.updateShelfCard).toHaveBeenCalledTimes(1);
+
+    shelfApi.updateShelfCard.mockResolvedValueOnce(CARDS[0]);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(shelfApi.updateShelfCard).toHaveBeenCalledTimes(2);
+    expect(shelfApi.updateShelfCard).toHaveBeenLastCalledWith(
+      "session-1",
+      "c1",
+      expect.objectContaining({ position: expect.any(Object) }),
+    );
   });
 });
