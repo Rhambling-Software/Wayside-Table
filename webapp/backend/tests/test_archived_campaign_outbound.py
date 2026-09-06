@@ -10,7 +10,7 @@ reminder poller then correctly reminded a group that had stopped playing about
 every one of them.
 
 The second half is the failure mode of the obvious fix. `get_live_campaign` is
-the resolver eleven scheduled call sites share, and most of them are not
+the resolver every scheduled task shares, and most of its uses are not
 notifications. Folding "archived" into it would silence the pings *and* stop
 `process_audio` attributing speakers, stop `generate_journal_entry` ever writing
 an entry, and stop `warn_before_audio_deletion` warning — while retention went

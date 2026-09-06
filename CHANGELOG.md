@@ -17,17 +17,6 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   of sitting beside it below the `lg` breakpoint, so the article body gets the
   full screen width on narrow screens.
 
-**Internal** (no operator-visible change)
-
-- Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`
-  route (#384). It was linked from nowhere and duplicated the campaign journal
-  already shown on the campaign page itself; the "back to dashboard" pattern it
-  was cited as an example of still exists in `CampaignHighlights.jsx`.
-- Added regression tests locking in that a player already sees an actionable
-  "+ Add character" button on their own row when they have no character yet
-  (#383). Investigation found the underlying behaviour was already fixed as a
-  side effect of the multi-character work in #330; no production code changed.
-
 - **[webapp] Archiving a campaign now makes it go quiet** (#479). Archiving was
   a display state and nothing more: it changed which list a campaign appeared
   in, and every scheduled task went on treating it as fully live. The root was
@@ -53,6 +42,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   archiving fail on exactly the campaigns it exists for. They simply stop
   speaking, and the archive response now returns how many just went quiet.
   Un-archiving resumes everything, materialisation included.
+
+**Internal** (no operator-visible change)
+
+- Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`
+  route (#384). It was linked from nowhere and duplicated the campaign journal
+  already shown on the campaign page itself; the "back to dashboard" pattern it
+  was cited as an example of still exists in `CampaignHighlights.jsx`.
+- Added regression tests locking in that a player already sees an actionable
+  "+ Add character" button on their own row when they have no character yet
+  (#383). Investigation found the underlying behaviour was already fixed as a
+  side effect of the multi-character work in #330; no production code changed.
 
 ## [4.2.2] — 2026-09-05
 
