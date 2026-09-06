@@ -148,24 +148,25 @@ function AudioStatusSection({ session, isGm, onAction }) {
   const [summaryDraft, setSummaryDraft] = useState("");
   const [editingTranscript, setEditingTranscript] = useState(false);
   const [transcriptDraft, setTranscriptDraft] = useState("");
-  const [summaryRun, setSummaryRun] = useState(null);
+  const [fetchedRun, setFetchedRun] = useState(null);
+  // Provenance is only ever shown to a GM looking at a summary, so with either
+  // of those untrue there is nothing to show — a fact about the session on
+  // screen rather than a value the fetch has to go back and clear (#182).
+  const summaryRun = isGm && session.summary ? fetchedRun : null;
 
   // The run behind the current summary, for its provenance (#358). GM-only —
   // the endpoint is, because a failed beat can quote transcript content — and
   // absent for any session summarised before runs were recorded. A rejection
   // therefore means "no record", never an error worth putting on the page.
   useEffect(() => {
-    if (!isGm || !session.summary) {
-      setSummaryRun(null);
-      return undefined;
-    }
+    if (!isGm || !session.summary) return undefined;
     let cancelled = false;
     (async () => {
       try {
         const run = await fetchLatestSummarisationRun(session.id);
-        if (!cancelled) setSummaryRun(run || null);
+        if (!cancelled) setFetchedRun(run || null);
       } catch {
-        if (!cancelled) setSummaryRun(null);
+        if (!cancelled) setFetchedRun(null);
       }
     })();
     return () => { cancelled = true; };
@@ -702,12 +703,14 @@ export default function SessionDetail() {
   // section itself gates on are true.
   const loadProposals = useCallback(
     (signal) => {
-      setProposalsLoadError(null);
       return fetchAttendanceProposals(id, signal ? { signal } : {})
         .then((data) => {
           setAttendanceProposals(data ?? { proposals: [], unmatched_speakers: [] });
           setProposalsResult(null);
           setProposalsError(null);
+          // Cleared by the read that worked rather than by the one about to
+          // start, so this is not a setState an effect performs (#182).
+          setProposalsLoadError(null);
         })
         .catch((e) => {
           if (e.name === "AbortError") return;
@@ -728,7 +731,6 @@ export default function SessionDetail() {
   const loadLoot = useCallback(
     (signal) => {
       const opts = signal ? { signal } : {};
-      setLootError(null);
       return Promise.all([
         fetchSessionLoot(id, opts),
         fetchSessionXp(id, opts),
@@ -738,6 +740,8 @@ export default function SessionDetail() {
           setSessionLoot(loot ?? []);
           setSessionXp(xp ?? []);
           setSessionGold(gold ?? []);
+          // Cleared on success, not before the attempt — see loadProposals.
+          setLootError(null);
         })
         .catch((e) => {
           if (e.name === "AbortError") return;

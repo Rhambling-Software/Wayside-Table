@@ -292,9 +292,14 @@ export default function GeneratorPanel({
   const [runStartedAt, setRunStartedAt] = useState(null);
   const pollRef = useRef(null);
   const mountedRef = useRef(false);
-  // Read by the on-mount restore without making it depend on `values`.
+  // Read by the on-mount restore without making it depend on `values`. Kept in
+  // step from an effect rather than during render — the restore reads it from
+  // inside a `.then`, long after the effect has run, and a render that writes
+  // to a ref is a render with a side effect (#182).
   const valuesRef = useRef(values);
-  valuesRef.current = values;
+  useEffect(() => {
+    valuesRef.current = values;
+  }, [values]);
   // Whether a `beatNotes` field in this panel is holding unsaved text. A ref,
   // and a stable setter: the editor reports this from an effect, so an unstable
   // callback would re-fire it on every render of this panel.

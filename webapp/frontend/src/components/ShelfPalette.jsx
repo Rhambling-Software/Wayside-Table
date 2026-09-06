@@ -11,41 +11,44 @@ import { fetchLoreEntries } from "../api/campaigns.js";
 import { cardText, cardTitle } from "./shelfText.js";
 
 const WIKI_LIMIT = 6;
+// One empty list, so "no wiki search running" is the same value every render.
+const NO_WIKI = [];
 
 export default function ShelfPalette({ cards, campaignId, onPickCard, onClose }) {
   const [query, setQuery] = useState("");
-  const [wiki, setWiki] = useState([]);
-  const [selected, setSelected] = useState(0);
+  const [wikiHits, setWikiHits] = useState([]);
   const inputRef = useRef(null);
+  const needle = query.trim();
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
   const shelfMatches = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    if (!needle) return cards;
+    const lowered = needle.toLowerCase();
+    if (!lowered) return cards;
     return cards.filter(
       (c) =>
-        cardTitle(c).toLowerCase().includes(needle) ||
-        cardText(c).toLowerCase().includes(needle),
+        cardTitle(c).toLowerCase().includes(lowered) ||
+        cardText(c).toLowerCase().includes(lowered),
     );
-  }, [query, cards]);
+  }, [needle, cards]);
+
+  // Wiki hits belong to a search, so an empty box has none to show. That is a
+  // fact about the box, answered here, rather than something the search effect
+  // has to remember to go and undo.
+  const wiki = campaignId && needle ? wikiHits : NO_WIKI;
 
   // Debounced wiki search — only once the GM has typed something.
   useEffect(() => {
-    const needle = query.trim();
-    if (!campaignId || !needle) {
-      setWiki([]);
-      return;
-    }
+    if (!campaignId || !needle) return undefined;
     const t = setTimeout(() => {
       fetchLoreEntries(campaignId, { search: needle })
-        .then((r) => setWiki(Array.isArray(r) ? r.slice(0, WIKI_LIMIT) : []))
-        .catch(() => setWiki([]));
+        .then((r) => setWikiHits(Array.isArray(r) ? r.slice(0, WIKI_LIMIT) : []))
+        .catch(() => setWikiHits([]));
     }, 200);
     return () => clearTimeout(t);
-  }, [query, campaignId]);
+  }, [needle, campaignId]);
 
   // Flattened result list drives keyboard navigation across both sections.
   const items = useMemo(
@@ -61,9 +64,12 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
     [shelfMatches, wiki],
   );
 
-  useEffect(() => {
-    setSelected(0);
-  }, [query]);
+  // The highlight belongs to the query it was chosen under, so typing another
+  // character puts it back on the first row by arithmetic rather than by an
+  // effect that notices afterwards and pushes it there.
+  const [cursor, setCursor] = useState({ query: "", index: 0 });
+  const selected = cursor.query === query ? cursor.index : 0;
+  const moveSelection = (index) => setCursor({ query, index });
 
   const activate = (item) => {
     if (!item) return;
@@ -83,10 +89,10 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
   const onKeyDown = (e) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelected((s) => Math.min(s + 1, items.length - 1));
+      moveSelection(Math.min(selected + 1, items.length - 1));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelected((s) => Math.max(s - 1, 0));
+      moveSelection(Math.max(selected - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
       activate(items[selected]);
@@ -137,7 +143,7 @@ export default function ShelfPalette({ cards, campaignId, onPickCard, onClose })
                 )}
                 <button
                   type="button"
-                  onMouseEnter={() => setSelected(idx)}
+                  onMouseEnter={() => moveSelection(idx)}
                   onClick={() => activate(item)}
                   className={`flex w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm ${
                     isSel

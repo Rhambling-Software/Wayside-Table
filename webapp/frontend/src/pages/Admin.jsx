@@ -468,14 +468,16 @@ function BotSettings() {
 
   // Re-read after anything that can change the answer: a save, or a test that
   // may have been run precisely because the operator just changed a provider.
-  const refreshCapabilities = async () => {
-    try {
-      setCapabilities(await fetchAiCapabilities());
-      setCapabilitiesError(null);
-    } catch (e) {
-      setCapabilitiesError(e?.message || "Request failed");
-    }
-  };
+  // A promise chain rather than async/await, deliberately: the mount effect
+  // below calls this, and every state change it makes has to be reachable only
+  // from a callback for that to be a well-formed effect (#182).
+  const refreshCapabilities = () =>
+    fetchAiCapabilities()
+      .then((caps) => {
+        setCapabilities(caps);
+        setCapabilitiesError(null);
+      })
+      .catch((e) => setCapabilitiesError(e?.message || "Request failed"));
 
   const [form, setForm] = useState({
     bot_token: "",
@@ -1334,8 +1336,7 @@ function RecordingsSection() {
   const [success, setSuccess] = useState(null);
   const [busyId, setBusyId] = useState(null);
 
-  const load = () => {
-    setLoading(true);
+  const read = () =>
     Promise.all([fetchAdminRecordings(), fetchAudioRetention()])
       .then(([recs, ret]) => {
         setRecordings(recs);
@@ -1344,9 +1345,19 @@ function RecordingsSection() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
+
+  // Raising the flag belongs to the actions that re-read, not to the first
+  // read: `loading` already starts true, so the mount effect has nothing to
+  // set and can just fetch (#182).
+  const load = () => {
+    setLoading(true);
+    read();
   };
 
-  useEffect(load, []);
+  useEffect(() => {
+    read();
+    // Mount only; the actions below call `load` when they need a re-read.
+  }, []);
 
   const handleRestore = async (sessionId) => {
     setBusyId(sessionId + ":restore");
@@ -1546,8 +1557,7 @@ function BackupSection() {
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
 
-  const load = () => {
-    setLoading(true);
+  const read = () =>
     Promise.all([fetchBackupConfig(), fetchBackupLogs()])
       .then(([cfg, lg]) => {
         setConfig(cfg);
@@ -1556,9 +1566,12 @@ function BackupSection() {
       })
       .catch((e) => setError(e.message))
       .finally(() => setLoading(false));
-  };
 
-  useEffect(load, []);
+  // Nothing re-reads this section after mount, and `loading` already starts
+  // true, so there is no flag for the effect to raise on its way past (#182).
+  useEffect(() => {
+    read();
+  }, []);
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -1944,14 +1957,17 @@ function AuditLogSection() {
   const [queryParams, setQueryParams] = useState({ ...EMPTY_AUDIT_FILTERS, offset: 0 });
   const [entries, setEntries] = useState([]);
   const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  // Which query the rows in hand answer. "Loading" is that comparison, and the
+  // error belongs to the query it came from, so neither has to be pushed by
+  // the effect before it starts (#182).
+  const [loadedFor, setLoadedFor] = useState(null);
+  const [loadError, setLoadError] = useState(null);
+  const loading = loadedFor !== queryParams;
+  const error = loading ? null : loadError;
   const [expandedId, setExpandedId] = useState(null);
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
-    setError(null);
     fetchAuditLog(
       {
         limit: AUDIT_PAGE_SIZE,
@@ -1967,11 +1983,14 @@ function AuditLogSection() {
       .then(({ entries: rows, total: count }) => {
         setEntries(rows ?? []);
         setTotal(count ?? 0);
+        setLoadError(null);
+        setLoadedFor(queryParams);
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
-      })
-      .finally(() => setLoading(false));
+        if (e.name === "AbortError") return;
+        setLoadError(e.message);
+        setLoadedFor(queryParams);
+      });
     return () => controller.abort();
   }, [queryParams]);
 

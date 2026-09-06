@@ -109,7 +109,11 @@ function TestResult({ status }) {
 export default function CampaignAiSettings({ campaignId, enabled }) {
   const [settings, setSettings] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
-  const [loading, setLoading] = useState(true);
+  // Which campaign the settings in hand belong to. "Loading" is then the
+  // comparison against the campaign being asked about, rather than a flag the
+  // fetch effect has to raise before it starts (#182).
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loading = loadedFor !== campaignId;
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -125,7 +129,6 @@ export default function CampaignAiSettings({ campaignId, enabled }) {
   useEffect(() => {
     if (!enabled) return undefined;
     let cancelled = false;
-    setLoading(true);
     fetchCampaignAiSettings(campaignId)
       .then((data) => {
         if (!cancelled) applySettings(data);
@@ -134,7 +137,7 @@ export default function CampaignAiSettings({ campaignId, enabled }) {
         if (!cancelled) setError(e.message);
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setLoadedFor(campaignId);
       });
     return () => {
       cancelled = true;

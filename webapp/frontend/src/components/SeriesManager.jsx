@@ -83,11 +83,11 @@ export default function SeriesManager({ campaignId, isGm, timezone }) {
   const [cancelFuture, setCancelFuture] = useState(false);
   const [deactivateBusy, setDeactivateBusy] = useState(false);
 
+  // Nothing is fetched for a player, and nothing is rendered for one either
+  // (the early return below), so there is no loading flag to clear here — the
+  // one this used to write was never read.
   useEffect(() => {
-    if (!isGm) {
-      setLoading(false);
-      return;
-    }
+    if (!isGm) return undefined;
     const controller = new AbortController();
     fetchCampaignSeries(campaignId, { signal: controller.signal })
       .then(setSeries)

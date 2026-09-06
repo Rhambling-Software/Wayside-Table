@@ -24,7 +24,7 @@
  * someone with nothing to lose.
  */
 
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useId } from "react";
 import {
   UNSAFE_DataRouterContext,
   UNSAFE_DataRouterStateContext,
@@ -33,9 +33,6 @@ import {
 /** What the confirm says when a navigation would discard an edit. */
 export const UNSAVED_CHANGES_MESSAGE =
   "You have unsaved changes on this page. They will be lost if you leave. Leave anyway?";
-
-/** Blocker keys are per-router and must be unique; the router owns nothing else. */
-let nextBlockerId = 0;
 
 export function useUnsavedChangesWarning(isDirty) {
   useEffect(() => {
@@ -77,19 +74,20 @@ export function useUnsavedChangesPrompt(isDirty, message = UNSAVED_CHANGES_MESSA
 
   const router = useContext(UNSAFE_DataRouterContext)?.router ?? null;
   const routerState = useContext(UNSAFE_DataRouterStateContext);
-  const [blockerKey, setBlockerKey] = useState("");
+  // Blocker keys are per-router and must be unique. `useId` is stable for the
+  // life of this component and needs no effect to mint it, which matters now
+  // that the React Compiler rules forbid seeding state from an effect (#182).
+  const blockerKey = `unsaved-changes-${useId()}`;
 
   // One blocker per mounted editor, removed on unmount so a page the user has
   // never typed into cannot inherit a stale guard.
   useEffect(() => {
     if (!router) return undefined;
-    const key = `unsaved-changes-${++nextBlockerId}`;
-    setBlockerKey(key);
-    return () => router.deleteBlocker(key);
-  }, [router]);
+    return () => router.deleteBlocker(blockerKey);
+  }, [router, blockerKey]);
 
   useEffect(() => {
-    if (!router || !blockerKey) return;
+    if (!router) return;
     // Only a change of page counts. A navigation that keeps the same pathname
     // is the page talking to itself — `?tab=`, or the `#recording` anchor —
     // and prompting there would be nonsense.

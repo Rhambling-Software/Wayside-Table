@@ -54,7 +54,24 @@ function recapHeading(recap) {
   return `${title} · ${when.toLocaleDateString()}`;
 }
 
+/**
+ * Both stored preferences are read once, when the panel for a session mounts.
+ * Keying the body by session is what keeps "once" true when a page moves from
+ * one session to another without unmounting (#182); the alternative was an
+ * effect that pushed the stored values back into state afterwards, which is
+ * the same remount done by hand and a render later.
+ */
 export default function ColdOpenPanel({ sessionId, collapsible = false }) {
+  return (
+    <ColdOpen
+      key={`${sessionId}|${collapsible}`}
+      sessionId={sessionId}
+      collapsible={collapsible}
+    />
+  );
+}
+
+function ColdOpen({ sessionId, collapsible }) {
   const [data, setData] = useState(null);
   // "There is nothing to recap" and "we could not fetch the recap" rendered
   // the same way — as no panel at all (#377). The second is worth one quiet
@@ -68,11 +85,6 @@ export default function ColdOpenPanel({ sessionId, collapsible = false }) {
   const [collapsed, setCollapsed] = useState(
     () => collapsible && readFlag(collapsedKey(sessionId)),
   );
-
-  useEffect(() => {
-    setDismissed(!collapsible && readFlag(dismissKey(sessionId)));
-    setCollapsed(collapsible && readFlag(collapsedKey(sessionId)));
-  }, [sessionId, collapsible]);
 
   const load = useCallback(() => {
     setLoadError(null);
