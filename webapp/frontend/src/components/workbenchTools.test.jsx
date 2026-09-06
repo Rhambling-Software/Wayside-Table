@@ -632,6 +632,88 @@ describe("session_prep", () => {
     expect(await screen.findByText("Beat notes replaced.")).toBeInTheDocument();
   });
 
+  // ── the forward-looking inputs (#305) ─────────────────────────────────────
+
+  it("puts the selected session's stored notes in the panel, editable", async () => {
+    planningApi.fetchBeatNotes.mockResolvedValue({
+      beat_notes: "They are heading for the vault.",
+      updated_at: "t0",
+    });
+    renderPanel();
+
+    expect(
+      await screen.findByDisplayValue("They are heading for the vault."),
+    ).toBeInTheDocument();
+    expect(planningApi.fetchBeatNotes).toHaveBeenCalledWith("c1", "s1");
+  });
+
+  it("sends the one-shot steer as `direction`, and omits it when blank", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    // Resolve inline so the panel is not left polling between the two clicks.
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    renderPanel();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await waitFor(() =>
+      expect(workbenchApi.generateWorkbenchTool).toHaveBeenLastCalledWith(
+        "c1",
+        "session_prep",
+        { session_id: "s1" },
+      ),
+    );
+
+    await user.type(
+      screen.getByLabelText("What I want from this session (this sheet only)"),
+      "  They finally meet the Duchess.  ",
+    );
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    await waitFor(() =>
+      expect(workbenchApi.generateWorkbenchTool).toHaveBeenLastCalledWith(
+        "c1",
+        "session_prep",
+        { session_id: "s1", direction: "They finally meet the Duchess." },
+      ),
+    );
+  });
+
+  it("re-reads the notes box after the sheet writes to it", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({
+      id: "r1",
+      status: "ready",
+      output: OUTPUT,
+    });
+    planningApi.fetchBeatNotes.mockResolvedValue({ beat_notes: "Before.", updated_at: "t0" });
+    planningApi.updateBeatNotes.mockResolvedValue({});
+    renderPanel();
+
+    await screen.findByDisplayValue("Before.");
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1600);
+    });
+    await screen.findByText(OUTPUT.strong_start);
+
+    // (One line, no newlines: findByDisplayValue normalises whitespace, so a
+    // multi-line expectation could never match.)
+    planningApi.fetchBeatNotes.mockResolvedValue({
+      beat_notes: "Before. And the sheet.",
+      updated_at: "t1",
+    });
+    await user.click(await screen.findByRole("button", { name: "Append to prep notes" }));
+
+    // The box the GM is looking at must show what was just written to it.
+    expect(
+      await screen.findByDisplayValue("Before. And the sheet."),
+    ).toBeInTheDocument();
+  });
+
   it("re-opens a stored run onto its own session, sheet and all (#304)", async () => {
     render(
       <MemoryRouter>

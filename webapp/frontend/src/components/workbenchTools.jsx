@@ -779,6 +779,30 @@ export const sessionPrepConfig = {
       // raw session id).
       optionLabel: (s) => s.title || "Untitled session",
     },
+    // The prep sheet's only forward-looking input used to be `beat_notes`,
+    // which was almost always empty because nothing readable ever loaded it
+    // (#302, #303) — so the sheet reasoned from recent summaries alone and
+    // handed back a recap. Putting the notes editor here, in the tool that
+    // consumes them, is what makes them get written (#305).
+    {
+      name: "beat_notes",
+      control: "beatNotes",
+      sessionField: "session_id",
+      label: "Notes for this session",
+      hint: "Saved to the session, and the main thing this sheet is built from.",
+      rows: 4,
+      placeholder:
+        "Where you want the evening to go, who they should meet, what is waiting…",
+    },
+    {
+      name: "direction",
+      control: "textarea",
+      rows: 2,
+      default: "",
+      label: "What I want from this session (this sheet only)",
+      placeholder:
+        "e.g. they finally meet the Duchess; keep it in the sewers; no combat. Steers this one sheet — not saved.",
+    },
   ],
   emptyState: (ctx) => {
     const upcoming = (ctx.sessions || []).filter((s) =>
@@ -786,7 +810,11 @@ export const sessionPrepConfig = {
     );
     return upcoming.length === 0 ? "No upcoming sessions." : null;
   },
-  buildParams: (values) => ({ session_id: values.session_id }),
+  buildParams: (values) => {
+    const params = { session_id: values.session_id };
+    if (values.direction?.trim()) params.direction = values.direction.trim();
+    return params;
+  },
   restore: {
     // Only if that session is still one this panel would offer. A prep sheet
     // shown against a session that has since been played or cancelled is worse
@@ -795,9 +823,15 @@ export const sessionPrepConfig = {
       (ctx.sessions || []).some(
         (s) => s.id === p.session_id && UPCOMING_SESSION_STATUSES.includes(s.status),
       )
-        ? { session_id: p.session_id }
+        ? { session_id: p.session_id, direction: p.direction ?? "" }
         : null,
-    matches: (p, values) => Boolean(p.session_id) && p.session_id === values.session_id,
+    // The steer counts: a sheet written to a specific instruction is not the
+    // sheet an empty panel would produce, so it is not what an untouched panel
+    // should silently show (#305).
+    matches: (p, values) =>
+      Boolean(p.session_id) &&
+      p.session_id === values.session_id &&
+      (p.direction ?? "") === (values.direction ?? "").trim(),
   },
   renderResult: (output, { campaignId, values, loreEntries, onWrote }) => (
     <PrepResult

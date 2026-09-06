@@ -158,6 +158,20 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   looking at — the same session, say — and deliberately shows nothing when it is
   not, rather than handing you a prep sheet for a session that already happened.
 
+- **[webapp] The generated prep sheet stops handing you back last session**
+  (#305). The only forward-looking thing the prep prompt had to work with was
+  your notes for the upcoming session — which were almost always empty, because
+  nothing in Prep ever loaded them (#302, #303). Left with a pile of recent
+  summaries and asked for a prep sheet, the model wrote a recap. Three changes:
+  the notes box for the selected session is now in the Session Prep panel
+  itself, so writing down where you want the evening to go is part of asking
+  for a sheet; a "What I want from this session" box steers one sheet without
+  being saved anywhere ("they finally meet the Duchess", "keep it in the
+  sewers", "no combat"); and the prompt now says what the recent summaries are
+  *for* — build on them, do not repeat them — with every scene and secret
+  required to move past where they left off, and only "loose ends" allowed to
+  look backwards.
+
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
   the ways linking can fail answered the browser with raw JSON — literally
   `{"detail":"Link token is invalid or expired"}` on a blank page — and one of

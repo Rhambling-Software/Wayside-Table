@@ -20,8 +20,11 @@
  *
  * A FieldDef is { name, label, control, default?, options?, min?, max?,
  *   placeholder?, rows?, multiple?, entryType?, filter?, optionLabel?,
- *   autoSelectFirst?, show? }. `values` are keyed by field name; lorePicker
- * fields hold entry object(s), sessionSelect holds an id string.
+ *   autoSelectFirst?, show?, sessionField?, hint? }. `values` are keyed by
+ * field name; lorePicker fields hold entry object(s), sessionSelect holds an
+ * id string. The `beatNotes` control is the exception: it is an editor for a
+ * session's stored prep notes rather than an input, holds no value, and never
+ * reaches `buildParams` (#305).
  *
  * The shell must mount one GeneratorPanel per tool with `key={config.toolId}` so
  * switching tools resets state; the toolId effect below is a belt-and-braces.
@@ -50,6 +53,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import LorePicker from "./LorePicker.jsx";
+import BeatNotesEditor from "./BeatNotesEditor.jsx";
 import AddToShelf, { defaultSessionId } from "./AddToShelf.jsx";
 import { soonestFirst } from "../utils/sessionOrder.js";
 import {
@@ -80,7 +84,10 @@ function sessionOptions(field, ctx) {
 function initialValues(config, ctx) {
   const values = {};
   for (const field of config.inputs || []) {
-    if (field.control === "lorePicker") {
+    if (field.control === "beatNotes") {
+      // Owns its own state and never reaches buildParams — see <Field>.
+      continue;
+    } else if (field.control === "lorePicker") {
       values[field.name] = field.multiple === false ? null : [];
     } else if (field.control === "sessionSelect") {
       const opts = sessionOptions(field, ctx);
@@ -101,7 +108,29 @@ function initialValues(config, ctx) {
   return values;
 }
 
-function Field({ field, value, onChange, ctx }) {
+function Field({ field, value, values, onChange, ctx, writeVersion }) {
+  if (field.control === "beatNotes") {
+    // Not an input: an editor for the *stored* notes of whichever session
+    // another field has selected (#305). It contributes nothing to
+    // `buildParams` — it saves itself, through the beat-notes endpoint — but it
+    // belongs in the input stack because writing down what you want out of the
+    // evening is the first step of prepping it, and because those notes are the
+    // one forward-looking thing the prompt has to work with.
+    const sessionId = values?.[field.sessionField];
+    if (!sessionId) return null;
+    return (
+      <BeatNotesEditor
+        key={sessionId}
+        campaignId={ctx.campaignId}
+        sessionId={sessionId}
+        rows={field.rows || 4}
+        label={field.label}
+        hint={field.hint}
+        placeholder={field.placeholder}
+        refreshToken={writeVersion}
+      />
+    );
+  }
   if (field.control === "lorePicker") {
     return (
       <LorePicker
@@ -232,6 +261,9 @@ export default function GeneratorPanel({
   const [result, setResult] = useState(() => seed?.output ?? null);
   const [resultId, setResultId] = useState(() => seed?.id ?? null);
   const [loreEntries, setLoreEntries] = useState([]);
+  // Bumped whenever something in this panel writes campaign state, so the
+  // panel's own beat-notes editor re-reads after the sheet writes to it (#305).
+  const [writeVersion, setWriteVersion] = useState(0);
   const pollRef = useRef(null);
   const mountedRef = useRef(false);
   // Read by the on-mount restore without making it depend on `values`.
@@ -313,6 +345,11 @@ export default function GeneratorPanel({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config.toolId, campaignId]);
+
+  const notifyWrote = () => {
+    setWriteVersion((v) => v + 1);
+    onWrote?.();
+  };
 
   const setField = (name, val) => {
     setValues((v) => ({ ...v, [name]: val }));
@@ -422,9 +459,10 @@ export default function GeneratorPanel({
     reset: () => setResult(null),
     // A result renderer calls this after it writes campaign state that another
     // Prep surface may be showing — e.g. the prep sheet writing beat notes the
-    // Beat Planner has open (#303). The shell does not care what changed; it
-    // just tells its owner, which re-reads.
-    onWrote: onWrote ?? (() => {}),
+    // Beat Planner has open (#303), or the notes editor in this very panel
+    // (#305). Bumps the panel's own write counter and tells the shell's owner;
+    // neither side has to know what changed.
+    onWrote: notifyWrote,
   };
 
   if (config.emptyState) {
@@ -457,9 +495,11 @@ export default function GeneratorPanel({
             <Field
               key={field.name}
               field={field}
+              values={values}
               value={values[field.name]}
               onChange={(v) => setField(field.name, v)}
               ctx={ctx}
+              writeVersion={writeVersion}
             />
           ),
         )}

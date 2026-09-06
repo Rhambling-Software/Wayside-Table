@@ -36,6 +36,8 @@ export default function BeatNotesEditor({
   campaignId,
   sessionId,
   rows = 6,
+  label = null,
+  hint = null,
   placeholder = PLACEHOLDER,
   refreshToken = 0,
   onSaved,
@@ -133,6 +135,14 @@ export default function BeatNotesEditor({
 
   return (
     <div className="space-y-2">
+      {label && (
+        <div>
+          <p className="text-xs text-gray-500 dark:text-gray-500">{label}</p>
+          {hint && (
+            <p className="text-[11px] text-gray-400 dark:text-gray-600">{hint}</p>
+          )}
+        </div>
+      )}
       {loadError && (
         <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
           Couldn&apos;t load this session&apos;s prep notes: {loadError} Saving is
