@@ -13,6 +13,12 @@ vi.mock("./components/AuthGuard.jsx", () => ({
   default: ({ children }) => children,
 }));
 
+// The shell's nav bar reads auth state and fetches the campaign list; these
+// tests are about which route renders which page, so stub it out.
+vi.mock("./components/NavBar.jsx", () => ({
+  default: () => <nav aria-label="Main" />,
+}));
+
 vi.mock("./pages/Login.jsx", () => ({ default: () => <div>Login</div> }));
 vi.mock("./pages/AuthError.jsx", () => ({ default: () => <div>Auth Error</div> }));
 vi.mock("./pages/Dashboard.jsx", () => ({ default: () => <div>Dashboard</div> }));

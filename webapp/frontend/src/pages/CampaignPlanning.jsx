@@ -8,7 +8,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
@@ -986,7 +985,7 @@ export default function CampaignPlanning() {
   const shelfTargetId = defaultShelfSessionId(sessions);
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <Link
@@ -1012,7 +1011,6 @@ export default function CampaignPlanning() {
               Session Shelf
             </Link>
           )}
-          <NavBar />
         </div>
       </header>
 

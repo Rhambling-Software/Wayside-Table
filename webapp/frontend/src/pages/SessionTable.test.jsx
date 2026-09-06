@@ -8,10 +8,6 @@ vi.mock("react-router", async () => {
   return { ...actual, useParams: () => ({ id: "session-1" }) };
 });
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/shelf.js", () => ({
   fetchSessionReveals: vi.fn(),
 }));

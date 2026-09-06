@@ -18,7 +18,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import ColdOpenPanel from "../components/ColdOpenPanel.jsx";
 import { useUnsavedChangesWarning } from "../hooks/useUnsavedChangesWarning.jsx";
-import NavBar from "../components/NavBar.jsx";
 import ShelfPalette from "../components/ShelfPalette.jsx";
 import { npcGlance } from "../components/generationPreview.js";
 import { cardText, cardTitle } from "../components/shelfText.js";
@@ -27,6 +26,7 @@ import {
   unpinShelfCard, updateShelfCard,
 } from "../api/shelf.js";
 import { fetchSession, fetchSessions } from "../api/sessions.js";
+import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 
 // Reveal surfaces (#245). The backend registry is authoritative about which
 // exist; these are the ones with a control here. A new surface (a Foundry scene)
@@ -814,14 +814,12 @@ function SweepPanel({ cards, sessionId, campaignId, setCards, setError, onClose 
                   </div>
 
                   {st.done === "promoted" ? (
-                    <a
-                      href={`/campaigns/${campaignId}/wiki/${st.entryId}/draft`}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                    <Link
+                      to={`/campaigns/${campaignId}/wiki/${st.entryId}/draft`}
                       className="shrink-0 text-xs font-medium text-emerald-500 hover:text-emerald-400 transition"
                     >
                       ✓ Draft created — Review →
-                    </a>
+                    </Link>
                   ) : st.done === "carried" ? (
                     <span className="shrink-0 text-xs font-medium text-indigo-400">
                       Carried ✓
@@ -895,6 +893,10 @@ export default function SessionShelf() {
   const [copying, setCopying] = useState(false);
   const [activeScene, setActiveScene] = useState(ALL_SCENES);
   const [revealCard, setRevealCard] = useState(null);
+
+  // The URL carries a session id, not a campaign id — tell the nav bar which
+  // campaign this belongs to once the session has resolved it (#378).
+  useDeclareCampaign(campaignId);
 
   const cardsRef = useRef(cards);
   useEffect(() => {
@@ -1202,7 +1204,7 @@ export default function SessionShelf() {
   );
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <Link
@@ -1266,7 +1268,6 @@ export default function SessionShelf() {
           >
             End-of-session sweep
           </button>
-          <NavBar />
         </div>
       </header>
 

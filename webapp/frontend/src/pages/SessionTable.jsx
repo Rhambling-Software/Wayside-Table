@@ -13,7 +13,6 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
-import NavBar from "../components/NavBar.jsx";
 import { fetchSessionReveals } from "../api/shelf.js";
 
 const POLL_MS = 8000;
@@ -67,7 +66,7 @@ export default function SessionTable() {
   }, [load]);
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="flex items-center justify-between gap-4 border-b border-gray-200 dark:border-gray-800 px-6 py-4">
         <div className="flex min-w-0 items-center gap-3">
           <Link
@@ -79,7 +78,6 @@ export default function SessionTable() {
           <span className="shrink-0 text-gray-400 dark:text-gray-700">/</span>
           <h1 className="shrink-0 text-sm font-semibold">At the table</h1>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-3xl px-4 py-6">

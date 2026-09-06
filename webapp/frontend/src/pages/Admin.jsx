@@ -11,7 +11,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import AdminAiUsage from "../components/AdminAiUsage.jsx";
 import AdminHardwareProfile from "../components/AdminHardwareProfile.jsx";
 import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../api/auth.js";
@@ -2234,7 +2233,7 @@ export default function Admin() {
   };
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Link to="/dashboard" className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">
@@ -2243,7 +2242,6 @@ export default function Admin() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Admin</span>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-4xl px-6 py-8">

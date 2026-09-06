@@ -21,10 +21,6 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/sessions.js", () => ({
   fetchSessions: vi.fn(),
 }));

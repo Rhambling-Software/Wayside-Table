@@ -7,7 +7,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import {
   fetchCampaign,
   fetchMembers,
@@ -286,7 +285,7 @@ export default function WikiProposals() {
   const totalCount = proposals.length + relProposals.length;
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
 
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
@@ -307,7 +306,6 @@ export default function WikiProposals() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Proposals</span>
         </div>
-        <NavBar />
       </header>
 
       <main className="max-w-3xl mx-auto px-6 py-8">

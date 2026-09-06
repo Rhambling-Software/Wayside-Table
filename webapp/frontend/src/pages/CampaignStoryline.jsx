@@ -10,7 +10,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import {
   fetchCampaign,
   fetchMembers,
@@ -249,7 +248,7 @@ export default function CampaignStoryline() {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="flex flex-1 flex-col bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
 
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
@@ -263,10 +262,9 @@ export default function CampaignStoryline() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Wiki</span>
         </div>
-        <NavBar />
       </header>
 
-      <div className="flex min-h-[calc(100vh-61px)]">
+      <div className="flex flex-1">
 
         {/* Left sidebar */}
         <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">

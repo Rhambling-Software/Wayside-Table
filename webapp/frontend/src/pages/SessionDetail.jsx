@@ -50,10 +50,10 @@ import { detachSeriesFromSession } from "../api/series.js";
 import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
-import NavBar from "../components/NavBar.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
+import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
@@ -630,6 +630,11 @@ export default function SessionDetail() {
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
 
+  // The URL says nothing about which campaign this session belongs to, so tell
+  // the nav bar once the session is loaded (#378). It has no cheaper way to
+  // know, and we already have the answer.
+  useDeclareCampaign(session?.campaign_id);
+
   useEffect(() => {
     fetchSession(id)
       .then((s) => {
@@ -968,7 +973,7 @@ export default function SessionDetail() {
     : "Enter times in your device's timezone";
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
@@ -993,7 +998,6 @@ export default function SessionDetail() {
             At the table →
           </Link>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">

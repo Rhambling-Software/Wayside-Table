@@ -9,7 +9,6 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import {
   activateCharacter,
   addMember,
@@ -243,12 +242,10 @@ function TabBtn({ active, onClick, children }) {
   );
 }
 
-function TabLink({ to, children, target, rel }) {
+function TabLink({ to, children }) {
   return (
     <Link
       to={to}
-      target={target}
-      rel={rel}
       className="px-4 py-2 text-sm font-medium border-b-2 border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 transition"
     >
       {children}
@@ -1388,7 +1385,7 @@ export default function CampaignDetail() {
 
   // ── Render ─────────────────────────────────────────────────────────────────
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Link to="/dashboard" className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">
@@ -1397,7 +1394,6 @@ export default function CampaignDetail() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">{campaign.name}</span>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">
@@ -2837,11 +2833,10 @@ export default function CampaignDetail() {
                   <TabBtn active={true} onClick={() => {}}>
                     Campaign Journal
                   </TabBtn>
-                  <TabLink
-                    to={`/campaigns/${id}/wiki`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
+                  {/* An in-app link, in this tab: it is styled as a tab beside
+                      the journal, and opening a new window from it broke the
+                      back button for the whole wiki subtree (#378). */}
+                  <TabLink to={`/campaigns/${id}/wiki`}>
                     Wiki
                     {isGm && loreProposals.length > 0 && (
                       <span className="ml-1.5 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
@@ -3040,8 +3035,6 @@ export default function CampaignDetail() {
                         </div>
                         <Link
                           to={`/campaigns/${id}/wiki`}
-                          target="_blank"
-                          rel="noreferrer"
                           className="shrink-0 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-500 transition"
                         >
                           Open wiki

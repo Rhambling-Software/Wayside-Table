@@ -22,6 +22,17 @@ _The first slice of v4.3.0, shipped early because three of these are things the 
 
 **No new settings.** Nothing to add to `.env`.
 
+- **[webapp] A navigation bar that is the same on every page** (#378). Until now
+  the only thing every screen shared was a corner strip with your name, Profile
+  and Sign out; getting from a session to the wiki meant walking back up the
+  breadcrumbs one page at a time. There is now a single bar across the top of
+  the whole app: the Quest Board wordmark always goes home, a switcher jumps
+  straight to any of your other campaigns, and while you are inside a campaign —
+  including on a session, its recording page or its shelf — the bar carries that
+  campaign's Sessions, Prep, Wiki and Highlights. The two wiki links on the
+  campaign page also stop opening a second browser tab, so the back button
+  works through the wiki again.
+
 **Fixed**
 
 - **[webapp] The wiki article page no longer squeezes the article text into a
