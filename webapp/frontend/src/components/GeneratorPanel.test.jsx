@@ -386,6 +386,67 @@ describe("GeneratorPanel", () => {
     expect(workbenchApi.fetchWorkbenchHistory).not.toHaveBeenCalled();
   });
 
+  // ── elapsed time while generating (#381) ──────────────────────────────────
+
+  it("shows a clock and the tool's typical duration while it is generating", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
+    render(
+      <GeneratorPanel
+        config={{ ...ASYNC_CONFIG, busyHint: "usually under a minute" }}
+        campaignId="c1"
+      />,
+    );
+
+    expect(screen.queryByTestId("elapsed-timer")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    const timer = await screen.findByTestId("elapsed-timer");
+    expect(timer).toHaveTextContent("usually under a minute");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(screen.getByTestId("elapsed-timer")).toHaveTextContent("Elapsed 4s");
+  });
+
+  it("falls back to a generic duration hint for a tool that declares none", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
+    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    expect(await screen.findByTestId("elapsed-timer")).toHaveTextContent(
+      "usually a few seconds",
+    );
+  });
+
+  it("names Generation History, not a 'history rail', when a run overruns", async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
+    workbenchApi.fetchWorkbenchResult.mockResolvedValue({ id: "r1", status: "pending" });
+    render(<GeneratorPanel config={ASYNC_CONFIG} campaignId="c1" />);
+
+    await user.click(screen.getByRole("button", { name: "Generate" }));
+
+    // 40 polls at 1.5s before the panel gives up.
+    for (let i = 0; i < 41; i += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1600);
+      });
+    }
+
+    // "the history rail" is not a thing on this page; the panel beside it is
+    // headed "Generation History" (#381).
+    expect(
+      await screen.findByText(/check Generation History shortly/),
+    ).toBeInTheDocument();
+  });
+
   it("the number field clamps a NaN input back to the field's default", () => {
     render(<GeneratorPanel config={NUMBER_CONFIG} campaignId="c1" />);
     const input = screen.getByLabelText("Count");

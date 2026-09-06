@@ -54,6 +54,7 @@ import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
 import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
+import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import SessionRsvp from "../components/SessionRsvp.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
@@ -296,6 +297,15 @@ function AudioStatusSection({ session, isGm, onAction }) {
         <p className="rounded-lg bg-red-900/40 border border-red-800 px-3 py-2 text-xs text-red-300">
           {actionError}
         </p>
+      )}
+
+      {/* "Processing…" and nothing else, indefinitely, is indistinguishable
+          from a hang (#381). `updated_at` is the closest thing the session
+          carries to a start stamp — the pipeline sets the status and nothing
+          else writes while it runs; an unrelated edit resets it, so this can
+          under-report but never over-report. */}
+      {status === "processing" && (
+        <ElapsedTimer since={session.updated_at} hint={AUDIO_PIPELINE_HINT} />
       )}
 
       <ProcessingQueueNote wait={session.processing_wait} />

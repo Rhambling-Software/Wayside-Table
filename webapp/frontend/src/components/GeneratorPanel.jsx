@@ -18,6 +18,8 @@
  *     emptyDrawMessage?: string,            // draw mode: cold-pool message
  *     ownsSaveActions?: boolean,            // renderer supplies its own
  *                                           // save destinations (#374)
+ *     busyHint?: string,                    // "usually …", beside the
+ *                                           // elapsed timer (#381)
  *     restore?: { toValues, matches } }     // see below (#304)
  *
  * A FieldDef is { name, label, control, default?, options?, min?, max?,
@@ -56,6 +58,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import LorePicker from "./LorePicker.jsx";
 import BeatNotesEditor from "./BeatNotesEditor.jsx";
+import ElapsedTimer, { WORKBENCH_HINT } from "./ElapsedTimer.jsx";
 import AddToShelf, { defaultSessionId } from "./AddToShelf.jsx";
 import { soonestFirst } from "../utils/sessionOrder.js";
 import {
@@ -283,6 +286,10 @@ export default function GeneratorPanel({
   // Bumped whenever something in this panel writes campaign state, so the
   // panel's own beat-notes editor re-reads after the sheet writes to it (#305).
   const [writeVersion, setWriteVersion] = useState(0);
+  // When the current run started, for the elapsed timer (#381). Client-side,
+  // which is exactly right here: the GM pressed the button, so "how long have
+  // I been waiting" and "how long has the run existed" are the same question.
+  const [runStartedAt, setRunStartedAt] = useState(null);
   const pollRef = useRef(null);
   const mountedRef = useRef(false);
   // Read by the on-mount restore without making it depend on `values`.
@@ -441,7 +448,9 @@ export default function GeneratorPanel({
           return;
         }
         if (attempts >= MAX_POLLS) {
-          setError("This is taking longer than expected — check the history rail shortly.");
+          setError(
+            "This is taking longer than expected — check Generation History shortly.",
+          );
           setBusy(false);
           return;
         }
@@ -489,6 +498,7 @@ export default function GeneratorPanel({
     }
     if (pollRef.current) clearTimeout(pollRef.current);
     setBusy(true);
+    setRunStartedAt(Date.now());
     setResult(null);
     setResultId(null);
     try {
@@ -559,7 +569,14 @@ export default function GeneratorPanel({
             />
           ),
         )}
-        <div className="flex justify-end">
+        <div className="flex items-center justify-end gap-3">
+          {busy && (
+            <ElapsedTimer
+              since={runStartedAt}
+              hint={config.busyHint || WORKBENCH_HINT}
+              className="text-xs text-gray-500 dark:text-gray-500 text-right"
+            />
+          )}
           <button
             type="button"
             onClick={handleGenerate}

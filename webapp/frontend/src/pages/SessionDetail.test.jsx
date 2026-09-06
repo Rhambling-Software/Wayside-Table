@@ -979,4 +979,28 @@ describe("SessionDetail", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("puts a clock and a typical duration on 'Processing…' (#381)", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-05T12:00:00Z"));
+
+    await renderPage("completed", {
+      audio_processing_status: "processing",
+      updated_at: "2026-09-05T11:58:00Z",
+    });
+
+    // A spinner with no clock is indistinguishable from a hang, and the
+    // elapsed number only means something next to what normal looks like.
+    const timer = screen.getByTestId("elapsed-timer");
+    expect(timer).toHaveTextContent("Elapsed 2m 00s");
+    expect(timer).toHaveTextContent("usually 2–5 minutes for a 3-hour session");
+
+    vi.useRealTimers();
+  });
+
+  it("shows no clock once processing has finished", async () => {
+    await renderPage("completed", { audio_processing_status: "ready" });
+
+    expect(screen.queryByTestId("elapsed-timer")).not.toBeInTheDocument();
+  });
+
 });

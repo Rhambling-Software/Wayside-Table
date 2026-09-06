@@ -116,4 +116,31 @@ describe("RecordingDashboard", () => {
     expect(await screen.findByText("Recording in progress")).toBeInTheDocument();
     expect(screen.getByText("Present, not captured yet (1)")).toBeInTheDocument();
   });
+
+  it("puts a clock and a typical duration on 'Processing…' (#381)", async () => {
+    // "Processing…" with no clock is indistinguishable from a hang, which is
+    // what sends a GM to Retry and puts a second job in the queue.
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-09-05T12:00:00Z"));
+    sessionsApi.fetchRecordingLive.mockResolvedValue({ active: false });
+    sessionsApi.fetchSession.mockResolvedValue({
+      ...buildSession(),
+      audio_processing_status: "processing",
+      updated_at: "2026-09-05T11:57:00Z",
+    });
+
+    await act(async () => {
+      render(
+        <MemoryRouter>
+          <RecordingDashboard />
+        </MemoryRouter>
+      );
+    });
+
+    const timer = screen.getByTestId("elapsed-timer");
+    expect(timer).toHaveTextContent("Elapsed 3m 00s");
+    expect(timer).toHaveTextContent("usually 2–5 minutes for a 3-hour session");
+
+    vi.useRealTimers();
+  });
 });

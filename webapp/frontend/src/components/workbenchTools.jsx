@@ -805,6 +805,9 @@ export const sessionPrepConfig = {
     "Generate a structured prep sheet for an upcoming session — a strong start, scenes, secrets & clues, NPCs, and open quests — grounded in the session's prep notes and the campaign wiki.",
   generateLabel: "Generate",
   busyLabel: "Generating…",
+  // Async and prose-heavy: it reads the notes, the last two summaries, the
+  // open quests and the wiki before it writes anything (#381).
+  busyHint: "usually under a minute on a warm model",
   mode: "async",
   needsLoreEntries: true,
   inputs: [
@@ -881,10 +884,12 @@ export const sessionPrepConfig = {
       output={output}
       campaignId={campaignId}
       sessionId={values.session_id}
-      sessionLabel={sessionPickerLabel(
-        (ctx.sessions || []).find((s) => s.id === values.session_id),
-        ctx.timeZone,
-      )}
+      sessionLabel={
+        sessionPickerLabel(
+          (ctx.sessions || []).find((s) => s.id === values.session_id),
+          ctx.timeZone,
+        ) || "this session"
+      }
       resultId={resultId}
       loreEntries={loreEntries || []}
       onNotesWritten={onWrote}
@@ -989,6 +994,9 @@ export const instantNpcConfig = {
   // we reproduce the bespoke panel's "Conjure another" label after a draw.
   generateLabel: (result) => (result ? "Conjure another" : "Conjure an NPC"),
   busyLabel: "Conjuring…",
+  // Drawn from a pool warmed in the background, so this is a fetch, not a
+  // generation — unless the pool is cold, which is the case worth naming.
+  busyHint: "instant from the warm pool; a few seconds if it has run dry",
   mode: "draw",
   inputs: [],
   emptyDrawMessage: "No NPC available yet — try again in a moment.",
@@ -1339,6 +1347,7 @@ export const arcSuggesterConfig = {
     "Propose candidate story arcs grounded in recent sessions, existing arcs, open plot threads, and the campaign wiki.",
   generateLabel: "Suggest arcs",
   busyLabel: "Suggesting…",
+  busyHint: "usually under a minute on a warm model",
   mode: "async",
   inputs: [
     {

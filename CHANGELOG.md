@@ -189,6 +189,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Story Arcs, Quests, NPCs, Names, At the Table — instead of thirteen siblings:
   nothing was removed, the smaller tools now sit inside the job they serve.
 
+- **[webapp] "Processing…" now tells you how long it has been, and how long it
+  usually takes** (#381). A spinner with no clock is indistinguishable from a
+  hang after about ninety seconds — which is roughly when a GM decides the thing
+  is broken and hits Retry, adding a second job to the queue that was the delay.
+  The session page, the recording page and every Prep tool now count the time
+  elapsed and say what normal looks like beside it ("usually 2–5 minutes for a
+  3-hour session, longer when other recordings are queued"). A Prep run that
+  overruns also points at "Generation History" by its actual name, instead of
+  telling you to check "the history rail", which is not a thing on the page.
+
 - **[bot/webapp] Discord account linking no longer dead-ends** (#392). Two of
   the ways linking can fail answered the browser with raw JSON — literally
   `{"detail":"Link token is invalid or expired"}` on a blank page — and one of

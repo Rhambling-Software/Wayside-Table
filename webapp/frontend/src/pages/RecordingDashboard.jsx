@@ -23,6 +23,7 @@ import {
   stopRecording,
 } from "../api/sessions.js";
 import { useDeclareCampaign } from "../components/CampaignContext.jsx";
+import ElapsedTimer, { AUDIO_PIPELINE_HINT } from "../components/ElapsedTimer.jsx";
 
 function fmtDuration(totalSeconds) {
   const h = Math.floor(totalSeconds / 3600);
@@ -496,9 +497,18 @@ export default function RecordingDashboard() {
             )}
 
             {audioStatus === "processing" && (
-              <p className="text-sm text-gray-500 dark:text-gray-400">
-                Transcription and summarisation are running. This page will update automatically.
-              </p>
+              <div className="space-y-1">
+                <p className="text-sm text-gray-500 dark:text-gray-400">
+                  Transcription and summarisation are running. This page will update automatically.
+                </p>
+                {/* `updated_at` is the closest thing the session carries to a
+                    "processing started" stamp — the pipeline sets the status
+                    and nothing else writes while it runs. An unrelated edit
+                    would reset it, so this can under-report; it never
+                    over-reports, which is the safe direction for a number a GM
+                    reads as "should I retry yet?" (#381). */}
+                <ElapsedTimer since={session.updated_at} hint={AUDIO_PIPELINE_HINT} />
+              </div>
             )}
 
             {/* GM actions */}
