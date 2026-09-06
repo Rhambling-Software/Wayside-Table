@@ -10,6 +10,13 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Fixed**
+
+- **[webapp] The wiki article page no longer squeezes the article text into a
+  sliver on a phone** (#376). The infobox now stacks below the article instead
+  of sitting beside it below the `lg` breakpoint, so the article body gets the
+  full screen width on narrow screens.
+
 **Internal** (no operator-visible change)
 
 - Deleted the orphaned `CampaignNotes` page and its unused `/campaigns/:id/notes`

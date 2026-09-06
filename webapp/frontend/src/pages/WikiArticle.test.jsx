@@ -94,14 +94,14 @@ async function renderArticle(entryOverrides = {}, { members, campaign, schema, m
   const { fetchSessions } = await import("../api/sessions.js");
   fetchSessions.mockResolvedValue([]);
 
-  render(
+  const { container } = render(
     <MemoryRouter>
       <WikiArticle mode={mode} />
     </MemoryRouter>
   );
 
   await screen.findByRole("heading", { name: entry.title });
-  return entry;
+  return { entry, container };
 }
 
 describe("WikiArticle — Flesh out NPC actions (#130)", () => {
@@ -238,6 +238,20 @@ describe("WikiArticle — stat block (#140)", () => {
 
     expect(await screen.findByRole("button", { name: "Save stat block" })).toBeInTheDocument();
     expect(screen.getByRole("spinbutton", { name: "Armor Class" })).toBeInTheDocument();
+  });
+
+  it("stacks the infobox below the article on narrow viewports (#376)", async () => {
+    const { container } = await renderArticle({ entry_type: "npc" });
+
+    const article = container.querySelector("article");
+    const wrapper = article.parentElement;
+    expect(wrapper.className).toContain("flex-col");
+    expect(wrapper.className).toContain("lg:flex-row");
+
+    // The infobox aside is the only element with this sticky combination.
+    const infobox = container.querySelector(".sticky.top-6");
+    expect(infobox.className).toContain("w-full");
+    expect(infobox.className).toContain("lg:w-64");
   });
 });
 

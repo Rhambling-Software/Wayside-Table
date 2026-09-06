@@ -429,7 +429,7 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
   }
 
   return (
-    <aside className="shrink-0 w-64 xl:w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 overflow-hidden self-start sticky top-6">
+    <aside className="shrink-0 w-full lg:w-64 xl:w-72 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900 overflow-hidden self-start sticky top-6">
       {/* Image display */}
       {entry.image_url ? (
         <div className="relative group">
@@ -1854,7 +1854,7 @@ export default function WikiArticle({ mode = "read" }) {
 
         {/* Article area */}
         <main className="flex-1 min-w-0 px-6 py-8">
-          <div className="flex gap-8 w-full">
+          <div className="flex flex-col lg:flex-row gap-8 w-full">
 
             {/* Article body */}
             <article className="flex-1 min-w-0 space-y-5">
