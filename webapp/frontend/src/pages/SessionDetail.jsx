@@ -50,10 +50,10 @@ import { detachSeriesFromSession } from "../api/series.js";
 import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
-import NavBar from "../components/NavBar.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import TitleSuggestions from "../components/TitleSuggestions.jsx";
+import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 
 const MODE_LABELS = { vote: "Vote", direct: "Direct", tentative: "Tentative" };
 const STATUS_CLASSES = {
@@ -102,11 +102,11 @@ const AUDIO_STATUS_LABELS = {
 };
 
 const LORE_STATUS_LABELS = {
-  pending:    { label: "Lore generation queued…",      cls: "bg-amber-900/50 text-amber-300" },
-  extracting: { label: "Extracting lore candidates…",  cls: "bg-amber-900/50 text-amber-300" },
-  matching:   { label: "Matching against wiki…",       cls: "bg-amber-900/50 text-amber-300" },
-  ready:      { label: "Lore proposals ready",         cls: "bg-emerald-900/50 text-emerald-300" },
-  failed:     { label: "Lore generation failed",       cls: "bg-red-900/50 text-red-300" },
+  pending:    { label: "Looking for wiki updates…",     cls: "bg-amber-900/50 text-amber-300" },
+  extracting: { label: "Reading the transcript…",       cls: "bg-amber-900/50 text-amber-300" },
+  matching:   { label: "Matching against the wiki…",    cls: "bg-amber-900/50 text-amber-300" },
+  ready:      { label: "Suggested wiki updates ready",  cls: "bg-emerald-900/50 text-emerald-300" },
+  failed:     { label: "Wiki suggestions failed",       cls: "bg-red-900/50 text-red-300" },
 };
 
 const LORE_STATUS_IN_PROGRESS = new Set(["pending", "extracting", "matching"]);
@@ -269,7 +269,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
               to={`/sessions/${session.id}/recording`}
               className="rounded-lg border border-gray-300 dark:border-gray-700 px-2.5 py-0.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 hover:text-gray-900 dark:hover:text-white transition"
             >
-              Dashboard →
+              Recording →
             </Link>
           )}
           {statusMeta && (
@@ -310,7 +310,7 @@ function AudioStatusSection({ session, isGm, onAction }) {
                 to={`/campaigns/${session.campaign_id}/wiki/proposals`}
                 className="text-xs text-emerald-400 underline hover:text-emerald-300"
               >
-                Review proposals →
+                Review suggestions →
               </Link>
             )}
             {session.lore_generation_status === "failed" && session.lore_generation_error && (
@@ -412,8 +412,8 @@ function AudioStatusSection({ session, isGm, onAction }) {
                 : loreRunHasStalled(session)
                 ? "Looks stuck — run again"
                 : session.lore_generation_status
-                ? "Re-run lore generation"
-                : "Generate lore proposals"}
+                ? "Look for wiki updates again"
+                : "Suggest wiki updates"}
             </button>
           )}
         </div>
@@ -629,6 +629,11 @@ export default function SessionDetail() {
   const [sessionGold, setSessionGold] = useState([]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
+
+  // The URL says nothing about which campaign this session belongs to, so tell
+  // the nav bar once the session is loaded (#378). It has no cheaper way to
+  // know, and we already have the answer.
+  useDeclareCampaign(session?.campaign_id);
 
   useEffect(() => {
     fetchSession(id)
@@ -968,7 +973,7 @@ export default function SessionDetail() {
     : "Enter times in your device's timezone";
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
@@ -993,7 +998,6 @@ export default function SessionDetail() {
             At the table →
           </Link>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6">

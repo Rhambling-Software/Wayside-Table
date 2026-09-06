@@ -92,7 +92,7 @@ describe("description", () => {
     await user.click(screen.getByRole("button", { name: "Generate" }));
 
     expect(
-      await screen.findByText(/Enter a subject or pick a lore entry/),
+      await screen.findByText(/Enter a subject or pick a wiki article/),
     ).toBeInTheDocument();
     expect(workbenchApi.generateWorkbenchTool).not.toHaveBeenCalled();
   });
@@ -165,7 +165,7 @@ describe("rumor", () => {
     expect(await screen.findByText(OUTPUT.rumors[0].text)).toBeInTheDocument();
   });
 
-  it("sends entry_ids alongside count when a lore entry is picked", async () => {
+  it("sends entry_ids alongside count when a wiki article is picked", async () => {
     const user = userEvent.setup();
     campaignsApi.fetchLoreEntries.mockResolvedValue([
       { id: "e1", title: "Saltmarsh", entry_type: "settlement" },
@@ -173,7 +173,7 @@ describe("rumor", () => {
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ status: "ready", output: OUTPUT });
     renderPanel();
 
-    await user.click(screen.getByLabelText("Ground in existing lore (optional)"));
+    await user.click(screen.getByLabelText("Ground in existing wiki articles (optional)"));
     await user.click(await screen.findByText("Saltmarsh"));
     await user.click(screen.getByRole("button", { name: "Generate" }));
 
@@ -277,7 +277,7 @@ describe("random_table", () => {
     expect(workbenchApi.generateWorkbenchTool).not.toHaveBeenCalled();
   });
 
-  it("saves the table as a lore entry with a markdown body and entry_type document", async () => {
+  it("saves the table as a wiki article with a markdown body and entry_type document", async () => {
     const user = userEvent.setup();
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ status: "ready", output: OUTPUT });
     campaignsApi.createLoreEntry.mockResolvedValue({ id: "e9", title: "urban encounters" });
@@ -287,7 +287,7 @@ describe("random_table", () => {
     await user.click(screen.getByRole("button", { name: "Generate" }));
     await screen.findByRole("table");
 
-    await user.click(screen.getByRole("button", { name: "Save as lore entry" }));
+    await user.click(screen.getByRole("button", { name: "Save as wiki article" }));
     expect(await screen.findByLabelText("New entry title")).toHaveValue("urban encounters");
     await user.click(screen.getByRole("button", { name: "Save" }));
 
@@ -364,7 +364,7 @@ describe("loot_parcel", () => {
     );
   });
 
-  it("saves an item as an artifact lore entry", async () => {
+  it("saves an item as an artifact wiki article", async () => {
     const user = userEvent.setup();
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ status: "ready", output: OUTPUT });
     campaignsApi.createLoreEntry.mockResolvedValue({ id: "e1", title: "Ring of Protection" });
@@ -503,7 +503,7 @@ describe("session_prep", () => {
   // replaced the GM's prep (#454). The composition logic was right; the test
   // fabricated a source shape that did not exist. Notes now come from
   // fetchSession, which is the only place beat_notes is readable.
-  it("appends to the beat notes the server actually holds", async () => {
+  it("appends to the prep notes the server actually holds", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({
@@ -525,7 +525,7 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Append to beat notes" }));
+    await user.click(screen.getByRole("button", { name: "Append to prep notes" }));
 
     const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
@@ -536,7 +536,7 @@ describe("session_prep", () => {
         "2026-05-02T15:30:00Z",
       ),
     );
-    expect(await screen.findByText("Appended to beat notes.")).toBeInTheDocument();
+    expect(await screen.findByText("Appended to prep notes.")).toBeInTheDocument();
   });
 
   it("refuses to append when the current notes cannot be read", async () => {
@@ -556,7 +556,7 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Append to beat notes" }));
+    await user.click(screen.getByRole("button", { name: "Append to prep notes" }));
 
     // Failing loudly is the point. Composing against "" when the real value is
     // unknown is precisely how a button labelled Append came to replace.
@@ -564,7 +564,7 @@ describe("session_prep", () => {
     expect(planningApi.updateBeatNotes).not.toHaveBeenCalled();
   });
 
-  it("replaces the beat notes, which is what that button says", async () => {
+  it("replaces the prep notes, which is what that button says", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
     workbenchApi.fetchWorkbenchResult.mockResolvedValue({
@@ -581,7 +581,7 @@ describe("session_prep", () => {
     });
     await screen.findByText(OUTPUT.strong_start);
 
-    await user.click(screen.getByRole("button", { name: "Replace beat notes" }));
+    await user.click(screen.getByRole("button", { name: "Replace prep notes" }));
 
     const formatted = formatPrepSheet(OUTPUT);
     await waitFor(() =>
@@ -590,7 +590,7 @@ describe("session_prep", () => {
     expect(await screen.findByText("Beat notes replaced.")).toBeInTheDocument();
   });
 
-  it("links an NPC whose name matches an existing lore entry", async () => {
+  it("links an NPC whose name matches an existing wiki article", async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     campaignsApi.fetchLoreEntries.mockResolvedValue([{ id: "e1", title: "Saltmarsh" }]);
     workbenchApi.generateWorkbenchTool.mockResolvedValue({ id: "r1", status: "pending" });
@@ -662,7 +662,7 @@ describe("instant_npc", () => {
     expect(screen.queryByText(NPC.name)).not.toBeInTheDocument();
   });
 
-  it("saves the drawn NPC as a lore entry", async () => {
+  it("saves the drawn NPC as a wiki article", async () => {
     const user = userEvent.setup();
     workbenchApi.drawWorkbenchItem.mockResolvedValue({ item: NPC, cached: true });
     campaignsApi.createLoreEntry.mockResolvedValue({ id: "e1", title: NPC.name });
@@ -671,7 +671,7 @@ describe("instant_npc", () => {
     await user.click(screen.getByRole("button", { name: "Conjure an NPC" }));
     await screen.findByText(NPC.name);
 
-    await user.click(screen.getByRole("button", { name: "Save as lore entry" }));
+    await user.click(screen.getByRole("button", { name: "Save as wiki article" }));
 
     await waitFor(() =>
       expect(campaignsApi.createLoreEntry).toHaveBeenCalledWith("c1", {
@@ -695,7 +695,7 @@ describe("npc_voice", () => {
     );
   }
 
-  it("picks an npc-typed lore entry via LorePicker and sends its entry_id", async () => {
+  it("picks an npc-typed wiki article via LorePicker and sends its entry_id", async () => {
     const user = userEvent.setup();
     campaignsApi.fetchLoreEntries.mockResolvedValue([
       { id: "npc-1", title: "Corin Blackwater", entry_type: "npc" },
@@ -732,7 +732,7 @@ describe("npc_voice", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Taps two fingers on the table when impatient")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Save as lore entry" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save as wiki article" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Append to entry" })).toBeInTheDocument();
   });
 });

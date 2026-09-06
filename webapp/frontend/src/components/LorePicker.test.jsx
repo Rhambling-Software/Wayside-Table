@@ -8,7 +8,7 @@ vi.mock("../api/campaigns.js", () => ({
   fetchLoreEntries: vi.fn(),
 }));
 
-const DEFAULT_LABEL = "Ground in existing lore (optional)";
+const DEFAULT_LABEL = "Ground in existing wiki articles (optional)";
 
 // LorePicker is fully controlled (value/onChange), so tests drive it through a
 // tiny stateful harness that mirrors what GeneratorPanel's <Field> does — the

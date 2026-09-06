@@ -38,14 +38,14 @@ describe("ColdOpenPanel (#248)", () => {
     window.localStorage.clear();
   });
 
-  it("shows the recap, the open loops, and the carried count", async () => {
+  it("shows the recap, the open quests, and the carried count", async () => {
     renderPanel();
     expect(await screen.findByText("Previously on")).toBeInTheDocument();
     expect(
       screen.getByText("The party burned the smuggler's ledger."),
     ).toBeInTheDocument();
     expect(screen.getByText(/The Drowned Cove/)).toBeInTheDocument();
-    expect(screen.getByText("Still open (2)")).toBeInTheDocument();
+    expect(screen.getByText("Open quests (2)")).toBeInTheDocument();
     expect(screen.getByText(/Who burned the docks\?/)).toBeInTheDocument();
     expect(screen.getByText(/2 cards carried forward/)).toBeInTheDocument();
   });

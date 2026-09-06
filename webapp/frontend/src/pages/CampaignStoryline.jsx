@@ -1,8 +1,13 @@
 /**
- * CampaignStoryline — the living campaign narrative.
+ * CampaignStoryline — the wiki's front page, whose body is the living campaign
+ * narrative.
+ *
+ * To a GM this page is called **Wiki**, nothing else (#379): it used to be
+ * "Wiki" in every breadcrumb and "Campaign Story" in its own heading, which
+ * read as two different places. The file keeps its name — the storyline is what
+ * it *renders*, and renaming it would touch imports for no user-visible gain.
  *
  * Layout mirrors WikiArticle: left category sidebar, main prose area.
- * The storyline replaces the card list as the wiki landing page default.
  *
  * URL: /campaigns/:id/wiki  (the default wiki landing)
  */
@@ -10,7 +15,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
+import { SUGGESTED_WIKI_UPDATES, WIKI, WIKI_HOME } from "../vocabulary.js";
 import {
   fetchCampaign,
   fetchMembers,
@@ -249,7 +254,7 @@ export default function CampaignStoryline() {
   // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="flex flex-1 flex-col bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
 
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
@@ -261,20 +266,19 @@ export default function CampaignStoryline() {
             {campaign?.name ?? "Campaign"}
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">Wiki</span>
+          <span className="font-semibold">{WIKI}</span>
         </div>
-        <NavBar />
       </header>
 
-      <div className="flex min-h-[calc(100vh-61px)]">
+      <div className="flex flex-1">
 
         {/* Left sidebar */}
         <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Wiki</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">{WIKI}</p>
 
-          {/* Storyline — current page */}
+          {/* The wiki front page — where we already are. */}
           <div className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 mb-1 cursor-default">
-            <span>Campaign Story</span>
+            <span>{WIKI_HOME}</span>
           </div>
 
           {/* GM wiki actions */}
@@ -291,7 +295,7 @@ export default function CampaignStoryline() {
                 to={`/campaigns/${campaignId}/wiki/proposals`}
                 className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition"
               >
-                <span>AI Proposals</span>
+                <span>{SUGGESTED_WIKI_UPDATES}</span>
                 {(proposals.length + relProposals.length) > 0 && (
                   <span className="rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
                     {proposals.length + relProposals.length}
@@ -330,7 +334,7 @@ export default function CampaignStoryline() {
           {/* Title + controls */}
           <div className="border-b border-gray-200 dark:border-gray-700 pb-4 mb-6 flex items-start justify-between gap-4 flex-wrap">
             <div>
-              <h1 className="text-2xl font-bold">Campaign Story</h1>
+              <h1 className="text-2xl font-bold">{WIKI}</h1>
             </div>
 
             {isGm && (

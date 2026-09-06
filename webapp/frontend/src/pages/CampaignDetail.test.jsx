@@ -21,10 +21,6 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../components/DateTimePicker.jsx", () => ({
   default: ({ value = "", onChange = () => {} }) => (
     <input
@@ -287,13 +283,30 @@ describe("CampaignDetail", () => {
     expect(screen.queryByText("Mira the Merchant")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "+ New entry" })).not.toBeInTheDocument();
 
+    // In this tab, not a new one (#378): the wiki tab is styled like the
+    // journal tab beside it, and a new window broke the back button for the
+    // whole wiki subtree.
     const wikiTab = screen.getByRole("link", { name: "Wiki" });
     expect(wikiTab).toHaveAttribute("href", "/campaigns/campaign-1/wiki");
-    expect(wikiTab).toHaveAttribute("target", "_blank");
+    expect(wikiTab).not.toHaveAttribute("target");
 
     const launcher = screen.getByRole("link", { name: "Open wiki" });
     expect(launcher).toHaveAttribute("href", "/campaigns/campaign-1/wiki");
-    expect(launcher).toHaveAttribute("target", "_blank");
+    expect(launcher).not.toHaveAttribute("target");
+  });
+
+  it("names the prep and highlights entry points the way the rest of the app does", async () => {
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    // Not "GM Workbench" and not "Quote Board" (#379).
+    expect(await screen.findByRole("link", { name: "Prep" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/planning",
+    );
+    expect(screen.getByRole("link", { name: "Highlights" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/highlights",
+    );
   });
 
   it("allows GMs to add an optional fourth reminder", async () => {

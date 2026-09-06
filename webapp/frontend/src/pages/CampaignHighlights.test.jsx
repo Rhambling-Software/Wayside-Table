@@ -13,10 +13,6 @@ vi.mock("react-router", async () => {
   };
 });
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/campaigns.js", () => ({
   fetchCampaign: vi.fn(),
 }));
@@ -48,7 +44,7 @@ async function renderPage(quotes = []) {
     </MemoryRouter>
   );
 
-  await screen.findByText("Quote Board");
+  await screen.findByText("Highlights");
 }
 
 describe("CampaignHighlights", () => {

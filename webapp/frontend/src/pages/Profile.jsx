@@ -6,7 +6,6 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import { deleteMe, updateMe } from "../api/auth.js";
 import { addPlatformLink, fetchPlatformLinks, removePlatformLink } from "../api/users.js";
 import { exportCampaign, fetchCampaigns } from "../api/campaigns.js";
@@ -367,14 +366,13 @@ export default function Profile() {
   };
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Link to="/dashboard" className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">Back to Dashboard</Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Profile</span>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-6xl px-4 py-6">

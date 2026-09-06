@@ -13,7 +13,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import {
   fetchCampaign,
   fetchMembers,
@@ -483,13 +482,12 @@ export default function WikiDraftReview() {
         >
           ← Back to article
         </Link>
-        <div className="ml-auto"><NavBar /></div>
       </header>
 
       <div className="px-6 py-6 max-w-7xl mx-auto">
         <div className="mb-6">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            {isConvertStats ? "Stat conversion for" : isMerge ? "Merging proposal into" : "LLM rephrase of"}
+            {isConvertStats ? "Stat conversion for" : isMerge ? "Merging a suggestion into" : "LLM rephrase of"}
           </p>
           <h1 className="mt-1 text-2xl font-bold">{article?.entry?.title}</h1>
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
@@ -848,7 +846,7 @@ export default function WikiDraftReview() {
 }
 
 function PageShell({ children }) {
-  return <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100">{children}</div>;
+  return <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-gray-100">{children}</div>;
 }
 
 // Editable, schema-typed stat form for a draft's proposed `stats` envelope (#213).

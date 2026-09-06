@@ -1,6 +1,6 @@
 /**
  * LorePicker — searchable, grouped, chip-based selector for grounding a GM
- * Workbench tool in existing wiki/lore entries (#234).
+ * Prep tool in existing wiki articles (#234).
  *
  * Replaces the flat, unsorted checkbox lists the bespoke panels used, which did
  * not scale past small campaigns. Selected entries render as removable chips; a
@@ -46,8 +46,8 @@ export default function LorePicker({
   multiple = true,
   entryType = null, // restrict results to one LoreType (e.g. "npc")
   suggestedEntries = [], // optional pre-relevant entries for one-tap add
-  label = "Ground in existing lore (optional)",
-  placeholder = "Search lore…",
+  label = "Ground in existing wiki articles (optional)",
+  placeholder = "Search the wiki…",
 }) {
   const selected = multiple ? (value ?? []) : value ? [value] : [];
   // `selected` is re-derived from value+multiple every render; key the memo on
@@ -190,7 +190,7 @@ export default function LorePicker({
             {loading && <p className="px-3 py-2 text-xs text-gray-500">Searching…</p>}
             {!loading && groups.length === 0 && (
               <p className="px-3 py-2 text-xs text-gray-500">
-                {query ? "No matching lore." : "No lore entries yet."}
+                {query ? "No matching articles." : "No wiki articles yet."}
               </p>
             )}
             {!loading &&

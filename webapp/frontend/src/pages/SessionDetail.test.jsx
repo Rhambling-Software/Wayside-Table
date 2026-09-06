@@ -23,10 +23,6 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../components/DateTimePicker.jsx", () => ({
   default: ({ value = "", onChange = () => {} }) => (
     <input
@@ -178,16 +174,16 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: "Complete Session" })).not.toBeInTheDocument();
   });
 
-  it("shows a lore proposal action when session context exists", async () => {
+  it("offers to suggest wiki updates when session context exists", async () => {
     await renderPage("completed", { summary: "A big reveal happened." });
 
-    expect(await screen.findByRole("button", { name: "Generate lore proposals" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Suggest wiki updates" })).toBeInTheDocument();
   });
 
-  it("shows the recording dashboard entry point for in-progress sessions", async () => {
+  it("shows the recording entry point for in-progress sessions", async () => {
     await renderPage("in_progress");
 
-    expect(await screen.findByRole("link", { name: "Dashboard →" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Recording →" })).toBeInTheDocument();
   });
 
   // ── Cancel / reschedule controls ───────────────────────────────────────────
@@ -241,9 +237,9 @@ describe("SessionDetail", () => {
   });
 
 
-  // ── Lore pipeline status display ──────────────────────────────────────────
+  // ── Wiki suggestion status display ───────────────────────────────────────
 
-  it("hides the lore generation button while lore status is pending", async () => {
+  it("hides the suggest-updates button while a run is pending", async () => {
     await renderPage("completed", {
       summary: "A big reveal happened.",
       lore_generation_status: "pending",
@@ -253,36 +249,36 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: /lore/i })).not.toBeInTheDocument();
   });
 
-  it("hides the lore generation button while lore status is extracting", async () => {
+  it("hides the suggest-updates button while a run is extracting", async () => {
     await renderPage("completed", {
       summary: "A big reveal happened.",
       lore_generation_status: "extracting",
     });
 
     await screen.findByRole("heading", { level: 2, name: "Session One" });
-    expect(screen.queryByRole("button", { name: /generate lore|re-run lore/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /suggest wiki updates|look for wiki updates again/i })).not.toBeInTheDocument();
   });
 
-  it("hides the lore generation button while lore status is matching", async () => {
+  it("hides the suggest-updates button while a run is matching", async () => {
     await renderPage("completed", {
       summary: "A big reveal happened.",
       lore_generation_status: "matching",
     });
 
     await screen.findByRole("heading", { level: 2, name: "Session One" });
-    expect(screen.queryByRole("button", { name: /generate lore|re-run lore/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /suggest wiki updates|look for wiki updates again/i })).not.toBeInTheDocument();
   });
 
-  it("shows a re-run lore button when lore status is failed", async () => {
+  it("offers another look for wiki updates when the last run failed", async () => {
     await renderPage("completed", {
       summary: "A big reveal happened.",
       lore_generation_status: "failed",
     });
 
-    expect(await screen.findByRole("button", { name: "Re-run lore generation" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Look for wiki updates again" })).toBeInTheDocument();
   });
 
-  it("calls generateLoreProposals when the lore generation button is clicked", async () => {
+  it("calls generateLoreProposals when the suggest-updates button is clicked", async () => {
     const user = userEvent.setup();
     sessionsApi.generateLoreProposals.mockResolvedValue({});
     sessionsApi.fetchSession.mockResolvedValue(
@@ -300,7 +296,7 @@ describe("SessionDetail", () => {
       render(<MemoryRouter><SessionDetail /></MemoryRouter>);
     });
 
-    const btn = await screen.findByRole("button", { name: "Generate lore proposals" });
+    const btn = await screen.findByRole("button", { name: "Suggest wiki updates" });
     await user.click(btn);
 
     expect(sessionsApi.generateLoreProposals).toHaveBeenCalledWith("session-1");
@@ -327,7 +323,7 @@ describe("SessionDetail", () => {
     expect(screen.queryByRole("button", { name: "Complete Session" })).not.toBeInTheDocument();
   });
 
-  it("hides the lore generation button for players even when summary exists", async () => {
+  it("hides the suggest-updates button from players even when a summary exists", async () => {
     mockUser = { id: "player-2", display_name: "Player", is_admin: false };
     campaignsApi.fetchMembers.mockResolvedValue([
       { user_id: "user-1", role: "gm", display_name: "GM" },
@@ -345,7 +341,7 @@ describe("SessionDetail", () => {
     });
 
     await screen.findByRole("heading", { level: 2, name: "Session One" });
-    expect(screen.queryByRole("button", { name: /generate lore|re-run lore/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /suggest wiki updates|look for wiki updates again/i })).not.toBeInTheDocument();
   });
 
   // ── Loot & XP this session (#112) ──────────────────────────────────────────
@@ -591,11 +587,11 @@ describe("SessionDetail", () => {
 
     await screen.findByRole("heading", { level: 2, name: "Session One" });
     expect(
-      screen.queryByRole("button", { name: /lore generation|run again/i })
+      screen.queryByRole("button", { name: /wiki updates|looks stuck/i })
     ).not.toBeInTheDocument();
   });
 
-  it("offers to run lore generation again once a run has stalled", async () => {
+  it("offers to run the wiki suggestions again once a run has stalled", async () => {
     const user = userEvent.setup();
     await renderPage("completed", {
       summary: "A great session happened.",
@@ -619,7 +615,7 @@ describe("SessionDetail", () => {
 
     await screen.findByRole("heading", { level: 2, name: "Session One" });
     expect(
-      screen.queryByRole("button", { name: /lore generation|run again/i })
+      screen.queryByRole("button", { name: /wiki updates|looks stuck/i })
     ).not.toBeInTheDocument();
   });
 

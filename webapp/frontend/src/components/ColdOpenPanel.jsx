@@ -2,7 +2,7 @@
  * ColdOpenPanel — the shelf's warm cold-open (#248).
  *
  * Session N+1 shouldn't start from a blank board. This is the "previously on"
- * strip at the top of the shelf: the last session's recap, the loops still open,
+ * strip at the top of the shelf: the last session's recap, the quests still open,
  * and a note of how many cards rode in from earlier.
  *
  * Dismissal is remembered per session in localStorage — once play starts the GM
@@ -64,9 +64,10 @@ export default function ColdOpenPanel({ sessionId }) {
 
   if (dismissed || !data) return null;
 
-  const { previously_on: recap, open_loops: loops = [], carried_count: carried } = data;
+  // `open_loops` is the API's name for them; to a GM they are open quests (#379).
+  const { previously_on: recap, open_loops: openQuests = [], carried_count: carried } = data;
   // Nothing to say — a first session with no threads yet. Stay out of the way.
-  if (!recap && loops.length === 0 && !carried) return null;
+  if (!recap && openQuests.length === 0 && !carried) return null;
 
   const dismiss = () => {
     writeDismissed(sessionId);
@@ -105,20 +106,20 @@ export default function ColdOpenPanel({ sessionId }) {
             </div>
           )}
 
-          {loops.length > 0 && (
+          {openQuests.length > 0 && (
             <div>
               <h2 className="text-[11px] font-semibold uppercase tracking-wide text-amber-500">
-                Still open ({loops.length})
+                Open quests ({openQuests.length})
               </h2>
               <ul className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
-                {loops.map((loop) => (
+                {openQuests.map((quest) => (
                   <li
-                    key={loop.id}
+                    key={quest.id}
                     className="text-xs text-gray-600 dark:text-gray-400"
                   >
-                    {loop.title}
+                    {quest.title}
                     <span className="ml-1 text-gray-400 dark:text-gray-600">
-                      ({loop.status})
+                      ({quest.status})
                     </span>
                   </li>
                 ))}

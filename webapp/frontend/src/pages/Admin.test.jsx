@@ -21,10 +21,6 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/auth.js", () => ({
   fetchAdminUsers: vi.fn(),
   setAdminStatus: vi.fn(),
@@ -220,21 +216,21 @@ describe("Admin", () => {
     expect(screen.getByText("alice@example.com")).toBeInTheDocument();
   });
 
-  // ── Lore Pipeline tab ──────────────────────────────────────────────────────
+  // ── Wiki pipeline tab ──────────────────────────────────────────────────────
 
-  it("shows the Lore Pipeline tab button", async () => {
+  it("shows the Wiki pipeline tab button", async () => {
     await renderPage();
 
-    expect(await screen.findByRole("button", { name: "Lore Pipeline" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Wiki pipeline" })).toBeInTheDocument();
   });
 
-  it("loads and displays the current pipeline mode on the Lore Pipeline tab", async () => {
+  it("loads and displays the current pipeline mode on the Wiki pipeline tab", async () => {
     sessionsApi.fetchLorePipelineMode.mockResolvedValue({ mode: "multi_pass" });
     const user = userEvent.setup();
 
     await renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Lore Pipeline" }));
+    await user.click(await screen.findByRole("button", { name: "Wiki pipeline" }));
 
     expect(await screen.findByText("Multi-pass (recommended)")).toBeInTheDocument();
     expect(screen.getByText("Single-pass (fallback)")).toBeInTheDocument();
@@ -247,7 +243,7 @@ describe("Admin", () => {
 
     await renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Lore Pipeline" }));
+    await user.click(await screen.findByRole("button", { name: "Wiki pipeline" }));
     await user.click(await screen.findByRole("button", { name: /single.pass/i }));
 
     await waitFor(() => {
@@ -262,7 +258,7 @@ describe("Admin", () => {
 
     await renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Lore Pipeline" }));
+    await user.click(await screen.findByRole("button", { name: "Wiki pipeline" }));
     await user.click(await screen.findByRole("button", { name: /single.pass/i }));
 
     expect(await screen.findByText("Pipeline mode saved.")).toBeInTheDocument();
@@ -275,7 +271,7 @@ describe("Admin", () => {
 
     await renderPage();
 
-    await user.click(await screen.findByRole("button", { name: "Lore Pipeline" }));
+    await user.click(await screen.findByRole("button", { name: "Wiki pipeline" }));
     await user.click(await screen.findByRole("button", { name: /single.pass/i }));
 
     expect(await screen.findByText("Server error")).toBeInTheDocument();

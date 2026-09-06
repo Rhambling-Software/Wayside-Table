@@ -13,8 +13,8 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import AddToShelf from "../components/AddToShelf.jsx";
+import { WIKI, WIKI_HOME } from "../vocabulary.js";
 import {
   fetchCampaign,
   fetchMembers,
@@ -361,7 +361,7 @@ function VisibilityBadge({ visibility }) {
   );
 }
 
-function Infobox({ entry, relationships, sessions, allSessions, milestones, allEntries, campaignId, isGm, schema, onImageSave, onImageDelete }) {
+function Infobox({ entry, relationships, sessions, allSessions, allEntries, campaignId, isGm, schema, onImageSave, onImageDelete }) {
   const [editingImage, setEditingImage] = useState(false);
   const [imageTab, setImageTab] = useState("upload"); // "upload" | "url"
   const [urlInput, setUrlInput] = useState("");
@@ -374,7 +374,6 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
   const incoming = relationships.filter((r) => r.to_entry_id === entry.id);
   const relatedEntriesById = Object.fromEntries((allEntries ?? []).map((item) => [item.id, item]));
   const sessionById = Object.fromEntries((allSessions ?? []).map((item) => [item.id, item]));
-  const milestoneById = Object.fromEntries((milestones ?? []).map((item) => [item.id, item]));
 
   function openEditor() {
     setImageTab("upload");
@@ -630,40 +629,6 @@ function Infobox({ entry, relationships, sessions, allSessions, milestones, allE
                       </Link>
                     </li>
                   ))}
-                </ul>
-              </InfoRow>
-            )}
-            {entry.timeline_events?.length > 0 && (
-              <InfoRow label="Timeline">
-                <ul className="space-y-2">
-                  {entry.timeline_events.map((event) => {
-                    const linkedEntry = event.related_entry_id ? relatedEntriesById[event.related_entry_id] : null;
-                    const sourceSession = event.session_id ? sessionById[event.session_id] : null;
-                    const sourceMilestone = event.milestone_id ? milestoneById[event.milestone_id] : null;
-                    return (
-                      <li key={event.id} className="border-b border-gray-200 dark:border-gray-700 pb-2 last:border-0 last:pb-0">
-                        <div className="flex items-center gap-2">
-                          <p className="font-medium text-sm">{event.title}</p>
-                          <VisibilityBadge visibility={event.visibility} />
-                        </div>
-                        {event.details && (
-                          <p className="mt-1 text-xs text-gray-600 dark:text-gray-400 whitespace-pre-wrap">{event.details}</p>
-                        )}
-                        {linkedEntry && (
-                          <Link to={`/campaigns/${campaignId}/wiki/${linkedEntry.id}`} className="mt-1 inline-block text-xs text-indigo-400 hover:underline">
-                            {linkedEntry.title}
-                          </Link>
-                        )}
-                        {(sourceSession || sourceMilestone) && (
-                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                            {sourceSession ? `Session: ${sourceSession.title || "Untitled session"}` : ""}
-                            {sourceSession && sourceMilestone ? " • " : ""}
-                            {sourceMilestone ? `Milestone: ${sourceMilestone.title}` : ""}
-                          </p>
-                        )}
-                      </li>
-                    );
-                  })}
                 </ul>
               </InfoRow>
             )}
@@ -1692,7 +1657,7 @@ export default function WikiArticle({ mode = "read" }) {
   // ── Render ───────────────────────────────────────────────────────────────────
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="flex flex-1 flex-col bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
 
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
@@ -1708,7 +1673,7 @@ export default function WikiArticle({ mode = "read" }) {
             to={`/campaigns/${campaignId}/wiki`}
             className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
           >
-            Wiki
+            {WIKI}
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold truncate max-w-xs">{entry.title}</span>
@@ -1802,7 +1767,6 @@ export default function WikiArticle({ mode = "read" }) {
               Delete
             </button>
           )}
-          <NavBar />
         </div>
       </header>
 
@@ -1818,16 +1782,16 @@ export default function WikiArticle({ mode = "read" }) {
         />
       )}
 
-      <div className="flex min-h-[calc(100vh-61px)]">
+      <div className="flex flex-1">
 
         {/* Left sidebar — category browser */}
         <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">
-          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">Wiki</p>
+          <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">{WIKI}</p>
           <Link
             to={`/campaigns/${campaignId}/wiki`}
             className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
           >
-            <span>Campaign Story</span>
+            <span>{WIKI_HOME}</span>
           </Link>
           {isGm && (
             <Link
@@ -2105,6 +2069,8 @@ export default function WikiArticle({ mode = "read" }) {
                 />
               )}
 
+              {/* The only place the timeline renders (#379). The infobox used
+                  to carry a cramped second copy of the same events. */}
               {!isEditMode && entry.timeline_events?.length > 0 && (
                 <div className="rounded-lg border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 px-4 py-3 space-y-3">
                   <div>
@@ -2233,7 +2199,6 @@ export default function WikiArticle({ mode = "read" }) {
               relationships={relationships}
               sessions={sessions}
               allSessions={allSessions}
-              milestones={milestones}
               allEntries={allEntries}
               campaignId={campaignId}
               isGm={isGm}

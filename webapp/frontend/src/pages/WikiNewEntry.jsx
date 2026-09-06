@@ -1,7 +1,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import {
   fetchCampaign,
   fetchMembers,
@@ -193,7 +192,7 @@ export default function WikiNewEntry() {
     .sort((a, b) => a.title.localeCompare(b.title));
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
 
       {/* Header */}
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
@@ -214,7 +213,6 @@ export default function WikiNewEntry() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">New article</span>
         </div>
-        <NavBar />
       </header>
 
       {/* Body */}

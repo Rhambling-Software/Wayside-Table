@@ -49,12 +49,12 @@ describe("WorkbenchResultActions", () => {
     expect(await screen.findByText("Copied to clipboard.")).toBeInTheDocument();
   });
 
-  it("saves as a new lore entry via the create endpoint", async () => {
+  it("saves as a new wiki article via the create endpoint", async () => {
     const user = userEvent.setup();
     campaignsApi.createLoreEntry.mockResolvedValue({ id: "e9", title: "Drowned Pier" });
     renderActions();
 
-    await user.click(screen.getByRole("button", { name: "Save as lore entry" }));
+    await user.click(screen.getByRole("button", { name: "Save as wiki article" }));
     // The inline form prefills the title from defaultTitle.
     expect(await screen.findByLabelText("New entry title")).toHaveValue("Drowned Pier");
     await user.click(screen.getByRole("button", { name: "Save" }));

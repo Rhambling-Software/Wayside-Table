@@ -1,14 +1,19 @@
 /**
- * CampaignPlanning — GM-only campaign planning workspace.
+ * CampaignPlanning — Prep, the GM-only workspace (#379).
+ *
+ * "Prep" is the only name this surface has to a GM. The route stays
+ * `/campaigns/:id/planning` and the component keeps its filename, because
+ * bookmarks and Discord embeds point at the URL and renaming the file buys
+ * nothing.
  *
  * Phase 1: Name generator with Redis-backed pre-generation.
- * Phase 2: Arc board, session beat planner, plot thread tracker.
+ * Phase 2: Arc board, beat planner, quests.
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
+import { PREP, toolLabel } from "../vocabulary.js";
 import GenerationHistory from "../components/GenerationHistory.jsx";
 import GeneratorPanel from "../components/GeneratorPanel.jsx";
 import { WORKBENCH_TOOL_CONFIGS } from "../components/workbenchTools.jsx";
@@ -241,7 +246,7 @@ function ArcBoard({ campaignId }) {
   );
 }
 
-// ── Session Beat Planner ──────────────────────────────────────────────────────
+// ── Beat Planner ─────────────────────────────────────────────────────────────
 
 function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   const [selectedId, setSelectedId] = useState("");
@@ -272,7 +277,8 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     }
   }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Load a session's stored beat notes and its concurrency token together.
+  /** Load a session's stored prep notes (`beat_notes`) and its concurrency
+   *  token together.
    *
    * On failure the draft is left empty and the error shown, rather than
    * silently presenting a blank box that would replace the stored notes on
@@ -290,7 +296,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
       setDraft("");
       setCommitted("");
       setUpdatedAt(null);
-      setError(`Couldn't load this session's beat notes: ${e.message}`);
+      setError(`Couldn't load this session's prep notes: ${e.message}`);
     } finally {
       setLoadingNotes(false);
     }
@@ -304,7 +310,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
     if (
       isDirty &&
       !confirm(
-        "You have unsaved beat notes for the current session. " +
+        "You have unsaved prep notes for the current session. " +
           "Switching sessions will discard them. Continue?"
       )
     ) {
@@ -332,7 +338,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
 
   return (
     <SectionCard
-      title="Session Beat Planner"
+      title="Beat Planner"
       description="GM-only notes for an upcoming session — intended outcome, planned encounters, hooks to introduce."
     >
       <InlineError msg={error} />
@@ -378,7 +384,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone }) {
   );
 }
 
-// ── Plot Thread Tracker ───────────────────────────────────────────────────────
+// ── Quests (the GM side of plot threads) ─────────────────────────────────────
 
 function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
   const [threads, setThreads] = useState([]);
@@ -456,7 +462,7 @@ function ThreadTracker({ campaignId, sessions, campaignTimeZone }) {
 
   return (
     <SectionCard
-      title="Plot Threads"
+      title="Quests"
       description="Open story hooks, outstanding player goals, and unresolved narrative threads."
     >
       <InlineError msg={error} />
@@ -754,7 +760,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
     >
       {/* Session selector */}
       <div className="space-y-1">
-        <p className="text-xs text-gray-500 dark:text-gray-500">Session context (for saving names to lore)</p>
+        <p className="text-xs text-gray-500 dark:text-gray-500">Session context (for saving names to the wiki)</p>
         {activeSessions.length > 0 ? (
           <select
             value={selectedSessionId}
@@ -768,7 +774,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
             ))}
           </select>
         ) : (
-          <p className="text-xs text-gray-500 dark:text-gray-600">No active sessions — create one to save names to lore.</p>
+          <p className="text-xs text-gray-500 dark:text-gray-600">No active sessions — create one to save names to the wiki.</p>
         )}
       </div>
 
@@ -859,7 +865,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
   );
 }
 
-// ── GM Workbench tool registry ───────────────────────────────────────────────
+// ── Prep tool registry ───────────────────────────────────────────────────────
 
 // tool_ids GenerationHistory rows can carry that map onto a palette tool —
 // used by handleReopen below to switch the active tool on "Re-open".
@@ -941,34 +947,36 @@ export default function CampaignPlanning() {
     />
   );
 
+  // Labels come from the shared vocabulary (#379) so the palette and the
+  // generation history rail cannot drift apart on what a tool is called.
   const WORKBENCH_TOOLS = [
-    { id: "arcs", label: "Arc Board", group: "Campaign structure",
+    { id: "arcs", group: "Campaign structure",
       render: () => <ArcBoard campaignId={campaignId} /> },
-    { id: "beats", label: "Beat Planner", group: "Campaign structure",
+    { id: "beats", group: "Campaign structure",
       render: () => <BeatPlanner campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
-    { id: "threads", label: "Thread Tracker", group: "Campaign structure",
+    { id: "threads", group: "Campaign structure",
       render: () => <ThreadTracker campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
-    { id: "arc_suggester", label: "Arc Suggester", group: "Campaign structure",
+    { id: "arc_suggester", group: "Campaign structure",
       render: () => genPanel("arc_suggester") },
-    { id: "names", label: "Names", group: "Entities",
+    { id: "names", group: "Entities",
       render: () => <NameGeneratorPanel campaignId={campaignId} sessions={sessions} campaignTimeZone={campaignTimeZone} /> },
-    { id: "instant_npc", label: "Instant NPC", group: "Entities",
+    { id: "instant_npc", group: "Entities",
       render: () => genPanel("instant_npc") },
-    { id: "npc_voice", label: "NPC Voice Cues", group: "Entities",
+    { id: "npc_voice", group: "Entities",
       render: () => genPanel("npc_voice") },
-    { id: "description", label: "Read-Aloud Description", group: "Story",
+    { id: "description", group: "Story",
       render: () => genPanel("description") },
-    { id: "rumor", label: "Rumor Mill", group: "Story",
+    { id: "rumor", group: "Story",
       render: () => genPanel("rumor") },
-    { id: "random_table", label: "Random Table", group: "Story",
+    { id: "random_table", group: "Story",
       render: () => genPanel("random_table") },
-    { id: "session_prep", label: "Session Prep", group: "Story",
+    { id: "session_prep", group: "Story",
       render: () => genPanel("session_prep") },
-    { id: "series_titles", label: "Series Titles", group: "Story",
+    { id: "series_titles", group: "Story",
       render: () => genPanel("series_titles") },
-    { id: "loot_parcel", label: "Loot Parcel", group: "Loot",
+    { id: "loot_parcel", group: "Loot",
       render: () => genPanel("loot_parcel") },
-  ];
+  ].map((tool) => ({ ...tool, label: toolLabel(tool.id) }));
 
   // Group tools by their `group` field, preserving registry order — used by
   // both the desktop palette (headed sublists) and the mobile <optgroup>s.
@@ -986,7 +994,7 @@ export default function CampaignPlanning() {
   const shelfTargetId = defaultShelfSessionId(sessions);
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3 min-w-0">
           <Link
@@ -996,7 +1004,7 @@ export default function CampaignPlanning() {
             ← {campaign?.name ?? "Campaign"}
           </Link>
           <span className="text-gray-400 dark:text-gray-700 shrink-0">/</span>
-          <h1 className="text-sm font-semibold text-gray-900 dark:text-white shrink-0">GM Workbench</h1>
+          <h1 className="text-sm font-semibold text-gray-900 dark:text-white shrink-0">{PREP}</h1>
           {prefetchStatus === "queued" && (
             <span className="hidden lg:inline text-xs text-gray-400 dark:text-gray-600 shrink-0 whitespace-nowrap">
               Pre-generating name suggestions…
@@ -1012,13 +1020,12 @@ export default function CampaignPlanning() {
               Session Shelf
             </Link>
           )}
-          <NavBar />
         </div>
       </header>
 
       <main className="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 gap-8 md:grid-cols-[210px_minmax(0,1fr)] md:gap-6 lg:grid-cols-[210px_minmax(0,1fr)_320px] lg:gap-6">
         {/* Left rail: tool palette (md and up — mobile uses the <select> below). */}
-        <nav aria-label="Workbench tools" className="hidden md:block space-y-4">
+        <nav aria-label="Prep tools" className="hidden md:block space-y-4">
           {toolGroups.map(([group, tools]) => (
             <div key={group}>
               <h3 className="px-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-500">
@@ -1049,7 +1056,7 @@ export default function CampaignPlanning() {
         {/* Center: active tool's panel. Below md, a <select> stands in for the palette. */}
         <div className="min-w-0 space-y-6">
           <select
-            aria-label="Workbench tool"
+            aria-label="Prep tool"
             value={activeToolId}
             onChange={(e) => setActiveToolId(e.target.value)}
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500 md:hidden"

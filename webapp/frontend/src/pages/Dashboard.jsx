@@ -9,7 +9,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
-import NavBar from "../components/NavBar.jsx";
 import GameSystemSelect from "../components/GameSystemSelect.jsx";
 import {
   createCampaign,
@@ -275,15 +274,12 @@ export default function Dashboard() {
   const archivedCampaigns = campaigns.filter((c) => c.is_archived);
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
-      <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
-        <h1 className="text-xl font-bold">Quest Board</h1>
-        <NavBar />
-      </header>
-
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <main className="mx-auto max-w-3xl px-6 py-8">
         <div className="mb-6 flex items-center justify-between">
-          <h2 className="text-lg font-semibold">Your Campaigns</h2>
+          {/* The nav bar carries the "Quest Board" wordmark now (#378), so the
+              dashboard's own heading says what this page is instead. */}
+          <h1 className="text-lg font-semibold">Your Campaigns</h1>
           <div className="flex gap-2">
             <button
               onClick={() => { setShowImport((v) => !v); setShowJoin(false); setShowCreate(false); setImportResult(null); setImportError(null); setImportFile(null); }}

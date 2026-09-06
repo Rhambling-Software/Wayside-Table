@@ -11,7 +11,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 import AdminAiUsage from "../components/AdminAiUsage.jsx";
 import AdminHardwareProfile from "../components/AdminHardwareProfile.jsx";
 import { adminDeleteUser, fetchAdminUsers, setAdminStatus } from "../api/auth.js";
@@ -1778,7 +1777,7 @@ function BackupSection() {
 }
 
 
-// ── Lore pipeline section ──────────────────────────────────────────────────────
+// ── Wiki suggestion pipeline section ────────────────────────────────────────
 
 function LorePipelineSection() {
   const [mode, setMode] = useState(null); // "multi_pass" | "single_pass"
@@ -1814,10 +1813,10 @@ function LorePipelineSection() {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Lore Generation Pipeline</h3>
+        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Wiki suggestion pipeline</h3>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
           Multi-pass (default) chunks the transcript, extracts candidates per chunk in parallel, deduplicates,
-          then matches each lore category against existing wiki entries. More resilient and scales to long sessions.
+          then matches each category against existing wiki articles. More resilient and scales to long sessions.
           Single-pass sends everything to the LLM in one prompt — faster but less reliable for large sessions.
         </p>
       </div>
@@ -2234,7 +2233,7 @@ export default function Admin() {
   };
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Link to="/dashboard" className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">
@@ -2243,13 +2242,12 @@ export default function Admin() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Admin</span>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Wiki pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -2394,7 +2392,7 @@ export default function Admin() {
           </div>
         )}
 
-        {/* Lore pipeline tab */}
+        {/* Wiki suggestion pipeline tab */}
         {activeTab === "lore" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <LorePipelineSection />

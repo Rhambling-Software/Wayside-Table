@@ -1,9 +1,11 @@
 import { lazy, Suspense } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useParams } from "react-router";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useParams } from "react-router";
 import { AuthProvider } from "./hooks/useAuth.jsx";
 import { ThemeProvider } from "./hooks/useTheme.jsx";
+import { CampaignProvider } from "./components/CampaignContext.jsx";
 import AuthGuard from "./components/AuthGuard.jsx";
 import LoadingScreen from "./components/LoadingScreen.jsx";
+import NavBar from "./components/NavBar.jsx";
 
 // Login stays eager (#105). It is small, and it is the landing point for every
 // logged-out visitor: AuthGuard bounces them here right after the /api/me probe
@@ -39,11 +41,32 @@ function LegacyWikiRedirect() {
   return <Navigate to={`/campaigns/${id}/wiki`} replace />;
 }
 
+/**
+ * The authenticated app shell (#378): one nav bar above every signed-in page,
+ * rather than a copy of the user cluster pasted into each page header. It is a
+ * layout route, so it survives navigation — which is why the bar can hold the
+ * campaign list in state and fetch it once per app load.
+ *
+ * It also owns the viewport height for every page below it, so pages render
+ * their own content and let the shell fill the screen.
+ */
+function AppLayout() {
+  return (
+    <div className="flex min-h-screen flex-col bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+      <NavBar />
+      <div className="flex flex-1 flex-col">
+        <Outlet />
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
   return (
     <ThemeProvider>
     <BrowserRouter>
       <AuthProvider>
+        <CampaignProvider>
         {/* One boundary around the whole route table: a page chunk is only
             fetched when its route is matched, and AuthGuard still gates
             protected routes before their chunk is requested. */}
@@ -54,159 +77,48 @@ export default function App() {
           <Route path="/auth-error" element={<AuthError />} />
           <Route path="/analytics/share/:token" element={<PublicAnalytics />} />
 
-          {/* Protected */}
-          <Route
-            path="/dashboard"
-            element={
-              <AuthGuard>
-                <Dashboard />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id"
-            element={
-              <AuthGuard>
-                <CampaignDetail />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/sessions/:id"
-            element={
-              <AuthGuard>
-                <SessionDetail />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/sessions/:id/recording"
-            element={
-              <AuthGuard>
-                <RecordingDashboard />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/sessions/:id/shelf"
-            element={
-              <AuthGuard>
-                <SessionShelf />
-              </AuthGuard>
-            }
-          />
-          {/* The players' side of the shelf — any campaign member, not just the
-              GM, so this is the one session surface a player can open (#245). */}
-          <Route
-            path="/sessions/:id/table"
-            element={
-              <AuthGuard>
-                <SessionTable />
-              </AuthGuard>
-            }
-          />
+          {/* Legacy URLs — outside the shell so no chrome paints for a route
+              that immediately redirects. */}
+          <Route path="/campaigns/:id/lore" element={<LegacyWikiRedirect />} />
+          <Route path="/campaigns/:id/wiki/entries" element={<LegacyWikiRedirect />} />
 
+          {/* Protected: one AuthGuard and one nav bar for the whole signed-in
+              app. */}
           <Route
-            path="/profile"
             element={
               <AuthGuard>
-                <Profile />
+                <AppLayout />
               </AuthGuard>
             }
-          />
-          <Route
-            path="/campaigns/:id/planning"
-            element={
-              <AuthGuard>
-                <CampaignPlanning />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/highlights"
-            element={
-              <AuthGuard>
-                <CampaignHighlights />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/analytics"
-            element={
-              <AuthGuard>
-                <CampaignAnalytics />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/lore"
-            element={<LegacyWikiRedirect />}
-          />
-          <Route
-            path="/campaigns/:id/wiki"
-            element={
-              <AuthGuard>
-                <CampaignStoryline />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/wiki/entries"
-            element={<LegacyWikiRedirect />}
-          />
-          <Route
-            path="/campaigns/:id/wiki/proposals"
-            element={
-              <AuthGuard>
-                <WikiProposals />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/wiki/new"
-            element={
-              <AuthGuard>
-                <WikiNewEntry />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/wiki/:entryId/edit"
-            element={
-              <AuthGuard>
-                <WikiArticle mode="edit" />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/wiki/:entryId/draft"
-            element={
-              <AuthGuard>
-                <WikiDraftReview />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/campaigns/:id/wiki/:entryId"
-            element={
-              <AuthGuard>
-                <WikiArticle />
-              </AuthGuard>
-            }
-          />
-          <Route
-            path="/admin"
-            element={
-              <AuthGuard>
-                <Admin />
-              </AuthGuard>
-            }
-          />
+          >
+            <Route path="/dashboard" element={<Dashboard />} />
+            <Route path="/campaigns/:id" element={<CampaignDetail />} />
+            <Route path="/sessions/:id" element={<SessionDetail />} />
+            <Route path="/sessions/:id/recording" element={<RecordingDashboard />} />
+            <Route path="/sessions/:id/shelf" element={<SessionShelf />} />
+            {/* The players' side of the shelf — any campaign member, not just
+                the GM, so this is the one session surface a player can open
+                (#245). */}
+            <Route path="/sessions/:id/table" element={<SessionTable />} />
+
+            <Route path="/profile" element={<Profile />} />
+            <Route path="/campaigns/:id/planning" element={<CampaignPlanning />} />
+            <Route path="/campaigns/:id/highlights" element={<CampaignHighlights />} />
+            <Route path="/campaigns/:id/analytics" element={<CampaignAnalytics />} />
+            <Route path="/campaigns/:id/wiki" element={<CampaignStoryline />} />
+            <Route path="/campaigns/:id/wiki/proposals" element={<WikiProposals />} />
+            <Route path="/campaigns/:id/wiki/new" element={<WikiNewEntry />} />
+            <Route path="/campaigns/:id/wiki/:entryId/edit" element={<WikiArticle mode="edit" />} />
+            <Route path="/campaigns/:id/wiki/:entryId/draft" element={<WikiDraftReview />} />
+            <Route path="/campaigns/:id/wiki/:entryId" element={<WikiArticle />} />
+            <Route path="/admin" element={<Admin />} />
+          </Route>
 
           {/* Catch-all: send authenticated users to dashboard, others to login */}
           <Route path="*" element={<Navigate to="/dashboard" replace />} />
         </Routes>
         </Suspense>
+        </CampaignProvider>
       </AuthProvider>
     </BrowserRouter>
     </ThemeProvider>

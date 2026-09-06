@@ -21,10 +21,6 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: mockUser }),
 }));
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/sessions.js", () => ({
   fetchSessions: vi.fn(),
 }));
@@ -252,6 +248,28 @@ describe("WikiArticle — stat block (#140)", () => {
     const infobox = container.querySelector(".sticky.top-6");
     expect(infobox.className).toContain("w-full");
     expect(infobox.className).toContain("lg:w-64");
+  });
+
+  it("renders the character timeline exactly once (#379)", async () => {
+    await renderArticle({
+      entry_type: "npc",
+      timeline_events: [
+        {
+          id: "ev-1",
+          title: "Swore the oath at Greywater",
+          details: "In front of the whole village.",
+          visibility: "public",
+          related_entry_id: null,
+          session_id: null,
+          milestone_id: null,
+        },
+      ],
+    });
+
+    // It used to render twice: a cramped infobox row and the full section.
+    expect(screen.getAllByText("Swore the oath at Greywater")).toHaveLength(1);
+    expect(screen.getByText("Character Timeline")).toBeInTheDocument();
+    expect(screen.queryByText("Timeline")).not.toBeInTheDocument();
   });
 });
 

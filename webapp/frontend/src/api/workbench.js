@@ -1,6 +1,6 @@
 import { request } from "./client.js";
 
-// ── GM Workbench tool generation (#136 endpoint; first tool #141) ──────────────
+// ── Prep tool generation (#136 endpoint; first tool #141) ──────────────
 //
 // Run a registered workbench tool and get its GenerationResult back
 // (`{ id, tool_id, params, output, status, error, ... }`). Sync tools resolve
@@ -13,9 +13,9 @@ export const generateWorkbenchTool = (campaignId, toolId, params = {}) =>
     body: JSON.stringify(params),
   });
 
-// ── GM Workbench generation history (#138) ─────────────────────────────────────
+// ── Prep generation history (#138) ─────────────────────────────────────
 //
-// The persistence + async-status surface the GM Workbench polls. Tools (#136)
+// The persistence + async-status surface Prep polls. Tools (#136)
 // write generation runs here; this client reads the history and pins/unpins/
 // deletes rows. Campaign-scoped and GM-only on the server.
 
@@ -45,7 +45,7 @@ export const deleteResult = (campaignId, resultId) =>
   });
 
 /**
- * Poll a single generation result by id (#158 — the first ASYNC Workbench
+ * Poll a single generation result by id (#158 — the first ASYNC Prep
  * tool). Async tools return `pending` from `generateWorkbenchTool` and the
  * caller polls this endpoint until `status` is `ready` (has `output`) or
  * `failed` (has `error`). `cache: false` is required, not cosmetic — the
@@ -61,7 +61,7 @@ export const fetchWorkbenchResult = (campaignId, resultId) =>
 
 // ── Instant-draw tools (#155) — a prefetched Redis pool, zero-latency draws ────
 //
-// Some Workbench tools (e.g. "instant_npc") keep a small background-warmed
+// Some Prep tools (e.g. "instant_npc") keep a small background-warmed
 // pool of pre-generated items so a GM can draw one instantly mid-session
 // instead of waiting on an LLM call. `drawWorkbenchItem` pops one item off
 // the pool (or triggers inline generation if the pool is cold — `item` may

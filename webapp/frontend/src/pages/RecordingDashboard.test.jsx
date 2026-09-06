@@ -30,10 +30,6 @@ vi.mock("react-router", async () => {
   };
 });
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/sessions.js", () => ({
   approveAudio: vi.fn(),
   completeSession: vi.fn(),

@@ -1,11 +1,11 @@
 /**
  * WorkbenchResultActions — reusable "land this generated text" action row (#141).
  *
- * The shared result-landing pattern every GM Workbench generator reuses
+ * The shared result-landing pattern every Prep generator reuses
  * (#144/#147/#149/#158). Given a block of generated `text` plus its context, it
  * offers three actions:
  *
- *   • Save as lore entry — creates a NEW wiki entry from the text (a tiny inline
+ *   • Save as wiki article — creates a NEW wiki article from the text (a tiny inline
  *     title + type form; reuses the generic lore-create endpoint).
  *   • Append to entry — only when an existing entry was the subject; lands the
  *     text into that entry as a review draft (WikiDraftReview), never
@@ -120,7 +120,7 @@ export default function WorkbenchResultActions({
           disabled={!canAct || busy !== null}
           className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
         >
-          Save as lore entry
+          Save as wiki article
         </button>
         {appendTarget && (
           <button

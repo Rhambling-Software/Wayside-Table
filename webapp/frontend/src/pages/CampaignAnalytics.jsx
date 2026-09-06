@@ -7,7 +7,6 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { fetchCampaign, fetchCampaignAnalytics, generateAnalyticsShareToken, revokeAnalyticsShareToken } from "../api/campaigns.js";
 import { useAuth } from "../hooks/useAuth.jsx";
-import NavBar from "../components/NavBar.jsx";
 
 function pct(rate) {
   if (rate === null || rate === undefined) return "—";
@@ -100,7 +99,7 @@ export default function CampaignAnalytics() {
   const a = analytics;
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Link to={`/campaigns/${campaignId}`} className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition text-sm">
@@ -109,7 +108,6 @@ export default function CampaignAnalytics() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Analytics</span>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-3xl px-6 py-8 space-y-8">

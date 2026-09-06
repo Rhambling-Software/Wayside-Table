@@ -22,10 +22,6 @@ vi.mock("../hooks/useAuth.jsx", () => ({
   useAuth: () => ({ user: mockUser, refreshUser: mockUser.refreshUser }),
 }));
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/auth.js", () => ({
   updateMe: vi.fn(),
   deleteMe: vi.fn(),

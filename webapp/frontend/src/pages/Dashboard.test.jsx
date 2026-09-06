@@ -6,10 +6,6 @@ import * as campaignsApi from "../api/campaigns.js";
 import * as gameSystemsApi from "../api/gameSystems.js";
 import { clearApiCache } from "../api/client.js";
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/campaigns.js", () => ({
   createCampaign: vi.fn(),
   fetchCampaigns: vi.fn(),

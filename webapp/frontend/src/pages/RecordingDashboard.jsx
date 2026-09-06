@@ -11,7 +11,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router";
-import NavBar from "../components/NavBar.jsx";
 import {
   approveAudio,
   completeSession,
@@ -23,6 +22,7 @@ import {
   startRecording,
   stopRecording,
 } from "../api/sessions.js";
+import { useDeclareCampaign } from "../components/CampaignContext.jsx";
 
 function fmtDuration(totalSeconds) {
   const h = Math.floor(totalSeconds / 3600);
@@ -57,6 +57,10 @@ export default function RecordingDashboard() {
   const eventSourceRef = useRef(null);
   const reconnectTimerRef = useRef(null);
   const liveRef = useRef(null);
+
+  // The URL carries a session id, not a campaign id — tell the nav bar which
+  // campaign this belongs to once we know (#378).
+  useDeclareCampaign(session?.campaign_id);
 
   // Load session and attendance once on mount
   useEffect(() => {
@@ -258,7 +262,7 @@ export default function RecordingDashboard() {
     : [];
 
   return (
-    <div className="min-h-screen bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
+    <div className="bg-white dark:bg-gray-950 text-gray-900 dark:text-white">
       <header className="border-b border-gray-200 dark:border-gray-800 px-6 py-4 flex items-center justify-between">
         <div className="flex items-center gap-4">
           <Link
@@ -270,7 +274,6 @@ export default function RecordingDashboard() {
           <span className="text-gray-400 dark:text-gray-700">/</span>
           <span className="font-semibold">Recording Dashboard</span>
         </div>
-        <NavBar />
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 space-y-6">

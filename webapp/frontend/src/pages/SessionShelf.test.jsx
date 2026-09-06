@@ -14,10 +14,6 @@ vi.mock("react-router", async () => {
   };
 });
 
-vi.mock("../components/NavBar.jsx", () => ({
-  default: () => <div data-testid="navbar" />,
-}));
-
 vi.mock("../api/shelf.js", () => ({
   fetchShelf: vi.fn(),
   addShelfCard: vi.fn(),

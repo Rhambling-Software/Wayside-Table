@@ -1,5 +1,5 @@
 /**
- * GeneratorPanel — one config-driven panel for every GM Workbench tool (#234).
+ * GeneratorPanel — one config-driven panel for every Prep tool (#234).
  *
  * Replaces the eight near-identical bespoke `*Generator.jsx` panels. It owns the
  * shared shell — busy/error/result state, the generate flow across all three
