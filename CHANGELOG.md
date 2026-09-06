@@ -105,6 +105,17 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   last year never sees it, and Dismiss makes it go away for good on that
   campaign.
 
+- **[webapp] Guides for GMs and players, one click from where you are** (#390).
+  Everything written down about Quest Board was for whoever installs it. A GM
+  running their first campaign, or a player handed an invite link, had the
+  interface and nothing else. There are now two guides — "Running your first
+  campaign" and "Joining a campaign" — that live in the app, linked from the
+  bottom of your dashboard, from the invite page and from the sign-in page. They
+  are readable without an account, on purpose: the reader who needs "Joining a
+  campaign" most has not signed up yet. The sign-in page also stops describing
+  the product as scheduling, which it has not only been for a long time, and its
+  button says "Sign in" rather than "Sign in with SSO".
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept

@@ -180,6 +180,14 @@ export default function JoinCampaign() {
           </p>
         </>
       )}
+
+      {/* The reader most likely to be here has never used Quest Board (#390). */}
+      <p className="mt-6 text-center text-xs text-gray-500">
+        New to Quest Board?{" "}
+        <Link to="/help/player" className="text-indigo-500 hover:underline">
+          What joining a campaign gets you
+        </Link>
+      </p>
     </Shell>
   );
 }

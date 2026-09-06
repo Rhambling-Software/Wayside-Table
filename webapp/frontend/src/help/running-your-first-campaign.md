@@ -1,0 +1,201 @@
+# Running your first campaign
+
+This is the GM's tour. It goes in the order you will actually need things:
+get the campaign set up, get everyone in, get a session on the calendar, then
+the parts that only matter once you have played a session or two.
+
+If you are a player rather than a GM, read
+[Joining a campaign](/help/player) instead.
+
+---
+
+## 1. Make the campaign
+
+From **Your Campaigns** on the dashboard, choose **New Campaign**. A name is
+all that is required. The game system is optional — if you type something Quest
+Board recognises, it offers to link it to its built-in system, which is what
+lets it read stat blocks later. You can link or unlink that at any time.
+
+You are the GM of anything you create.
+
+A brand-new campaign shows a short **Getting this campaign going** card with
+four things to do. Each one takes you to the control that does it. Dismiss it
+whenever you like — it never comes back on that campaign.
+
+## 2. Set the campaign's timezone
+
+**Edit** on the campaign page, then **Campaign timezone**.
+
+This is worth doing before you schedule anything. Without it, every session
+time is shown in whatever timezone the person looking at it happens to be in,
+which is fine until someone is travelling. With it set, everybody sees the same
+clock, labelled as the campaign's.
+
+## 3. Invite your players
+
+**Invite players**, in the member list on the campaign page.
+
+You get a link that looks like `https://your-quest-board/join/xxxxxxxxx`. Paste
+it wherever your group talks. Whoever opens it sees the campaign's name, who
+invited them, and a button to join — signing in first if they need to, and
+coming straight back to the invite afterwards. They do not need an account
+before they click it.
+
+The raw code is there too, for when a link will not survive the trip. Players
+can enter it under **Join** on their own dashboard.
+
+**Regenerate** issues a new code and kills the old one. Do that if a link
+escapes somewhere you did not intend.
+
+**+ Add** next to the member list is a different thing: it searches people who
+*already* have an account on this Quest Board and adds them directly, no invite
+needed.
+
+One thing to check with whoever runs your Quest Board: some installations also
+gate *registration* behind a separate, instance-wide invite code. If yours does,
+a player who has never signed in will need that as well as the campaign link.
+
+## 4. Connect Discord
+
+Optional. Skip it if your group does not use Discord — everything below still
+works in the web app. With it connected, Quest Board can post polls, reminders,
+recaps and highlights to your channel, and can record and transcribe your voice
+sessions.
+
+Two halves have to meet:
+
+1. **The bot has to be in your server.** Whoever runs this Quest Board invites
+   it. When it arrives it posts a short welcome naming your server's ID.
+2. **The campaign has to know which server and channel.** **Edit** on the
+   campaign page, then fill in **Discord Server ID / Guild ID** and **Bot
+   notification channel ID**. Both are numeric IDs — in Discord, turn on
+   Settings → Advanced → Developer Mode, then right-click the server or channel
+   and choose Copy ID.
+
+Use **Test channel** next to the field before you save. A wrong channel ID is
+otherwise invisible: notifications go nowhere and nothing says so. If delivery
+does start failing later, a red banner at the top of the campaign page says so
+and takes you back to the field.
+
+Then ask everyone to run `/link` in Discord once. That connects their Discord
+account to their Quest Board account, which is what makes their reactions,
+RSVPs and `/note` count as theirs. `/help` in Discord lists every command.
+
+**A webhook URL** is an alternative to the bot for notifications only. It can
+post messages; it cannot read votes, run commands or record. Use the bot if you
+have it.
+
+## 5. Schedule the first session
+
+**+ New Session** on the campaign page. Three ways to do it:
+
+- **Vote** — propose two or more times and let the table pick. Everyone gets a
+  voting grid in Quest Board, and if Discord is connected, a poll they can react
+  to. You confirm one of the times when you have seen enough.
+- **Direct** — you already know when it is. One time, no vote.
+- **Tentative** — a time that is not settled yet. People can RSVP to it, and you
+  can firm it up later.
+
+If you play on a regular cadence, **Recurring** generates a series — weekly,
+fortnightly, or the same weekday each month — rather than making you create
+each one.
+
+Once a session is confirmed or tentative, everyone sees **Are you in?** on its
+page with Yes / Maybe / No, and the whole roster of who has answered. That is
+separate from attendance, which is what you record afterwards about who
+actually turned up.
+
+**Reminders** are per campaign, under **Edit**. Up to four offsets — a day
+before, an hour before, whatever suits. If you set a **minimum players** number,
+Quest Board warns you when a confirmed session looks like it will fall short.
+
+## 6. Prep
+
+**Prep** in the nav bar, once you are inside a campaign. This is the GM
+workspace, and it is entirely private to GMs.
+
+It holds a set of AI tools grounded in *your* campaign — read-aloud
+descriptions, rumour mills, random tables, loot parcels, instant NPCs, NPC voice
+cues, session prep sheets, story-arc suggestions — plus an arc board, a beat
+planner, and **Quests** for the plot threads you have left open. Nothing any of
+it produces reaches your canon on its own; you review everything, and you decide
+what gets kept.
+
+These tools need an LLM configured on this Quest Board. If none is, the panels
+say so rather than failing quietly.
+
+The **Session Reference Shelf** (**Shelf**, from a session) is the live-play
+side of Prep: a board of generated content and pinned wiki entries that stays
+where you put it, with a spotlight for whatever is happening now and a search
+for finding a card fast. Cards have a GM side and a player-safe side, and
+**Reveal to table** shows only the player-safe side — in Quest Board, and as a
+Discord embed if the campaign is connected.
+
+## 7. Record a session
+
+Recording is per-session and always deliberate.
+
+Start it from **Recording** on the session page, or run `/record start` in
+Discord and pick the session from the list it offers. Either way the bot joins
+your voice channel and announces itself in the channel. Stop it the same way,
+or with `/record stop`.
+
+Quest Board records each speaker on a separate track, so the transcript can say
+who said what. When you stop, it transcribes each track, merges them in time
+order, and summarises the result.
+
+The session page then shows a **Post-session processing** checklist covering the
+six things that follow: the transcript and summary, suggested wiki updates, the
+campaign storyline, the journal entry, the next session's title ideas, and the
+recap email. Each says what happened to it — including "failed", which reads
+differently from "hasn't run yet" and from "deliberately skipped".
+
+**Nothing is published from a recording until you approve it.** The transcript
+sits in "Ready for review" until you read it and press Approve, and the audio is
+kept until then, so a bad transcription can be retried rather than lost.
+
+Everyone in your group has already agreed to be recorded as a condition of
+playing — the announcement in the channel when recording starts is the reminder,
+not a request for permission. There is no per-session opt-in, so make sure your
+table knows that before you press start.
+
+## 8. What comes out the other side
+
+- **Wiki** — the campaign's own encyclopedia: NPCs, places, factions, items,
+  player characters. Entries link to each other, carry structured fields and a
+  timeline, and keep their version history.
+- **Suggested wiki updates** — after a session is summarised, Quest Board
+  proposes new entries and relationships from what was said. They wait in a
+  review queue; nothing is written to the wiki until you approve it. The queue
+  is linked from the campaign page and from **Needs you** on your dashboard.
+- **Highlights** — the lines worth remembering, pulled out of the transcript for
+  you to approve. Approved ones can be echoed to Discord.
+- **Journal / storyline** — session history and recaps assembled into something
+  readable end to end.
+- **Analytics** — attendance, vote participation and how often you actually play.
+  There is a share link if you want to show it to the table.
+
+## 9. Housekeeping
+
+- **Export** downloads the whole campaign as a zip. **Import**, on the
+  dashboard, brings one back — you become its GM, and members who are not on
+  this instance come in as stubs you can assign to real accounts.
+- **Archive** hides a finished campaign from the active list and stops it
+  accepting new members. Everything stays readable, and you can restore it.
+- **Delete** is soft: the campaign goes to a Deleted list on your dashboard and
+  is restorable until it is purged. It asks you to type the campaign's name
+  first, because it takes every session, transcript and wiki entry with it.
+- **Retention** settings per campaign control how long audio and transcripts are
+  kept.
+
+## When something is not working
+
+- **Nothing is arriving in Discord.** Check the campaign page for the red
+  delivery banner, and use **Test channel** in the edit form. Nine times in ten
+  it is the channel ID.
+- **A command does not exist in Discord.** Slash commands are registered
+  globally and Discord can take up to an hour to roll them out to a server.
+- **Someone's votes or notes are not counting.** They have not run `/link`, or
+  they linked a different Quest Board account.
+- **A transcript came out badly.** Retry it from the recording page. The audio
+  is kept until you approve.
