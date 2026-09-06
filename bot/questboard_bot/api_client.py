@@ -234,6 +234,18 @@ class SessionListItem(BaseModel):
     has_summary: bool
 
 
+class RecordableSession(BaseModel):
+    """One session `/record start` can attach to, for the argument's autocomplete.
+
+    From GET /api/bot/guilds/{guild_id}/sessions/recordable (#393).
+    """
+
+    session_id: uuid.UUID
+    title: str | None
+    confirmed_time: datetime | None
+    status: str
+
+
 class SessionHistoryItem(BaseModel):
     """One item in the list returned by GET /api/bot/guilds/{guild_id}/sessions/history."""
 
@@ -574,6 +586,24 @@ class QuestBoardClient:
         )
         _raise_for_status(resp)
         return [SessionListItem.model_validate(item) for item in resp.json()]
+
+    async def get_recordable_sessions(
+        self, guild_id: str, limit: int = 25
+    ) -> list[RecordableSession]:
+        """Return the guild's sessions a recording could attach to (#393).
+
+        Confirmed sessions from the recent past onwards plus anything already
+        in progress — what `/record start`'s autocomplete offers, so that the
+        command stops requiring a UUID no other command could supply. Added in
+        Quest Board v4.3.0; an older backend 404s and the picker is simply
+        empty, which is what the command did before.
+        """
+        resp = await self._http.get(
+            f"/api/bot/guilds/{guild_id}/sessions/recordable",
+            params={"limit": limit},
+        )
+        _raise_for_status(resp)
+        return [RecordableSession.model_validate(item) for item in resp.json()]
 
     async def get_session_history(
         self, guild_id: str, limit: int = 10

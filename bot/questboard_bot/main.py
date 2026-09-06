@@ -27,6 +27,7 @@ from questboard_bot.api_client import (
 )
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
+    announce_interrupted_recordings,
     has_captured_audio,
     read_recording_manifest,
     recover_interrupted_recordings,
@@ -124,6 +125,29 @@ async def run_version_handshake(api: QuestBoardClient) -> None:
         )
 
 
+async def _recover_and_announce(bot) -> None:
+    """Finish what a crash interrupted, then say so in the channel (#399, #393).
+
+    Order matters: the announcement reports what recovery actually achieved —
+    "the audio was recovered and is being transcribed" is a different message
+    from "it is safe but has not reached Quest Board yet", and only the second
+    pass can tell which is true.
+
+    Neither call raises by contract; both are wrapped anyway because this runs
+    fire-and-forget from ``on_ready`` and an exception here would be logged by
+    asyncio as an unhandled task error and nothing else.
+    """
+    audio_temp_dir = bot.settings.audio_temp_dir
+    try:
+        await recover_interrupted_recordings(bot, audio_temp_dir)
+    except Exception:
+        log.exception("Recovery of interrupted recordings failed.")
+    try:
+        await announce_interrupted_recordings(bot, audio_temp_dir)
+    except Exception:
+        log.exception("Could not announce interrupted recordings.")
+
+
 class QuestBoardBot(commands.Bot):
     """Discord bot client with Quest Board API client attached."""
 
@@ -210,7 +234,7 @@ class QuestBoardBot(commands.Bot):
         if not self._recovery_started:
             self._recovery_started = True
             self._recovery_task = asyncio.create_task(
-                recover_interrupted_recordings(self, self.settings.audio_temp_dir),
+                _recover_and_announce(self),
                 name="recover-interrupted-recordings",
             )
 

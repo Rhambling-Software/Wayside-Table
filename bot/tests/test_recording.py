@@ -1117,3 +1117,303 @@ async def test_a_session_where_nobody_spoke_is_not_submitted(
 
     bot.api.post_audio_tracks.assert_not_called()
     assert "Nobody was recorded speaking" in channel.send.call_args.args[0]
+
+
+# ── /record start: session identity (#393) ────────────────────────────────────
+#
+# The slash path assigned campaign_name and game_system from the fetched
+# metadata and silently skipped the title, so every recording started from
+# Discord announced itself as "Unknown Session" and said it again at upload.
+# The identical block on the API path had always set it, and no test exercised
+# the slash path's metadata handling at all.
+
+
+def _api_error(status_code: int, detail: str = ""):
+    from questboard_bot.api_client import QuestBoardApiError
+
+    resp = MagicMock()
+    resp.status_code = status_code
+    resp.json = MagicMock(return_value={"detail": detail})
+    resp.request = MagicMock()
+    return QuestBoardApiError(resp, detail)
+
+
+async def _start_via_slash(cog, interaction, mock_voice_client, session_id=None):
+    voice_channel = interaction.user.voice.channel
+    voice_channel.connect = AsyncMock(return_value=mock_voice_client)
+    with patch("questboard_bot.cogs.recording.asyncio.get_event_loop") as mock_loop:
+        mock_loop.return_value.call_later = MagicMock(return_value=MagicMock())
+        await cog.record_start(interaction, session_id or SESSION_ID_STR)
+
+
+async def test_record_start_uses_the_real_session_title(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.get_session_timeslots.return_value = MagicMock(
+        title="The Sunken Tower", campaign_name="Test Campaign", game_system="D&D 5e"
+    )
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    rec = cog._active[member_in_voice.guild.id]
+    assert rec.session_title == "The Sunken Tower"
+    embed = member_in_voice.followup.send.call_args.kwargs["embed"]
+    assert "The Sunken Tower" in embed.title
+    assert "Unknown Session" not in embed.title
+
+
+async def test_the_upload_embed_carries_the_real_title(cog, bot, channel, tmp_path):
+    """The same title has to survive to the "Recording uploaded" message."""
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(return_value={123456: 1_920_000})
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="The Sunken Tower",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch(
+        "questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert
+    ):
+        await cog._process(rec, channel, 60)
+
+    embed = channel.send.call_args.kwargs["embed"]
+    assert "The Sunken Tower" in embed.title
+
+
+async def test_record_start_refuses_a_session_that_does_not_exist(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """A wrong-but-well-formed UUID used to surface as a 404 at stop, hours later."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.get_session_timeslots.side_effect = _api_error(404, "Session not found")
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    assert member_in_voice.guild.id not in cog._active
+    assert member_in_voice.guild.id not in cog._starting
+    mock_voice_client.listen.assert_not_called()
+    message = member_in_voice.followup.send.call_args.args[0]
+    assert "could not find that session" in message.lower()
+
+
+async def test_record_start_survives_a_backend_that_is_merely_unreachable(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """Only a 404 is evidence the session is wrong. Capture cannot be redone."""
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.get_session_timeslots.side_effect = _api_error(503, "upstream down")
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    assert member_in_voice.guild.id in cog._active
+
+
+async def test_record_start_defers_before_the_metadata_lookup(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    """Discord allows three seconds; the lookup has a thirty-second timeout."""
+    order = []
+    member_in_voice.response.defer = AsyncMock(side_effect=lambda *a, **k: order.append("defer"))
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.get_session_timeslots.side_effect = lambda *a, **k: order.append("fetch")
+
+    await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    assert order[:2] == ["defer", "fetch"]
+
+
+async def test_record_start_persists_the_recording(
+    cog, bot, member_in_voice, mock_voice_client, tmp_path
+):
+    bot.settings.audio_temp_dir = str(tmp_path)
+    bot.api.get_session_timeslots.return_value = MagicMock(
+        title="The Sunken Tower", campaign_name="Test Campaign", game_system=None
+    )
+    saved = AsyncMock(return_value=True)
+
+    with patch("questboard_bot.cogs.recording.save_active_recording", saved):
+        await _start_via_slash(cog, member_in_voice, mock_voice_client)
+
+    kwargs = saved.await_args.kwargs
+    assert kwargs["session_title"] == "The Sunken Tower"
+    assert str(kwargs["session_id"]) == SESSION_ID_STR
+
+
+# ── /record stop fulfils its interaction (#393) ───────────────────────────────
+
+
+async def test_record_stop_answers_the_deferred_interaction(
+    cog, interaction, mock_voice_client, tmp_path, channel
+):
+    """It deferred and then only posted to the channel, so the GM was left
+    looking at "Quest Board is thinking…" for ever."""
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="The Sunken Tower",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id=str(interaction.guild.id),
+        channel_id=str(interaction.channel_id),
+        voice_client=mock_voice_client,
+        sink=MagicMock(),
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+    cog._active[interaction.guild.id] = rec
+
+    with patch.object(cog, "_stop_recording", new_callable=AsyncMock):
+        await cog.record_stop(interaction)
+
+    interaction.response.defer.assert_awaited_once()
+    interaction.followup.send.assert_awaited_once()
+    message = interaction.followup.send.call_args.args[0]
+    assert "The Sunken Tower" in message
+
+
+# ── The session picker (#393) ─────────────────────────────────────────────────
+
+
+def _recordable(title, status="confirmed", when=None):
+    from datetime import datetime, timezone
+
+    from questboard_bot.api_client import RecordableSession
+
+    return RecordableSession(
+        session_id=SESSION_UUID,
+        title=title,
+        confirmed_time=when or datetime(2026, 3, 12, 19, 0, tzinfo=timezone.utc),
+        status=status,
+    )
+
+
+async def test_autocomplete_offers_title_and_date_and_returns_the_id(bot, interaction):
+    from questboard_bot.cogs.recording import session_id_autocomplete
+
+    interaction.client = bot
+    bot.api.get_recordable_sessions = AsyncMock(
+        return_value=[_recordable("The Sunken Tower")]
+    )
+
+    choices = await session_id_autocomplete(interaction, "")
+
+    assert len(choices) == 1
+    assert "The Sunken Tower" in choices[0].name
+    assert "12 Mar 2026" in choices[0].name
+    assert choices[0].value == SESSION_ID_STR
+
+
+async def test_autocomplete_marks_a_session_already_in_progress(bot, interaction):
+    from questboard_bot.cogs.recording import session_id_autocomplete
+
+    interaction.client = bot
+    bot.api.get_recordable_sessions = AsyncMock(
+        return_value=[_recordable("Tonight's Game", status="in_progress")]
+    )
+
+    choices = await session_id_autocomplete(interaction, "")
+
+    assert "in progress" in choices[0].name
+
+
+async def test_autocomplete_filters_on_what_has_been_typed(bot, interaction):
+    from questboard_bot.cogs.recording import session_id_autocomplete
+
+    interaction.client = bot
+    bot.api.get_recordable_sessions = AsyncMock(
+        return_value=[_recordable("The Sunken Tower"), _recordable("Market Day")]
+    )
+
+    choices = await session_id_autocomplete(interaction, "sunken")
+
+    assert [c.name.split(" — ")[0] for c in choices] == ["The Sunken Tower"]
+
+
+async def test_autocomplete_is_empty_rather_than_broken_when_the_api_fails(
+    bot, interaction
+):
+    """A raising autocomplete puts Discord's own error over the typing box;
+    an empty one still lets a GM paste an id, which is the old behaviour."""
+    from questboard_bot.cogs.recording import session_id_autocomplete
+
+    interaction.client = bot
+    bot.api.get_recordable_sessions = AsyncMock(side_effect=Exception("backend down"))
+
+    assert await session_id_autocomplete(interaction, "") == []
+
+
+# ── Failure messages read for a hosted customer (#393) ────────────────────────
+
+
+async def test_a_pipeline_failure_never_posts_the_exception(
+    cog, bot, channel, tmp_path
+):
+    sink = MagicMock()
+    sink.audio_files = {123456: tmp_path / "missing.s16le"}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(
+        side_effect=RuntimeError("psycopg2.OperationalError: /var/lib/secret")
+    )
+
+    rec = _RecordingSession(
+        session_id=SESSION_UUID,
+        session_title="The Sunken Tower",
+        campaign_name="Camp",
+        game_system=None,
+        guild_id="12345",
+        channel_id="99999",
+        voice_client=MagicMock(),
+        sink=sink,
+        text_channel=channel,
+        audio_dir=tmp_path,
+        started_at=0.0,
+    )
+
+    await cog._process(rec, channel, 60)
+
+    message = channel.send.call_args.args[0]
+    assert "psycopg2" not in message
+    assert "/var/lib/secret" not in message
+    assert "session page" in message
+
+
+async def test_the_retry_advice_points_at_the_session_page_not_a_console(
+    cog, bot, channel, tmp_path
+):
+    raw = tmp_path / f"{SESSION_UUID}_123456_raw.s16le"
+    raw.write_bytes(b"fake headerless 48k stereo s16le")
+    sink = MagicMock()
+    sink.audio_files = {123456: raw}
+    sink.close = MagicMock()
+    sink.speech_bytes_written = MagicMock(return_value={123456: 1_920_000})
+    bot.api.post_audio_tracks.side_effect = Exception("backend unreachable")
+
+    async def fake_convert(input_path, output_path, **kwargs):
+        output_path.write_bytes(b"fake 16khz wav")
+
+    with patch(
+        "questboard_bot.cogs.recording.convert_to_whisper_wav", side_effect=fake_convert
+    ):
+        await cog._process(_rec_for(tmp_path, channel, sink), channel, 60)
+
+    message = channel.send.call_args.args[0]
+    assert "console" not in message
+    assert f"/sessions/{SESSION_UUID}" in message

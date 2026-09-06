@@ -121,6 +121,15 @@ set on its own schedule — up to an hour after the bot starts. A freshly invite
 bot whose commands have not appeared yet is not broken; the welcome it posts on
 join says so.
 
+### Recording and restarts
+
+`/record start` offers the server's upcoming and in-progress sessions as you type;
+a session that does not exist is refused at start rather than at stop. The active
+recording is also recorded in Redis (`qb:bot:recording:<guild_id>`), so if the bot
+restarts mid-session the channel is told what happened to the audio — recovered and
+being transcribed, kept and awaiting a retry, or never captured — instead of being
+left with a "Recording started" message that never gets an ending.
+
 ---
 
 ## What the Bot Posts

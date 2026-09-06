@@ -57,6 +57,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   out a new bot's slash commands, because the first impression of a working
   install was otherwise a server where `/help` did not exist.
 
+
+
+- **[bot/webapp] `/record start` knows which session you mean, and a restart no
+  longer swallows a recording in silence** (#393). The command asked for a
+  session ID that nothing in Discord could give you — `/next` shows one session
+  and omits its id, `/history` lists only finished ones — so the answer was to
+  go and copy a UUID out of a browser. It now offers this server's upcoming and
+  in-progress sessions as you type, and a session that does not exist is
+  refused when you start rather than discovered at the end of the evening, which
+  is when the mistake used to surface. Every recording started from Discord also
+  announced itself as "Recording started — Unknown Session", and said it again
+  at upload, because the slash command fetched the session's details and then
+  dropped the title; it now uses the real one. `/record stop` no longer leaves
+  "Quest Board is thinking…" on screen for ever — it answers the person who ran
+  it, as well as posting to the channel. And a bot restart mid-session used to
+  leave the channel showing "🔴 Recording started" with no ending, `/record
+  stop` insisting no recording was active, and a GM with no way to know the
+  audio had in fact been kept: the active recording is now remembered outside
+  the process, so when the bot comes back it says what happened to the audio —
+  recovered and being transcribed, kept and awaiting a retry, or never captured
+  — and `/record stop` answers honestly instead of denying the session
+  happened. Failure messages have been rewritten for the people reading them:
+  no raw exception text in a public channel, and "a GM can retry from the
+  session page" with a link, rather than advice to use a console that a hosted
+  customer does not have.
 - **[bot/webapp] Discord now tells you what actually went wrong** (#373). Every
   Quest Board API call the bot made ended the same way when it failed — "Could
   not reach Quest Board right now. Please try again shortly." — including when

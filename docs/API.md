@@ -2128,6 +2128,32 @@ The session's campaign must belong to `guild_id`; a mismatch returns `404` (indi
 
 ---
 
+### `GET /api/bot/guilds/{guild_id}/sessions/recordable`
+
+Returns the sessions in a guild that `/record start` can attach a recording to: confirmed sessions from the last 12 hours onwards, plus anything already `in_progress`. The backward window exists because a GM reaches for `/record start` *after* the session's start time, not before it.
+
+Read by the slash command's session autocomplete (#393), so the command no longer needs a UUID that no other bot command could supply. `limit` is capped at 25, Discord's autocomplete maximum.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `limit` | integer | No | Maximum sessions to return (default 25, capped at 25) |
+
+**Response `200`:**
+```json
+[
+  {
+    "session_id": "uuid",
+    "title": "string",
+    "confirmed_time": "2026-03-12T19:00:00Z",
+    "status": "confirmed"
+  }
+]
+```
+
+---
+
 ### `GET /api/bot/guilds/{guild_id}/campaigns`
 
 Returns the campaigns bound to a Discord guild. Unlike `/gms`, an unlinked guild is an **empty list, not a 404** — "no campaign is linked here" is an ordinary state of a server the bot was just invited to, and the bot turns it into setup instructions rather than an error. Soft-deleted campaigns are excluded, matching `/gms`.

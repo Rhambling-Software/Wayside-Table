@@ -29,13 +29,32 @@ class _PassthroughGroup:
     def describe(self, **kwargs):
         return lambda f: f
 
+class _Choice:
+    """Stands in for app_commands.Choice in autocomplete results (#393).
+
+    Subscriptable because the real one is generic and the cog annotates its
+    autocomplete callback with ``list[app_commands.Choice[str]]``, which is
+    evaluated at import time.
+    """
+
+    def __init__(self, name=None, value=None):
+        self.name = name
+        self.value = value
+
+    def __class_getitem__(cls, _item):
+        return cls
+
 class _AppCommandsShim:
     Group = _PassthroughGroup
+    Choice = _Choice
     @staticmethod
     def command(**kwargs):
         return lambda f: f
     @staticmethod
     def describe(**kwargs):
+        return lambda f: f
+    @staticmethod
+    def autocomplete(**kwargs):
         return lambda f: f
 
 discord.app_commands = _AppCommandsShim()
@@ -95,6 +114,7 @@ def mock_api():
     # Default: a campaign *is* bound to the guild, which is the ordinary state
     # of a working server. Tests for the "nobody finished the setup" path
     # (#373) override this with an empty list.
+    api.get_recordable_sessions = AsyncMock(return_value=[])
     api.get_guild_campaigns = AsyncMock(
         return_value=[
             GuildCampaignItem(

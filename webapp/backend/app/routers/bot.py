@@ -11,7 +11,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_bot_auth
@@ -763,6 +763,73 @@ async def bot_guild_session_list(
             title=s.title,
             confirmed_time=s.confirmed_time,
             has_summary=bool(s.summary),
+        )
+        for s in rows.scalars().all()
+    ]
+
+
+class GuildRecordableSession(BaseModel):
+    """One session `/record start` can be pointed at (#393).
+
+    The command took a session UUID that no other bot command could supply:
+    `/next` returns one session and omits its id, `/history` lists only
+    completed ones, and the only remaining source was copying a UUID out of a
+    browser URL. This is what the slash command's autocomplete reads.
+    """
+
+    session_id: uuid.UUID
+    title: str | None
+    confirmed_time: datetime | None
+    status: SessionStatus
+
+
+@router.get(
+    "/bot/guilds/{guild_id}/sessions/recordable",
+    response_model=list[GuildRecordableSession],
+)
+async def bot_guild_recordable_sessions(
+    guild_id: str,
+    limit: int = 25,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> list[GuildRecordableSession]:
+    """Return the sessions in this guild that a recording could attach to.
+
+    Confirmed sessions from the recent past onwards, plus anything already
+    in progress. The backward window exists because the moment a GM reaches
+    for `/record start` is *after* the session's start time, not before it —
+    a picker that only showed the future would be empty exactly when it is
+    needed. Anything in progress is included regardless of when it was
+    scheduled, since that is by definition the session being played.
+
+    Purely additive; the limit is capped at Discord's 25-choice autocomplete
+    maximum because that is the only consumer.
+    """
+    limit = max(1, min(limit, 25))
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=12)
+    rows = await db.execute(
+        select(Session)
+        .join(Campaign, Campaign.id == Session.campaign_id)
+        .where(
+            Campaign.guild_id == guild_id,
+            Campaign.deleted_at.is_(None),
+            or_(
+                Session.status == SessionStatus.in_progress,
+                and_(
+                    Session.status == SessionStatus.confirmed,
+                    Session.confirmed_time >= cutoff,
+                ),
+            ),
+        )
+        .order_by(Session.confirmed_time.asc())
+        .limit(limit)
+    )
+    return [
+        GuildRecordableSession(
+            session_id=s.id,
+            title=s.title,
+            confirmed_time=s.confirmed_time,
+            status=s.status,
         )
         for s in rows.scalars().all()
     ]
