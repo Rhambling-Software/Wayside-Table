@@ -7,7 +7,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 import pytest
 
-from questboard_bot.cogs.notifications import NotificationsCog, _reminder_label
+from questboard_bot.cogs.notifications import (
+    ChannelFailure,
+    NotificationsCog,
+    _reminder_label,
+)
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -16,8 +20,10 @@ from questboard_bot.cogs.notifications import NotificationsCog, _reminder_label
 @pytest.fixture
 def cog(bot, channel, message):
     c = NotificationsCog(bot)
-    # Patch _resolve_channel to always return our mock channel.
-    c._resolve_channel = AsyncMock(return_value=channel)
+    # Patch _resolve_channel to always return our mock channel. It returns
+    # (channel, failure) since #369 — the reason a channel could not be
+    # reached is now reported back to Quest Board, not only logged.
+    c._resolve_channel = AsyncMock(return_value=(channel, None))
     return c
 
 
@@ -63,7 +69,9 @@ async def test_unknown_event_type_is_ignored(cog, channel):
 
 async def test_channel_not_found_is_handled_gracefully(bot, message):
     cog = NotificationsCog(bot)
-    cog._resolve_channel = AsyncMock(return_value=None)
+    cog._resolve_channel = AsyncMock(
+        return_value=(None, ChannelFailure("not_found", "gone"))
+    )
     # Should not raise even though channel is None.
     await cog.on_bot_notify(_base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"}))
 
@@ -493,7 +501,18 @@ async def test_handle_proposed_stores_voting_mapping(
     mapping = await cog.get_message_mapping(message.id)
     assert mapping is not None
     assert mapping["type"] == "voting"
-    assert mapping["slot_order"] == slot_ids
+    # The event's order is kept, then extended with anything Quest Board has
+    # that the event did not name (#371). The slate is read live, so the poll
+    # cannot show fewer options than exist — which is what a slot added between
+    # publishing and posting would otherwise produce: an option nobody can vote
+    # for, because it never got a letter.
+    assert mapping["slot_order"][0] == slot_ids[0]
+    assert mapping["slot_order"] == [
+        str(s.slot_id) for s in session_timeslots_response.slots
+    ]
+    # The channel is remembered too, so the poll can be found again from its
+    # session id when the vote closes or the GM edits the slate.
+    assert mapping["channel_id"] == channel.id
 
 
 async def test_handle_proposed_api_error_falls_back_to_description(cog, channel, message, bot):
@@ -720,13 +739,32 @@ async def test_get_message_mapping_unknown_returns_none(cog):
 
 
 async def test_store_and_retrieve_message_map(cog):
-    await cog._store_message_map(12345, SESSION_ID, ["slot-a", "slot-b"], "voting")
+    await cog._store_message_map(
+        12345, SESSION_ID, ["slot-a", "slot-b"], "voting", channel_id=777
+    )
     result = await cog.get_message_mapping(12345)
     assert result == {
         "session_id": SESSION_ID,
         "slot_order": ["slot-a", "slot-b"],
         "type": "voting",
+        "channel_id": 777,
     }
+
+
+async def test_storing_a_voting_map_also_points_the_session_at_its_poll(cog):
+    """Confirming a vote and editing a slate both start from a session id."""
+    await cog._store_message_map(
+        12345, SESSION_ID, ["slot-a"], "voting", channel_id=777
+    )
+    assert await cog.get_poll_pointer(SESSION_ID) == {
+        "message_id": 12345,
+        "channel_id": 777,
+    }
+
+
+async def test_an_attendance_map_is_not_mistaken_for_a_poll(cog):
+    await cog._store_message_map(999, SESSION_ID, [], "attendance", channel_id=777)
+    assert await cog.get_poll_pointer(SESSION_ID) is None
 
 
 # ── event_id idempotency ──────────────────────────────────────────────────────

@@ -1,0 +1,329 @@
+"""A vote cast in Discord is worth the same as one cast in the web app (#371).
+
+It was not. Voting through the web app fired a "🗳️ Vote Update" embed into the
+campaign's Discord channel; reacting to the poll *in that channel* fired nothing
+back, so the channel's own running tally silently went stale and the people
+watching it were the ones being misled. And ``bot_submit_vote`` had no status
+check at all, where the web endpoint refuses a session that is not proposed — so
+a reaction on the poll for an already-confirmed session upserted a vote into a
+decision that had been made, and the reaction stayed on the message looking
+exactly like one that counted.
+"""
+
+from datetime import datetime, timedelta, timezone
+from unittest.mock import AsyncMock, patch
+
+import pytest
+from httpx import AsyncClient
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.campaign import Campaign
+from app.models.platform_link import PlatformLink
+from app.models.session import SchedulingMode, Session, SessionStatus
+from app.models.timeslot import TimeSlot
+from app.models.user import User
+
+pytestmark = pytest.mark.asyncio
+
+
+async def _first_slot(db: AsyncSession, session_id) -> TimeSlot:
+    return await db.scalar(select(TimeSlot).where(TimeSlot.session_id == session_id))
+
+
+@pytest.fixture
+async def notifying_campaign(db: AsyncSession, campaign: Campaign) -> Campaign:
+    """A campaign wired to a Discord channel, with per-vote notifications on."""
+    campaign.guild_id = "777666555444333222"
+    campaign.notification_channel_id = "999888777666555444"
+    campaign.vote_notification_mode = "each_vote"
+    await db.flush()
+    return campaign
+
+
+# ── Symmetry ──────────────────────────────────────────────────────────────────
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_discord_vote_fires_the_vote_update(
+    mock_task,
+    bot_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    """The asymmetry this issue is named for."""
+    slot = await _first_slot(db, vote_session.id)
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "yes"},
+    )
+
+    assert resp.status_code == 200
+    mock_task.delay.assert_called_once()
+    kwargs = mock_task.delay.call_args.kwargs
+    assert kwargs["mode"] == "each_vote"
+    assert kwargs["guild_id"] == notifying_campaign.guild_id
+    # Named, exactly as a web vote is — an anonymous "someone voted" would be a
+    # different notification, not the same one.
+    assert kwargs["voter_name"]
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_web_vote_still_fires_the_same_one(
+    mock_task,
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    """Regression on the extraction: the web path used to own this inline."""
+    slot = await _first_slot(db, vote_session.id)
+
+    resp = await gm_client.put(
+        f"/api/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"availability": "yes"},
+    )
+
+    assert resp.status_code == 200
+    mock_task.delay.assert_called_once()
+    assert mock_task.delay.call_args.kwargs["mode"] == "each_vote"
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_campaign_with_notifications_off_stays_quiet_either_way(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    slot = await _first_slot(db, vote_session.id)
+
+    await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "yes"},
+    )
+
+    mock_task.delay.assert_not_called()
+
+
+# ── A closed poll refuses the vote ────────────────────────────────────────────
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_a_vote_on_a_confirmed_session_is_refused_with_the_time(
+    mock_task,
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    slot = await _first_slot(db, vote_session.id)
+    vote_session.status = SessionStatus.confirmed
+    vote_session.confirmed_time = datetime(2026, 4, 1, 19, 0, tzinfo=timezone.utc)
+    await db.flush()
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "yes"},
+    )
+
+    # 409 rather than the web path's 400, so the bot can tell "too late" from
+    # "malformed request" and say the right thing to the player.
+    assert resp.status_code == 409
+    detail = resp.json()["detail"]
+    assert "closed" in detail
+    assert "01 Apr 2026" in detail
+    # And nothing was written.
+    from app.models.vote import Vote
+
+    assert await db.scalar(select(Vote).where(Vote.time_slot_id == slot.id)) is None
+
+
+async def test_a_vote_on_a_cancelled_session_says_cancelled(
+    bot_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+    discord_link: PlatformLink,
+    db: AsyncSession,
+):
+    slot = await _first_slot(db, vote_session.id)
+    vote_session.status = SessionStatus.cancelled
+    await db.flush()
+
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "yes"},
+    )
+
+    assert resp.status_code == 409
+    assert "cancelled" in resp.json()["detail"]
+
+
+async def test_a_vote_on_a_missing_session_is_still_a_404(
+    bot_client: AsyncClient, discord_link: PlatformLink, vote_session: Session, db
+):
+    """Not found and not open are different answers."""
+    import uuid
+
+    slot = await _first_slot(db, vote_session.id)
+    resp = await bot_client.put(
+        f"/api/bot/sessions/{uuid.uuid4()}/timeslots/{slot.id}/vote",
+        json={"discord_user_id": discord_link.platform_user_id, "availability": "yes"},
+    )
+    assert resp.status_code == 404
+
+
+# ── A slate edit reaches Discord ──────────────────────────────────────────────
+
+
+async def test_adding_a_slot_tells_the_bot_to_rebuild_the_poll(
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+):
+    """The Discord poll's reaction→slot mapping is positional.
+
+    An edit that does not reach Discord leaves 🇧 pointing at whatever now sits
+    second — a vote recorded against a time the voter did not pick.
+    """
+    future = (datetime.now(timezone.utc) + timedelta(days=9)).isoformat()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as publish:
+        resp = await gm_client.post(
+            f"/api/sessions/{vote_session.id}/timeslots",
+            json={"proposed_time": future},
+        )
+
+    assert resp.status_code == 201
+    publish.assert_awaited_once()
+    event = publish.await_args.args[0]
+    assert event["event_type"] == "session_slate_changed"
+    assert event["session_id"] == str(vote_session.id)
+    assert event["channel_id"] == notifying_campaign.notification_channel_id
+
+
+async def test_removing_a_slot_tells_the_bot_too(
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    slot = await _first_slot(db, vote_session.id)
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as publish:
+        resp = await gm_client.delete(
+            f"/api/sessions/{vote_session.id}/timeslots/{slot.id}"
+        )
+
+    assert resp.status_code == 204
+    publish.assert_awaited_once()
+    assert publish.await_args.args[0]["event_type"] == "session_slate_changed"
+
+
+async def test_a_campaign_with_no_guild_publishes_nothing(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+):
+    """No bot, no poll, nothing to rebuild."""
+    future = (datetime.now(timezone.utc) + timedelta(days=9)).isoformat()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async", new_callable=AsyncMock
+    ) as publish:
+        resp = await gm_client.post(
+            f"/api/sessions/{vote_session.id}/timeslots",
+            json={"proposed_time": future},
+        )
+
+    assert resp.status_code == 201
+    publish.assert_not_awaited()
+
+
+async def test_a_broken_event_bus_does_not_fail_the_edit(
+    gm_client: AsyncClient,
+    notifying_campaign: Campaign,
+    vote_session: Session,
+):
+    """The slot change is committed; a Redis hiccup must not report it failed."""
+    future = (datetime.now(timezone.utc) + timedelta(days=9)).isoformat()
+
+    with patch(
+        "app.services.bot_pubsub.publish_bot_event_async",
+        new_callable=AsyncMock,
+        side_effect=RuntimeError("redis down"),
+    ):
+        resp = await gm_client.post(
+            f"/api/sessions/{vote_session.id}/timeslots",
+            json={"proposed_time": future},
+        )
+
+    assert resp.status_code == 201
+
+
+# ── Keeping the votes is the point of a single-slot edit ──────────────────────
+
+
+@patch("app.tasks.reminder_tasks.send_vote_notification")
+async def test_adding_a_slot_keeps_the_votes_already_cast(
+    mock_task,
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+):
+    """The alternative was "Reopen for voting", which discards the slate."""
+    from app.models.vote import Vote
+
+    slot = await _first_slot(db, vote_session.id)
+    await gm_client.put(
+        f"/api/sessions/{vote_session.id}/timeslots/{slot.id}/vote",
+        json={"availability": "yes"},
+    )
+
+    future = (datetime.now(timezone.utc) + timedelta(days=9)).isoformat()
+    resp = await gm_client.post(
+        f"/api/sessions/{vote_session.id}/timeslots",
+        json={"proposed_time": future},
+    )
+
+    assert resp.status_code == 201
+    surviving = (
+        (await db.execute(select(Vote).where(Vote.time_slot_id == slot.id)))
+        .scalars()
+        .all()
+    )
+    assert len(surviving) == 1
+
+
+async def test_a_slot_cannot_be_added_to_a_session_that_is_not_proposed(
+    gm_client: AsyncClient,
+    campaign: Campaign,
+    vote_session: Session,
+    db: AsyncSession,
+    gm_user: User,
+):
+    """Pre-existing guard, asserted here because the new UI leans on it."""
+    vote_session.status = SessionStatus.confirmed
+    vote_session.scheduling_mode = SchedulingMode.vote
+    await db.flush()
+
+    resp = await gm_client.post(
+        f"/api/sessions/{vote_session.id}/timeslots",
+        json={
+            "proposed_time": (
+                datetime.now(timezone.utc) + timedelta(days=9)
+            ).isoformat()
+        },
+    )
+    assert resp.status_code == 400

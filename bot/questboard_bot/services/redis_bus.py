@@ -95,6 +95,14 @@ async def _process_entry(bot: Any, redis: Any, entry_id: str, fields: dict) -> N
     acking avoids a poison entry blocking the group forever. The durability
     guarantee this design targets is the *bot-was-down* case, which the group's
     pending list already covers.
+
+    That ack used to be the end of the story for a misconfigured channel, which
+    made it indistinguishable from a delivered one (#369). It still acks — the
+    poison-entry argument stands — but ``on_bot_notify`` now records the failure
+    against the campaign *before* returning, and this function awaits it, so
+    "acked" no longer means "nobody will ever know". If that record cannot be
+    written either, the cog logs at error, so nothing is ever both unrecorded
+    and acked without a trace.
     """
     raw = fields.get("data") if fields else None
     if raw:

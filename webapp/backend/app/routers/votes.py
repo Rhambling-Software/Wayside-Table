@@ -3,19 +3,16 @@
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user, get_session_for_member
-from app.config import settings
 from app.database import get_db
 from app.limiter import limiter
 from app.pagination import Pagination, pagination
-from app.models.campaign import Campaign, CampaignMember
 from app.models.session import Session, SchedulingMode, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
-from app.models.vote import Vote
 from app.schemas.vote import VoteResponse, VoteSubmit
 from app.services import vote_service
 
@@ -80,53 +77,12 @@ async def submit_vote(
         )
     vote = await vote_service.upsert_vote(db, slot, current_user.id, body.availability)
 
-    # ── Vote notifications ─────────────────────────────────────────────────────
-    campaign = await db.get(Campaign, session.campaign_id)
-    if campaign and campaign.vote_notification_mode:
-        webhook_url = (
-            campaign.discord_webhook_url or settings.default_discord_webhook_url or None
-        )
-        if webhook_url or campaign.guild_id:
-            from app.tasks.reminder_tasks import send_vote_notification
-
-            mode = campaign.vote_notification_mode
-            bot_kwargs = dict(
-                session_id=str(session.id),
-                campaign_id=str(campaign.id),
-                guild_id=campaign.guild_id or "",
-                notification_channel_id=campaign.notification_channel_id or "",
-                bot_url=settings.questboard_bot_url,
-                bot_key=settings.bot_api_key,
-            )
-            if mode == "each_vote":
-                send_vote_notification.delay(
-                    campaign_name=campaign.name,
-                    session_title=session.title or "Untitled Session",
-                    webhook_url=webhook_url,
-                    mode="each_vote",
-                    voter_name=current_user.effective_display_name,
-                    **bot_kwargs,
-                )
-            elif mode == "all_voted":
-                # Check if every campaign member has cast at least one vote
-                voter_count = await db.scalar(
-                    select(func.count(Vote.user_id.distinct()))
-                    .join(TimeSlot, Vote.time_slot_id == TimeSlot.id)
-                    .where(TimeSlot.session_id == session.id)
-                )
-                member_count = await db.scalar(
-                    select(func.count()).where(
-                        CampaignMember.campaign_id == session.campaign_id
-                    )
-                )
-                if voter_count and member_count and voter_count >= member_count:
-                    send_vote_notification.delay(
-                        campaign_name=campaign.name,
-                        session_title=session.title or "Untitled Session",
-                        webhook_url=webhook_url,
-                        mode="all_voted",
-                        **bot_kwargs,
-                    )
+    # The same notification the Discord reaction path fires (#371). It used to
+    # live inline here and nowhere else, which is why a vote cast in Discord
+    # updated nothing while the identical vote cast here did.
+    await vote_service.notify_vote_cast(
+        db, session, voter_name=current_user.effective_display_name
+    )
 
     return vote
 

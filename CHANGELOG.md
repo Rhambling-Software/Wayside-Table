@@ -119,6 +119,55 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   had written down, which a placeholder answer from the backend had made
   unreachable.
 
+- **[bot/webapp] A wrong Discord channel ID no longer swallows every
+  notification in silence** (#369). The bot notification channel is a snowflake
+  a GM types into a plain text box. Get it wrong — a typo, a channel that was
+  later deleted, one the bot cannot see or cannot post in — and every
+  notification that campaign would ever send vanished, permanently, with no
+  error anywhere: the bot logged a warning nobody reads, and the durable event
+  queue acked the event exactly as if it had been delivered. The campaign simply
+  went quiet, and the only visible clue was the absence of messages nobody was
+  looking for. The bot now records *why* it could not deliver, against the
+  campaign, and the campaign page carries a warning at the top of the page —
+  outside the collapsed Edit form, where the broken field lives — naming the
+  actual problem ("Discord has no channel with that ID", "the bot isn't allowed
+  to see that channel", "give it Send Messages permission") and offering a
+  button that opens the field. The warning clears itself the moment a
+  notification lands. The event is still acked, because a message the bot cannot
+  post must not wedge the queue for every other campaign — but if the failure
+  cannot even be recorded, that now goes to the log as an error rather than
+  disappearing too. The "Send test message" button is fixed in the same breath:
+  it was admin-only on a page any GM can open (so most GMs got a permission
+  error), it reported success on having *queued* the attempt rather than on
+  anything arriving, and it tested the bot channel and the webhook as one thing.
+  There are now two buttons, one per field, each waiting for the real answer,
+  and the channel ID field itself rejects anything that is not 17–20 digits
+  before you can save it. **Adds a migration** (`f0ab1c2d3e4f`).
+
+- **[bot/webapp] Voting in Discord now answers back, and a GM can change one
+  time without cancelling the vote** (#371). Reacting to a poll or an RSVP
+  message did nothing visible: no confirmation, no error, and a vote that failed
+  to reach Quest Board looked exactly like one that landed. Every reaction now
+  gets a short reply in the channel that mentions you and deletes itself — "your
+  **yes** for **Option A** is recorded", or the reason it was not — including,
+  at last, the rule nobody could have guessed: **removing** a reaction records a
+  **no** for that time, not a blank. The poll message says so itself now, and
+  says to use Quest Board for "maybe", which reactions cannot express. Four
+  further asymmetries go with it. A vote cast in Discord now fires the same
+  "🗳️ Vote Update" post that a vote cast in the web app always did, so the
+  channel's own tally stops going stale. A reaction on a poll for an
+  already-confirmed session is refused instead of quietly recorded, the reaction
+  is taken back off, and the player is told when the session was confirmed for —
+  and the poll message is relabelled "Voting closed" the moment a time is
+  confirmed, so it stops inviting reactions in the first place. A GM can add or
+  remove a *single* time option on an open vote from the session page, keeping
+  every vote already cast; the only previous route was "Reopen for voting",
+  which replaced the slate and discarded them. And when the bot has to fall back
+  to keeping its poll bookkeeping in memory — no Redis, or Redis unreachable —
+  it now says so loudly at the moment it starts, and logs every reaction it
+  drops, because the symptom otherwise is a channel full of polls that look
+  perfectly alive and record nothing.
+
 ## [4.2.3] — 2026-09-06
 
 _The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._

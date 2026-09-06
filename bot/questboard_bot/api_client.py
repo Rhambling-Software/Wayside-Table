@@ -83,6 +83,26 @@ class QuestBoardApiError(httpx.HTTPStatusError):
         super().__init__(message, request=request, response=response)
 
 
+#: What the bot says if Quest Board refuses a vote without explaining itself.
+#: The backend always sends a `detail` naming the confirmed time, so this is a
+#: floor rather than the expected copy.
+_VOTING_CLOSED_FALLBACK = "Voting on this session is closed."
+
+
+class VotingClosedError(QuestBoardApiError):
+    """Quest Board refused the vote because the poll is no longer open (#371).
+
+    A subclass of :class:`QuestBoardApiError` rather than a sibling, so it
+    carries ``status_code`` and ``detail`` like every other API error and
+    ``user_message_for`` renders it the same way — a 409's detail *is* the
+    sentence to show. What earns it its own type is the caller's response:
+    every other failure here ends in "try again in a minute", and that is
+    exactly the wrong advice for a session that is already confirmed or
+    cancelled. Catching it separately is what lets the bot remove the reaction
+    and say why instead of offering a retry that cannot work.
+    """
+
+
 def _raise_for_status(resp) -> None:
     """``raise_for_status`` that keeps the body's ``detail`` instead of dropping it."""
     status_code = getattr(resp, "status_code", 0)
@@ -358,11 +378,17 @@ class QuestBoardClient:
         discord_user_id: str,
         availability: Literal["yes", "maybe", "no"],
     ) -> dict:
-        """Submit a vote on behalf of a Discord user."""
+        """Submit a vote on behalf of a Discord user.
+
+        Raises :class:`VotingClosedError` on the backend's 409 — the poll is
+        closed and the caller must say so rather than offering a retry (#371).
+        """
         resp = await self._http.put(
             f"/api/bot/sessions/{session_id}/timeslots/{slot_id}/vote",
             json={"discord_user_id": discord_user_id, "availability": availability},
         )
+        if resp.status_code == 409:
+            raise VotingClosedError(resp, _detail_of(resp) or _VOTING_CLOSED_FALLBACK)
         _raise_for_status(resp)
         return resp.json()
 
@@ -379,6 +405,44 @@ class QuestBoardClient:
         )
         _raise_for_status(resp)
         return resp.json()
+
+    async def post_delivery_status(
+        self,
+        campaign_id: uuid.UUID | str,
+        *,
+        state: Literal["ok", "failing"],
+        reason: str | None = None,
+        channel_id: str | None = None,
+        event_type: str | None = None,
+        message: str | None = None,
+        timeout: float = 5.0,
+    ) -> None:
+        """Tell Quest Board whether this campaign's channel is reachable (#369).
+
+        Additive endpoint (Quest Board v4.3.0) — the contract version is
+        unchanged, so this is the one call that may legitimately 404 against a
+        backend older than the bot. The caller treats any failure as "could not
+        record" and logs it; nothing here retries.
+
+        ``timeout`` is deliberately short and separate from the client's default
+        30 s: this runs on the notification path, and a backend that has fallen
+        over must not hold up delivery to the channels that still work.
+        """
+        resp = await self._http.post(
+            f"/api/bot/campaigns/{campaign_id}/delivery-status",
+            json={
+                "state": state,
+                "reason": reason,
+                "channel_id": channel_id,
+                "event_type": event_type,
+                "message": message,
+            },
+            timeout=timeout,
+        )
+        # Same helper as every other call (#373): a 404 from a backend that
+        # predates this endpoint should reach the log as "HTTP 404 from Quest
+        # Board", not as a bare status error with the reason discarded.
+        _raise_for_status(resp)
 
     async def post_audio_tracks(
         self,

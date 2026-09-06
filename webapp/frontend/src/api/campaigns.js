@@ -32,6 +32,21 @@ export const createCampaign = (data) =>
 export const updateCampaign = (id, data) =>
   request(`${BASE}/${id}`, { method: "PATCH", body: JSON.stringify(data) });
 
+/**
+ * Test one side of a campaign's Discord wiring and get the real answer (#369).
+ *
+ * `target` is "channel" or "webhook" — they are independent routes to Discord
+ * and fail for unrelated reasons, so they are tested separately. The optional
+ * values let a GM check what is currently typed into the edit form before
+ * saving it. Resolves to `{ ok: true }` or `{ ok: false, error }`; the request
+ * itself only rejects on a transport/auth failure.
+ */
+export const testCampaignDiscord = (id, body) =>
+  request(`${BASE}/${id}/discord-test`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+
 export const archiveCampaign = (id) =>
   request(`${BASE}/${id}/archive`, { method: "POST" });
 

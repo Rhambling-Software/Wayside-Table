@@ -8,6 +8,7 @@ X-Bot-Key header instead of the user-session cookie.
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -24,7 +25,11 @@ from app.models.plot_thread import PlotThread, QuestStatus
 from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
-from app.services import attendance_service, game_system_service
+from app.services import (
+    attendance_service,
+    discord_delivery_service,
+    game_system_service,
+)
 from app.version import APP_VERSION, BOT_CONTRACT_VERSION
 
 logger = logging.getLogger(__name__)
@@ -81,6 +86,24 @@ async def _get_verified_discord_link(
             PlatformLink.verified_at.is_not(None),
         )
     )
+
+
+def _voting_closed_detail(session: Session) -> str:
+    """Say why a Discord vote was refused, in a sentence the bot can post (#371).
+
+    The bot shows this to the reacting player verbatim, so it names the outcome
+    rather than the rule. The time is written out in UTC rather than as a
+    Discord ``<t:…>`` timestamp — which would localise per viewer — because
+    this crosses the API as a plain ``detail`` string and parsing a sentence
+    back into an epoch at the bot would be worse than a slightly less friendly
+    clock.
+    """
+    if session.status == SessionStatus.cancelled:
+        return "Voting is closed — this session was cancelled."
+    if session.confirmed_time:
+        when = session.confirmed_time.strftime("%d %b %Y at %H:%M UTC")
+        return f"Voting is closed — this session is confirmed for {when}."
+    return "Voting is closed — this session is no longer open for votes."
 
 
 async def _get_guild_owned_session(
@@ -210,6 +233,59 @@ async def bot_linked_users(
     ]
 
 
+class BotDeliveryStatusRequest(BaseModel):
+    """What the bot could (or could not) do with a campaign's channel (#369)."""
+
+    state: Literal["ok", "failing"]
+    reason: str | None = None
+    channel_id: str | None = None
+    event_type: str | None = None
+    message: str | None = None
+
+
+@router.post("/bot/campaigns/{campaign_id}/delivery-status")
+@limiter.limit("120/minute")
+async def bot_report_delivery_status(
+    request: Request,
+    campaign_id: uuid.UUID,
+    data: BotDeliveryStatusRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Record whether the bot could deliver to this campaign's channel (#369).
+
+    Purely additive — a bot that predates this endpoint simply never calls it —
+    so the bot API contract version is unchanged.
+
+    A misconfigured ``notification_channel_id`` used to be invisible: the bot
+    logged a warning and moved on, the stream consumer acked the entry as
+    delivered, and the GM saw nothing ever again. The bot now posts the outcome
+    here whenever it differs from what it last reported, and the campaign page
+    renders it.
+
+    An unknown campaign is reported back, not raised: the bot cannot act on that
+    answer and a 404 would only make it log a second failure about the first.
+    """
+    campaign = await discord_delivery_service.record_delivery_status(
+        db,
+        campaign_id,
+        state=data.state,
+        reason=data.reason,
+        channel_id=data.channel_id,
+        event_type=data.event_type,
+        message=data.message,
+    )
+    if campaign is None:
+        logger.info(
+            "Delivery status reported for unknown campaign %s (state=%s reason=%s)",
+            campaign_id,
+            data.state,
+            data.reason,
+        )
+        return {"detail": "Campaign not found", "recorded": False}
+    return {"detail": "Delivery status recorded", "recorded": True}
+
+
 @router.put("/bot/sessions/{session_id}/timeslots/{slot_id}/vote")
 @limiter.limit("120/minute")
 async def bot_submit_vote(
@@ -222,8 +298,23 @@ async def bot_submit_vote(
 ) -> dict:
     """Submit a vote on behalf of a Discord user.
 
-    Looks up the Questboard user by their Discord ID, then calls the
-    same vote service used by the web frontend.
+    Looks up the Questboard user by their Discord ID, then calls the same vote
+    service used by the web frontend.
+
+    Two things it did not do, both of which made a Discord vote quietly worth
+    less than a web one (#371):
+
+    It had **no status check**, where the web endpoint refuses a session that is
+    not proposed. A reaction on a poll for an already-confirmed session upserted
+    a vote into a decision that had been made — and the reaction stayed on the
+    message, so it looked recorded because it was. It now answers 409 with a
+    sentence the bot can post verbatim, which is a distinct code from the 400
+    used for a malformed request precisely so the bot can tell "you are too
+    late" from "you sent nonsense" and say the right thing.
+
+    And it fired **no notification**, where the web path fired a vote-update
+    embed into the very channel this reaction came from. Both call
+    ``notify_vote_cast`` now.
     """
     from app.services import vote_service
 
@@ -245,6 +336,17 @@ async def bot_submit_vote(
             detail=f"Invalid availability value: {data.availability}",
         )
 
+    session = await db.get(Session, session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Session not found"
+        )
+    if session.status != SessionStatus.proposed:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=_voting_closed_detail(session),
+        )
+
     slot = await db.get(TimeSlot, slot_id)
     if slot is None or slot.session_id != session_id:
         raise HTTPException(
@@ -252,6 +354,14 @@ async def bot_submit_vote(
         )
 
     vote = await vote_service.upsert_vote(db, slot, link.user_id, availability)
+
+    voter = await db.get(User, link.user_id)
+    await vote_service.notify_vote_cast(
+        db,
+        session,
+        voter_name=voter.effective_display_name if voter else None,
+    )
+
     return {"detail": "Vote recorded", "vote_id": str(vote.id)}
 
 

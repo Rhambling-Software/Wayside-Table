@@ -27,6 +27,16 @@ services/redis_bus.py) and the HTTP /notify fast path. Both dispatch
 on_bot_notify, which deduplicates on event_id so an event delivered by both
 routes (or redelivered after a crash) posts to Discord at most once.
 
+When the configured channel cannot be reached, the outcome is *recorded*, not
+just logged (#369). A wrong `notification_channel_id` — a typo, a deleted
+channel, one the bot cannot see or cannot post in — used to swallow every
+notification that campaign would ever send, for ever, with nothing visible
+anywhere: the stream consumer acked the entry as delivered and the only trace
+was a warning in the bot's log. `_resolve_channel` now returns *why* it failed,
+and `_report_delivery` posts that to `POST /api/bot/campaigns/{id}/delivery-status`
+before the caller acks, so the campaign page can say so. The first successful
+post after a failure clears it again.
+
 Every session-scoped event also carries `session_url` in `extra` (#391) — the
 absolute URL of that session's page in Quest Board, which each template renders
 as an "Open in Quest Board" link. The backend omits the key when the instance
@@ -35,6 +45,13 @@ template must render without it.
 
 extra fields by event_type:
     session_proposed    — slot_ids: list[str], title: str, campaign_name: str
+    session_slate_changed — title: str, campaign_name: str. The GM added or
+                          removed one time slot on an *open* vote (#371); the
+                          existing poll message is rebuilt in place from the
+                          current slate rather than re-posted, so the votes
+                          already cast on it survive. No slot_ids: the current
+                          slate is read from the API, and the previous mapping
+                          supplies the order the surviving letters keep.
     session_confirmed   — confirmed_time: ISO-8601 str, title: str, campaign_name: str
     session_reminder    — confirmed_time: ISO-8601 str, hours_until: float,
                           title: str, campaign_name: str,
@@ -65,6 +82,7 @@ import logging
 import time
 import uuid
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 import discord
 from discord.ext import commands
@@ -81,8 +99,33 @@ _SLOT_EMOJIS = ["🇦", "🇧", "🇨", "🇩", "🇪"]
 # Attendance RSVP reactions seeded on session_confirmed embeds.
 _ATTENDANCE_EMOJIS = ["✅", "❌"]
 
+# What the reactions on a poll actually mean (#371).
+#
+# The scheme was never written down anywhere a player could read it: adding a
+# slot's letter records "yes" for that time and *removing* it records "no" —
+# not "withdraw", which is what everyone assumes and is a materially different
+# vote once auto-close totals things up.
+#
+# There is deliberately no third reaction for "maybe", though the API supports
+# it. It would mean a second emoji per slot: ten seeded reactions on a
+# five-option poll, ten to clear on a rebuild, mutual exclusion to enforce
+# between each pair, and five extra seconds of rate-limited seeding on every
+# post — a lot of moving parts for the least decisive of the three answers.
+# Saying where "maybe" lives costs one line instead.
+_VOTE_LEGEND = (
+    "React with the letter of each time that works for you — you can pick "
+    "several.\n**Removing** a reaction records a **no** for that time, not a "
+    "blank. For **maybe**, vote in Quest Board."
+)
+
 _MSG_MAP_PREFIX = "qb_msg:"
 _MSG_MAP_TTL = 30 * 24 * 3600  # 30 days — long enough to cover any voting window
+
+# The reverse of the message map: session_id → the poll message posted for it.
+# Needed since #371, because two things now start from a session and have to
+# find its poll — confirming a session (which relabels the poll so it stops
+# inviting reactions) and a GM editing the slate (which rebuilds it).
+_POLL_PTR_PREFIX = "qb_poll:"
 
 # Idempotency store for backend event_ids. The bot receives each event over the
 # durable Redis stream and may *also* receive it over the HTTP /notify fast path
@@ -108,6 +151,47 @@ _COLOR_FAILED = 0xED4245      # Red — a job finished without producing what it
 _FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
 
 
+# ── Delivery failure vocabulary (#369) ────────────────────────────────────────
+#
+# A wrong notification channel ID silently ate every notification a campaign
+# would ever send. The reason is knowable at the point of failure and useless
+# there — it belongs in front of the GM who typed the ID. These sentences are
+# what the campaign page shows, so each names the fix rather than the fault.
+
+
+class ChannelFailure(NamedTuple):
+    """Why a configured channel could not be reached, in codes and in English."""
+
+    reason: str
+    message: str
+
+
+CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
+    "invalid_id": (
+        "That notification channel ID isn't a Discord channel ID — it must be "
+        "digits only. Turn on Developer Mode in Discord, then right-click the "
+        "channel and choose Copy Channel ID."
+    ),
+    "not_found": (
+        "Discord has no channel with that ID. It may have been deleted, the ID "
+        "may be a typo, or the bot may not be in that server."
+    ),
+    "forbidden": (
+        "The bot isn't allowed to see that channel. Give its role View Channel "
+        "permission, or pick a channel it can already see."
+    ),
+    "not_text": (
+        "That ID points at something that isn't a text channel — a voice "
+        "channel or a category, most likely. Notifications need a text channel."
+    ),
+    "cannot_send": (
+        "The bot can see that channel but can't post in it. Give its role Send "
+        "Messages and Embed Links permission there."
+    ),
+    "unknown": "Discord refused the request for that channel.",
+}
+
+
 # ── Cog ───────────────────────────────────────────────────────────────────────
 
 
@@ -122,11 +206,41 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         self.bot = bot
         # In-memory fallback when Redis is not configured or unavailable.
         self._message_map: dict[int, dict] = {}
+        # session_id → {message_id, channel_id} for that session's poll message.
+        self._poll_pointers: dict[str, dict] = {}
+        # Whether the "mappings are process-local now" warning has been said.
+        self._memory_fallback_warned = False
         # event_id → monotonic expiry, used when Redis is unavailable.
         self._handled_events: dict[str, float] = {}
         self._redis = None  # lazily initialised on first use
+        # campaign_id → the delivery state last successfully reported to Quest
+        # Board (#369). Purely a write-suppressor for the happy path: it starts
+        # empty every process, so the first success after a restart still
+        # reports "ok" and clears a banner an earlier process raised.
+        self._delivery_reported: dict[str, str] = {}
 
     # ── Redis helpers ──────────────────────────────────────────────────────────
+
+    def _engage_memory_fallback(self, why: str) -> None:
+        """Say — once, loudly — that reaction mappings are now process-local (#371).
+
+        The fallback is not a graceful degradation, it just looks like one. Every
+        mapping written to it dies with the process, so after a restart the polls
+        in the channel still show their reactions and every reaction on them
+        resolves to nothing and is dropped. The channel looks alive and is dead.
+        That warrants a warning at the moment it starts, not silence and a
+        mystery a week later.
+        """
+        if self._memory_fallback_warned:
+            return
+        self._memory_fallback_warned = True
+        log.warning(
+            "Reaction mappings are being kept in memory rather than Redis (%s). "
+            "They will be LOST on restart: existing polls and RSVP messages will "
+            "keep their reactions but stop recording votes. Configure REDIS_URL "
+            "to make them durable.",
+            why,
+        )
 
     async def _get_redis(self):
         """Return a connected Redis client, or None if unavailable."""
@@ -134,6 +248,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             return self._redis
         redis_url = self.bot.settings.redis_url
         if not redis_url:
+            self._engage_memory_fallback("no REDIS_URL is configured")
             return None
         try:
             import redis.asyncio as aioredis
@@ -143,9 +258,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.info("Notifications cog connected to Redis for message mapping.")
             return r
         except Exception as exc:
-            log.warning(
-                "Redis unavailable for message mapping, using in-memory fallback: %s", exc
-            )
+            self._engage_memory_fallback(f"Redis is unreachable: {exc}")
             return None
 
     async def _store_message_map(
@@ -154,26 +267,69 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         session_id: str,
         slot_order: list[str],
         map_type: str = "voting",
+        channel_id: int | None = None,
     ) -> None:
-        """Persist message_id → {session_id, slot_order, type} mapping.
+        """Persist message_id → {session_id, slot_order, type, channel_id} mapping.
 
         map_type is "voting" for session_proposed messages and "attendance"
         for session_confirmed messages.  The voting cog reads this field to
         decide how to handle reactions on each message.
+
+        ``channel_id`` is stored so a voting message can be found again from its
+        session, which is what lets the poll be relabelled when the vote closes
+        and rebuilt when the GM edits the slate (#371).
         """
         payload = json.dumps(
-            {"session_id": session_id, "slot_order": slot_order, "type": map_type}
+            {
+                "session_id": session_id,
+                "slot_order": slot_order,
+                "type": map_type,
+                "channel_id": channel_id,
+            }
         )
         r = await self._get_redis()
         if r:
             try:
                 await r.setex(f"{_MSG_MAP_PREFIX}{message_id}", _MSG_MAP_TTL, payload)
-                return
             except Exception as exc:
                 log.warning("Redis write failed, storing in memory instead: %s", exc)
-        self._message_map[message_id] = {
-            "session_id": session_id, "slot_order": slot_order, "type": map_type
-        }
+                self._message_map[message_id] = json.loads(payload)
+        else:
+            self._message_map[message_id] = json.loads(payload)
+
+        if map_type == "voting":
+            await self._store_poll_pointer(session_id, message_id, channel_id)
+
+    async def _store_poll_pointer(
+        self, session_id: str, message_id: int, channel_id: int | None
+    ) -> None:
+        """Remember which message *is* the poll for a session (#371).
+
+        The message→session map is one-directional, which was fine while nothing
+        ever went back the other way. Confirming a session now relabels its poll,
+        and editing the slate rebuilds it, and both start from a session id.
+        """
+        payload = json.dumps({"message_id": message_id, "channel_id": channel_id})
+        r = await self._get_redis()
+        if r:
+            try:
+                await r.setex(f"{_POLL_PTR_PREFIX}{session_id}", _MSG_MAP_TTL, payload)
+                return
+            except Exception as exc:
+                log.warning("Redis write failed for poll pointer: %s", exc)
+        self._poll_pointers[session_id] = json.loads(payload)
+
+    async def get_poll_pointer(self, session_id: str) -> dict | None:
+        """Return {message_id, channel_id} for a session's poll, or None."""
+        r = await self._get_redis()
+        if r:
+            try:
+                raw = await r.get(f"{_POLL_PTR_PREFIX}{session_id}")
+                if raw:
+                    return json.loads(raw)
+            except Exception as exc:
+                log.warning("Redis read failed for poll pointer: %s", exc)
+        return self._poll_pointers.get(session_id)
 
     async def get_message_mapping(self, message_id: int) -> dict | None:
         """Return {session_id, slot_order} for a message_id, or None if unknown.
@@ -250,6 +406,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         event_type = payload.get("event_type", "")
         channel_id_str = payload.get("channel_id", "")
         session_id = payload.get("session_id", "")
+        campaign_id = payload.get("campaign_id", "")
         extra = payload.get("extra") or {}
         event_id = payload.get("event_id") or ""
 
@@ -263,10 +420,22 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         if not channel_id_str:
             log.warning("Notify payload missing channel_id (event_type=%s)", event_type)
+            await self._report_delivery(
+                campaign_id,
+                state="failing",
+                reason="invalid_id",
+                channel_id="",
+                event_type=event_type,
+                message=(
+                    "This campaign has no Discord notification channel set, so "
+                    "nothing can be posted. Add the channel ID in Edit campaign."
+                ),
+            )
             return
 
         _handlers = {
             "session_proposed": self._handle_proposed,
+            "session_slate_changed": self._handle_slate_changed,
             "session_confirmed": self._handle_confirmed,
             "session_reminder": self._handle_reminder,
             "session_vote_reminder": self._handle_vote_reminder,
@@ -285,29 +454,134 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.warning("Unknown event_type received: %r", event_type)
             return
 
+        channel, failure = await self._resolve_channel(channel_id_str)
+        if channel is None:
+            # The silent black hole this used to be (#369). The event is still
+            # acked by the stream consumer — a poison entry must not block the
+            # group — so this record is the only thing standing between a wrong
+            # channel ID and a campaign that never hears from Quest Board again.
+            # It is written *before* the ack because the caller awaits us.
+            await self._report_delivery(
+                campaign_id,
+                state="failing",
+                reason=failure.reason if failure else "unknown",
+                channel_id=channel_id_str,
+                event_type=event_type,
+                message=failure.message if failure else "",
+            )
+            return
+
         try:
-            channel = await self._resolve_channel(channel_id_str)
-            if channel is None:
-                return
             await handler(channel, session_id, extra)
             # Record only after the handler completed (handle-then-mark), so a
             # failure part-way does not suppress a later legitimate retry.
             if event_id:
                 await self._mark_handled(event_id)
+        except discord.Forbidden:
+            # Resolvable but not postable: the bot can see the channel and has
+            # no permission to speak in it. Indistinguishable from success in
+            # the log, and the most common misconfiguration after a wrong ID.
+            log.warning(
+                "Not allowed to post in channel %s (event_type=%s).",
+                channel_id_str,
+                event_type,
+            )
+            await self._report_delivery(
+                campaign_id,
+                state="failing",
+                reason="cannot_send",
+                channel_id=channel_id_str,
+                event_type=event_type,
+                message=CHANNEL_FAILURE_MESSAGES["cannot_send"],
+            )
+            return
         except Exception:
             log.exception(
                 "Unhandled error in %s handler (session_id=%s)", event_type, session_id
             )
+            return
+
+        # It landed. Clear a warning left by an earlier failure — including one
+        # left by a previous process, which is why the first success after a
+        # restart reports too (the throttle map starts empty).
+        if self._delivery_reported.get(campaign_id) != "ok":
+            await self._report_delivery(
+                campaign_id,
+                state="ok",
+                channel_id=channel_id_str,
+                event_type=event_type,
+                message="Quest Board posted to this channel successfully.",
+            )
+
+    # ── Delivery status (#369) ────────────────────────────────────────────────
+
+    async def _report_delivery(
+        self,
+        campaign_id: str,
+        *,
+        state: str,
+        reason: str | None = None,
+        channel_id: str | None = None,
+        event_type: str | None = None,
+        message: str = "",
+    ) -> bool:
+        """Record a delivery outcome against the campaign in Quest Board.
+
+        Returns True if Quest Board accepted the record. A failure here is the
+        one case that must never be quiet: the event is about to be acked, so a
+        failure that is *also* unrecorded leaves no trace anywhere at all. That
+        is logged at error with the campaign, reason and event type.
+
+        Campaign-less events (the admin "test" ping) have nothing to attach a
+        status to and are skipped.
+        """
+        if not campaign_id:
+            return False
+        try:
+            await self.bot.api.post_delivery_status(
+                campaign_id,
+                state=state,
+                reason=reason,
+                channel_id=channel_id,
+                event_type=event_type,
+                message=message,
+            )
+        except Exception as exc:
+            log.error(
+                "Could not record Discord delivery status in Quest Board "
+                "(campaign_id=%s state=%s reason=%s event_type=%s channel_id=%s): "
+                "%s — this failure is now recorded nowhere but here.",
+                campaign_id, state, reason, event_type, channel_id, exc,
+            )
+            self._delivery_reported.pop(campaign_id, None)
+            return False
+
+        self._delivery_reported[campaign_id] = state
+        if state == "failing":
+            log.warning(
+                "Recorded failing Discord delivery for campaign %s "
+                "(reason=%s channel_id=%s event_type=%s).",
+                campaign_id, reason, channel_id, event_type,
+            )
+        return True
 
     # ── Channel resolution ─────────────────────────────────────────────────────
 
-    async def _resolve_channel(self, channel_id_str: str) -> discord.TextChannel | None:
-        """Fetch the TextChannel by ID, logging clearly if it cannot be reached."""
+    async def _resolve_channel(
+        self, channel_id_str: str
+    ) -> tuple[discord.TextChannel | None, "ChannelFailure | None"]:
+        """Fetch the TextChannel by ID, or say precisely why it cannot be reached.
+
+        Returns ``(channel, None)`` on success and ``(None, failure)`` otherwise.
+        The reason used to exist only as a log line (#369), which is no use to
+        the GM who typed the ID: the caller now sends it back to Quest Board so
+        the campaign page can say which of the four things went wrong.
+        """
         try:
             channel_id = int(channel_id_str)
         except ValueError:
             log.warning("channel_id is not a valid integer: %r", channel_id_str)
-            return None
+            return None, ChannelFailure("invalid_id", CHANNEL_FAILURE_MESSAGES["invalid_id"])
 
         channel = self.bot.get_channel(channel_id)
         if channel is None:
@@ -315,24 +589,35 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 channel = await self.bot.fetch_channel(channel_id)
             except discord.NotFound:
                 log.warning("Channel %s not found — bot may not be in this server.", channel_id)
-                return None
+                return None, ChannelFailure("not_found", CHANNEL_FAILURE_MESSAGES["not_found"])
             except discord.Forbidden:
                 log.warning("No access to channel %s.", channel_id)
-                return None
+                return None, ChannelFailure("forbidden", CHANNEL_FAILURE_MESSAGES["forbidden"])
+            except Exception as exc:
+                log.warning("Could not fetch channel %s: %s", channel_id, exc)
+                return None, ChannelFailure(
+                    "unknown", f"{CHANNEL_FAILURE_MESSAGES['unknown']} ({type(exc).__name__})"
+                )
 
         if not isinstance(channel, discord.TextChannel):
             log.warning("Channel %s is not a text channel (type=%s).", channel_id, type(channel))
-            return None
+            return None, ChannelFailure("not_text", CHANNEL_FAILURE_MESSAGES["not_text"])
 
-        return channel
+        return channel, None
 
     # ── Event handlers ─────────────────────────────────────────────────────────
 
-    async def _handle_proposed(
-        self, channel: discord.TextChannel, session_id: str, extra: dict
-    ) -> None:
-        """Post a session_proposed embed with time-slot fields and seed reactions."""
-        slot_ids: list[str] = extra.get("slot_ids") or []
+    async def _build_poll_embed(
+        self, session_id: str, extra: dict, slot_ids: list[str]
+    ) -> tuple[discord.Embed, list[str]]:
+        """Build the poll embed and the slot order its reactions map to.
+
+        Shared by the first post and every later rebuild (#371), because the
+        reaction→slot mapping is *positional*: 🇧 means "the second entry of
+        slot_order". An embed and a mapping built by two different code paths
+        would eventually disagree, and the failure mode of that disagreement is
+        a vote silently recorded against the wrong time.
+        """
         title = extra.get("title") or "Untitled Session"
         campaign_name = extra.get("campaign_name") or "Quest Board"
 
@@ -354,9 +639,19 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             embed.set_footer(text=campaign_name)
 
             slot_map = {str(s.slot_id): s for s in timeslots.slots}
-            ordered_slots = [slot_map[sid] for sid in slot_ids if sid in slot_map]
+            # Anything the caller named that Quest Board no longer has is gone
+            # (a GM removed it), and anything Quest Board has that the caller
+            # did not name is new. Both are normal after a slate edit, so the
+            # order is taken from the *caller's* list first, then extended.
+            ordered_slot_ids = [sid for sid in slot_ids if sid in slot_map]
+            ordered_slot_ids += [
+                str(s.slot_id) for s in timeslots.slots
+                if str(s.slot_id) not in ordered_slot_ids
+            ]
+            ordered_slot_ids = ordered_slot_ids[: len(_SLOT_EMOJIS)]
 
-            for i, slot in enumerate(ordered_slots):
+            for i, sid in enumerate(ordered_slot_ids):
+                slot = slot_map[sid]
                 emoji = _SLOT_EMOJIS[i]
                 ts = int(slot.proposed_time.replace(tzinfo=timezone.utc).timestamp()
                          if slot.proposed_time.tzinfo is None
@@ -368,7 +663,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 )
         except Exception as exc:
             log.warning(
-                "Could not fetch timeslots for session_proposed (session_id=%s): %s",
+                "Could not fetch timeslots for the poll (session_id=%s): %s",
                 session_id, exc,
             )
             embed.description = (
@@ -377,12 +672,18 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 else "React to vote on the proposed times."
             )
 
-        embed.add_field(
-            name="How to vote",
-            value="React with the emoji for your preferred time. You may vote for multiple slots.",
-            inline=False,
-        )
+        embed.add_field(name="How to vote", value=_VOTE_LEGEND, inline=False)
         _add_quest_board_link(embed, extra)
+        return embed, ordered_slot_ids
+
+    async def _handle_proposed(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Post a session_proposed embed with time-slot fields and seed reactions."""
+        slot_ids: list[str] = extra.get("slot_ids") or []
+        embed, ordered_slot_ids = await self._build_poll_embed(
+            session_id, extra, slot_ids
+        )
 
         message = await channel.send(embed=embed)
 
@@ -391,11 +692,136 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             await message.add_reaction(_SLOT_EMOJIS[i])
             await asyncio.sleep(0.5)  # stay comfortably inside Discord rate limits
 
-        await self._store_message_map(message.id, session_id, ordered_slot_ids)
+        await self._store_message_map(
+            message.id, session_id, ordered_slot_ids, channel_id=channel.id
+        )
         log.info(
             "Posted session_proposed (session_id=%s message_id=%d slots=%d)",
             session_id, message.id, len(ordered_slot_ids),
         )
+
+    async def _handle_slate_changed(
+        self, channel: discord.TextChannel, session_id: str, extra: dict
+    ) -> None:
+        """Rebuild an open poll after the GM added or removed one time slot (#371).
+
+        Until now the only way to change a live slate was "Reopen for voting",
+        which threw the whole thing away along with every vote already cast. A
+        single-slot edit keeps the votes — but it leaves the Discord poll listing
+        the old options, and the reaction→slot mapping is positional, so a
+        removed slot silently shifts every letter after it onto a different time.
+        Editing the message and rewriting the mapping together is what keeps the
+        two halves of one poll telling the same story.
+
+        A campaign with no poll message for this session (never posted, or the
+        pointer's TTL has passed) is a no-op, not an error.
+        """
+        pointer = await self.get_poll_pointer(session_id)
+        if not pointer or not pointer.get("message_id"):
+            log.info(
+                "Slate changed for session %s but there is no poll message to "
+                "update.", session_id,
+            )
+            return
+
+        target = channel
+        if pointer.get("channel_id") and pointer["channel_id"] != channel.id:
+            found = self.bot.get_channel(int(pointer["channel_id"]))
+            if isinstance(found, discord.TextChannel):
+                target = found
+
+        try:
+            message = await target.fetch_message(int(pointer["message_id"]))
+        except Exception as exc:
+            log.warning(
+                "Could not fetch the poll message for session %s: %s", session_id, exc
+            )
+            return
+
+        previous = await self.get_message_mapping(message.id) or {}
+        embed, ordered_slot_ids = await self._build_poll_embed(
+            session_id, extra, list(previous.get("slot_order") or [])
+        )
+        await message.edit(embed=embed)
+
+        # Mapping first, reactions second. A reaction arriving between the two
+        # is then read against the *new* slate, which the embed already shows;
+        # the other order would resolve it against a slate nobody can see.
+        await self._store_message_map(
+            message.id, session_id, ordered_slot_ids, channel_id=target.id
+        )
+
+        wanted = _SLOT_EMOJIS[: len(ordered_slot_ids)]
+        for emoji in wanted:
+            try:
+                await message.add_reaction(emoji)
+                await asyncio.sleep(0.5)
+            except Exception as exc:
+                log.warning("Could not seed %s on the rebuilt poll: %s", emoji, exc)
+        # Letters past the end of the new slate would map to nothing at all, so
+        # they are cleared rather than left as dead buttons.
+        for emoji in _SLOT_EMOJIS[len(ordered_slot_ids):]:
+            try:
+                await message.clear_reaction(emoji)
+            except Exception:
+                pass
+
+        log.info(
+            "Rebuilt poll for session %s (message_id=%s slots=%d)",
+            session_id, message.id, len(ordered_slot_ids),
+        )
+
+    async def _close_poll_message(self, session_id: str, extra: dict) -> None:
+        """Relabel a session's poll so it stops inviting reactions (#371).
+
+        A confirmed session's poll used to sit in the channel unchanged,
+        indistinguishable from an open one, collecting reactions the backend now
+        refuses. Anyone reacting got a rejection for reading the message exactly
+        as it was written. The message says so itself now.
+
+        Best-effort throughout: this is cosmetic next to the confirmation embed
+        that is about to be posted, and must never stop it.
+        """
+        try:
+            pointer = await self.get_poll_pointer(session_id)
+            if not pointer or not pointer.get("message_id"):
+                return
+            channel = self.bot.get_channel(int(pointer.get("channel_id") or 0))
+            if not isinstance(channel, discord.TextChannel):
+                return
+            message = await channel.fetch_message(int(pointer["message_id"]))
+            if not message.embeds:
+                return
+
+            embed = message.embeds[0]
+            embed.color = _COLOR_COMPLETED
+            if embed.title and not embed.title.startswith("🔒"):
+                embed.title = f"🔒 Voting closed — {embed.title.split('—', 1)[-1].strip()}"
+
+            # The option list stays: it is the record of what the table was
+            # actually asked, and the winning time means less without it. Only
+            # the instructions go, because they are the part that is now false.
+            kept = [
+                f for f in embed.fields
+                if f.name not in {"How to vote", "Quest Board"}
+            ]
+            embed.clear_fields()
+            for field in kept:
+                embed.add_field(name=field.name, value=field.value, inline=field.inline)
+
+            when = _short_time_phrase(extra.get("confirmed_time"))
+            embed.add_field(
+                name="Voting is closed",
+                value=(
+                    f"This session is confirmed{when}. Reactions here are no "
+                    "longer counted."
+                ),
+                inline=False,
+            )
+            _add_quest_board_link(embed, extra)
+            await message.edit(embed=embed)
+        except Exception as exc:
+            log.debug("Could not close the poll for session %s: %s", session_id, exc)
 
     async def _handle_confirmed(
         self, channel: discord.TextChannel, session_id: str, extra: dict
@@ -424,7 +850,13 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             await message.add_reaction(emoji)
             await asyncio.sleep(0.5)
 
-        await self._store_message_map(message.id, session_id, [], map_type="attendance")
+        await self._store_message_map(
+            message.id, session_id, [], map_type="attendance", channel_id=channel.id
+        )
+        # The poll that produced this decision is still sitting in the channel
+        # looking open (#371). Say so on the message itself, so it stops asking
+        # for votes the backend will now refuse.
+        await self._close_poll_message(session_id, extra)
         log.info("Posted session_confirmed (session_id=%s message_id=%d)", session_id, message.id)
 
     async def _handle_reminder(
@@ -1013,6 +1445,20 @@ def _short_date(iso_str: str | None) -> str:
     try:
         return datetime.fromisoformat(str(iso_str)).strftime("%d %b %Y")
     except (ValueError, TypeError):
+        return ""
+
+
+def _short_time_phrase(iso_str: str | None) -> str:
+    """Return " for <t:…:F>" for a confirmed time, or "" when there isn't one.
+
+    Rendered as a Discord timestamp so every reader sees it in their own zone —
+    the poll may be read by a table spread across four of them.
+    """
+    if not iso_str:
+        return ""
+    try:
+        return f" for <t:{int(datetime.fromisoformat(str(iso_str)).timestamp())}:F>"
+    except (ValueError, TypeError, OSError):
         return ""
 
 

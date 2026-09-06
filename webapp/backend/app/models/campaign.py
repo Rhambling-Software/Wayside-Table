@@ -63,6 +63,19 @@ class Campaign(Base):
     discord_webhook_url: Mapped[str | None] = mapped_column(Text, nullable=True)
     guild_id: Mapped[str | None] = mapped_column(Text, nullable=True)
     notification_channel_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Last thing the bot could say about delivering to notification_channel_id
+    # (#369). A wrong channel ID used to swallow every notification for ever
+    # with no error anywhere, so the bot now writes what happened back here and
+    # the campaign page shows it. Shape:
+    #   {"state": "failing" | "ok", "reason": "not_found" | "forbidden" |
+    #    "not_text" | "invalid_id" | "cannot_send" | "unknown",
+    #    "channel_id": str, "event_type": str, "at": iso8601,
+    #    "message": "human sentence"}
+    # NULL means "nothing has been tried yet", which is deliberately different
+    # from "ok" — an untested channel has not earned a green light.
+    discord_delivery_status: Mapped[dict | None] = mapped_column(
+        JSONB(astext_type=Text()), nullable=True
+    )
     invite_code: Mapped[str | None] = mapped_column(Text, unique=True, nullable=True)
     timezone: Mapped[str | None] = mapped_column(Text, nullable=True)
     # ISO 639-1 code for the language this table speaks, or NULL to detect it

@@ -111,6 +111,7 @@ vi.mock("../api/campaigns.js", () => ({
   removeMember: vi.fn(),
   restoreCampaign: vi.fn(),
   startLoreDraft: vi.fn(),
+  testCampaignDiscord: vi.fn(),
   updateCampaign: vi.fn(),
   updateCharacter: vi.fn(),
   updateLoreEntry: vi.fn(),
@@ -129,6 +130,7 @@ function buildCampaign(overrides = {}) {
     discord_webhook_url: null,
     guild_id: null,
     notification_channel_id: null,
+    discord_delivery_status: null,
     invite_code: "ABC123",
     timezone: null,
     reminder_offsets_minutes: null,
@@ -1024,5 +1026,153 @@ describe("CampaignDetail - the sheet belongs to the player (#330)", () => {
     expect(payload).not.toHaveProperty("sheet_url");
     expect(payload).not.toHaveProperty("sheet_notes");
     expect(payload.name).toBe("Aria the Bold");
+  });
+
+  // ── Discord notifications that are going nowhere (#369) ────────────────────
+  //
+  // A wrong notification channel ID used to swallow every notification the
+  // campaign would ever send, silently and for ever. The bot now records why,
+  // and this page is where that record has to become visible.
+
+  it("warns at the top of the page when Discord delivery is failing", async () => {
+    await renderPage(
+      {
+        notification_channel_id: "123456789012345678",
+        discord_delivery_status: {
+          state: "failing",
+          reason: "not_found",
+          channel_id: "123456789012345678",
+          event_type: "session_reminder",
+          at: "2026-09-05T10:00:00Z",
+          message: "Discord has no channel with that ID.",
+        },
+      },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    const banner = await screen.findByRole("alert");
+    expect(banner).toHaveTextContent("Discord notifications are failing");
+    // The reason, not just the fact — the GM has to know which thing to fix.
+    expect(banner).toHaveTextContent("Discord has no channel with that ID.");
+    expect(banner).toHaveTextContent("Check the channel ID in Edit campaign.");
+  });
+
+  it("shows the warning to players too, not only the GM", async () => {
+    // A player wondering why the reminders stopped is owed the same answer,
+    // and the payload holds nothing secret.
+    await renderPage(
+      {
+        discord_delivery_status: {
+          state: "failing",
+          reason: "forbidden",
+          message: "The bot isn't allowed to see that channel.",
+        },
+      },
+      [{ user_id: "user-1", role: "player", display_name: "Player" }],
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Discord notifications are failing",
+    );
+    // …but only a GM gets the button that opens the field.
+    expect(
+      screen.queryByRole("button", { name: "Fix the channel ID" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows no warning when delivery is healthy", async () => {
+    await renderPage(
+      { discord_delivery_status: { state: "ok", message: "Posted successfully." } },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows no warning before anything has been tried", async () => {
+    // NULL is not "ok" — but it is not a failure either, and claiming one
+    // would train GMs to ignore the banner.
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("tests the channel ID on its own, without the webhook", async () => {
+    const user = userEvent.setup();
+    const { testCampaignDiscord } = await import("../api/campaigns.js");
+    testCampaignDiscord.mockResolvedValue({ ok: true });
+
+    await renderPage(
+      { notification_channel_id: "123456789012345678", discord_webhook_url: null },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Test channel" }));
+
+    await waitFor(() => expect(testCampaignDiscord).toHaveBeenCalled());
+    expect(testCampaignDiscord.mock.calls[0][1]).toMatchObject({
+      target: "channel",
+      channel_id: "123456789012345678",
+    });
+    expect(await screen.findByText("Message sent")).toBeInTheDocument();
+  });
+
+  it("tests the webhook on its own, without the channel", async () => {
+    const user = userEvent.setup();
+    const { testCampaignDiscord } = await import("../api/campaigns.js");
+    testCampaignDiscord.mockResolvedValue({ ok: true });
+
+    await renderPage(
+      {
+        discord_webhook_url: "https://discord.com/api/webhooks/1/abc",
+        notification_channel_id: null,
+      },
+      [{ user_id: "user-1", role: "gm", display_name: "GM" }],
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    expect(
+      screen.queryByRole("button", { name: "Test channel" }),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Test webhook" }));
+
+    await waitFor(() => expect(testCampaignDiscord).toHaveBeenCalled());
+    expect(testCampaignDiscord.mock.calls[0][1].target).toBe("webhook");
+  });
+
+  it("shows the real reason when a channel test fails", async () => {
+    const user = userEvent.setup();
+    const { testCampaignDiscord } = await import("../api/campaigns.js");
+    testCampaignDiscord.mockResolvedValue({
+      ok: false,
+      error: "The bot isn't allowed to see that channel.",
+    });
+
+    await renderPage({ notification_channel_id: "123456789012345678" }, [
+      { user_id: "user-1", role: "gm", display_name: "GM" },
+    ]);
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    await user.click(await screen.findByRole("button", { name: "Test channel" }));
+
+    expect(
+      await screen.findByText("The bot isn't allowed to see that channel."),
+    ).toBeInTheDocument();
+  });
+
+  it("flags a channel ID that cannot possibly be one before it is saved", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    await user.click(await screen.findByRole("button", { name: "Edit" }));
+    const field = await screen.findByLabelText("Bot notification channel ID");
+    await user.type(field, "#general");
+
+    expect(
+      await screen.findByText("A channel ID is 17–20 digits and nothing else."),
+    ).toBeInTheDocument();
   });
 });

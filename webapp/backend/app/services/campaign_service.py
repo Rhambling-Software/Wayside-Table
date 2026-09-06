@@ -41,6 +41,7 @@ def to_campaign_response(campaign: Campaign) -> CampaignResponse:
         discord_webhook_url=campaign.discord_webhook_url,
         guild_id=campaign.guild_id,
         notification_channel_id=campaign.notification_channel_id,
+        discord_delivery_status=campaign.discord_delivery_status,
         invite_code=campaign.invite_code,
         timezone=campaign.timezone,
         reminder_offsets_minutes=campaign.reminder_offsets_minutes,
