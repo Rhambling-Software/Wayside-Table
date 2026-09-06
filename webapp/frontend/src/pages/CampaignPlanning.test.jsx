@@ -177,4 +177,23 @@ describe("CampaignPlanning", () => {
 
     await waitFor(() => expect(screen.getByLabelText("Session")).toHaveValue("week1"));
   });
+
+  // #377 — "error" was stored in prefetchStatus and never rendered anywhere.
+  it("says so when the name pre-generation could not be queued", async () => {
+    planningApi.triggerNamePrefetch.mockRejectedValue(
+      new Error("LLM endpoint not configured."),
+    );
+    await renderPrep();
+
+    const note = await screen.findByRole("alert");
+    expect(note).toHaveTextContent(/Couldn't pre-generate name suggestions/);
+    expect(note).toHaveTextContent("LLM endpoint not configured.");
+  });
+
+  it("says nothing when the pre-generation was queued", async () => {
+    await renderPrep();
+
+    await screen.findByRole("heading", { name: "Session Prep" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
 });
