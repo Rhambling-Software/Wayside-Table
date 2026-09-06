@@ -278,6 +278,37 @@ async def get_live_campaign(
     return campaign
 
 
+def campaign_accepts_outbound(campaign: Campaign) -> bool:
+    """Whether *campaign* may still send notifications nobody asked for (#479).
+
+    Archiving is a GM saying "this campaign is finished". Until #479 it only
+    decided which list the campaign appeared in, so an archived campaign with
+    an active recurring series went on inventing confirmed sessions every hour
+    and reminding a group that had stopped playing about every one of them.
+
+    Deliberately *not* folded into `get_live_campaign`. That helper resolves a
+    campaign for every scheduled task, and most of those resolutions are not
+    notifications: `process_audio` needs it for speaker attribution and the
+    system-prompt context, `generate_journal_entry` for the flag that says
+    whether to write the entry at all, and `warn_before_audio_deletion` for the
+    channel to warn in — retention still deletes an archived campaign's audio,
+    so that warning matters *more* when nobody is watching, not less. Making
+    the resolver return None for an archived campaign would turn each of those
+    into a silent no-op and trade a stream of unwanted pings for data loss
+    nobody is told about. Hence a separate predicate, applied only where the
+    outcome is an unprompted message.
+
+    The line is *unprompted*, not *Discord-facing*. A GM who clicks "reveal to
+    Discord", a player who casts a vote, a session someone confirms or cancels
+    by hand — those still say what they were asked to say, because swallowing
+    a button press is a worse bug than the one this fixes. What goes quiet is
+    everything that fires with nobody in the loop: the reminder poller, the
+    at-risk warning, the three-day vote nudge, the recap email and the
+    end-of-session attendance post.
+    """
+    return not campaign.is_archived
+
+
 async def list_trashed_campaigns(
     db: AsyncSession,
     user_id: uuid.UUID,

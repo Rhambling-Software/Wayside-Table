@@ -44,6 +44,32 @@ _LORE_MATCH_MAX_EXISTING = 60
 _UNCAPPED_VOCABULARY_LIMIT = 200
 
 
+def _archived_so_stays_quiet(campaign: Campaign, task_name: str, subject) -> bool:
+    """True when *campaign* is archived, having logged why nothing was sent.
+
+    The five callers are the whole of Quest Board's unprompted outbound traffic
+    (#479) — the reminder poller, the at-risk warning, the three-day vote nudge,
+    the recap email and the attendance post. Everything else resolved through
+    `get_live_campaign` keeps running on an archived campaign on purpose; see
+    `campaign_service.campaign_accepts_outbound` for why that distinction is
+    load-bearing rather than fussy.
+
+    Logged at info, once per suppressed notification, because the failure this
+    replaces is silence: an operator asked "why did the group stop getting
+    reminders" needs the answer to be in the log, not inferrable from the
+    absence of a line.
+    """
+    if campaign_service.campaign_accepts_outbound(campaign):
+        return False
+    logger.info(
+        "%s: campaign %s is archived, suppressing outbound notification for %s",
+        task_name,
+        campaign.id,
+        subject,
+    )
+    return True
+
+
 async def resolve_asr_vocabulary(db, campaign_id, whisper_cfg, *, context: str = ""):
     """Return the campaign proper nouns to bias this transcription with (#355).
 
@@ -398,6 +424,10 @@ def send_recap_email(self, session_id: str) -> None:
                         db, session.campaign_id
                     )
                     if campaign is None or not campaign.recap_email_enabled:
+                        return None
+                    if _archived_so_stays_quiet(
+                        campaign, "send_recap_email", session_id
+                    ):
                         return None
                     smtp_cfg = await get_smtp_config(db)
                     if smtp_cfg is None:
@@ -1524,6 +1554,11 @@ async def _poll_session_reminders_async() -> None:
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
             if not campaign:
                 continue
+            # Before the SessionReminderSent claim below, not after: an archived
+            # campaign must not burn the marker, so a campaign un-archived while
+            # a reminder is still inside its window still delivers it.
+            if _archived_so_stays_quiet(campaign, "poll_session_reminders", session.id):
+                continue
 
             offsets_minutes: list[int] = campaign.reminder_offsets_minutes or [
                 7 * 24 * 60,
@@ -1707,6 +1742,8 @@ async def _poll_session_at_risk_async() -> None:
                 or campaign.quorum_min_players is None
             ):
                 continue
+            if _archived_so_stays_quiet(campaign, "poll_session_at_risk", session.id):
+                continue
 
             at_risk, likely_attendance, quorum = await evaluate_session_at_risk(
                 db, session
@@ -1858,7 +1895,15 @@ async def _auto_complete_sessions_async() -> None:
         # Notify the bot for each newly completed session (if bot-connected)
         for session in finishing:
             campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
-            if campaign and campaign.guild_id:
+            # The status transitions above are unconditional — an archived
+            # campaign's sessions still complete, they just do it quietly.
+            if (
+                campaign
+                and campaign.guild_id
+                and not _archived_so_stays_quiet(
+                    campaign, "auto_complete_sessions", session.id
+                )
+            ):
                 att_rows = (
                     await db.execute(
                         select(SessionAttendance, User)
@@ -1989,6 +2034,12 @@ async def _send_vote_nonresponders_reminder_async(session_id: str) -> bool:
 
         campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
         if campaign is None:
+            return False
+        # Returns before `vote_reminder_sent_at` is stamped, so un-archiving
+        # inside the vote's life leaves the nudge still available to send.
+        if _archived_so_stays_quiet(
+            campaign, "send_vote_nonresponders_reminder", session.id
+        ):
             return False
 
         voted_user_ids = set(
