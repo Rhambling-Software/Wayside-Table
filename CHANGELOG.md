@@ -347,6 +347,30 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   now pages the way the wiki's front page already did, with the same **Load
   more (200 of 250)** button, so both lists reach the end of the wiki.
 
+- **[webapp] Things that failed now say they failed** (#377). A dozen places in
+  the web app treated a failed request as if nothing had happened, so there was
+  no way to tell a working screen from a broken one. The worst of them was the
+  recording page: if the connection dropped mid-session, the page redrew itself
+  as **"No active recording"**, idle, with a Start Recording button — while the
+  bot was still recording in Discord — because "the server says nothing is
+  recording" and "we could not reach the server" were the same value in the
+  code. It now keeps the last thing the server actually said, says **"Connection
+  lost, retrying…"** over it with how long ago that was true, and clears the
+  warning the moment it hears back; where it has never heard anything, it says
+  **Unknown** rather than guessing at the answer that invites a second
+  recording of the same evening. The players' table view says the same thing
+  when its own polling stops working, instead of quietly showing a frozen list.
+  Elsewhere: a vote the server refused, and a session-shelf card whose new
+  position never saved, both now say so and offer to try again — the shelf was
+  the sneakiest, because the board looked right until the next reload put every
+  card back. A session's attendance and its loot & XP stop reporting a failed
+  read as an evening where nobody came and nothing was won. The last session's
+  recap, the title suggestions on a new session, and Prep's name pre-generation
+  each say when they could not load rather than simply not appearing. And in the
+  wiki, **"Check for link suggestions"** answers "No link suggestions found"
+  instead of doing nothing visible, and a stat block whose game-system schema
+  could not be read says why its labels have turned into raw field names.
+
 ## [4.2.3] — 2026-09-06
 
 _The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._
