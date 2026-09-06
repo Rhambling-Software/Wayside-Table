@@ -27,6 +27,16 @@ services/redis_bus.py) and the HTTP /notify fast path. Both dispatch
 on_bot_notify, which deduplicates on event_id so an event delivered by both
 routes (or redelivered after a crash) posts to Discord at most once.
 
+When the configured channel cannot be reached, the outcome is *recorded*, not
+just logged (#369). A wrong `notification_channel_id` — a typo, a deleted
+channel, one the bot cannot see or cannot post in — used to swallow every
+notification that campaign would ever send, for ever, with nothing visible
+anywhere: the stream consumer acked the entry as delivered and the only trace
+was a warning in the bot's log. `_resolve_channel` now returns *why* it failed,
+and `_report_delivery` posts that to `POST /api/bot/campaigns/{id}/delivery-status`
+before the caller acks, so the campaign page can say so. The first successful
+post after a failure clears it again.
+
 Every session-scoped event also carries `session_url` in `extra` (#391) — the
 absolute URL of that session's page in Quest Board, which each template renders
 as an "Open in Quest Board" link. The backend omits the key when the instance
@@ -65,6 +75,7 @@ import logging
 import time
 import uuid
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 import discord
 from discord.ext import commands
@@ -108,6 +119,47 @@ _COLOR_FAILED = 0xED4245      # Red — a job finished without producing what it
 _FEEDBACK_EMOJIS = ["👍", "⚠️", "❌"]
 
 
+# ── Delivery failure vocabulary (#369) ────────────────────────────────────────
+#
+# A wrong notification channel ID silently ate every notification a campaign
+# would ever send. The reason is knowable at the point of failure and useless
+# there — it belongs in front of the GM who typed the ID. These sentences are
+# what the campaign page shows, so each names the fix rather than the fault.
+
+
+class ChannelFailure(NamedTuple):
+    """Why a configured channel could not be reached, in codes and in English."""
+
+    reason: str
+    message: str
+
+
+CHANNEL_FAILURE_MESSAGES: dict[str, str] = {
+    "invalid_id": (
+        "That notification channel ID isn't a Discord channel ID — it must be "
+        "digits only. Turn on Developer Mode in Discord, then right-click the "
+        "channel and choose Copy Channel ID."
+    ),
+    "not_found": (
+        "Discord has no channel with that ID. It may have been deleted, the ID "
+        "may be a typo, or the bot may not be in that server."
+    ),
+    "forbidden": (
+        "The bot isn't allowed to see that channel. Give its role View Channel "
+        "permission, or pick a channel it can already see."
+    ),
+    "not_text": (
+        "That ID points at something that isn't a text channel — a voice "
+        "channel or a category, most likely. Notifications need a text channel."
+    ),
+    "cannot_send": (
+        "The bot can see that channel but can't post in it. Give its role Send "
+        "Messages and Embed Links permission there."
+    ),
+    "unknown": "Discord refused the request for that channel.",
+}
+
+
 # ── Cog ───────────────────────────────────────────────────────────────────────
 
 
@@ -125,6 +177,11 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         # event_id → monotonic expiry, used when Redis is unavailable.
         self._handled_events: dict[str, float] = {}
         self._redis = None  # lazily initialised on first use
+        # campaign_id → the delivery state last successfully reported to Quest
+        # Board (#369). Purely a write-suppressor for the happy path: it starts
+        # empty every process, so the first success after a restart still
+        # reports "ok" and clears a banner an earlier process raised.
+        self._delivery_reported: dict[str, str] = {}
 
     # ── Redis helpers ──────────────────────────────────────────────────────────
 
@@ -250,6 +307,7 @@ class NotificationsCog(commands.Cog, name="Notifications"):
         event_type = payload.get("event_type", "")
         channel_id_str = payload.get("channel_id", "")
         session_id = payload.get("session_id", "")
+        campaign_id = payload.get("campaign_id", "")
         extra = payload.get("extra") or {}
         event_id = payload.get("event_id") or ""
 
@@ -263,6 +321,17 @@ class NotificationsCog(commands.Cog, name="Notifications"):
 
         if not channel_id_str:
             log.warning("Notify payload missing channel_id (event_type=%s)", event_type)
+            await self._report_delivery(
+                campaign_id,
+                state="failing",
+                reason="invalid_id",
+                channel_id="",
+                event_type=event_type,
+                message=(
+                    "This campaign has no Discord notification channel set, so "
+                    "nothing can be posted. Add the channel ID in Edit campaign."
+                ),
+            )
             return
 
         _handlers = {
@@ -285,29 +354,134 @@ class NotificationsCog(commands.Cog, name="Notifications"):
             log.warning("Unknown event_type received: %r", event_type)
             return
 
+        channel, failure = await self._resolve_channel(channel_id_str)
+        if channel is None:
+            # The silent black hole this used to be (#369). The event is still
+            # acked by the stream consumer — a poison entry must not block the
+            # group — so this record is the only thing standing between a wrong
+            # channel ID and a campaign that never hears from Quest Board again.
+            # It is written *before* the ack because the caller awaits us.
+            await self._report_delivery(
+                campaign_id,
+                state="failing",
+                reason=failure.reason if failure else "unknown",
+                channel_id=channel_id_str,
+                event_type=event_type,
+                message=failure.message if failure else "",
+            )
+            return
+
         try:
-            channel = await self._resolve_channel(channel_id_str)
-            if channel is None:
-                return
             await handler(channel, session_id, extra)
             # Record only after the handler completed (handle-then-mark), so a
             # failure part-way does not suppress a later legitimate retry.
             if event_id:
                 await self._mark_handled(event_id)
+        except discord.Forbidden:
+            # Resolvable but not postable: the bot can see the channel and has
+            # no permission to speak in it. Indistinguishable from success in
+            # the log, and the most common misconfiguration after a wrong ID.
+            log.warning(
+                "Not allowed to post in channel %s (event_type=%s).",
+                channel_id_str,
+                event_type,
+            )
+            await self._report_delivery(
+                campaign_id,
+                state="failing",
+                reason="cannot_send",
+                channel_id=channel_id_str,
+                event_type=event_type,
+                message=CHANNEL_FAILURE_MESSAGES["cannot_send"],
+            )
+            return
         except Exception:
             log.exception(
                 "Unhandled error in %s handler (session_id=%s)", event_type, session_id
             )
+            return
+
+        # It landed. Clear a warning left by an earlier failure — including one
+        # left by a previous process, which is why the first success after a
+        # restart reports too (the throttle map starts empty).
+        if self._delivery_reported.get(campaign_id) != "ok":
+            await self._report_delivery(
+                campaign_id,
+                state="ok",
+                channel_id=channel_id_str,
+                event_type=event_type,
+                message="Quest Board posted to this channel successfully.",
+            )
+
+    # ── Delivery status (#369) ────────────────────────────────────────────────
+
+    async def _report_delivery(
+        self,
+        campaign_id: str,
+        *,
+        state: str,
+        reason: str | None = None,
+        channel_id: str | None = None,
+        event_type: str | None = None,
+        message: str = "",
+    ) -> bool:
+        """Record a delivery outcome against the campaign in Quest Board.
+
+        Returns True if Quest Board accepted the record. A failure here is the
+        one case that must never be quiet: the event is about to be acked, so a
+        failure that is *also* unrecorded leaves no trace anywhere at all. That
+        is logged at error with the campaign, reason and event type.
+
+        Campaign-less events (the admin "test" ping) have nothing to attach a
+        status to and are skipped.
+        """
+        if not campaign_id:
+            return False
+        try:
+            await self.bot.api.post_delivery_status(
+                campaign_id,
+                state=state,
+                reason=reason,
+                channel_id=channel_id,
+                event_type=event_type,
+                message=message,
+            )
+        except Exception as exc:
+            log.error(
+                "Could not record Discord delivery status in Quest Board "
+                "(campaign_id=%s state=%s reason=%s event_type=%s channel_id=%s): "
+                "%s — this failure is now recorded nowhere but here.",
+                campaign_id, state, reason, event_type, channel_id, exc,
+            )
+            self._delivery_reported.pop(campaign_id, None)
+            return False
+
+        self._delivery_reported[campaign_id] = state
+        if state == "failing":
+            log.warning(
+                "Recorded failing Discord delivery for campaign %s "
+                "(reason=%s channel_id=%s event_type=%s).",
+                campaign_id, reason, channel_id, event_type,
+            )
+        return True
 
     # ── Channel resolution ─────────────────────────────────────────────────────
 
-    async def _resolve_channel(self, channel_id_str: str) -> discord.TextChannel | None:
-        """Fetch the TextChannel by ID, logging clearly if it cannot be reached."""
+    async def _resolve_channel(
+        self, channel_id_str: str
+    ) -> tuple[discord.TextChannel | None, "ChannelFailure | None"]:
+        """Fetch the TextChannel by ID, or say precisely why it cannot be reached.
+
+        Returns ``(channel, None)`` on success and ``(None, failure)`` otherwise.
+        The reason used to exist only as a log line (#369), which is no use to
+        the GM who typed the ID: the caller now sends it back to Quest Board so
+        the campaign page can say which of the four things went wrong.
+        """
         try:
             channel_id = int(channel_id_str)
         except ValueError:
             log.warning("channel_id is not a valid integer: %r", channel_id_str)
-            return None
+            return None, ChannelFailure("invalid_id", CHANNEL_FAILURE_MESSAGES["invalid_id"])
 
         channel = self.bot.get_channel(channel_id)
         if channel is None:
@@ -315,16 +489,21 @@ class NotificationsCog(commands.Cog, name="Notifications"):
                 channel = await self.bot.fetch_channel(channel_id)
             except discord.NotFound:
                 log.warning("Channel %s not found — bot may not be in this server.", channel_id)
-                return None
+                return None, ChannelFailure("not_found", CHANNEL_FAILURE_MESSAGES["not_found"])
             except discord.Forbidden:
                 log.warning("No access to channel %s.", channel_id)
-                return None
+                return None, ChannelFailure("forbidden", CHANNEL_FAILURE_MESSAGES["forbidden"])
+            except Exception as exc:
+                log.warning("Could not fetch channel %s: %s", channel_id, exc)
+                return None, ChannelFailure(
+                    "unknown", f"{CHANNEL_FAILURE_MESSAGES['unknown']} ({type(exc).__name__})"
+                )
 
         if not isinstance(channel, discord.TextChannel):
             log.warning("Channel %s is not a text channel (type=%s).", channel_id, type(channel))
-            return None
+            return None, ChannelFailure("not_text", CHANNEL_FAILURE_MESSAGES["not_text"])
 
-        return channel
+        return channel, None
 
     # ── Event handlers ─────────────────────────────────────────────────────────
 

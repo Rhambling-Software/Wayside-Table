@@ -187,3 +187,91 @@ async def test_record_status_includes_uncaptured_voice_members(client, mock_bot)
     assert data["uncaptured_members"] == [
         {"user_id": "222", "display_name": "Bryn"}
     ]
+
+
+# ── POST /test-channel — the GM's per-field channel test (#369) ───────────────
+#
+# The button this serves used to publish a Redis event and report success on the
+# publish, which is the same lie as the silent black hole in #369: publishing
+# always works, and a wrong channel ID fails well after it. This path resolves
+# the channel and posts before answering, so "sent" means sent.
+
+
+async def test_test_channel_requires_the_bot_key(client):
+    resp = await client.post("/test-channel", json={"channel_id": "1"})
+    assert resp.status == 401
+
+
+async def test_test_channel_requires_a_channel_id(client):
+    resp = await client.post(
+        "/test-channel", json={}, headers={"X-Bot-Key": BOT_API_KEY}
+    )
+    assert resp.status == 400
+
+
+async def test_test_channel_reports_a_successful_post(client, mock_bot):
+    from unittest.mock import AsyncMock
+
+    cog = MagicMock()
+    cog._resolve_channel = AsyncMock(return_value=("#chan", None))
+    cog._handle_test = AsyncMock()
+    mock_bot.get_cog.return_value = cog
+
+    resp = await client.post(
+        "/test-channel",
+        json={"channel_id": "999888777666555444"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    assert resp.status == 200
+    assert (await resp.json())["ok"] is True
+    cog._handle_test.assert_awaited_once()
+
+
+async def test_test_channel_reports_why_it_failed(client, mock_bot):
+    from unittest.mock import AsyncMock
+
+    from questboard_bot.cogs.notifications import ChannelFailure
+
+    cog = MagicMock()
+    cog._resolve_channel = AsyncMock(
+        return_value=(None, ChannelFailure("forbidden", "No View Channel permission."))
+    )
+    cog._handle_test = AsyncMock()
+    mock_bot.get_cog.return_value = cog
+
+    resp = await client.post(
+        "/test-channel",
+        json={"channel_id": "999888777666555444"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    body = await resp.json()
+    assert body["ok"] is False
+    assert body["reason"] == "forbidden"
+    assert "View Channel" in body["message"]
+    cog._handle_test.assert_not_awaited()
+
+
+async def test_test_channel_reports_a_channel_it_cannot_post_in(client, mock_bot):
+    """Resolution succeeding is not the same as the message arriving."""
+    from unittest.mock import AsyncMock
+
+    import discord
+
+    cog = MagicMock()
+    cog._resolve_channel = AsyncMock(return_value=("#chan", None))
+    cog._handle_test = AsyncMock(
+        side_effect=discord.Forbidden(MagicMock(), "Missing Permissions")
+    )
+    mock_bot.get_cog.return_value = cog
+
+    resp = await client.post(
+        "/test-channel",
+        json={"channel_id": "999888777666555444"},
+        headers={"X-Bot-Key": BOT_API_KEY},
+    )
+
+    body = await resp.json()
+    assert body["ok"] is False
+    assert body["reason"] == "cannot_send"

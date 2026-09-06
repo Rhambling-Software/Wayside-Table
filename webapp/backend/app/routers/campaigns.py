@@ -66,6 +66,7 @@ from app.services import (
     availability_service,
     campaign_character_service,
     campaign_service,
+    discord_delivery_service,
     game_system_service,
     lore_service,
     loot_service,
@@ -74,7 +75,9 @@ from app.services import (
     relationship_service,
     session_note_service,
     session_service,
+    settings_service,
 )
+from app.services.url_policy_service import is_discord_webhook_url
 from app.schemas.loot import (
     GoldCreate,
     GoldResponse,
@@ -962,6 +965,175 @@ async def update_campaign(
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc))
     return campaign_service.to_campaign_response(campaign)
+
+
+class DiscordTestRequest(BaseModel):
+    """Which half of a campaign's Discord wiring to test, and with what (#369)."""
+
+    target: Literal["channel", "webhook"]
+    # Values from the still-unsaved edit form, so a GM can check an ID before
+    # committing it. Absent means "use what is stored on the campaign".
+    guild_id: str | None = Field(default=None, max_length=30)
+    channel_id: str | None = Field(default=None, max_length=30)
+    webhook_url: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/{campaign_id}/discord-test", response_model=dict)
+@limiter.limit("10/minute")
+async def campaign_discord_test(
+    request: Request,
+    campaign_id: uuid.UUID,
+    data: DiscordTestRequest,
+    _: User = Depends(require_gm),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Test one side of a campaign's Discord wiring and report what happened (#369).
+
+    Three things are deliberately different from the button this replaces:
+
+    It is **per field**. The channel ID and the webhook URL are independent
+    routes to Discord that fail for unrelated reasons, and testing them together
+    made the working one alibi the broken one.
+
+    It is **GM-authorised**, not admin-only. The old button called
+    ``/api/admin/settings/bot/test-notify`` from a page any GM can open, so for
+    every self-hoster who is not their own site admin it answered 403.
+
+    And it is **synchronous**. The old path published to Redis and reported
+    success on the publish — the same lie as the silent black hole this issue is
+    about, since a bad channel ID fails well after that point. The bot resolves
+    the channel and posts before answering, so "sent" means sent.
+
+    A channel result is also written to ``discord_delivery_status``: a passing
+    test is the cheapest way to clear a stale warning, and a failing one puts the
+    banner up immediately rather than waiting for the next real notification.
+    """
+    import httpx
+
+    campaign = await campaign_service.get_campaign(db, campaign_id)
+    if campaign is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
+        )
+
+    if data.target == "webhook":
+        webhook_url = (data.webhook_url or campaign.discord_webhook_url or "").strip()
+        if not webhook_url:
+            return {"ok": False, "error": "No Discord webhook URL to test."}
+        # Same guard the send path applies (#SSRF): this endpoint would
+        # otherwise let any GM make the server POST to an arbitrary host.
+        if not is_discord_webhook_url(webhook_url):
+            return {
+                "ok": False,
+                "error": "That is not a Discord webhook URL.",
+            }
+        try:
+            async with httpx.AsyncClient() as client:
+                resp = await client.post(
+                    webhook_url,
+                    json={
+                        "content": (
+                            f"✅ Quest Board test message for **{campaign.name}** — "
+                            "this webhook is working."
+                        )
+                    },
+                    timeout=10.0,
+                )
+            if resp.status_code >= 400:
+                return {
+                    "ok": False,
+                    "error": f"Discord rejected the webhook (HTTP {resp.status_code}).",
+                }
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": f"Could not reach Discord: {exc}"}
+
+    # ── target == "channel" ───────────────────────────────────────────────────
+    channel_id = (data.channel_id or campaign.notification_channel_id or "").strip()
+    guild_id = (data.guild_id or campaign.guild_id or "").strip()
+    if not channel_id:
+        return {"ok": False, "error": "No notification channel ID to test."}
+    if not channel_id.isdigit():
+        message = (
+            "That notification channel ID isn't a Discord channel ID — it must "
+            "be digits only. Turn on Developer Mode in Discord, then right-click "
+            "the channel and choose Copy Channel ID."
+        )
+        await discord_delivery_service.record_delivery_status(
+            db,
+            campaign_id,
+            state="failing",
+            reason="invalid_id",
+            channel_id=channel_id,
+            event_type="test",
+            message=message,
+        )
+        return {"ok": False, "error": message}
+
+    bot_url = await settings_service.get_bot_url(db)
+    if not bot_url:
+        return {
+            "ok": False,
+            "error": "No Discord bot URL is configured for this instance.",
+        }
+    bot_key = await settings_service.get_bot_api_key(db) or ""
+
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.post(
+                f"{bot_url.rstrip('/')}/test-channel",
+                headers={"X-Bot-Key": bot_key},
+                json={
+                    "guild_id": guild_id,
+                    "channel_id": channel_id,
+                    "campaign_id": str(campaign_id),
+                },
+                timeout=15.0,
+            )
+    except Exception as exc:
+        # The bot being unreachable says nothing about the channel, so the
+        # stored status is left alone rather than blamed on the GM's ID.
+        return {"ok": False, "error": f"Could not reach the Discord bot: {exc}"}
+
+    if resp.status_code == 404:
+        return {
+            "ok": False,
+            "error": (
+                "The running bot is older than this Quest Board and has no "
+                "channel test. Upgrade the bot image, or send a real "
+                "notification to check the channel."
+            ),
+        }
+    if resp.status_code != 200:
+        return {"ok": False, "error": f"The bot returned HTTP {resp.status_code}."}
+
+    try:
+        body = resp.json()
+    except Exception:
+        return {"ok": False, "error": "The bot returned an unreadable response."}
+
+    if body.get("ok"):
+        await discord_delivery_service.record_delivery_status(
+            db,
+            campaign_id,
+            state="ok",
+            channel_id=channel_id,
+            event_type="test",
+            message="A test message was posted to this channel successfully.",
+        )
+        return {"ok": True}
+
+    message = str(body.get("message") or "The bot could not post to that channel.")
+    await discord_delivery_service.record_delivery_status(
+        db,
+        campaign_id,
+        state="failing",
+        reason=body.get("reason"),
+        channel_id=channel_id,
+        event_type="test",
+        message=message,
+    )
+    return {"ok": False, "error": message}
 
 
 @router.delete("/{campaign_id}", status_code=status.HTTP_204_NO_CONTENT)

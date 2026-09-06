@@ -265,6 +265,12 @@ class CampaignResponse(BaseModel):
     discord_webhook_url: str | None
     guild_id: str | None
     notification_channel_id: str | None
+    # Whether the bot can actually reach notification_channel_id (#369).
+    # Written by the bot, read by the campaign page's warning banner. Contains
+    # no secrets — a channel ID, a reason code and a sentence — so it is
+    # visible to every member, not just the GM: a player wondering why the
+    # reminders stopped deserves the same answer.
+    discord_delivery_status: dict | None = None
     invite_code: str | None
     timezone: str | None
     reminder_offsets_minutes: list[int] | None

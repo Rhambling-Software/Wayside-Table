@@ -8,6 +8,7 @@ X-Bot-Key header instead of the user-session cookie.
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
@@ -24,7 +25,11 @@ from app.models.plot_thread import PlotThread, QuestStatus
 from app.models.session import Session, SessionStatus
 from app.models.timeslot import TimeSlot
 from app.models.user import User
-from app.services import attendance_service, game_system_service
+from app.services import (
+    attendance_service,
+    discord_delivery_service,
+    game_system_service,
+)
 from app.version import APP_VERSION, BOT_CONTRACT_VERSION
 
 logger = logging.getLogger(__name__)
@@ -208,6 +213,59 @@ async def bot_linked_users(
         )
         for user, link in rows
     ]
+
+
+class BotDeliveryStatusRequest(BaseModel):
+    """What the bot could (or could not) do with a campaign's channel (#369)."""
+
+    state: Literal["ok", "failing"]
+    reason: str | None = None
+    channel_id: str | None = None
+    event_type: str | None = None
+    message: str | None = None
+
+
+@router.post("/bot/campaigns/{campaign_id}/delivery-status")
+@limiter.limit("120/minute")
+async def bot_report_delivery_status(
+    request: Request,
+    campaign_id: uuid.UUID,
+    data: BotDeliveryStatusRequest,
+    _: None = Depends(require_bot_auth),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Record whether the bot could deliver to this campaign's channel (#369).
+
+    Purely additive — a bot that predates this endpoint simply never calls it —
+    so the bot API contract version is unchanged.
+
+    A misconfigured ``notification_channel_id`` used to be invisible: the bot
+    logged a warning and moved on, the stream consumer acked the entry as
+    delivered, and the GM saw nothing ever again. The bot now posts the outcome
+    here whenever it differs from what it last reported, and the campaign page
+    renders it.
+
+    An unknown campaign is reported back, not raised: the bot cannot act on that
+    answer and a 404 would only make it log a second failure about the first.
+    """
+    campaign = await discord_delivery_service.record_delivery_status(
+        db,
+        campaign_id,
+        state=data.state,
+        reason=data.reason,
+        channel_id=data.channel_id,
+        event_type=data.event_type,
+        message=data.message,
+    )
+    if campaign is None:
+        logger.info(
+            "Delivery status reported for unknown campaign %s (state=%s reason=%s)",
+            campaign_id,
+            data.state,
+            data.reason,
+        )
+        return {"detail": "Campaign not found", "recorded": False}
+    return {"detail": "Delivery status recorded", "recorded": True}
 
 
 @router.put("/bot/sessions/{session_id}/timeslots/{slot_id}/vote")

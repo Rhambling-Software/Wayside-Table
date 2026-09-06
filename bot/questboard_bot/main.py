@@ -25,6 +25,7 @@ from questboard_bot.api_client import (
     BOT_EXPECTED_APP_VERSION,
     QuestBoardClient,
 )
+from questboard_bot.cogs.notifications import CHANNEL_FAILURE_MESSAGES
 from questboard_bot.cogs.recording import (
     HANDOFF_MARKER,
     announce_interrupted_recordings,
@@ -396,8 +397,76 @@ async def _build_web_app(bot: QuestBoardBot) -> web.Application:
             log.exception("Unexpected error stopping recording via API: %s", exc)
             return web.json_response({"detail": "Internal error stopping recording"}, status=500)
 
+    async def test_channel(request: web.Request) -> web.Response:
+        """Try to post a test message and report what actually happened (#369).
+
+        The GM's "Send test message" button used to publish an event to Redis
+        and report success on the *publish* — which is exactly the lie this
+        issue is about, since a wrong channel ID fails after that point and
+        nobody ever hears. This path is synchronous end to end: it resolves the
+        channel, posts, and answers with the outcome, so the button can say
+        "sent" only when something was.
+
+        Always 200 on a reachable bot; the verdict is in the body. A transport
+        error is Quest Board's to describe, and a Discord-side failure is not
+        the caller's fault, so neither is worth an HTTP error code here.
+        """
+        key = request.headers.get("X-Bot-Key", "")
+        stored = bot.settings.bot_api_key
+        if not stored or not secrets.compare_digest(key, stored):
+            return web.json_response({"detail": "Unauthorized"}, status=401)
+
+        try:
+            body = await request.json()
+        except Exception:
+            return web.json_response({"detail": "Invalid JSON"}, status=400)
+
+        channel_id_str = str(body.get("channel_id") or "").strip()
+        if not channel_id_str:
+            return web.json_response({"detail": "channel_id is required"}, status=400)
+
+        cog = bot.get_cog("Notifications")
+        if cog is None:
+            return web.json_response({"detail": "Notifications cog not loaded"}, status=503)
+
+        channel, failure = await cog._resolve_channel(channel_id_str)
+        if channel is None:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "reason": failure.reason if failure else "unknown",
+                    "message": failure.message if failure else "",
+                }
+            )
+
+        try:
+            await cog._handle_test(channel, "", {})
+        except discord.Forbidden:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "reason": "cannot_send",
+                    "message": CHANNEL_FAILURE_MESSAGES["cannot_send"],
+                }
+            )
+        except Exception as exc:
+            log.warning("Test message to channel %s failed: %s", channel_id_str, exc)
+            return web.json_response(
+                {
+                    "ok": False,
+                    "reason": "unknown",
+                    "message": (
+                        f"{CHANNEL_FAILURE_MESSAGES['unknown']} "
+                        f"({type(exc).__name__})"
+                    ),
+                }
+            )
+
+        return web.json_response({"ok": True, "reason": None, "message": ""})
+
     app.router.add_get("/health", health)
     app.router.add_post("/notify", notify)
+    app.router.add_post("/test-channel", test_channel)
     app.router.add_get("/record/status", record_status)
     app.router.add_post("/record/start", record_start)
     app.router.add_post("/record/stop", record_stop)

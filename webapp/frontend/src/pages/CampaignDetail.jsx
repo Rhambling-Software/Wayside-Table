@@ -6,7 +6,7 @@
  *   Right — milestone timeline
  */
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { HIGHLIGHTS, PREP, SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
@@ -40,6 +40,7 @@ import {
   regenerateInviteCode,
   removeMember,
   restoreCampaign,
+  testCampaignDiscord,
   updateCampaign,
   updateCharacter,
   updateLoreEntry,
@@ -48,7 +49,7 @@ import {
 import { completeSession, createSession, fetchMyNotes, fetchSessionsPage, uncancelSession, uncompleteSession, upsertMyNote } from "../api/sessions.js";
 import { fetchCampaignAvailability } from "../api/availability.js";
 import { createSeries } from "../api/series.js";
-import { fetchInstanceSettings, sendTestNotify } from "../api/users.js";
+import { fetchInstanceSettings } from "../api/users.js";
 import { fetchGameSystems } from "../api/gameSystems.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import SeriesManager from "../components/SeriesManager.jsx";
@@ -262,6 +263,43 @@ function LoreTypeBadge({ type }) {
   );
 }
 
+/**
+ * A "test this one field" button and the verdict beside it (#369).
+ *
+ * One per Discord route — webhook, bot channel — because they are unrelated
+ * paths that break for unrelated reasons. `result` is the backend's real answer
+ * (`{ok}` / `{ok:false, error}`), which now means something: the backend waits
+ * for the bot to post before replying, instead of reporting success on having
+ * queued the attempt.
+ */
+function DiscordTestRow({ label, busy, disabled, result, onTest }) {
+  return (
+    <div className="mt-2 flex items-center gap-3 flex-wrap">
+      <button
+        type="button"
+        onClick={onTest}
+        disabled={disabled}
+        className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 disabled:opacity-50 transition"
+      >
+        {busy ? "Sending…" : label}
+      </button>
+      {result && !busy && (
+        result.ok ? (
+          <span className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400">
+            <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
+            Message sent
+          </span>
+        ) : (
+          <span className="flex items-start gap-1.5 text-xs text-red-600 dark:text-red-400">
+            <span className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full bg-red-500" />
+            {result.error ?? "Failed"}
+          </span>
+        )
+      )}
+    </div>
+  );
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function CampaignDetail() {
@@ -305,8 +343,12 @@ export default function CampaignDetail() {
   const [transcriptionLanguages, setTranscriptionLanguages] = useState([]);
   const [editError, setEditError] = useState(null);
   const [saving, setSaving]     = useState(false);
-  const [testNotifyStatus, setTestNotifyStatus] = useState(null);
-  const [testNotifying, setTestNotifying]       = useState(false);
+  // Per-field Discord test results (#369): { channel: {ok, error}, webhook: … }.
+  // Keyed by target because the channel ID and the webhook URL are independent
+  // routes to Discord — one working says nothing about the other.
+  const [testNotifyStatus, setTestNotifyStatus] = useState({});
+  const [testNotifying, setTestNotifying]       = useState(null);
+  const channelIdInputRef = useRef(null);
   const [exportingCampaign, setExportingCampaign] = useState(false);
   const [archiveBusy, setArchiveBusy] = useState(false);
 
@@ -640,17 +682,53 @@ export default function CampaignDetail() {
     }
   };
 
-  const handleCampaignTestNotify = async () => {
-    setTestNotifying(true);
-    setTestNotifyStatus(null);
+  // A snowflake is 17–20 digits. Anything else cannot resolve, and stored as-is
+  // it is indistinguishable from a working ID until notifications quietly stop.
+  const channelIdLooksWrong = (() => {
+    const value = (editForm.notification_channel_id ?? "").trim();
+    return value !== "" && !/^\d{17,20}$/.test(value);
+  })();
+
+  // Test one route to Discord at a time (#369). The old single button published
+  // a Redis event and called that success, which is the exact failure this
+  // issue is about: publishing always works, delivering is what breaks. The
+  // backend now waits for the bot to actually post before answering, and a
+  // channel result also updates the campaign's delivery status — so a passing
+  // test clears the warning banner and a failing one raises it immediately.
+  const handleCampaignDiscordTest = async (target) => {
+    setTestNotifying(target);
+    setTestNotifyStatus((prev) => ({ ...prev, [target]: null }));
     try {
-      const result = await sendTestNotify(editForm.guild_id.trim(), editForm.notification_channel_id.trim());
-      setTestNotifyStatus(result);
+      const result = await testCampaignDiscord(id, {
+        target,
+        guild_id: (editForm.guild_id ?? "").trim() || null,
+        channel_id: (editForm.notification_channel_id ?? "").trim() || null,
+        webhook_url: (editForm.discord_webhook_url ?? "").trim() || null,
+      });
+      setTestNotifyStatus((prev) => ({ ...prev, [target]: result }));
+      if (target === "channel") {
+        // The test just rewrote discord_delivery_status server-side; re-read it
+        // so the banner above agrees with the answer next to the button.
+        const refreshed = await fetchCampaign(id).catch(() => null);
+        if (refreshed) setCampaign(refreshed);
+      }
     } catch (e) {
-      setTestNotifyStatus({ ok: false, error: e.message });
+      setTestNotifyStatus((prev) => ({ ...prev, [target]: { ok: false, error: e.message } }));
     } finally {
-      setTestNotifying(false);
+      setTestNotifying(null);
     }
+  };
+
+  // "Check the channel ID in Edit campaign" has to actually take you there —
+  // the field lives inside a collapsed form, which is how a wrong ID stayed
+  // wrong (#369).
+  const handleGoToChannelField = () => {
+    setEditing(true);
+    // After the edit form has rendered; the field does not exist before then.
+    window.setTimeout(() => {
+      channelIdInputRef.current?.scrollIntoView({ block: "center" });
+      channelIdInputRef.current?.focus();
+    }, 0);
   };
 
   // Suggested registry match for the campaign's free-text game system (#135).
@@ -1410,6 +1488,49 @@ export default function CampaignDetail() {
           </p>
         )}
 
+        {/* Discord notifications are going nowhere (#369).
+            Deliberately here, at the top of the page, and not inside the
+            collapsed Edit Campaign form: the whole failure mode is that a wrong
+            channel ID is invisible, and a warning hidden behind the same
+            disclosure as the field would inherit that. Shown to every member,
+            not just the GM — a player wondering why the reminders stopped is
+            owed the same answer, and the payload holds no secrets. */}
+        {campaign.discord_delivery_status?.state === "failing" && (
+          <section
+            role="alert"
+            className="mb-4 rounded-xl border border-red-900/50 bg-red-950/30 px-5 py-4"
+          >
+            <div className="flex items-start justify-between gap-4 flex-wrap">
+              <div>
+                <p className="text-sm font-semibold text-red-300">
+                  Discord notifications are failing
+                </p>
+                <p className="mt-1 text-sm text-red-100/80">
+                  {campaign.discord_delivery_status.message ||
+                    "The bot could not post to this campaign's notification channel."}
+                  {" "}Check the channel ID in Edit campaign.
+                </p>
+                {campaign.discord_delivery_status.at && (
+                  <p className="mt-1 text-xs text-red-200/70">
+                    Last attempt {new Date(campaign.discord_delivery_status.at).toLocaleString()}
+                    {campaign.discord_delivery_status.channel_id
+                      ? ` • channel ID ${campaign.discord_delivery_status.channel_id}`
+                      : ""}
+                  </p>
+                )}
+              </div>
+              {isGm && (
+                <button
+                  onClick={handleGoToChannelField}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-500 transition"
+                >
+                  Fix the channel ID
+                </button>
+              )}
+            </div>
+          </section>
+        )}
+
         {campaign.is_archived && (
           <section className="mb-4 rounded-xl border border-amber-900/50 bg-amber-950/30 px-5 py-4">
             <div className="flex items-center justify-between gap-4 flex-wrap">
@@ -2017,12 +2138,26 @@ export default function CampaignDetail() {
                     onChange={(e) => setEditForm((f) => ({ ...f, description: e.target.value }))}
                     className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 resize-none"
                   />
-                  <input
-                    placeholder="Discord webhook URL (optional)"
-                    value={editForm.discord_webhook_url}
-                    onChange={(e) => setEditForm((f) => ({ ...f, discord_webhook_url: e.target.value }))}
-                    className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  />
+                  {/* Each route to Discord is tested on its own (#369) — the
+                      webhook and the bot channel fail for unrelated reasons,
+                      and one working never meant the other did. */}
+                  <div>
+                    <input
+                      placeholder="Discord webhook URL (optional)"
+                      value={editForm.discord_webhook_url}
+                      onChange={(e) => { setEditForm((f) => ({ ...f, discord_webhook_url: e.target.value })); setTestNotifyStatus((prev) => ({ ...prev, webhook: null })); }}
+                      className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    />
+                    {editForm.discord_webhook_url?.trim() && (
+                      <DiscordTestRow
+                        label="Test webhook"
+                        busy={testNotifying === "webhook"}
+                        disabled={testNotifying !== null}
+                        result={testNotifyStatus.webhook}
+                        onTest={() => handleCampaignDiscordTest("webhook")}
+                      />
+                    )}
+                  </div>
                   <div>
                     <input
                       type="text"
@@ -2035,36 +2170,36 @@ export default function CampaignDetail() {
                   </div>
                   <div>
                     <input
+                      ref={channelIdInputRef}
                       type="text"
+                      inputMode="numeric"
+                      pattern="\d{17,20}"
+                      aria-label="Bot notification channel ID"
+                      title="A Discord channel ID: 17–20 digits, nothing else."
                       placeholder="Bot notification channel ID (optional)"
                       value={editForm.notification_channel_id}
-                      onChange={(e) => { setEditForm((f) => ({ ...f, notification_channel_id: e.target.value || "" })); setTestNotifyStatus(null); }}
+                      onChange={(e) => { setEditForm((f) => ({ ...f, notification_channel_id: e.target.value || "" })); setTestNotifyStatus((prev) => ({ ...prev, channel: null })); }}
                       className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
-                    {editForm.guild_id?.trim() && editForm.notification_channel_id?.trim() && (
-                      <div className="mt-2 flex items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={handleCampaignTestNotify}
-                          disabled={testNotifying}
-                          className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-gray-400 dark:hover:border-gray-500 disabled:opacity-50 transition"
-                        >
-                          {testNotifying ? "Sending…" : "Send test message"}
-                        </button>
-                        {testNotifyStatus && !testNotifying && (
-                          testNotifyStatus.ok ? (
-                            <span className="flex items-center gap-1.5 text-xs text-green-600 dark:text-green-400">
-                              <span className="inline-block h-2 w-2 rounded-full bg-green-500" />
-                              Message sent
-                            </span>
-                          ) : (
-                            <span className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400">
-                              <span className="inline-block h-2 w-2 rounded-full bg-red-500" />
-                              {testNotifyStatus.error ?? "Failed"}
-                            </span>
-                          )
-                        )}
-                      </div>
+                    {/* Caught before saving, because a malformed ID is not
+                        distinguishable from a working one once it is stored. */}
+                    {channelIdLooksWrong ? (
+                      <p className="mt-1 text-xs text-red-500 dark:text-red-400">
+                        A channel ID is 17–20 digits and nothing else.
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs text-gray-500">
+                        In Discord: Settings → Advanced → Developer Mode, then right-click the channel → Copy Channel ID.
+                      </p>
+                    )}
+                    {editForm.notification_channel_id?.trim() && (
+                      <DiscordTestRow
+                        label="Test channel"
+                        busy={testNotifying === "channel"}
+                        disabled={testNotifying !== null}
+                        result={testNotifyStatus.channel}
+                        onTest={() => handleCampaignDiscordTest("channel")}
+                      />
                     )}
                   </div>
 

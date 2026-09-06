@@ -119,6 +119,31 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   had written down, which a placeholder answer from the backend had made
   unreachable.
 
+- **[bot/webapp] A wrong Discord channel ID no longer swallows every
+  notification in silence** (#369). The bot notification channel is a snowflake
+  a GM types into a plain text box. Get it wrong — a typo, a channel that was
+  later deleted, one the bot cannot see or cannot post in — and every
+  notification that campaign would ever send vanished, permanently, with no
+  error anywhere: the bot logged a warning nobody reads, and the durable event
+  queue acked the event exactly as if it had been delivered. The campaign simply
+  went quiet, and the only visible clue was the absence of messages nobody was
+  looking for. The bot now records *why* it could not deliver, against the
+  campaign, and the campaign page carries a warning at the top of the page —
+  outside the collapsed Edit form, where the broken field lives — naming the
+  actual problem ("Discord has no channel with that ID", "the bot isn't allowed
+  to see that channel", "give it Send Messages permission") and offering a
+  button that opens the field. The warning clears itself the moment a
+  notification lands. The event is still acked, because a message the bot cannot
+  post must not wedge the queue for every other campaign — but if the failure
+  cannot even be recorded, that now goes to the log as an error rather than
+  disappearing too. The "Send test message" button is fixed in the same breath:
+  it was admin-only on a page any GM can open (so most GMs got a permission
+  error), it reported success on having *queued* the attempt rather than on
+  anything arriving, and it tested the bot channel and the webhook as one thing.
+  There are now two buttons, one per field, each waiting for the real answer,
+  and the channel ID field itself rejects anything that is not 17–20 digits
+  before you can save it. **Adds a migration** (`f0ab1c2d3e4f`).
+
 ## [4.2.3] — 2026-09-06
 
 _The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._

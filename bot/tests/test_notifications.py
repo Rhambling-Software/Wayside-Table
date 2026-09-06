@@ -7,7 +7,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 import pytest
 
-from questboard_bot.cogs.notifications import NotificationsCog, _reminder_label
+from questboard_bot.cogs.notifications import (
+    ChannelFailure,
+    NotificationsCog,
+    _reminder_label,
+)
 
 
 # ── Fixtures ──────────────────────────────────────────────────────────────────
@@ -16,8 +20,10 @@ from questboard_bot.cogs.notifications import NotificationsCog, _reminder_label
 @pytest.fixture
 def cog(bot, channel, message):
     c = NotificationsCog(bot)
-    # Patch _resolve_channel to always return our mock channel.
-    c._resolve_channel = AsyncMock(return_value=channel)
+    # Patch _resolve_channel to always return our mock channel. It returns
+    # (channel, failure) since #369 — the reason a channel could not be
+    # reached is now reported back to Quest Board, not only logged.
+    c._resolve_channel = AsyncMock(return_value=(channel, None))
     return c
 
 
@@ -63,7 +69,9 @@ async def test_unknown_event_type_is_ignored(cog, channel):
 
 async def test_channel_not_found_is_handled_gracefully(bot, message):
     cog = NotificationsCog(bot)
-    cog._resolve_channel = AsyncMock(return_value=None)
+    cog._resolve_channel = AsyncMock(
+        return_value=(None, ChannelFailure("not_found", "gone"))
+    )
     # Should not raise even though channel is None.
     await cog.on_bot_notify(_base_payload("session_cancelled", {"title": "X", "campaign_name": "Y"}))
 

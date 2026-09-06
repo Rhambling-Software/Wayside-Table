@@ -380,6 +380,44 @@ class QuestBoardClient:
         _raise_for_status(resp)
         return resp.json()
 
+    async def post_delivery_status(
+        self,
+        campaign_id: uuid.UUID | str,
+        *,
+        state: Literal["ok", "failing"],
+        reason: str | None = None,
+        channel_id: str | None = None,
+        event_type: str | None = None,
+        message: str | None = None,
+        timeout: float = 5.0,
+    ) -> None:
+        """Tell Quest Board whether this campaign's channel is reachable (#369).
+
+        Additive endpoint (Quest Board v4.3.0) — the contract version is
+        unchanged, so this is the one call that may legitimately 404 against a
+        backend older than the bot. The caller treats any failure as "could not
+        record" and logs it; nothing here retries.
+
+        ``timeout`` is deliberately short and separate from the client's default
+        30 s: this runs on the notification path, and a backend that has fallen
+        over must not hold up delivery to the channels that still work.
+        """
+        resp = await self._http.post(
+            f"/api/bot/campaigns/{campaign_id}/delivery-status",
+            json={
+                "state": state,
+                "reason": reason,
+                "channel_id": channel_id,
+                "event_type": event_type,
+                "message": message,
+            },
+            timeout=timeout,
+        )
+        # Same helper as every other call (#373): a 404 from a backend that
+        # predates this endpoint should reach the log as "HTTP 404 from Quest
+        # Board", not as a bare status error with the reason discarded.
+        _raise_for_status(resp)
+
     async def post_audio_tracks(
         self,
         session_id: uuid.UUID,
