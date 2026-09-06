@@ -73,7 +73,7 @@ function buildEntry(overrides = {}) {
 
 async function renderArticle(
   entryOverrides = {},
-  { members, campaign, schema, mode = "read", entriesPage } = {},
+  { members, campaign, schema, schemaRejection, mode = "read", entriesPage } = {},
 ) {
   const entry = buildEntry(entryOverrides);
   campaignsApi.fetchCampaign.mockResolvedValue(campaign ?? { id: "campaign-1", name: "Campaign One" });
@@ -84,7 +84,9 @@ async function renderArticle(
   );
   campaignsApi.fetchMilestones.mockResolvedValue([]);
   campaignsApi.fetchLoreDraft.mockResolvedValue(null);
-  if (schema === undefined) {
+  if (schemaRejection) {
+    gameSystemsApi.fetchGameSystemSchema.mockRejectedValue(schemaRejection);
+  } else if (schema === undefined) {
     gameSystemsApi.fetchGameSystemSchema.mockRejectedValue(new Error("No stat schema for this game system"));
   } else {
     gameSystemsApi.fetchGameSystemSchema.mockResolvedValue(schema);
@@ -227,6 +229,41 @@ describe("WikiArticle — stat block (#140)", () => {
     expect(await screen.findByText("Armor Class")).toBeInTheDocument();
     expect(screen.getByText("16")).toBeInTheDocument();
     expect(screen.getByText("Large")).toBeInTheDocument();
+  });
+
+  // #377 — a failed schema read silently degraded every label to its raw key.
+  it("explains the raw keys when the schema could not be loaded", async () => {
+    const failed = Object.assign(new Error("Internal Server Error"), { status: 500 });
+    await renderArticle(
+      {
+        entry_type: "npc",
+        stats: { system: "dnd5e", schema_version: 1, values: { armor_class: 16 }, visibility: "gm" },
+      },
+      { campaign: LINKED_CAMPAIGN, schemaRejection: failed }
+    );
+
+    expect(
+      await screen.findByText("Stat labels unavailable: couldn't load the game-system schema.")
+    ).toBeInTheDocument();
+    // The stats themselves still render, under the keys they are stored as.
+    expect(screen.getByText("armor_class")).toBeInTheDocument();
+    expect(screen.getByText("16")).toBeInTheDocument();
+  });
+
+  it("stays quiet when the system simply has no schema (a 404)", async () => {
+    const notFound = Object.assign(new Error("No schema for this system"), { status: 404 });
+    await renderArticle(
+      {
+        entry_type: "npc",
+        stats: { system: "dnd5e", schema_version: 1, values: { armor_class: 16 }, visibility: "gm" },
+      },
+      { campaign: LINKED_CAMPAIGN, schemaRejection: notFound }
+    );
+
+    expect(await screen.findByText("Stat block")).toBeInTheDocument();
+    expect(
+      screen.queryByText("Stat labels unavailable: couldn't load the game-system schema.")
+    ).not.toBeInTheDocument();
   });
 
   it("renders the typed editor for a GM editing an npc with a linked schema", async () => {
@@ -439,5 +476,65 @@ describe("WikiArticle — search and the complete tree (#396)", () => {
 
     expect(await screen.findByText(/couldn't load more articles/i)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Mira the Merchant" })).toBeInTheDocument();
+  });
+});
+
+// #377 — "Check for link suggestions" with nothing to suggest did nothing
+// visible at all, which is what a button wired to nothing looks like.
+describe("WikiArticle — checking for link suggestions", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("says so when a check finds nothing", async () => {
+    // The only other article is this one, which never suggests itself.
+    await renderArticle({}, { mode: "edit" });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Check for link suggestions" })
+    );
+
+    expect(await screen.findByText("No link suggestions found.")).toBeInTheDocument();
+  });
+
+  it("shows the suggestions themselves when there are any", async () => {
+    const other = {
+      id: "entry-2",
+      entry_type: "settlement",
+      title: "the market district",
+      aliases: [],
+    };
+    await renderArticle(
+      {},
+      { mode: "edit", entriesPage: { items: [buildEntry(), other], total: 2 } }
+    );
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Check for link suggestions" })
+    );
+
+    expect(await screen.findByText(/Link suggestions \(1\)/)).toBeInTheDocument();
+    expect(screen.queryByText("No link suggestions found.")).not.toBeInTheDocument();
+  });
+
+  it("forgets a 'nothing found' answer once the body changes", async () => {
+    await renderArticle({}, { mode: "edit" });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Check for link suggestions" })
+    );
+    await screen.findByText("No link suggestions found.");
+
+    await userEvent.type(
+      screen.getByDisplayValue("A trader in the market district."),
+      "!",
+    );
+
+    expect(screen.queryByText("No link suggestions found.")).not.toBeInTheDocument();
   });
 });
