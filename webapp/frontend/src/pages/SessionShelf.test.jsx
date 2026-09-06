@@ -96,6 +96,23 @@ async function renderShelf(cards = CARDS, { reveals = [], revealsError = null } 
   await screen.findAllByText("Ravenshade");
 }
 
+// The shelf is what a GM has open during play, and it was the one session
+// surface with no route to the recording controls at all (#386).
+describe("SessionShelf — reaching the recording controls (#386)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("links to the recording panel on the session page", async () => {
+    await renderShelf();
+
+    expect(screen.getByRole("link", { name: "Recording" })).toHaveAttribute(
+      "href",
+      "/sessions/session-1#recording",
+    );
+  });
+});
+
 describe("SessionShelf scene packs (#244)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
