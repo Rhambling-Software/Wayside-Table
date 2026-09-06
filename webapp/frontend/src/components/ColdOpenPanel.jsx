@@ -5,14 +5,18 @@
  * strip at the top of the shelf: the last session's recap, the quests still open,
  * and a note of how many cards rode in from earlier.
  *
+ * A failed read is not "nothing to recap" and does not render as one: it gets
+ * a single line and a retry, in the same strip (#377).
+ *
  * Dismissal is remembered per session in localStorage — once play starts the GM
  * wants the board, not the preamble, and reloading mid-session shouldn't bring
  * the panel back. A new session gets its own key, so next time it shows again.
  */
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router";
 import { fetchShelfColdOpen } from "../api/shelf.js";
+import InlineError from "./InlineError.jsx";
 
 const dismissKey = (sessionId) => `qb.coldopen.dismissed.${sessionId}`;
 
@@ -42,27 +46,58 @@ function recapHeading(recap) {
 
 export default function ColdOpenPanel({ sessionId }) {
   const [data, setData] = useState(null);
+  // "There is nothing to recap" and "we could not fetch the recap" rendered
+  // the same way — as no panel at all (#377). The second is worth one quiet
+  // line, because the whole point of the strip is that the GM does not have to
+  // remember what happened last time.
+  const [loadError, setLoadError] = useState(null);
   const [dismissed, setDismissed] = useState(() => readDismissed(sessionId));
 
   useEffect(() => {
     setDismissed(readDismissed(sessionId));
   }, [sessionId]);
 
+  const load = useCallback(() => {
+    setLoadError(null);
+    return fetchShelfColdOpen(sessionId)
+      .then(setData)
+      .catch((e) => setLoadError(e.message));
+  }, [sessionId]);
+
   useEffect(() => {
     let aborted = false;
-    // Best-effort: the board is the point, so a failure here stays silent
-    // rather than putting an error banner above a working shelf.
     fetchShelfColdOpen(sessionId)
       .then((d) => {
-        if (!aborted) setData(d);
+        if (!aborted) {
+          setData(d);
+          setLoadError(null);
+        }
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (!aborted) setLoadError(e.message);
+      });
     return () => {
       aborted = true;
     };
   }, [sessionId]);
 
-  if (dismissed || !data) return null;
+  if (dismissed) return null;
+
+  // Quiet, but not silent: one line where the recap would have been, and a way
+  // to ask again. No dismiss control — there is nothing here to get out of the
+  // way of, and it goes as soon as a read succeeds.
+  if (loadError) {
+    return (
+      <section
+        aria-label="Cold open"
+        className="border-b border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/40 px-6 py-2"
+      >
+        <InlineError message="Couldn't load the recap of last session." onRetry={load} />
+      </section>
+    );
+  }
+
+  if (!data) return null;
 
   // `open_loops` is the API's name for them; to a GM they are open quests (#379).
   const { previously_on: recap, open_loops: openQuests = [], carried_count: carried } = data;

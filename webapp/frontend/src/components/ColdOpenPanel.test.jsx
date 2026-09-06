@@ -56,16 +56,36 @@ describe("ColdOpenPanel (#248)", () => {
     expect(screen.queryByLabelText("Cold open")).not.toBeInTheDocument();
   });
 
-  it("stays silent when the request fails, rather than erroring over the board", async () => {
+  // #377 — a failed read used to render exactly like "nothing to recap yet".
+  it("says the recap could not be read, without shouting about it", async () => {
     shelfApi.fetchShelfColdOpen.mockRejectedValue(new Error("boom"));
     render(
       <MemoryRouter>
         <ColdOpenPanel sessionId="session-1" />
       </MemoryRouter>,
     );
-    await waitFor(() => expect(shelfApi.fetchShelfColdOpen).toHaveBeenCalled());
-    expect(screen.queryByLabelText("Cold open")).not.toBeInTheDocument();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't load the recap of last session.",
+    );
+    // The backend's own words stay out of the way on a panel this incidental.
     expect(screen.queryByText("boom")).not.toBeInTheDocument();
+  });
+
+  it("re-reads the cold open from the retry and shows it", async () => {
+    shelfApi.fetchShelfColdOpen.mockRejectedValueOnce(new Error("boom"));
+    render(
+      <MemoryRouter>
+        <ColdOpenPanel sessionId="session-1" />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("alert");
+
+    shelfApi.fetchShelfColdOpen.mockResolvedValueOnce(FULL);
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Previously on")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("links to the full recap only when it was truncated", async () => {
