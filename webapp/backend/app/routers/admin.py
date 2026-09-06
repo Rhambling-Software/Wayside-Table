@@ -4,6 +4,7 @@ Covers:
   - Recordings management (audio pipeline: restore from trash, retry, list)
   - Grace period configuration (audio_trash_retention_days)
   - The AI provider queue (#356)
+  - The instance-wide campaign inventory, metadata only (#437)
 """
 
 import uuid
@@ -11,13 +12,13 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_admin
 from app.database import get_db
 from app.retention import permanent_deletion_at
-from app.models.campaign import Campaign
+from app.models.campaign import Campaign, CampaignMember, MemberRole
 from app.models.session import AudioProcessingStatus, Session
 from app.models.user import User
 from app.services.audio_path_service import validate_audio_path
@@ -814,3 +815,176 @@ async def get_campaign_ai_usage(
             status_code=status.HTTP_404_NOT_FOUND, detail="Campaign not found"
         )
     return await campaign_usage_report(db, campaign_id, days=days)
+
+
+# ── What campaigns exist on this instance (#437) ─────────────────────────────
+#
+# Campaign visibility is scoped to membership everywhere else, which leaves an
+# operator unable to answer the first question a support request raises: what
+# is on this box, and who runs it. A restored database once left the operator's
+# own login holding no memberships, and the instance read as having no
+# campaigns at all.
+#
+# **Metadata only, deliberately.** This says that a campaign exists and who
+# runs it. It returns no campaign *content* — no notes, summaries, wiki,
+# transcripts, not even the description — because "the operator can diagnose
+# Discord routing" and "the operator can read your table's private notes" are
+# different powers, and only the first is being granted here. Drill-through is
+# a separate decision and would come with an audit entry; do not quietly widen
+# this response into one.
+
+
+class AdminCampaignGm(BaseModel):
+    """One GM of a campaign, in the only terms an operator needs to name them."""
+
+    id: uuid.UUID
+    display_name: str
+
+
+class AdminCampaignListItem(BaseModel):
+    """One campaign on the instance — existence, ownership and routing only."""
+
+    id: uuid.UUID
+    name: str
+    game_system: str | None
+    gms: list[AdminCampaignGm]  # join order
+    gm_count: int  # >1 is the #411 shape worth spotting
+    member_count: int
+    session_count: int  # every session, cancelled ones included
+    has_guild: bool
+    has_notification_channel: bool
+    # ``discord_delivery_status["state"] == "failing"`` (#369). False also
+    # covers NULL, "nothing has been tried yet" — an untested channel has not
+    # failed, it is unknown, and that distinction belongs on the campaign page
+    # rather than in a one-line operator inventory.
+    discord_delivery_failing: bool
+    # Only the retention fields this campaign actually overrides (#119, #427);
+    # ``{}`` means it inherits the instance default for all four. Unset fields
+    # are dropped rather than serialised as null so the object reads as exactly
+    # the override set.
+    retention_overrides: dict[str, str | int]
+    is_archived: bool
+    created_at: datetime
+    deleted_at: datetime | None  # null unless include_deleted surfaced it
+
+
+_RETENTION_OVERRIDE_FIELDS = (
+    "audio_retention_mode",
+    "audio_retention_days",
+    "transcript_retention_mode",
+    "transcript_retention_months",
+)
+
+
+def _delivery_is_failing(status_blob: dict | None) -> bool:
+    """Whether the bot's last word on this campaign's channel was a failure."""
+    return isinstance(status_blob, dict) and status_blob.get("state") == "failing"
+
+
+@router.get("/admin/campaigns", response_model=list[AdminCampaignListItem])
+async def list_all_campaigns(
+    include_deleted: bool = Query(False),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> list[AdminCampaignListItem]:
+    """Every campaign on the instance, regardless of the caller's membership.
+
+    Metadata only — see the section note above.
+
+    Soft-deleted campaigns (#405) are excluded unless ``include_deleted`` is
+    set, in which case they come back with ``deleted_at`` populated so they can
+    be told apart at a glance. Archived campaigns are always included: archiving
+    is a lifecycle state, not a deletion, and an operator asking what exists here
+    wants them.
+
+    Unpaginated, like the other admin lists: a self-hosted instance has tens of
+    campaigns, and a page control is one more thing to get wrong for no answer
+    it does not already give.
+
+    Two queries regardless of how many campaigns there are — the counts are
+    correlated subqueries and the GMs are one keyed fetch — rather than the
+    obvious relationship-loading version, which walks the sessions table once
+    per campaign.
+    """
+    member_count = (
+        select(func.count())
+        .select_from(CampaignMember)
+        .where(CampaignMember.campaign_id == Campaign.id)
+        .correlate(Campaign)
+        .scalar_subquery()
+    )
+    gm_count = (
+        select(func.count())
+        .select_from(CampaignMember)
+        .where(
+            CampaignMember.campaign_id == Campaign.id,
+            CampaignMember.role == MemberRole.gm,
+        )
+        .correlate(Campaign)
+        .scalar_subquery()
+    )
+    session_count = (
+        select(func.count())
+        .select_from(Session)
+        .where(Session.campaign_id == Campaign.id)
+        .correlate(Campaign)
+        .scalar_subquery()
+    )
+
+    stmt = select(
+        Campaign,
+        member_count.label("member_count"),
+        gm_count.label("gm_count"),
+        session_count.label("session_count"),
+    )
+    if not include_deleted:
+        stmt = stmt.where(Campaign.deleted_at.is_(None))
+    # Case-insensitive: an operator scans this list as names, not as bytes, and
+    # the C collation would file "aztec" after "Zephyr". Id breaks ties so the
+    # order is stable across requests.
+    stmt = stmt.order_by(func.lower(Campaign.name), Campaign.id)
+
+    rows = list(await db.execute(stmt))
+    if not rows:
+        return []
+
+    gm_rows = await db.execute(
+        select(CampaignMember.campaign_id, User)
+        .join(User, User.id == CampaignMember.user_id)
+        .where(
+            CampaignMember.role == MemberRole.gm,
+            CampaignMember.campaign_id.in_([row[0].id for row in rows]),
+        )
+        .order_by(CampaignMember.joined_at, User.id)
+    )
+    gms_by_campaign: dict[uuid.UUID, list[AdminCampaignGm]] = {}
+    for campaign_id, user in gm_rows:
+        gms_by_campaign.setdefault(campaign_id, []).append(
+            AdminCampaignGm(id=user.id, display_name=user.effective_display_name)
+        )
+
+    return [
+        AdminCampaignListItem(
+            id=campaign.id,
+            name=campaign.name,
+            game_system=campaign.game_system,
+            gms=gms_by_campaign.get(campaign.id, []),
+            gm_count=n_gms,
+            member_count=n_members,
+            session_count=n_sessions,
+            has_guild=bool(campaign.guild_id),
+            has_notification_channel=bool(campaign.notification_channel_id),
+            discord_delivery_failing=_delivery_is_failing(
+                campaign.discord_delivery_status
+            ),
+            retention_overrides={
+                field: getattr(campaign, field)
+                for field in _RETENTION_OVERRIDE_FIELDS
+                if getattr(campaign, field) is not None
+            },
+            is_archived=campaign.is_archived,
+            created_at=campaign.created_at,
+            deleted_at=campaign.deleted_at,
+        )
+        for campaign, n_members, n_gms, n_sessions in rows
+    ]
