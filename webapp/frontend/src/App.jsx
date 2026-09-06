@@ -31,6 +31,7 @@ const CampaignStoryline = lazy(() => import("./pages/CampaignStoryline.jsx"));
 const WikiProposals = lazy(() => import("./pages/WikiProposals.jsx"));
 const WikiDraftReview = lazy(() => import("./pages/WikiDraftReview.jsx"));
 const PublicAnalytics = lazy(() => import("./pages/PublicAnalytics.jsx"));
+const JoinCampaign = lazy(() => import("./pages/JoinCampaign.jsx"));
 const CampaignPlanning = lazy(() => import("./pages/CampaignPlanning.jsx"));
 const CampaignHighlights = lazy(() => import("./pages/CampaignHighlights.jsx"));
 const SessionShelf = lazy(() => import("./pages/SessionShelf.jsx"));
@@ -76,6 +77,10 @@ export default function App() {
           <Route path="/login" element={<Login />} />
           <Route path="/auth-error" element={<AuthError />} />
           <Route path="/analytics/share/:token" element={<PublicAnalytics />} />
+          {/* Invite links (#387). Public, and outside the shell: whoever opens
+              one most likely has no account yet, and AuthGuard would bounce
+              them to a login page that never says what they were invited to. */}
+          <Route path="/join/:code" element={<JoinCampaign />} />
 
           {/* Legacy URLs — outside the shell so no chrome paints for a route
               that immediately redirects. */}

@@ -2,6 +2,7 @@
 
 import hmac
 import logging
+import re
 import uuid
 from datetime import datetime, timezone
 from urllib.parse import quote
@@ -46,6 +47,30 @@ def _client_ip(request: Request) -> str:
 
 _COOKIE_NAME = "qb_session"
 
+#: Where `?next=` may point after login.  An allowlist rather than a
+#: same-origin check, because the value is handed straight to
+#: `RedirectResponse` at the end of the callback: anything that is not a
+#: literal path we recognise is an open redirect waiting to happen.
+#:
+#: `/auth/link?token=…` is the Discord linking round trip.  `/join/<code>` is
+#: the shareable invite link (#387) — a signed-out player opening one has to
+#: come back to it after authenticating, or the invite dead-ends on the
+#: dashboard with no hint of which campaign they were invited to.  The invite
+#: pattern is a full match on the exact shape `secrets.token_urlsafe` produces,
+#: so no query string, no traversal and no `//host` can ride in on it.
+_SAFE_NEXT_INVITE = re.compile(r"^/join/[A-Za-z0-9_-]{1,64}$")
+
+
+def _safe_next(next_url: str | None) -> str:
+    """Return *next_url* if it is a path we are willing to redirect to, else ""."""
+    if not next_url:
+        return ""
+    if next_url.startswith("/auth/"):
+        return next_url
+    if _SAFE_NEXT_INVITE.match(next_url):
+        return next_url
+    return ""
+
 
 def _cookie_secure() -> bool:
     """Return whether auth cookies should require HTTPS."""
@@ -83,7 +108,7 @@ async def login(
 
     Stores (state → code_verifier + invite_code + next_url) in Redis for
     10 minutes, then redirects the browser to the provider's authorization
-    endpoint.  next must begin with /auth/ to prevent open redirects.
+    endpoint.  next is filtered through `_safe_next` to prevent open redirects.
     """
     logger.info("login_initiated", extra={"ip": _client_ip(request)})
     try:
@@ -95,8 +120,8 @@ async def login(
             "Check OIDC_DISCOVERY_URL and try again."
         )
 
-    # Validate next to prevent open redirect — only /auth/* paths are accepted.
-    safe_next = next if (next and next.startswith("/auth/")) else ""
+    # Validate next to prevent open redirect — see _SAFE_NEXT_INVITE above.
+    safe_next = _safe_next(next)
 
     code_verifier, code_challenge = generate_pkce_pair()
     state = generate_state()

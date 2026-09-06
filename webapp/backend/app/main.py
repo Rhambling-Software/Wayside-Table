@@ -36,6 +36,7 @@ from app.routers import (
     calendar,
     campaigns,
     game_systems,
+    invites,
     public,
     series,
     sessions,
@@ -155,6 +156,9 @@ app.add_middleware(
 app.include_router(auth.router, prefix="/auth", tags=["auth"])
 app.include_router(users.router, prefix="/api", tags=["users"])
 app.include_router(campaigns.router, prefix="/api/campaigns", tags=["campaigns"])
+# Unauthenticated by design — see app/routers/invites.py. The only /api route
+# that does not require a session.
+app.include_router(invites.router, prefix="/api/invites", tags=["invites"])
 app.include_router(game_systems.router, prefix="/api", tags=["game-systems"])
 app.include_router(sessions.router, prefix="/api", tags=["sessions"])
 app.include_router(shelf.router, prefix="/api", tags=["shelf"])

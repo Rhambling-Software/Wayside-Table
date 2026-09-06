@@ -1301,3 +1301,161 @@ describe("CampaignDetail - the sheet belongs to the player (#330)", () => {
     expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
   });
 });
+
+// ── Onboarding: the invite link and the first-run checklist (#387) ─────────────
+
+const ONBOARDING_GM = [{ user_id: "user-1", role: "gm", display_name: "GM" }];
+const ONBOARDING_PLAYER = [
+  { user_id: "user-2", role: "gm", display_name: "Someone Else" },
+  { user_id: "user-1", role: "player", display_name: "Me" },
+];
+
+describe("CampaignDetail - inviting players (#387)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("offers 'Invite players' from the member list header, not a hidden disclosure", async () => {
+    await renderPage({}, ONBOARDING_GM);
+
+    expect(await screen.findByRole("button", { name: "Invite players" })).toBeInTheDocument();
+    expect(screen.queryByText(/Show invite code/)).not.toBeInTheDocument();
+  });
+
+  it("reveals the shareable link, with the code behind it", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(await screen.findByRole("button", { name: "Invite players" }));
+
+    expect(screen.getByTestId("invite-link")).toHaveTextContent(
+      `${window.location.origin}/join/ABC123`,
+    );
+    expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
+  });
+
+  it("does not offer it to a player", async () => {
+    await renderPage({}, ONBOARDING_PLAYER);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(screen.queryByRole("button", { name: "Invite players" })).not.toBeInTheDocument();
+  });
+
+  it("points a fruitless member search at the invite link", async () => {
+    const user = userEvent.setup();
+    campaignsApi.searchNonMembers.mockResolvedValue([]);
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(await screen.findByRole("button", { name: "Add a member" }));
+    await user.type(screen.getByPlaceholderText("Search by name…"), "nobody");
+
+    expect(
+      await screen.findByText(/No account found\. Share the invite link instead/),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("invite-link")).toHaveTextContent(
+      `${window.location.origin}/join/ABC123`,
+    );
+  });
+});
+
+describe("CampaignDetail - the first-run checklist (#387)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("shows a GM what a brand-new campaign still needs", async () => {
+    await renderPage({}, ONBOARDING_GM);
+
+    expect(
+      await screen.findByRole("heading", { name: "Getting this campaign going" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("4 of 4 still to do.")).toBeInTheDocument();
+  });
+
+  it("stays away once the campaign is actually set up", async () => {
+    await renderPage(
+      { timezone: "Europe/London", guild_id: "123456789012345678" },
+      [...ONBOARDING_GM, { user_id: "user-3", role: "player", display_name: "Player" }],
+      [],
+      [],
+      [],
+      { items: [{ id: "s-1", title: "Session One", status: "confirmed" }], total: 1 },
+    );
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(
+      screen.queryByRole("heading", { name: "Getting this campaign going" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("is not shown to players", async () => {
+    await renderPage({}, ONBOARDING_PLAYER);
+
+    await screen.findByRole("heading", { name: "Campaign One" });
+    expect(
+      screen.queryByRole("heading", { name: "Getting this campaign going" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("is not shown on an archived campaign", async () => {
+    await renderPage({ is_archived: true }, ONBOARDING_GM);
+
+    await screen.findByText("Archived campaign");
+    expect(
+      screen.queryByRole("heading", { name: "Getting this campaign going" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("takes 'Get the invite link' to the invite control itself", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(await screen.findByRole("button", { name: "Get the invite link" }));
+
+    expect(screen.getByTestId("invite-link")).toBeInTheDocument();
+  });
+
+  it("takes 'Set timezone' into the open edit form, at the timezone field", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(await screen.findByRole("button", { name: "Set timezone" }));
+
+    expect(await screen.findByLabelText("Campaign timezone")).toBeInTheDocument();
+  });
+
+  it("takes 'New session' to the new-session form", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(await screen.findByRole("button", { name: "New session" }));
+
+    expect(await screen.findByRole("heading", { name: "New Session" })).toBeInTheDocument();
+  });
+
+  it("stays gone once dismissed", async () => {
+    const user = userEvent.setup();
+    await renderPage({}, ONBOARDING_GM);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Dismiss the setup checklist" }),
+    );
+
+    expect(
+      screen.queryByRole("heading", { name: "Getting this campaign going" }),
+    ).not.toBeInTheDocument();
+    expect(localStorage.getItem("qb:firstRunDismissed:campaign-1")).toBe("1");
+  });
+});
