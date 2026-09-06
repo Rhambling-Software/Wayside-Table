@@ -2055,6 +2055,65 @@ Returns a user's profile, campaign memberships, and attendance stats.
 
 ---
 
+### `GET /api/admin/campaigns`
+
+Every campaign on the instance, regardless of the caller's membership. Campaign
+visibility is scoped to membership everywhere else, so before this there was no
+way for an operator to answer "what campaigns exist here and who runs them" —
+and a restored database that left the operator's own login with no memberships
+made the instance look empty.
+
+**Metadata only, deliberately:** the response says that a campaign exists and
+who runs it, and carries no campaign content — no notes, summaries, wiki
+entries, transcripts or descriptions. Admins do not open a campaign from here;
+drill-through would be a separate decision, with an audit entry.
+
+Unpaginated, like `GET /api/admin/users`. Sorted by name, case-insensitively.
+Archived campaigns are always included (archiving is a lifecycle state, not a
+deletion); soft-deleted ones are excluded unless `include_deleted` is set.
+
+**Query parameters:**
+
+| Parameter | Type | Required | Description |
+|-----------|------|----------|-------------|
+| `include_deleted` | boolean | No | Default `false`. When `true`, soft-deleted campaigns are included, with `deleted_at` populated |
+
+**Response `200`:**
+```json
+[
+  {
+    "id": "uuid",
+    "name": "string",
+    "game_system": "string | null",
+    "gms": [{ "id": "uuid", "display_name": "string" }],
+    "gm_count": 1,
+    "member_count": 5,
+    "session_count": 12,
+    "has_guild": true,
+    "has_notification_channel": true,
+    "discord_delivery_failing": false,
+    "retention_overrides": { "audio_retention_mode": "retain_days", "audio_retention_days": 90 },
+    "is_archived": false,
+    "created_at": "datetime",
+    "deleted_at": null
+  }
+]
+```
+
+| Field | Notes |
+|-------|-------|
+| `gms` | Members holding the `gm` role, in join order. `gm_count > 1` is the co-GM shape worth spotting |
+| `session_count` | Every session in the campaign, cancelled ones included |
+| `has_guild` / `has_notification_channel` | Booleans, not IDs — this answers "is it wired up", not "to what" |
+| `discord_delivery_failing` | `true` only when the bot's last delivery report was `state: "failing"`. A campaign nothing has been tried against yet reads `false` — untested is not the same as failing |
+| `retention_overrides` | Only the per-campaign retention fields that are actually set (`audio_retention_mode`, `audio_retention_days`, `transcript_retention_mode`, `transcript_retention_months`). `{}` means the campaign inherits the instance defaults |
+| `deleted_at` | Always present; `null` unless `include_deleted` surfaced a trashed campaign |
+
+**Error responses:**
+- `403` — Caller is not an admin
+
+---
+
 ### `GET /api/admin/settings/notifications`
 
 Returns current notification settings. The SMTP password is never returned.
