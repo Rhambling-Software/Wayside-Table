@@ -150,14 +150,21 @@ class QuestBoardBot(commands.Bot):
         intents = discord.Intents.default()
         intents.members = True
         # command_prefix is a required argument of commands.Bot even for a bot
-        # with no prefix commands; with MESSAGE_CONTENT off it can never match.
+        # with no prefix commands — every command here is a slash command.
+        # when_mentioned rather than "!": discord.py warns at every startup
+        # ("Privileged message content intent is missing, commands may not work
+        # as expected") for any prefix it cannot match without MESSAGE_CONTENT,
+        # and when_mentioned is the one it exempts, because a mention is
+        # readable without the intent. The warning was noise — there are no
+        # prefix commands to break — but a warning nobody can act on is exactly
+        # what makes a real one easy to miss.
         #
         # The activity is passed here rather than set from on_ready because
         # discord.py sends it in the IDENTIFY payload: it is therefore correct
         # from the first moment the bot appears online, and it survives every
         # reconnect without a handler having to remember to reapply it.
         super().__init__(
-            command_prefix="!",
+            command_prefix=commands.when_mentioned,
             intents=intents,
             activity=discord.Activity(
                 type=discord.ActivityType.watching, name=PRESENCE_TEXT
