@@ -14,13 +14,14 @@ import ReactMarkdown from "react-markdown";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import AddToShelf from "../components/AddToShelf.jsx";
+import WikiSearch from "../components/WikiSearch.jsx";
 import { WIKI, WIKI_HOME } from "../vocabulary.js";
 import {
   fetchCampaign,
   fetchMembers,
   fetchMilestones,
   fetchLoreEntry,
-  fetchLoreEntries,
+  fetchLoreEntriesPage,
   fetchLoreOwners,
   fetchLoreVersions,
   createRelationship,
@@ -1235,7 +1236,13 @@ export default function WikiArticle({ mode = "read" }) {
 
   const [campaign, setCampaign] = useState(null);
   const [article, setArticle] = useState(null); // { entry, relationships, sessions }
+  // #396 — the sidebar used the unpaginated list, which the backend caps at
+  // 200, so a large campaign's rail silently ended a third of the way through
+  // the alphabet. Same paginated read and same "Load more" as the wiki home.
   const [allEntries, setAllEntries] = useState([]);
+  const [entriesTotal, setEntriesTotal] = useState(0);
+  const [loadingMoreEntries, setLoadingMoreEntries] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState(null);
   const [allSessions, setAllSessions] = useState([]);
   const [milestones, setMilestones] = useState([]);
   const [members, setMembers] = useState([]);
@@ -1303,7 +1310,7 @@ export default function WikiArticle({ mode = "read" }) {
     Promise.all([
       fetchCampaign(campaignId, { signal }),
       fetchLoreEntry(campaignId, entryId, { signal }),
-      fetchLoreEntries(campaignId, {}, { signal }),
+      fetchLoreEntriesPage(campaignId, {}, { signal }),
       fetchMembers(campaignId, { signal }),
       fetchSessions(campaignId, { signal }),
       fetchMilestones(campaignId, { signal }),
@@ -1319,7 +1326,8 @@ export default function WikiArticle({ mode = "read" }) {
           gm_notes: art.entry.gm_notes ?? "",
           player_private_notes: art.entry.player_private_notes ?? "",
         });
-        setAllEntries(entries);
+        setAllEntries(entries.items ?? []);
+        setEntriesTotal(entries.total ?? 0);
         setMembers(m);
         setAllSessions(s);
         setMilestones(ms);
@@ -1411,6 +1419,22 @@ export default function WikiArticle({ mode = "read" }) {
       setDraftError(e.message);
     } finally {
       setDraftSubmitting(false);
+    }
+  }
+
+  async function loadMoreEntries() {
+    setLoadingMoreEntries(true);
+    setLoadMoreError(null);
+    try {
+      const { items, total } = await fetchLoreEntriesPage(campaignId, {
+        offset: allEntries.length,
+      });
+      setAllEntries((prev) => [...prev, ...items]);
+      setEntriesTotal(total);
+    } catch (e) {
+      setLoadMoreError(`Couldn't load more articles: ${e.message}`);
+    } finally {
+      setLoadingMoreEntries(false);
     }
   }
 
@@ -1800,6 +1824,9 @@ export default function WikiArticle({ mode = "read" }) {
         {/* Left sidebar — category browser */}
         <aside className="hidden md:flex flex-col w-52 shrink-0 border-r border-gray-200 dark:border-gray-800 py-6 px-3 gap-1 overflow-y-auto">
           <p className="text-xs font-semibold text-gray-500 uppercase tracking-wider px-2 mb-2">{WIKI}</p>
+          {/* The rail is this page's only navigation surface, so search sits
+              in it here — on the wiki home it is in the main column (#396). */}
+          <WikiSearch campaignId={campaignId} className="px-1 mb-2" />
           <Link
             to={`/campaigns/${campaignId}/wiki`}
             className="w-full flex items-center justify-between rounded-lg px-2 py-1.5 text-sm text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800 hover:text-gray-900 dark:hover:text-white transition mb-1"
@@ -1827,6 +1854,19 @@ export default function WikiArticle({ mode = "read" }) {
               onToggle={() => toggleSection(t)}
             />
           ))}
+          {allEntries.length < entriesTotal && (
+            <button
+              type="button"
+              onClick={loadMoreEntries}
+              disabled={loadingMoreEntries}
+              className="mt-2 w-full rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 hover:border-indigo-600 hover:text-indigo-400 transition disabled:opacity-50"
+            >
+              {loadingMoreEntries ? "Loading…" : `Load more (${allEntries.length} of ${entriesTotal})`}
+            </button>
+          )}
+          {loadMoreError && (
+            <p className="mt-1 px-2 text-xs text-red-400">{loadMoreError}</p>
+          )}
         </aside>
 
         {/* Article area */}

@@ -70,6 +70,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   out a new bot's slash commands, because the first impression of a working
   install was otherwise a server where `/help` did not exist.
 
+- **[webapp] The wiki has a search box** (#396). Until now the only way to
+  reach an article was to know which of thirteen categories it had been filed
+  under and scroll the list — fine for a campaign with twenty articles, useless
+  for one that has been recorded for a year. There is now a search box on the
+  wiki's front page and in the article page's category rail. It searches every
+  article in the campaign rather than just the ones already on screen, and it
+  looks at each article's text and its alternative names as well as its title,
+  so "the innkeeper with the limp" finds the innkeeper even when nobody at the
+  table remembers his name.
+
 **Changed**
 
 - **[webapp] One name per thing, across the whole app** (#379). The same concept
@@ -255,6 +265,14 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the control that failed and leaves the page alone. And **Full regenerate**,
   which throws the campaign story away and rewrites it from every session, now
   asks first, like every other destructive action in the wiki.
+
+- **[webapp] The wiki's category list stops running out after 200 articles**
+  (#396). The article page's category rail asked for the entire wiki in one
+  request, and the server sends at most 200 entries — so on a campaign with
+  more than that the rail simply ended, with nothing to say anything was
+  missing, and every article past the cut-off was unreachable by browsing. It
+  now pages the way the wiki's front page already did, with the same **Load
+  more (200 of 250)** button, so both lists reach the end of the wiki.
 
 ## [4.2.3] — 2026-09-06
 

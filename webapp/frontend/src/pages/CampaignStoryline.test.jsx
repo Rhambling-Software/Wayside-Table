@@ -186,3 +186,71 @@ describe("CampaignStoryline — failures stay local, destruction asks first (#39
     confirmSpy.mockRestore();
   });
 });
+
+describe("CampaignStoryline — search and the complete tree (#396)", () => {
+  beforeEach(() => {
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+  afterEach(() => vi.clearAllMocks());
+
+  it("searches the whole wiki, not just the page the rail has loaded", async () => {
+    await renderStoryline({
+      entriesPage: { items: [{ id: "entry-1", entry_type: "npc", title: "Mira" }], total: 1 },
+    });
+
+    campaignsApi.fetchLoreEntriesPage.mockResolvedValue({
+      items: [{ id: "entry-999", entry_type: "settlement", title: "Karrowmoor" }],
+      total: 1,
+    });
+    await userEvent.type(screen.getByRole("searchbox", { name: /search the wiki/i }), "karrow");
+
+    const hit = await screen.findByRole("link", { name: "Karrowmoor" });
+    expect(hit).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-999");
+    expect(campaignsApi.fetchLoreEntriesPage).toHaveBeenLastCalledWith(
+      "campaign-1",
+      expect.objectContaining({ search: "karrow" }),
+    );
+  });
+
+  it("says so when a search matches nothing", async () => {
+    await renderStoryline({
+      entriesPage: { items: [{ id: "entry-1", entry_type: "npc", title: "Mira" }], total: 1 },
+    });
+
+    campaignsApi.fetchLoreEntriesPage.mockResolvedValue({ items: [], total: 0 });
+    await userEvent.type(screen.getByRole("searchbox", { name: /search the wiki/i }), "zzzz");
+
+    expect(await screen.findByText(/no articles match/i)).toBeInTheDocument();
+  });
+
+  it("does not search on a single character", async () => {
+    await renderStoryline();
+    campaignsApi.fetchLoreEntriesPage.mockClear();
+
+    await userEvent.type(screen.getByRole("searchbox", { name: /search the wiki/i }), "k");
+
+    await new Promise((r) => setTimeout(r, 400));
+    expect(campaignsApi.fetchLoreEntriesPage).not.toHaveBeenCalled();
+  });
+
+  it("shows every article past the backend's 200-entry page", async () => {
+    const page = (start, count) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `entry-${start + i}`,
+        entry_type: "npc",
+        title: `NPC ${String(start + i).padStart(3, "0")}`,
+      }));
+
+    await renderStoryline({ entriesPage: { items: page(0, 200), total: 250 } });
+    expect(screen.queryByRole("link", { name: "NPC 230" })).not.toBeInTheDocument();
+
+    campaignsApi.fetchLoreEntriesPage.mockResolvedValueOnce({ items: page(200, 50), total: 250 });
+    await userEvent.click(screen.getByRole("button", { name: "Load more (200 of 250)" }));
+
+    expect(await screen.findByRole("link", { name: "NPC 230" })).toBeInTheDocument();
+    expect(campaignsApi.fetchLoreEntriesPage).toHaveBeenLastCalledWith(
+      "campaign-1",
+      expect.objectContaining({ offset: 200 }),
+    );
+  });
+});

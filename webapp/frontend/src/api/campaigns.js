@@ -224,13 +224,14 @@ export const fetchLoreEntries = (campaignId, { search, entryType } = {}, options
 export const fetchLoreEntriesPage = (
   campaignId,
   { search, entryType, limit = 200, offset = 0 } = {},
+  options = {},
 ) => {
   const params = new URLSearchParams();
   if (search) params.set("search", search);
   if (entryType) params.set("entry_type", entryType);
   params.set("limit", String(limit));
   params.set("offset", String(offset));
-  return requestList(`${BASE}/${campaignId}/lore?${params.toString()}`);
+  return requestList(`${BASE}/${campaignId}/lore?${params.toString()}`, options);
 };
 
 export const fetchLoreEntry = (campaignId, entryId, options = {}) =>

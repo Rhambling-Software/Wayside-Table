@@ -28,6 +28,7 @@ import {
   fetchRelationshipProposals,
 } from "../api/campaigns.js";
 import { fetchSessions } from "../api/sessions.js";
+import WikiSearch from "../components/WikiSearch.jsx";
 
 // ── Constants (shared with WikiArticle) ───────────────────────────────────────
 
@@ -427,6 +428,12 @@ export default function CampaignStoryline() {
               </div>
             )}
           </div>
+
+          {/* Search lives in the main column, not the rail, so it is reachable
+              at every screen size and there is exactly one of it per page
+              (#396). The article page puts its copy in the rail, which is that
+              page's only navigation surface. */}
+          <WikiSearch campaignId={campaignId} className="mb-6 max-w-md" />
 
           {/* The suggestions read failed — say so beside the link it belongs
               to, rather than leaving the badge silently absent (#375). */}

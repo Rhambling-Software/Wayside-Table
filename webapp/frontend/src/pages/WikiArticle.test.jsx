@@ -34,7 +34,7 @@ vi.mock("../api/campaigns.js", () => ({
   fetchMembers: vi.fn(),
   fetchMilestones: vi.fn(),
   fetchLoreEntry: vi.fn(),
-  fetchLoreEntries: vi.fn(),
+  fetchLoreEntriesPage: vi.fn(),
   fetchLoreOwners: vi.fn(),
   fetchLoreVersions: vi.fn(),
   createRelationship: vi.fn(),
@@ -71,11 +71,14 @@ function buildEntry(overrides = {}) {
   };
 }
 
-async function renderArticle(entryOverrides = {}, { members, campaign, schema, mode = "read" } = {}) {
+async function renderArticle(
+  entryOverrides = {},
+  { members, campaign, schema, mode = "read", entriesPage } = {},
+) {
   const entry = buildEntry(entryOverrides);
   campaignsApi.fetchCampaign.mockResolvedValue(campaign ?? { id: "campaign-1", name: "Campaign One" });
   campaignsApi.fetchLoreEntry.mockResolvedValue({ entry, relationships: [], sessions: [] });
-  campaignsApi.fetchLoreEntries.mockResolvedValue([entry]);
+  campaignsApi.fetchLoreEntriesPage.mockResolvedValue(entriesPage ?? { items: [entry], total: 1 });
   campaignsApi.fetchMembers.mockResolvedValue(
     members ?? [{ user_id: "user-1", role: "gm", display_name: "GM" }]
   );
@@ -368,5 +371,73 @@ describe("WikiArticle — history failures stay in the history panel (#395)", ()
     // The version list is still there to try again.
     expect(screen.getByRole("button", { name: "Restore" })).toBeInTheDocument();
     confirmSpy.mockRestore();
+  });
+});
+
+describe("WikiArticle — search and the complete tree (#396)", () => {
+  beforeEach(() => {
+    mockNavigate.mockReset();
+    mockUser = { id: "user-1", is_admin: false, display_name: "GM" };
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("offers a search box in the rail that queries the backend", async () => {
+    await renderArticle();
+
+    campaignsApi.fetchLoreEntriesPage.mockResolvedValue({
+      items: [{ id: "entry-999", entry_type: "settlement", title: "Karrowmoor" }],
+      total: 1,
+    });
+    await userEvent.type(screen.getByRole("searchbox", { name: /search the wiki/i }), "karrow");
+
+    const hit = await screen.findByRole("link", { name: "Karrowmoor" });
+    expect(hit).toHaveAttribute("href", "/campaigns/campaign-1/wiki/entry-999");
+    expect(campaignsApi.fetchLoreEntriesPage).toHaveBeenLastCalledWith(
+      "campaign-1",
+      expect.objectContaining({ search: "karrow" }),
+    );
+  });
+
+  // The rail used to call the unpaginated list, which the backend caps at 200 —
+  // so a campaign with more articles than that had a rail that simply stopped.
+  it("shows every article past the backend's 200-entry page", async () => {
+    const page = (start, count) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `entry-${start + i}`,
+        entry_type: "npc",
+        title: `NPC ${String(start + i).padStart(3, "0")}`,
+      }));
+
+    await renderArticle({}, { entriesPage: { items: page(0, 200), total: 250 } });
+    expect(screen.queryByRole("link", { name: "NPC 230" })).not.toBeInTheDocument();
+
+    campaignsApi.fetchLoreEntriesPage.mockResolvedValueOnce({ items: page(200, 50), total: 250 });
+    await userEvent.click(screen.getByRole("button", { name: "Load more (200 of 250)" }));
+
+    expect(await screen.findByRole("link", { name: "NPC 230" })).toBeInTheDocument();
+    expect(campaignsApi.fetchLoreEntriesPage).toHaveBeenLastCalledWith(
+      "campaign-1",
+      expect.objectContaining({ offset: 200 }),
+    );
+  });
+
+  it("keeps the article on screen when loading more articles fails", async () => {
+    const page = (start, count) =>
+      Array.from({ length: count }, (_, i) => ({
+        id: `entry-${start + i}`,
+        entry_type: "npc",
+        title: `NPC ${String(start + i).padStart(3, "0")}`,
+      }));
+
+    await renderArticle({}, { entriesPage: { items: page(0, 200), total: 250 } });
+
+    campaignsApi.fetchLoreEntriesPage.mockRejectedValueOnce(new Error("500"));
+    await userEvent.click(screen.getByRole("button", { name: "Load more (200 of 250)" }));
+
+    expect(await screen.findByText(/couldn't load more articles/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Mira the Merchant" })).toBeInTheDocument();
   });
 });
