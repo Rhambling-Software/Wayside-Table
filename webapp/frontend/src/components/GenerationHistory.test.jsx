@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import GenerationHistory from "./GenerationHistory.jsx";
 import * as workbenchApi from "../api/workbench.js";
@@ -31,19 +31,37 @@ describe("GenerationHistory", () => {
     vi.clearAllMocks();
   });
 
-  it("renders history rows with tool and status badge", async () => {
+  it("renders history rows with a human tool name and a status badge", async () => {
     workbenchApi.fetchWorkbenchHistory.mockResolvedValue([
-      buildResult({ id: "r1", tool_id: "namegen", status: "ready" }),
-      buildResult({ id: "r2", tool_id: "recap", status: "failed" }),
+      buildResult({ id: "r1", tool_id: "session_prep", status: "ready" }),
+      buildResult({ id: "r2", tool_id: "npc_voice", status: "failed" }),
     ]);
 
     render(<GenerationHistory campaignId="c1" onReopen={vi.fn()} />);
 
-    // tool_id renders in both the row span and the filter <option>, so scope to the row.
-    expect(await screen.findByText("namegen", { selector: "span" })).toBeInTheDocument();
-    expect(screen.getByText("recap", { selector: "span" })).toBeInTheDocument();
+    // The label renders in both the row span and the filter <option>, so scope
+    // to the row. The raw tool_id is never shown to a GM (#379).
+    expect(await screen.findByText("Session Prep", { selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("NPC Voice Cues", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByText("session_prep")).not.toBeInTheDocument();
+    expect(screen.queryByText("npc_voice")).not.toBeInTheDocument();
     expect(screen.getByText("Ready")).toBeInTheDocument();
     expect(screen.getByText("Failed")).toBeInTheDocument();
+  });
+
+  it("labels the filter too, and falls back to the id for an unknown tool", async () => {
+    workbenchApi.fetchWorkbenchHistory.mockResolvedValue([
+      buildResult({ id: "r1", tool_id: "loot_parcel" }),
+      buildResult({ id: "r2", tool_id: "tool_from_the_future" }),
+    ]);
+
+    render(<GenerationHistory campaignId="c1" onReopen={vi.fn()} />);
+
+    const filter = await screen.findByRole("combobox", { name: "Filter by tool" });
+    expect(within(filter).getByRole("option", { name: "Loot Parcel" })).toBeInTheDocument();
+    expect(
+      within(filter).getByRole("option", { name: "tool_from_the_future" }),
+    ).toBeInTheDocument();
   });
 
   it("shows an empty state when there are no generations", async () => {

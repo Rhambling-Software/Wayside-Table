@@ -487,7 +487,7 @@ export default function WikiDraftReview() {
       <div className="px-6 py-6 max-w-7xl mx-auto">
         <div className="mb-6">
           <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">
-            {isConvertStats ? "Stat conversion for" : isMerge ? "Merging proposal into" : "LLM rephrase of"}
+            {isConvertStats ? "Stat conversion for" : isMerge ? "Merging a suggestion into" : "LLM rephrase of"}
           </p>
           <h1 className="mt-1 text-2xl font-bold">{article?.entry?.title}</h1>
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">

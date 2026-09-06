@@ -10,6 +10,41 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+**Added**
+
+- **[webapp] A navigation bar that is the same on every page** (#378). Until now
+  the only thing every screen shared was a corner strip with your name, Profile
+  and Sign out; getting from a session to the wiki meant walking back up the
+  breadcrumbs one page at a time. There is now a single bar across the top of
+  the whole app: the Quest Board wordmark always goes home, a switcher jumps
+  straight to any of your other campaigns, and while you are inside a campaign —
+  including on a session, its recording page or its shelf — the bar carries that
+  campaign's Sessions, Prep, Wiki and Highlights. The two wiki links on the
+  campaign page also stop opening a second browser tab, so the back button
+  works through the wiki again.
+
+**Changed**
+
+- **[webapp] One name per thing, across the whole app** (#379). The same concept
+  answered to a different name on almost every screen, which made two screens
+  about the same thing look like two different features. The GM prep workspace
+  was "GM Workbench" in its own heading, "Session Prep" in the palette and
+  "Session Prep Sheet" in the panel; it is **Prep** everywhere now, and its
+  output is "prep notes". The wiki landing page said "Wiki" in the breadcrumb
+  and "Campaign Story" in its heading; it says **Wiki**. Plot threads were
+  "Thread Tracker", "loose ends" and "open loops"; they are **Quests**, and the
+  shelf's cold open lists "Open quests". The Quote Board is **Highlights**. A
+  suggested wiki entry was "AI Proposals", "Entry Proposals", "Bot Proposals" or
+  "lore proposals" depending where you stood — and "Bot" was wrong besides,
+  since the backend worker writes them, not the Discord bot; they are
+  **suggested wiki updates**. The generation history rail and its filter now
+  name each tool ("Session Prep", "NPC Voice Cues") instead of printing the
+  backend's `session_prep` and `npc_voice` at you. The link from a session to
+  its recording page says "Recording", not "Dashboard". Nothing moved: every URL
+  is unchanged, so bookmarks and Discord links still work. A character's
+  timeline also stops rendering twice on a wiki article — the full section
+  stays, the cramped duplicate in the infobox is gone.
+
 ## [4.2.3] — 2026-09-06
 
 _The first slice of v4.3.0, shipped early because three of these are things the Discord bot was telling your players that were not true. A failed summary is no longer announced as ready, every notification now links back to the session it is about, the bot no longer asks Discord for a permission it never used, and a campaign you archive stops scheduling sessions and pinging people about them. Plus three small web fixes: players can name their own character, wiki articles are readable on a phone, and an unreachable duplicate page is gone._
@@ -22,16 +57,7 @@ _The first slice of v4.3.0, shipped early because three of these are things the 
 
 **No new settings.** Nothing to add to `.env`.
 
-- **[webapp] A navigation bar that is the same on every page** (#378). Until now
-  the only thing every screen shared was a corner strip with your name, Profile
-  and Sign out; getting from a session to the wiki meant walking back up the
-  breadcrumbs one page at a time. There is now a single bar across the top of
-  the whole app: the Quest Board wordmark always goes home, a switcher jumps
-  straight to any of your other campaigns, and while you are inside a campaign —
-  including on a session, its recording page or its shelf — the bar carries that
-  campaign's Sessions, Prep, Wiki and Highlights. The two wiki links on the
-  campaign page also stop opening a second browser tab, so the back button
-  works through the wiki again.
+**Changed**
 
 **Fixed**
 

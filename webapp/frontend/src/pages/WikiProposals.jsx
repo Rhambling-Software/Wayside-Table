@@ -1,5 +1,11 @@
 /**
- * WikiProposals — GM-only queue for bot-generated entry and relationship proposals.
+ * WikiProposals — the GM's queue of suggested wiki updates (#379).
+ *
+ * Entries and relationships the backend proposed from a session summary. It
+ * used to be called "AI Proposals" here, "Entry Proposals" one heading down,
+ * "Bot Proposals" on the campaign page and "lore proposals" on the session —
+ * and "Bot" was wrong on top of that, since the Celery worker writes these, not
+ * the Discord bot. The route keeps `/wiki/proposals`; only the words change.
  *
  * URL: /campaigns/:id/wiki/proposals
  */
@@ -7,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
 import {
   fetchCampaign,
   fetchMembers,
@@ -230,7 +237,7 @@ export default function WikiProposals() {
   }
 
   async function handleDiscardProposal(id) {
-    if (!confirm("Discard this proposal? This cannot be undone.")) return;
+    if (!confirm("Discard this suggestion? This cannot be undone.")) return;
     try {
       await deleteLoreEntry(campaignId, id);
       setProposals((prev) => prev.filter((p) => p.id !== id));
@@ -249,7 +256,7 @@ export default function WikiProposals() {
   }
 
   async function handleDiscardRelProposal(id) {
-    if (!confirm("Discard this relationship proposal?")) return;
+    if (!confirm("Discard this suggested relationship?")) return;
     try {
       await deleteRelationship(campaignId, id);
       setRelProposals((prev) => prev.filter((r) => r.id !== id));
@@ -261,7 +268,7 @@ export default function WikiProposals() {
   if (loading) {
     return (
       <div className="min-h-screen bg-white dark:bg-gray-950 flex items-center justify-center">
-        <p className="text-gray-500">Loading proposals…</p>
+        <p className="text-gray-500">Loading…</p>
       </div>
     );
   }
@@ -301,17 +308,17 @@ export default function WikiProposals() {
             to={`/campaigns/${campaignId}/wiki`}
             className="text-gray-500 hover:text-gray-900 dark:hover:text-white transition"
           >
-            Wiki
+            {WIKI}
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">Proposals</span>
+          <span className="font-semibold">{SUGGESTED_WIKI_UPDATES}</span>
         </div>
       </header>
 
       <main className="max-w-3xl mx-auto px-6 py-8">
         <div className="mb-6">
           <h1 className="text-2xl font-bold">
-            AI Proposals
+            {SUGGESTED_WIKI_UPDATES}
             {totalCount > 0 && (
               <span className="ml-3 rounded-full bg-amber-600 px-2.5 py-0.5 text-sm text-white font-normal">
                 {totalCount}
@@ -319,24 +326,24 @@ export default function WikiProposals() {
             )}
           </h1>
           <p className="text-sm text-gray-500 mt-1">
-            AI-suggested wiki entries and relationships from session summaries. Review, edit, then approve or discard.
+            Articles and connections the app drafted from your session summaries. Review, edit, then approve or discard.
           </p>
         </div>
 
         {totalCount === 0 && (
           <div className="rounded-xl border border-dashed border-gray-300 dark:border-gray-700 px-8 py-12 text-center">
-            <p className="text-gray-500">No pending proposals.</p>
+            <p className="text-gray-500">Nothing suggested right now.</p>
             <p className="text-sm text-gray-400 mt-1">
-              New proposals appear here automatically after a session summary is processed.
+              New suggestions appear here automatically after a session summary is processed.
             </p>
           </div>
         )}
 
-        {/* Entry proposals */}
+        {/* Suggested articles */}
         {proposals.length > 0 && (
           <section className="mb-8">
             <h2 className="text-sm font-semibold text-amber-400 uppercase tracking-wider mb-3">
-              Entry Proposals
+              Suggested articles
               <span className="ml-2 rounded-full bg-amber-600/80 px-2 py-0.5 text-xs text-white normal-case tracking-normal">
                 {proposals.length}
               </span>
@@ -390,11 +397,11 @@ export default function WikiProposals() {
           </section>
         )}
 
-        {/* Relationship proposals */}
+        {/* Suggested relationships */}
         {relProposals.length > 0 && (
           <section>
             <h2 className="text-sm font-semibold text-violet-400 uppercase tracking-wider mb-3">
-              Relationship Proposals
+              Suggested relationships
               <span className="ml-2 rounded-full bg-violet-600/80 px-2 py-0.5 text-xs text-white normal-case tracking-normal">
                 {relProposals.length}
               </span>

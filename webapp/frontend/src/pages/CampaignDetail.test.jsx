@@ -295,6 +295,20 @@ describe("CampaignDetail", () => {
     expect(launcher).not.toHaveAttribute("target");
   });
 
+  it("names the prep and highlights entry points the way the rest of the app does", async () => {
+    await renderPage({}, [{ user_id: "user-1", role: "gm", display_name: "GM" }]);
+
+    // Not "GM Workbench" and not "Quote Board" (#379).
+    expect(await screen.findByRole("link", { name: "Prep" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/planning",
+    );
+    expect(screen.getByRole("link", { name: "Highlights" })).toHaveAttribute(
+      "href",
+      "/campaigns/campaign-1/highlights",
+    );
+  });
+
   it("allows GMs to add an optional fourth reminder", async () => {
     const user = userEvent.setup();
     await renderPage(

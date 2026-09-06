@@ -970,7 +970,7 @@ export default function SessionShelf() {
   }, [campaignId]);
 
   // Reconcile the board with the server so cards added/removed in another tab
-  // (Workbench/wiki "Add to shelf") appear without a manual reload. Known cards
+  // (Prep/wiki "Add to shelf") appear without a manual reload. Known cards
   // keep their local state — an in-progress drag or unsaved notes is never
   // clobbered — while new cards are added and removed ones drop off.
   const refresh = useCallback(() => {
@@ -1290,7 +1290,7 @@ export default function SessionShelf() {
         {!loading && !error && cards.length === 0 && (
           <div className="max-w-md space-y-3">
             <p className="text-sm text-gray-500 dark:text-gray-600">
-              Nothing on the shelf yet. Generate content in the GM Workbench, or open a
+              Nothing on the shelf yet. Generate content in Prep, or open a
               wiki entry, and use <span className="font-medium">Add to shelf</span> to pin
               it here for this session.
             </p>

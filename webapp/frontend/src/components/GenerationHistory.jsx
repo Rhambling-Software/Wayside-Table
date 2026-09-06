@@ -1,11 +1,11 @@
 /**
- * GenerationHistory — GM Workbench generation scratchpad / history (#138).
+ * GenerationHistory — Prep generation scratchpad / history (#138).
  *
- * A minimal list of a campaign's past GM Workbench tool runs. Each row shows its
+ * A minimal list of a campaign's past Prep tool runs. Each row shows its
  * tool, when it ran, and a status badge, with pin/unpin, delete, and a "Re-open"
  * action that hands the row back to the parent via `onReopen(result)` (the
  * parent loads its params/output back into the relevant tool). Filterable by
- * tool. The full two-pane Workbench right-rail layout is #153; this is the
+ * tool. The full two-pane Prep right-rail layout is #153; this is the
  * persistence surface that layer polls.
  */
 
@@ -16,6 +16,7 @@ import {
   unpinResult,
   deleteResult,
 } from "../api/workbench.js";
+import { toolLabel } from "../vocabulary.js";
 
 const STATUS_BADGE = {
   pending: { label: "Pending", color: "text-amber-400" },
@@ -41,8 +42,12 @@ export default function GenerationHistory({ campaignId, onReopen }) {
     return () => { aborted = true; };
   }, [campaignId]);
 
+  // Sorted by the label the GM reads, not by the id underneath it.
   const tools = useMemo(
-    () => Array.from(new Set(results.map((r) => r.tool_id))).sort(),
+    () =>
+      Array.from(new Set(results.map((r) => r.tool_id))).sort((a, b) =>
+        toolLabel(a).localeCompare(toolLabel(b)),
+      ),
     [results],
   );
   const visible = toolFilter
@@ -84,7 +89,7 @@ export default function GenerationHistory({ campaignId, onReopen }) {
             className="shrink-0 rounded-lg bg-gray-100 dark:bg-gray-800 px-2 py-1 text-xs text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             <option value="">All tools</option>
-            {tools.map((t) => <option key={t} value={t}>{t}</option>)}
+            {tools.map((t) => <option key={t} value={t}>{toolLabel(t)}</option>)}
           </select>
         )}
       </div>
@@ -104,7 +109,7 @@ export default function GenerationHistory({ campaignId, onReopen }) {
             >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-2 min-w-0">
-                  <span className="text-sm font-medium text-gray-900 dark:text-white truncate">{result.tool_id}</span>
+                  <span className="text-sm font-medium text-gray-900 dark:text-white truncate">{toolLabel(result.tool_id)}</span>
                   <StatusBadge status={result.status} />
                   {result.pinned && (
                     <span className="text-xs text-indigo-400" title="Pinned" aria-label="Pinned">📌</span>

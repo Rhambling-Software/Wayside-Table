@@ -1777,7 +1777,7 @@ function BackupSection() {
 }
 
 
-// ── Lore pipeline section ──────────────────────────────────────────────────────
+// ── Wiki suggestion pipeline section ────────────────────────────────────────
 
 function LorePipelineSection() {
   const [mode, setMode] = useState(null); // "multi_pass" | "single_pass"
@@ -1813,10 +1813,10 @@ function LorePipelineSection() {
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Lore Generation Pipeline</h3>
+        <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300">Wiki suggestion pipeline</h3>
         <p className="mt-1 text-xs text-gray-500 dark:text-gray-500">
           Multi-pass (default) chunks the transcript, extracts candidates per chunk in parallel, deduplicates,
-          then matches each lore category against existing wiki entries. More resilient and scales to long sessions.
+          then matches each category against existing wiki articles. More resilient and scales to long sessions.
           Single-pass sends everything to the LLM in one prompt — faster but less reliable for large sessions.
         </p>
       </div>
@@ -2247,7 +2247,7 @@ export default function Admin() {
       <main className="mx-auto max-w-4xl px-6 py-8">
         {/* Tabs */}
         <div className="flex gap-1 mb-6 border-b border-gray-200 dark:border-gray-800">
-          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Lore Pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
+          {[["users", "Users"], ["settings", "Notification Settings"], ["bot", "Bot Settings"], ["retention", "Data retention"], ["recordings", "Recordings"], ["backup", "Backup"], ["lore", "Wiki pipeline"], ["import", "Import Campaign"], ["auditlog", "Audit log"]].map(([key, label]) => (
             <button
               key={key}
               onClick={() => setActiveTab(key)}
@@ -2392,7 +2392,7 @@ export default function Admin() {
           </div>
         )}
 
-        {/* Lore pipeline tab */}
+        {/* Wiki suggestion pipeline tab */}
         {activeTab === "lore" && (
           <div className="rounded-xl border border-gray-200 dark:border-gray-800 bg-gray-50 dark:bg-gray-900 p-6">
             <LorePipelineSection />

@@ -9,6 +9,7 @@
 import React, { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
+import { HIGHLIGHTS, PREP, SUGGESTED_WIKI_UPDATES, WIKI } from "../vocabulary.js";
 import {
   activateCharacter,
   addMember,
@@ -1333,7 +1334,7 @@ export default function CampaignDetail() {
   };
 
   const handleDiscardProposal = async (proposalId) => {
-    if (!confirm("Discard this proposal? This cannot be undone.")) return;
+    if (!confirm("Discard this suggestion? This cannot be undone.")) return;
     try {
       await deleteLoreEntry(id, proposalId);
       setLoreProposals((prev) => prev.filter((p) => p.id !== proposalId));
@@ -2209,7 +2210,7 @@ export default function CampaignDetail() {
                       className="w-28 rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                     />
                     <p className="mt-1 text-xs text-gray-500">
-                      Caps how many quotes are proposed per session on the campaign quote board (0–20).
+                      Caps how many quotes are proposed per session for the campaign's Highlights (0–20).
                     </p>
                   </div>
                   <div className="flex items-start gap-3 pt-1">
@@ -2837,7 +2838,7 @@ export default function CampaignDetail() {
                       the journal, and opening a new window from it broke the
                       back button for the whole wiki subtree (#378). */}
                   <TabLink to={`/campaigns/${id}/wiki`}>
-                    Wiki
+                    {WIKI}
                     {isGm && loreProposals.length > 0 && (
                       <span className="ml-1.5 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white leading-none">
                         {loreProposals.length}
@@ -2850,14 +2851,14 @@ export default function CampaignDetail() {
                     to={`/campaigns/${id}/highlights`}
                     className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
                   >
-                    Quote Board
+                    {HIGHLIGHTS}
                   </Link>
                   {isGm && (
                     <Link
                       to={`/campaigns/${id}/planning`}
                       className="rounded-lg border border-gray-300 dark:border-gray-700 px-3 py-1.5 text-xs font-medium hover:bg-gray-100 dark:hover:bg-gray-800 transition"
                     >
-                      GM Workbench
+                      {PREP}
                     </Link>
                   )}
                 </div>
@@ -2913,11 +2914,11 @@ export default function CampaignDetail() {
 
                 <div className="mt-4">
                   <div className="space-y-4">
-                    {/* Bot proposals queue */}
+                    {/* Suggested wiki updates queue */}
                     {isGm && loreProposals.length > 0 && (
                       <div className="rounded-xl border border-amber-700 bg-amber-950/30 p-4">
                         <p className="text-xs font-semibold text-amber-300 mb-3">
-                          Bot Proposals
+                          {SUGGESTED_WIKI_UPDATES}
                           <span className="ml-2 rounded-full bg-amber-600 px-1.5 py-0.5 text-xs text-white">
                             {loreProposals.length}
                           </span>

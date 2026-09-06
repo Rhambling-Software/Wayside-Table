@@ -1,5 +1,5 @@
 /**
- * generationPreviewText — render a GM Workbench generation `output` into a
+ * generationPreviewText — render a Prep generation `output` into a
  * compact plain-text preview for the Session Reference Shelf (#240).
  *
  * The shelf stores each generation's raw `output` in its snapshot, but every

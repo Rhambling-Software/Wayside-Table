@@ -1,7 +1,7 @@
 /**
  * AddToShelf — pin generated or wiki content onto a session's reference shelf (#241).
  *
- * A shelf belongs to a session, but the Workbench and wiki are campaign-scoped,
+ * A shelf belongs to a session, but Prep and the wiki are campaign-scoped,
  * so this control lets the GM choose which session's shelf to add to —
  * defaulting to the campaign's current (in-progress, else next upcoming) session.
  * `card` is the ShelfCardCreate payload, e.g.
@@ -14,7 +14,7 @@ import { addShelfCard } from "../api/shelf.js";
 
 const UPCOMING_STATUSES = ["proposed", "confirmed", "in_progress"];
 
-// Exported so other Workbench/session surfaces (e.g. the "Session Shelf"
+// Exported so other Prep/session surfaces (e.g. the "Session Shelf"
 // launcher on CampaignPlanning) can pick the same default target session
 // without re-deriving the rule.
 export function shelfSessions(sessions) {

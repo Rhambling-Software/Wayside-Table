@@ -1,5 +1,5 @@
 /**
- * CampaignHighlights — the campaign quote board (#116).
+ * CampaignHighlights — a campaign's Highlights (#116).
  *
  * Shows approved quotes (moments excluded — those are session-only) across
  * every session in the campaign, newest first. Open to any campaign member;
@@ -10,6 +10,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router";
 import { fetchCampaign } from "../api/campaigns.js";
 import { fetchCampaignQuotes } from "../api/highlights.js";
+import { HIGHLIGHTS } from "../vocabulary.js";
 
 function fmtDate(iso) {
   if (!iso) return null;
@@ -65,7 +66,7 @@ export default function CampaignHighlights() {
   if (loading) {
     return (
       <div className="flex h-screen items-center justify-center bg-white dark:bg-gray-950">
-        <p className="text-gray-500">Loading quote board…</p>
+        <p className="text-gray-500">Loading…</p>
       </div>
     );
   }
@@ -89,7 +90,7 @@ export default function CampaignHighlights() {
             ← {campaign?.name ?? "Campaign"}
           </Link>
           <span className="text-gray-400 dark:text-gray-700">/</span>
-          <span className="font-semibold">Quote Board</span>
+          <span className="font-semibold">{HIGHLIGHTS}</span>
         </div>
       </header>
 

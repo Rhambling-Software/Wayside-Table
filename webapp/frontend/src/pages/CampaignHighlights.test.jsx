@@ -44,7 +44,7 @@ async function renderPage(quotes = []) {
     </MemoryRouter>
   );
 
-  await screen.findByText("Quote Board");
+  await screen.findByText("Highlights");
 }
 
 describe("CampaignHighlights", () => {

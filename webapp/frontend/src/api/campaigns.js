@@ -329,7 +329,7 @@ export const resetLoreDraft = (campaignId, entryId, draftId) =>
 
 /**
  * Land pre-generated text into an existing entry as a review draft (#141).
- * The reusable "append a GM Workbench generator's output to an entry" action:
+ * The reusable "append a Prep generator's output to an entry" action:
  * seeds a `ready` draft (no LLM call) whose body is the entry's body + `text`,
  * for GM review/approve in the wiki draft rail — the entry is never
  * auto-written. GM-only; 409 if the entry already has a draft.

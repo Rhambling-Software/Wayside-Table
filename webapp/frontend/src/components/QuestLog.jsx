@@ -4,8 +4,7 @@
  * Renders `GET /api/campaigns/{id}/quests` — only plot threads the GM has
  * marked `player_visible=true`, with `player_summary` (never `notes`, which
  * stays GM-only). Visible to every campaign member, GMs included; this is
- * the player-facing view, distinct from the GM-only Plot Threads tracker in
- * CampaignPlanning.
+ * the player-facing view, distinct from the GM-only Quests tool in Prep.
  */
 
 import { useEffect, useState } from "react";

@@ -1,5 +1,5 @@
 /**
- * Session highlights and campaign quote board API client (#116).
+ * Session highlights and campaign Highlights API client (#116).
  *
  * Session-scoped highlights (`quote` | `moment`) are GM-authored notes about
  * a session; the backend gates visibility server-side — a GM receives every
@@ -7,7 +7,7 @@
  * rows — so callers should render whatever comes back rather than filtering
  * by `approved` themselves.
  *
- * The campaign quote board is a read-only, campaign-scoped view of approved
+ * A campaign's Highlights is a read-only, campaign-scoped view of approved
  * quotes (moments excluded) across every session, open to any campaign
  * member.
  */
@@ -39,7 +39,7 @@ export const deleteHighlight = (sessionId, highlightId, options = {}) =>
     method: "DELETE",
   });
 
-// ── Campaign quote board (read-only, any member) ───────────────────────────
+// ── Campaign Highlights (read-only, any member) ───────────────────────────
 
 export const fetchCampaignQuotes = (campaignId, { speaker } = {}, options = {}) => {
   const query = speaker ? `?speaker=${encodeURIComponent(speaker)}` : "";

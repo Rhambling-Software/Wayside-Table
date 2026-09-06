@@ -29,6 +29,7 @@ import { useAuth } from "../hooks/useAuth.jsx";
 import { useTheme } from "../hooks/useTheme.jsx";
 import { useActiveCampaignId } from "./CampaignContext.jsx";
 import { fetchCampaigns } from "../api/campaigns.js";
+import { HIGHLIGHTS, PREP, SESSIONS, WIKI } from "../vocabulary.js";
 
 const RAIL_LINK =
   "text-sm text-gray-500 hover:text-gray-900 dark:hover:text-white transition";
@@ -113,13 +114,15 @@ export default function NavBar() {
       {campaignId && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
           <CampaignLink to={`/campaigns/${campaignId}`} end>
-            Sessions
+            {SESSIONS}
           </CampaignLink>
           {isGm && (
-            <CampaignLink to={`/campaigns/${campaignId}/planning`}>Prep</CampaignLink>
+            <CampaignLink to={`/campaigns/${campaignId}/planning`}>{PREP}</CampaignLink>
           )}
-          <CampaignLink to={`/campaigns/${campaignId}/wiki`}>Wiki</CampaignLink>
-          <CampaignLink to={`/campaigns/${campaignId}/highlights`}>Highlights</CampaignLink>
+          <CampaignLink to={`/campaigns/${campaignId}/wiki`}>{WIKI}</CampaignLink>
+          <CampaignLink to={`/campaigns/${campaignId}/highlights`}>
+            {HIGHLIGHTS}
+          </CampaignLink>
         </div>
       )}
 

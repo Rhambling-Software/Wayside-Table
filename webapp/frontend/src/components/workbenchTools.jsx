@@ -1,5 +1,5 @@
 /**
- * workbenchTools — GM Workbench tool configs for the config-driven
+ * workbenchTools — Prep tool configs for the config-driven
  * `GeneratorPanel` (#234).
  *
  * Collapses the eight bespoke `*Generator.jsx` / `*Suggester.jsx` panels
@@ -26,6 +26,7 @@ import { createLoot } from "../api/loot.js";
 import { createArc, createThread, updateBeatNotes } from "../api/planning.js";
 import { fetchSession, updateSession } from "../api/sessions.js";
 import WorkbenchResultActions from "./WorkbenchResultActions.jsx";
+import { TOOL_LABELS } from "../vocabulary.js";
 
 // ── description ──────────────────────────────────────────────────────────────
 
@@ -73,7 +74,7 @@ export const descriptionConfig = {
   ],
   validate: (values) => {
     if (!values.subject?.trim() && !values.entry) {
-      return "Enter a subject or pick a lore entry to describe.";
+      return "Enter a subject or pick a wiki article to describe.";
     }
     return null;
   },
@@ -236,7 +237,7 @@ export const rumorConfig = {
     },
     {
       name: "entries",
-      label: "Ground in existing lore (optional)",
+      label: "Ground in existing wiki articles (optional)",
       control: "lorePicker",
       multiple: true,
     },
@@ -291,7 +292,7 @@ export const randomTableConfig = {
     },
     {
       name: "entries",
-      label: "Ground in existing lore (optional)",
+      label: "Ground in existing wiki articles (optional)",
       control: "lorePicker",
       multiple: true,
     },
@@ -506,7 +507,7 @@ export const lootParcelConfig = {
 const UPCOMING_SESSION_STATUSES = ["proposed", "confirmed", "in_progress"];
 
 /**
- * Format a ready prep sheet into a plain-text/markdown block for beat notes.
+ * Format a ready prep sheet into a plain-text/markdown block for prep notes.
  * Reimplemented from SessionPrepGenerator.jsx (not imported — that panel is
  * expected to be retired once the config-driven shell lands) — keep the two
  * in sync manually if the session_prep tool's output shape changes.
@@ -549,7 +550,7 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
       const current = full.beat_notes || "";
       const next = current ? `${current}\n\n${formatted}` : formatted;
       await updateBeatNotes(campaignId, sessionId, next, full.updated_at);
-      setSaveStatus({ kind: "ok", msg: "Appended to beat notes." });
+      setSaveStatus({ kind: "ok", msg: "Appended to prep notes." });
     } catch (err) {
       setSaveStatus({ kind: "err", msg: err.message });
     } finally {
@@ -660,7 +661,7 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
             disabled={saveBusy !== null}
             className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
           >
-            {saveBusy === "append" ? "Appending…" : "Append to beat notes"}
+            {saveBusy === "append" ? "Appending…" : "Append to prep notes"}
           </button>
           <button
             type="button"
@@ -668,7 +669,7 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
             disabled={saveBusy !== null}
             className="text-xs font-medium text-gray-500 hover:text-gray-300 disabled:opacity-50 transition"
           >
-            {saveBusy === "replace" ? "Replacing…" : "Replace beat notes"}
+            {saveBusy === "replace" ? "Replacing…" : "Replace prep notes"}
           </button>
         </div>
         {saveStatus && (
@@ -687,9 +688,9 @@ function PrepResult({ output, campaignId, sessionId, loreEntries = [] }) {
 
 export const sessionPrepConfig = {
   toolId: "session_prep",
-  title: "Session Prep Sheet",
+  title: TOOL_LABELS.session_prep,
   description:
-    "Generate a structured prep sheet for an upcoming session — a strong start, scenes, secrets & clues, NPCs, and loose ends — grounded in the session's beat notes and campaign lore.",
+    "Generate a structured prep sheet for an upcoming session — a strong start, scenes, secrets & clues, NPCs, and open quests — grounded in the session's prep notes and the campaign wiki.",
   generateLabel: "Generate",
   busyLabel: "Generating…",
   mode: "async",
@@ -788,7 +789,7 @@ function InstantNpcResult({ item, campaignId }) {
           disabled={saveBusy}
           className="text-xs font-medium text-indigo-400 hover:text-indigo-300 disabled:opacity-50 transition"
         >
-          {saveBusy ? "Saving…" : "Save as lore entry"}
+          {saveBusy ? "Saving…" : "Save as wiki article"}
         </button>
       </div>
 
