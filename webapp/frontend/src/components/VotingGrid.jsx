@@ -18,11 +18,15 @@
  *   - Each row also shows a standing-availability conflict indicator when one
  *     or more members are `absent` or `unavailable` at that slot's time,
  *     per their weekly availability / recorded absences (#104).
+ *   - A vote that fails to save says so under the grid and offers to send it
+ *     again (#377); the cell itself is never optimistic, so without that line
+ *     a rejected vote looks like a click that did not land.
  */
 
 import { useEffect, useState } from "react";
 import { fetchCampaignAvailability } from "../api/availability.js";
 import { deleteVote, submitVote } from "../api/sessions.js";
+import InlineError from "./InlineError.jsx";
 import { formatSessionTime, viewerSecondaryTime } from "../utils/datetime.js";
 
 const AVAIL_STYLES = {
@@ -75,6 +79,13 @@ export default function VotingGrid({
     });
   const [votes, setVotes] = useState(initialVotes);
   const [busy, setBusy] = useState(null); // slotId currently being updated
+  // The one thing this grid exists to do is record a vote, and a failed one
+  // used to be a console.error: the cell went back to what it was and nothing
+  // said why, so "the server rejected it" looked exactly like "I misclicked"
+  // (#377). { slotId, next, message } — `next` is the vote that failed, so
+  // Try again re-sends the same intent rather than re-deriving it from state
+  // the failure never changed.
+  const [voteError, setVoteError] = useState(null);
 
   // Standing-availability overlay (#104): slotId -> [{ user_id, display_name }]
   // of members who are absent/unavailable at that slot's time. Depends on
@@ -132,9 +143,12 @@ export default function VotingGrid({
   const handleClick = async (slotId) => {
     if (busy) return;
     const myAvail = bySlot[String(slotId)]?.[String(currentUser.id)];
-    const next = NEXT_AVAIL[myAvail];
+    await castVote(slotId, NEXT_AVAIL[myAvail]);
+  };
 
+  const castVote = async (slotId, next) => {
     setBusy(slotId);
+    setVoteError(null);
     try {
       if (next === null) {
         await deleteVote(session.id, slotId);
@@ -157,13 +171,17 @@ export default function VotingGrid({
         ]);
       }
     } catch (e) {
-      console.error("Vote error:", e);
+      setVoteError({ slotId, next, message: e.message });
     } finally {
       setBusy(null);
     }
   };
 
   if (session.time_slots.length === 0) return null;
+
+  const failedSlot = voteError
+    ? session.time_slots.find((s) => String(s.id) === String(voteError.slotId))
+    : null;
 
   return (
     <div className="overflow-x-auto">
@@ -278,6 +296,16 @@ export default function VotingGrid({
           })}
         </tbody>
       </table>
+
+      {voteError && (
+        <InlineError
+          className="mt-3"
+          message={`Couldn't save your vote${
+            failedSlot ? ` for ${fmt(failedSlot.proposed_time)}` : ""
+          }: ${voteError.message}`}
+          onRetry={() => castVote(voteError.slotId, voteError.next)}
+        />
+      )}
 
       <p className="mt-3 text-xs text-gray-500 dark:text-gray-600">
         ✓ = Yes (+2) &nbsp;·&nbsp; ~ = Maybe (+1) &nbsp;·&nbsp; ✗ = No
