@@ -107,7 +107,11 @@ export default function CampaignStoryline() {
   const [loadMoreError, setLoadMoreError] = useState(null);
   const [sessions, setSessions] = useState([]);
   const [storyline, setStoryline] = useState(null); // null = not found yet
-  const [loading, setLoading] = useState(true);
+  // Which campaign the page in hand was built from. "Loading" is that
+  // comparison rather than a flag the fetch effect raises before it starts,
+  // which is what let it be raised from inside an effect at all (#182).
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loading = loadedFor !== campaignId;
   const [error, setError] = useState(null);
 
   // Edit mode state
@@ -148,8 +152,6 @@ export default function CampaignStoryline() {
   }
 
   useEffect(() => {
-    setLoading(true);
-    setError(null);
     Promise.all([
       fetchCampaign(campaignId),
       fetchMembers(campaignId),
@@ -168,16 +170,16 @@ export default function CampaignStoryline() {
         setEntriesTotal(entries.total);
         setSessions(sess ?? []);
         setStoryline(sl);
+        setError(null);
       })
       .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .finally(() => setLoadedFor(campaignId));
   }, [campaignId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
 
   useEffect(() => {
     if (!isGm) return;
-    setProposalsError(null);
     Promise.all([
       fetchLoreProposals(campaignId),
       fetchRelationshipProposals(campaignId),
@@ -185,6 +187,9 @@ export default function CampaignStoryline() {
       .then(([entryProposals, relationshipProposals]) => {
         setProposals(entryProposals ?? []);
         setRelProposals(relationshipProposals ?? []);
+        // Cleared by the read that succeeded rather than by the one about to
+        // start, so a re-read does not blank the badge on its way (#182).
+        setProposalsError(null);
       })
       .catch(() => setProposalsError(PROPOSALS_ERROR));
   }, [campaignId, isGm]);

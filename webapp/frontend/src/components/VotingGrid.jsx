@@ -49,6 +49,8 @@ function slotScore(voteMap) {
 
 // Verdicts that count as a scheduling conflict for the overlay indicator.
 const CONFLICT_VERDICTS = new Set(["absent", "unavailable"]);
+// One frozen empty map, so "no overlay" is the same value every render.
+const NO_CONFLICTS = Object.freeze({});
 
 export default function VotingGrid({
   session,
@@ -91,14 +93,16 @@ export default function VotingGrid({
   // of members who are absent/unavailable at that slot's time. Depends on
   // `session` (not a derived slot-times array) so the effect has a stable,
   // directly-referenced dependency for exhaustive-deps.
-  const [conflictsBySlot, setConflictsBySlot] = useState({});
+  const [fetchedConflicts, setFetchedConflicts] = useState(NO_CONFLICTS);
+  // With no slots (or no campaign to ask about) there is nothing to overlay,
+  // which is a fact about what is on screen rather than something the fetch
+  // has to go back and undo.
+  const conflictsBySlot =
+    campaignId && session.time_slots.length > 0 ? fetchedConflicts : NO_CONFLICTS;
 
   useEffect(() => {
     const slots = session.time_slots;
-    if (!campaignId || slots.length === 0) {
-      setConflictsBySlot({});
-      return;
-    }
+    if (!campaignId || slots.length === 0) return undefined;
     const controller = new AbortController();
     fetchCampaignAvailability(campaignId, slots.map((s) => s.proposed_time), {
       signal: controller.signal,
@@ -111,10 +115,10 @@ export default function VotingGrid({
             .map((m) => ({ user_id: m.user_id, display_name: m.display_name }));
           if (conflicted.length > 0) bySlot[String(slot.id)] = conflicted;
         });
-        setConflictsBySlot(bySlot);
+        setFetchedConflicts(bySlot);
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setConflictsBySlot({});
+        if (e.name !== "AbortError") setFetchedConflicts(NO_CONFLICTS);
       });
     return () => controller.abort();
   }, [campaignId, session]);

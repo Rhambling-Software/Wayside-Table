@@ -46,15 +46,22 @@ export function formatElapsed(totalSeconds) {
 
 /** Seconds since `since` (an ISO string or ms), ticking once a second. */
 export function useElapsed(since) {
+  // Reading the clock is not something a render may do — a re-render would
+  // move the origin. Both fallbacks ("no start time" and "not a date") mean
+  // "count from mount", so mount is when the clock is read, once, in a state
+  // initialiser.
+  const [mountedAt] = useState(() => Date.now());
   const start = useMemo(() => {
-    if (since == null) return Date.now();
+    if (since == null) return mountedAt;
     const t = typeof since === "number" ? since : new Date(since).getTime();
-    return Number.isNaN(t) ? Date.now() : t;
-  }, [since]);
+    return Number.isNaN(t) ? mountedAt : t;
+  }, [since, mountedAt]);
   const [now, setNow] = useState(() => Date.now());
 
+  // The interval is the only thing that moves `now`. It used to also be read
+  // once synchronously here, which was redundant — the initialiser above has
+  // already read it — and cost a cascading render on every mount.
   useEffect(() => {
-    setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
   }, [start]);

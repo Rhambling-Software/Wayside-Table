@@ -594,16 +594,21 @@ function PrepResult({
   // held until the answer is known: a button that appends to a value it cannot
   // read is the bug, and offering it while the answer is outstanding invites
   // exactly the click that used to lose the GM's prep.
-  const [notesReadable, setNotesReadable] = useState(null); // null = unknown
+  // The probe answers for one session, so it carries the session it answered
+  // for. "Unknown" is then "the answer in hand is not this session's", which
+  // needs no effect to go back and re-establish (#182).
+  const notesProbeFor = `${campaignId}|${sessionId}`;
+  const [notesProbe, setNotesProbe] = useState(null); // { for, readable }
+  const notesReadable =
+    notesProbe?.for === notesProbeFor ? notesProbe.readable : null; // null = unknown
 
   useEffect(() => {
     let aborted = false;
-    setNotesReadable(null);
     fetchBeatNotes(campaignId, sessionId)
-      .then(() => { if (!aborted) setNotesReadable(true); })
-      .catch(() => { if (!aborted) setNotesReadable(false); });
+      .then(() => { if (!aborted) setNotesProbe({ for: notesProbeFor, readable: true }); })
+      .catch(() => { if (!aborted) setNotesProbe({ for: notesProbeFor, readable: false }); });
     return () => { aborted = true; };
-  }, [campaignId, sessionId]);
+  }, [campaignId, sessionId, notesProbeFor]);
 
   // #374 — this used to be three buttons that named no destination: "Append
   // to prep notes", "Replace prep notes", and a generic session-picker "Add to

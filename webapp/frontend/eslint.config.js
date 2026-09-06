@@ -15,12 +15,23 @@
 // With accurate globals, `no-undef` and `no-unused-vars` now come from
 // @eslint/js recommended at "error" — a real merge gate rather than noise.
 //
-// On react-hooks: `rules-of-hooks` and `exhaustive-deps` are enabled explicitly
-// rather than by spreading the plugin's `recommended` preset. As of
-// eslint-plugin-react-hooks v7 that preset also turns on the React Compiler
-// rule set (static-components, use-memo, immutability, purity,
-// set-state-in-effect, ...), mostly at "error". Adopting those is a separate,
-// much larger piece of work and is deliberately out of scope here.
+// On react-hooks: the plugin's whole recommended preset is enabled (#182),
+// which as of v7 means the React Compiler rule set as well — purity,
+// set-state-in-effect, set-state-in-render, immutability, refs, globals,
+// static-components, use-memo, preserve-manual-memoization, error-boundaries,
+// and the rest — mostly at "error". These are lint rules about how components
+// are written; whether to actually *run* the compiler on the build is a
+// separate decision, and this config does not make it.
+//
+// `recommended-latest` rather than `recommended` because in v7 the two are
+// flat configs with the same shape and the former is a strict superset (it
+// also carries `void-use-memo`). The split dates from v5, when `recommended`
+// was the eslintrc-style config; there is no legacy config left to be the
+// alternative to, so the wider list is the one worth taking.
+//
+// `exhaustive-deps` is restated below at "warn" — the level the preset already
+// picks — so the one rule here that is advisory rather than a gate says so at
+// the point someone reads this file.
 
 import js from "@eslint/js";
 import globals from "globals";
@@ -52,7 +63,7 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      "react-hooks/rules-of-hooks": "error",
+      ...reactHooks.configs["recommended-latest"].rules,
       "react-hooks/exhaustive-deps": "warn",
     },
   },

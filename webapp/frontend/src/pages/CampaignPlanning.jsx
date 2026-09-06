@@ -10,7 +10,7 @@
  * Phase 2: Arc board, beat planner, quests.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { useAuth } from "../hooks/useAuth.jsx";
 import { PREP, QUESTS, TOOL_LABELS, toolLabel } from "../vocabulary.js";
@@ -237,7 +237,10 @@ function ArcBoard({ campaignId }) {
 // ── Beat Planner ─────────────────────────────────────────────────────────────
 
 function BeatPlanner({ campaignId, sessions, campaignTimeZone, refreshToken = 0 }) {
-  const [selectedId, setSelectedId] = useState("");
+  // Empty until the GM moves the picker; until then the selection follows the
+  // default below (#182). Which session is selected is a question about the
+  // sessions in hand, not a value an effect has to go and set once they land.
+  const [pickedId, setPickedId] = useState("");
   // Reported up by the editor so this component can guard its own dropdown
   // (#410) without owning the draft.
   const [dirty, setDirty] = useState(false);
@@ -247,12 +250,11 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone, refreshToken = 0 
   const activeSessions = soonestFirst(
     sessions.filter((s) => ["proposed", "confirmed", "in_progress"].includes(s.status))
   );
-
-  useEffect(() => {
-    if (activeSessions.length > 0 && !selectedId) {
-      setSelectedId(defaultShelfSessionId(activeSessions) || activeSessions[0].id);
-    }
-  }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const defaultSessionId =
+    activeSessions.length > 0
+      ? defaultShelfSessionId(activeSessions) || activeSessions[0].id
+      : "";
+  const selectedId = pickedId || defaultSessionId;
 
   const handleSessionChange = (id) => {
     // #410 — this used to overwrite the draft unconditionally. Switching
@@ -268,7 +270,7 @@ function BeatPlanner({ campaignId, sessions, campaignTimeZone, refreshToken = 0 
     ) {
       return;
     }
-    setSelectedId(id);
+    setPickedId(id);
   };
 
   return (
@@ -598,18 +600,26 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
   const [error, setError] = useState(null);
   const [message, setMessage] = useState(null);
   const [isCached, setIsCached] = useState(false);
-  const [selectedSessionId, setSelectedSessionId] = useState("");
+  // As in the Beat Planner: empty until the GM picks, defaulted below (#182).
+  const [pickedSessionId, setPickedSessionId] = useState("");
 
-  // Same picker rule as everywhere else (#302).
-  const activeSessions = soonestFirst(
-    sessions.filter((s) => ["proposed", "confirmed", "in_progress"].includes(s.status))
+  // Same picker rule as everywhere else (#302). Memoised because the default
+  // it produces is a dependency of the handlers below, and a value read out of
+  // a fresh array each render is one the compiler cannot treat as settled.
+  const activeSessions = useMemo(
+    () => soonestFirst(
+      sessions.filter((s) => ["proposed", "confirmed", "in_progress"].includes(s.status))
+    ),
+    [sessions],
   );
-
-  useEffect(() => {
-    if (activeSessions.length > 0 && !selectedSessionId) {
-      setSelectedSessionId(defaultShelfSessionId(activeSessions) || activeSessions[0].id);
-    }
-  }, [activeSessions.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const defaultSessionId = useMemo(
+    () =>
+      activeSessions.length > 0
+        ? defaultShelfSessionId(activeSessions) || activeSessions[0].id
+        : "",
+    [activeSessions],
+  );
+  const selectedSessionId = pickedSessionId || defaultSessionId;
 
   const handleLoad = useCallback(async () => {
     setBusy("load");
@@ -692,7 +702,7 @@ function NameGeneratorPanel({ campaignId, sessions, campaignTimeZone }) {
         {activeSessions.length > 0 ? (
           <select
             value={selectedSessionId}
-            onChange={(e) => setSelectedSessionId(e.target.value)}
+            onChange={(e) => setPickedSessionId(e.target.value)}
             className="w-full rounded-lg bg-gray-100 dark:bg-gray-800 px-3 py-2 text-sm text-gray-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
           >
             {activeSessions.map((s) => (

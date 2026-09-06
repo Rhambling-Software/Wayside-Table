@@ -26,7 +26,12 @@ export default function CampaignHighlights() {
   const [quotes, setQuotes] = useState([]);
   const [allSpeakers, setAllSpeakers] = useState([]);
   const [speakerFilter, setSpeakerFilter] = useState("");
-  const [loading, setLoading] = useState(true);
+  // Which query the quotes in hand answer. "Loading" is the comparison against
+  // the query being asked now, rather than a flag the fetch effect has to
+  // raise on its way past (#182).
+  const quotesQuery = `${campaignId}|${speakerFilter}`;
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loading = loadedFor !== quotesQuery;
   const [error, setError] = useState(null);
 
   useEffect(() => {
@@ -47,7 +52,6 @@ export default function CampaignHighlights() {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setLoading(true);
     fetchCampaignQuotes(campaignId, { speaker: speakerFilter || undefined }, { signal })
       .then((q) => {
         setQuotes(q ?? []);
@@ -55,13 +59,15 @@ export default function CampaignHighlights() {
           const speakers = [...new Set((q ?? []).map((row) => row.speaker).filter(Boolean))].sort();
           setAllSpeakers(speakers);
         }
+        setLoadedFor(quotesQuery);
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
-      })
-      .finally(() => setLoading(false));
+        if (e.name === "AbortError") return;
+        setError(e.message);
+        setLoadedFor(quotesQuery);
+      });
     return () => controller.abort();
-  }, [campaignId, speakerFilter]);
+  }, [campaignId, speakerFilter, quotesQuery]);
 
   if (loading) {
     return (

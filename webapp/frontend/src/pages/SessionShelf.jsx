@@ -1168,17 +1168,24 @@ export default function SessionShelf() {
     [sessionId],
   );
 
+  // The two window listeners come off together, through the gesture's abort
+  // signal. `onPointerUp` used to detach itself by name, which reads fine but
+  // is a reference to a binding that is not initialised yet — so the value it
+  // removed was whichever one the closure captured, not necessarily the one
+  // that is attached now (#182).
+  const gestureRef = useRef(null);
+
   const onPointerUp = useCallback(() => {
     const d = dragRef.current;
     dragRef.current = null;
-    window.removeEventListener("pointermove", onPointerMove);
-    window.removeEventListener("pointerup", onPointerUp);
+    gestureRef.current?.abort();
+    gestureRef.current = null;
     if (!d) return;
     // The card is already where it was dropped, so a lost save is invisible
     // until the next load wipes the layout — hence the note, not a silent
     // catch. The local geometry still stands either way.
     savePosition(d.cardId);
-  }, [onPointerMove, savePosition]);
+  }, [savePosition]);
 
   // Shared pointer gesture for both moving (header) and resizing (corner grip).
   const startGesture = useCallback(
@@ -1192,8 +1199,11 @@ export default function SessionShelf() {
         startY: e.clientY,
         orig: positionFor(card, index),
       };
-      window.addEventListener("pointermove", onPointerMove);
-      window.addEventListener("pointerup", onPointerUp);
+      gestureRef.current?.abort();
+      const gesture = new AbortController();
+      gestureRef.current = gesture;
+      window.addEventListener("pointermove", onPointerMove, { signal: gesture.signal });
+      window.addEventListener("pointerup", onPointerUp, { signal: gesture.signal });
     },
     [onPointerMove, onPointerUp],
   );

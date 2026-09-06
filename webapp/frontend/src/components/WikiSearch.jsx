@@ -32,43 +32,42 @@ const RESULT_LIMIT = 20;
 
 export default function WikiSearch({ campaignId, className = "" }) {
   const [query, setQuery] = useState("");
-  const [results, setResults] = useState(null); // null until a search has run
-  const [searching, setSearching] = useState(false);
-  const [error, setError] = useState(null);
+  // The last search that finished, tagged with what it was a search *for*.
+  // "Searching" is then a comparison rather than a flag the effect has to
+  // raise and lower: either the results in hand answer what is typed now, or
+  // they do not.
+  const [done, setDone] = useState(null); // { key, items, error } | null
 
   const term = query.trim();
   const active = term.length >= MIN_QUERY;
+  const searchKey = `${campaignId}|${term}`;
+
+  const current = done?.key === searchKey ? done : null;
+  const results = current?.items ?? null; // null until this term's search has run
+  const error = current?.error ?? null;
 
   useEffect(() => {
-    if (!active) {
-      setResults(null);
-      setError(null);
-      setSearching(false);
-      return undefined;
-    }
+    if (!active) return undefined;
     let cancelled = false;
-    setSearching(true);
     const timer = setTimeout(() => {
       fetchLoreEntriesPage(campaignId, { search: term, limit: RESULT_LIMIT })
         .then(({ items }) => {
-          if (cancelled) return;
-          setResults(items ?? []);
-          setError(null);
+          if (!cancelled) setDone({ key: searchKey, items: items ?? [], error: null });
         })
         .catch((e) => {
           if (cancelled) return;
-          setResults([]);
-          setError(`Couldn't search the wiki: ${e.message}`);
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
+          setDone({
+            key: searchKey,
+            items: [],
+            error: `Couldn't search the wiki: ${e.message}`,
+          });
         });
     }, DEBOUNCE_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [campaignId, term, active]);
+  }, [campaignId, term, active, searchKey]);
 
   return (
     <div className={className}>
@@ -87,9 +86,7 @@ export default function WikiSearch({ campaignId, className = "" }) {
           ) : results === null ? (
             <p className="text-xs text-gray-500">Searching…</p>
           ) : results.length === 0 ? (
-            <p className="text-xs text-gray-500">
-              {searching ? "Searching…" : `No articles match “${term}”.`}
-            </p>
+            <p className="text-xs text-gray-500">{`No articles match “${term}”.`}</p>
           ) : (
             <ul className="space-y-0.5 rounded-lg border border-gray-200 dark:border-gray-800 p-1">
               {results.map((entry) => (

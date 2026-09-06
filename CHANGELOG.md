@@ -30,6 +30,26 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   overrides regardless of the caller's memberships — metadata only, no campaign
   content. The Admin screen that uses it lands later in the milestone.
 
+- **[webapp] "Saved" now stays on screen under a reviewed stat block** (#182).
+  Correcting a proposed stat value on a wiki draft autosaves it, and the little
+  status line beside the stat block was supposed to say so. It did — for a
+  single frame, because the same code that noticed the form was no longer
+  unsaved immediately reset the line back to blank. In practice the autosave
+  looked like it had done nothing, which is the one thing a silent background
+  save must never look like. The line now reads "Saved" until the next edit.
+
+- **[webapp] Adopted the React Compiler lint rules from
+  `eslint-plugin-react-hooks` v7** (#182). The frontend enabled two of the
+  plugin's rules by hand and deliberately skipped its `recommended` preset,
+  which in v7 also brings the compiler's own checks — purity, refs,
+  immutability, set-state-in-effect and a dozen more. The preset is now on in
+  full, and the forty violations it found across twenty-two files are fixed
+  rather than suppressed: mostly loading and "stale" flags that an effect
+  raised on its way past, rewritten as values derived during render from what
+  the data in hand was fetched for. There are no `eslint-disable` comments for
+  any of it. Running the compiler itself over the build remains a separate
+  decision that this change does not make.
+
 ## [4.3.0] — 2026-09-06
 
 _Product Surface: Navigation, Attention & Feedback. The features Quest Board already had are now findable, acknowledged and self-diagnosing: a navigation bar on every page, one name for each thing, a "Needs you" list on the dashboard, RSVP on the web, a session page that shows every post-session task, a Prep workspace with a front door and a sheet that looks forward, a wiki you can search and review from one place, a Discord bot that answers back and explains itself, and an invite link you can paste. Structural fixes, not a redesign; that is v4.4.0._

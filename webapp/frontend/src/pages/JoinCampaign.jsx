@@ -42,7 +42,12 @@ export default function JoinCampaign() {
   const navigate = useNavigate();
 
   const [invite, setInvite] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // Which invite code the preview in hand describes. "Loading" is the
+  // comparison against the code in the URL rather than a flag the fetch has to
+  // raise as it starts — and an aborted read no longer lowers it, which used
+  // to blank the page for a beat when the code changed (#182).
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loading = loadedFor !== code;
   const [error, setError] = useState(null);
   const [alreadyMember, setAlreadyMember] = useState(false);
   const [joining, setJoining] = useState(false);
@@ -50,17 +55,17 @@ export default function JoinCampaign() {
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     fetchInvite(code, { signal: controller.signal })
       .then((data) => {
         setInvite(data);
         setError(null);
+        setLoadedFor(code);
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
         setError(e.message);
-      })
-      .finally(() => setLoading(false));
+        setLoadedFor(code);
+      });
     return () => controller.abort();
   }, [code]);
 

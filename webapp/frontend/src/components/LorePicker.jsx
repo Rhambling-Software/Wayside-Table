@@ -61,15 +61,20 @@ export default function LorePicker({
   const [query, setQuery] = useState("");
   const [results, setResults] = useState([]);
   const [open, setOpen] = useState(false);
-  const [loading, setLoading] = useState(false);
   const boxRef = useRef(null);
+
+  // What the results in hand were fetched for. "Loading" is then the plain
+  // question "are these the results for what is typed now?", answered during
+  // render, rather than a flag the effect has to remember to raise.
+  const searchKey = `${campaignId}|${query}|${entryType ?? ""}`;
+  const [resultsFor, setResultsFor] = useState(null);
+  const loading = open && resultsFor !== searchKey;
 
   // Debounced server search. An empty query still fetches a first page so the
   // dropdown can be browsed; the server caps the list size.
   useEffect(() => {
     if (!open) return undefined;
     let aborted = false;
-    setLoading(true);
     const timer = setTimeout(() => {
       fetchLoreEntries(campaignId, {
         search: query || undefined,
@@ -82,14 +87,14 @@ export default function LorePicker({
           if (!aborted) setResults([]);
         })
         .finally(() => {
-          if (!aborted) setLoading(false);
+          if (!aborted) setResultsFor(searchKey);
         });
     }, 200);
     return () => {
       aborted = true;
       clearTimeout(timer);
     };
-  }, [campaignId, query, entryType, open]);
+  }, [campaignId, query, entryType, open, searchKey]);
 
   // Close the dropdown on an outside click.
   useEffect(() => {

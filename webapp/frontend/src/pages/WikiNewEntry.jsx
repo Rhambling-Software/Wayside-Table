@@ -100,8 +100,9 @@ export default function WikiNewEntry() {
   // suggestions" is a button whose success case is often an empty list, and an
   // empty list rendered as no change at all — indistinguishable from a dead
   // button (#377). Cleared when the body changes, since the answer is then
-  // out of date.
-  const [checkNote, setCheckNote] = useState(null);
+  // out of date — which the note carries the body for, rather than an effect
+  // going back to clear it (#182).
+  const [check, setCheck] = useState({ body: null, note: null });
 
   useEffect(() => {
     Promise.all([
@@ -128,17 +129,20 @@ export default function WikiNewEntry() {
     const all = buildLinkSuggestions({ body: form.body, entries, currentEntryId: null });
     const fresh = all.filter((s) => !dismissedSuggestions.has(s.id));
     setSuggestions(fresh);
-    setCheckNote(
-      fresh.length > 0
-        ? null
-        : all.length > 0
-          ? "No new suggestions — you have dismissed the rest."
-          : "No link suggestions found.",
-    );
+    setCheck({
+      body: form.body,
+      note:
+        fresh.length > 0
+          ? null
+          : all.length > 0
+            ? "No new suggestions — you have dismissed the rest."
+            : "No link suggestions found.",
+    });
   }, [form.body, entries, dismissedSuggestions]);
 
-  // A body that has changed has not been checked, whatever the last check said.
-  useEffect(() => setCheckNote(null), [form.body]);
+  // A body that has changed has not been checked, whatever the last check said
+  // — a comparison, rather than an effect that clears the note afterwards.
+  const checkNote = check.body === form.body ? check.note : null;
 
   const applySuggestion = useCallback((s) => {
     setForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, s) }));

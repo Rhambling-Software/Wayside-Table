@@ -90,6 +90,8 @@ const TYPE_COLOURS = {
 };
 
 const BLANK_REL_FORM = { to_entry_id: "", relation_label: "", inverse_label: "" };
+// One empty list, so "nobody owns this" is the same value every render.
+const NO_OWNERS = [];
 
 // ── Formatting toolbar ─────────────────────────────────────────────────────────
 
@@ -1258,9 +1260,9 @@ export default function WikiArticle({ mode = "read" }) {
   const [allSessions, setAllSessions] = useState([]);
   const [milestones, setMilestones] = useState([]);
   const [members, setMembers] = useState([]);
-  const [owners, setOwners] = useState([]);
+  const [fetchedOwners, setFetchedOwners] = useState(NO_OWNERS);
   const [ownersSaving, setOwnersSaving] = useState(false);
-  const [ownersError, setOwnersError] = useState(null);
+  const [fetchedOwnersError, setFetchedOwnersError] = useState(null);
   const [editingRelationshipId, setEditingRelationshipId] = useState(null);
   const [relationshipForm, setRelationshipForm] = useState(BLANK_REL_FORM);
   const [relationshipSaving, setRelationshipSaving] = useState(false);
@@ -1272,7 +1274,7 @@ export default function WikiArticle({ mode = "read" }) {
   // `setError`, which replaces the entire article with one red line. The
   // article is fine; only this panel failed, so only this panel says so.
   const [versionsError, setVersionsError] = useState(null);
-  const [currentDraft, setCurrentDraft] = useState(null);
+  const [fetchedDraft, setFetchedDraft] = useState(null);
   // null | "rephrase" | "expand_backstory" | "generate_statblock"
   const [draftModalMode, setDraftModalMode] = useState(null);
   const [draftDirectives, setDraftDirectives] = useState("");
@@ -1290,17 +1292,26 @@ export default function WikiArticle({ mode = "read" }) {
   const [editSuggestions, setEditSuggestions] = useState([]);
   const [dismissedEditSuggestions, setDismissedEditSuggestions] = useState(new Set());
   // What the last check found, when it found nothing. An empty result rendered
-  // as no change at all, which is what a broken button looks like (#377).
-  const [editCheckNote, setEditCheckNote] = useState(null);
-  const [loading, setLoading] = useState(true);
+  // as no change at all, which is what a broken button looks like (#377). The
+  // note carries the body it was produced for: a body that has changed has not
+  // been checked, whatever the last check said, and that is a comparison
+  // rather than an effect that clears the note afterwards (#182).
+  const [editCheck, setEditCheck] = useState({ body: null, note: null });
+  // Which article the page in hand was built from. "Loading" is that
+  // comparison rather than a flag the fetch effect raises before it starts,
+  // and an aborted read no longer lowers it — which used to flash the page
+  // through its loaded state on the way from one article to the next (#182).
+  const articleKey = `${campaignId}|${entryId}`;
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loading = loadedFor !== articleKey;
   const [error, setError] = useState(null);
   // Active stat schema for the campaign's linked game system (#140). null when
   // the campaign is unlinked or the system has no schema (backend 404).
-  const [systemSchema, setSystemSchema] = useState(null);
+  const [fetchedSchema, setFetchedSchema] = useState(null);
   // A 404 is an answer — this system has no schema — and stays silent. Any
   // other failure is not, and the stat block degrades to raw field keys
   // ("hp_max", "ac") with nothing on screen to explain why (#377).
-  const [schemaError, setSchemaError] = useState(false);
+  const [fetchedSchemaError, setFetchedSchemaError] = useState(false);
 
   // Sidebar: which type sections are open
   const [openSections, setOpenSections] = useState(() => {
@@ -1322,8 +1333,6 @@ export default function WikiArticle({ mode = "read" }) {
   }
 
   useEffect(() => {
-    setLoading(true);
-    setError(null);
     const controller = new AbortController();
     const { signal } = controller;
     Promise.all([
@@ -1350,13 +1359,16 @@ export default function WikiArticle({ mode = "read" }) {
         setMembers(m);
         setAllSessions(s);
         setMilestones(ms);
+        setError(null);
+        setLoadedFor(articleKey);
       })
       .catch((e) => {
-        if (e.name !== "AbortError") setError(e.message);
-      })
-      .finally(() => setLoading(false));
+        if (e.name === "AbortError") return;
+        setError(e.message);
+        setLoadedFor(articleKey);
+      });
     return () => controller.abort();
-  }, [campaignId, entryId]);
+  }, [campaignId, entryId, articleKey]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
   const canEditRelationships = article?.entry?.can_edit_relationships ?? false;
@@ -1371,25 +1383,26 @@ export default function WikiArticle({ mode = "read" }) {
   // system) or any error leaves the schema null, which degrades gracefully:
   // the editor stays hidden and the projection falls back to raw field keys.
   const systemId = campaign?.game_system_ref?.id ?? null;
+  // An unlinked campaign has no schema and nothing went wrong — which is a
+  // fact about the campaign, read here, rather than a pair of values the fetch
+  // effect has to go back and undo (#182).
+  const systemSchema = systemId ? fetchedSchema : null;
+  const schemaError = systemId ? fetchedSchemaError : false;
   useEffect(() => {
-    if (!systemId) {
-      setSystemSchema(null);
-      setSchemaError(false);
-      return;
-    }
+    if (!systemId) return undefined;
     const controller = new AbortController();
     fetchGameSystemSchema(systemId, { signal: controller.signal })
       .then((schema) => {
-        setSystemSchema(schema);
-        setSchemaError(false);
+        setFetchedSchema(schema);
+        setFetchedSchemaError(false);
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
-        setSystemSchema(null);
+        setFetchedSchema(null);
         // 404 means "this system has no schema", which is a fact about the
         // system rather than a failure, and the fallback to raw keys is then
         // the intended rendering.
-        setSchemaError(e.status !== 404);
+        setFetchedSchemaError(e.status !== 404);
       });
     return () => controller.abort();
   }, [systemId]);
@@ -1401,39 +1414,44 @@ export default function WikiArticle({ mode = "read" }) {
   const loadedEntryId = article?.entry?.id;
   const loadedEntryType = article?.entry?.entry_type;
 
+  // Ownership is a GM-only question about a player character; anywhere else
+  // there is nothing to list and nothing that can have failed (#182).
+  const ownersApply =
+    isGm && Boolean(loadedEntryId) && loadedEntryType === "player_character";
+  const owners = ownersApply ? fetchedOwners : NO_OWNERS;
+  const ownersError = ownersApply ? fetchedOwnersError : null;
+
   useEffect(() => {
-    if (!isGm || !loadedEntryId || loadedEntryType !== "player_character") {
-      setOwners([]);
-      setOwnersError(null);
-      return;
-    }
+    if (!ownersApply) return undefined;
     const controller = new AbortController();
     fetchLoreOwners(campaignId, entryId, { signal: controller.signal })
-      .then(setOwners)
+      .then(setFetchedOwners)
       .catch((e) => {
-        if (e.name !== "AbortError") setOwnersError(e.message);
+        if (e.name !== "AbortError") setFetchedOwnersError(e.message);
       });
     return () => controller.abort();
-  }, [isGm, loadedEntryId, loadedEntryType, campaignId, entryId]);
+  }, [ownersApply, campaignId, entryId]);
 
   // Fetch current draft (if any) so we can show the pending-review banner.
+  const draftApplies = isGm && Boolean(article?.entry?.id);
+  // Same shape as the owners list: a player, or an article that has not loaded,
+  // has no pending draft to be told about (#182).
+  const currentDraft = draftApplies ? fetchedDraft : null;
+
   useEffect(() => {
-    if (!isGm || !article?.entry?.id) {
-      setCurrentDraft(null);
-      return;
-    }
+    if (!draftApplies) return undefined;
     const controller = new AbortController();
     fetchLoreDraft(campaignId, entryId, { signal: controller.signal })
-      .then((d) => setCurrentDraft(d))
+      .then((d) => setFetchedDraft(d))
       .catch((e) => {
         if (e.name === "AbortError") return;
         // 404 from the backend means "no draft" — that's the common case.
         if (/no draft/i.test(e.message) || /not found/i.test(e.message)) {
-          setCurrentDraft(null);
+          setFetchedDraft(null);
         }
       });
     return () => controller.abort();
-  }, [isGm, article?.entry?.id, campaignId, entryId]);
+  }, [draftApplies, campaignId, entryId]);
 
   async function handleStartDraft() {
     if (!draftModalMode || draftSubmitting) return;
@@ -1509,7 +1527,7 @@ export default function WikiArticle({ mode = "read" }) {
   }, [campaignId, entryId]);
 
   const handleOwnersChange = useCallback(async (nextOwners) => {
-    setOwnersError(null);
+    setFetchedOwnersError(null);
     setOwnersSaving(true);
     try {
       const saved = await replaceLoreOwners(
@@ -1520,9 +1538,9 @@ export default function WikiArticle({ mode = "read" }) {
           owner_role: owner.owner_role,
         })),
       );
-      setOwners(saved);
+      setFetchedOwners(saved);
     } catch (e) {
-      setOwnersError(e.message);
+      setFetchedOwnersError(e.message);
     } finally {
       setOwnersSaving(false);
     }
@@ -1548,6 +1566,12 @@ export default function WikiArticle({ mode = "read" }) {
     }
   }, [campaignId, entryId, versionsOpen]);
 
+  // Read out of `article` here rather than inside the callback: the compiler
+  // infers the whole of `article` as the dependency of a member expression it
+  // has to reach through, which does not match the one flag the restore
+  // actually reads, and a manual dependency list it cannot verify is one it
+  // will not optimise around (#182).
+  const canViewPrivateNotes = article?.entry?.can_view_private_notes ?? false;
   const handleRestoreVersion = useCallback(async (version) => {
     if (!confirm(`Restore to version from ${new Date(version.created_at).toLocaleString()}?`)) return;
     setVersionsError(null);
@@ -1560,7 +1584,7 @@ export default function WikiArticle({ mode = "read" }) {
         sidebar_fields: version.sidebar_fields ?? [],
         timeline_events: version.timeline_events ?? [],
       };
-      if (article?.entry?.can_view_private_notes) {
+      if (canViewPrivateNotes) {
         payload.player_private_notes = version.player_private_notes ?? null;
       }
       const updated = await updateLoreEntry(campaignId, entryId, payload);
@@ -1570,7 +1594,7 @@ export default function WikiArticle({ mode = "read" }) {
     } catch (e) {
       setVersionsError(`Couldn't restore that version: ${e.message}`);
     }
-  }, [article?.entry?.can_view_private_notes, campaignId, entryId]);
+  }, [canViewPrivateNotes, campaignId, entryId]);
 
   const handleSaveArticle = useCallback(async (e) => {
     e.preventDefault();
@@ -1618,17 +1642,19 @@ export default function WikiArticle({ mode = "read" }) {
     });
     const fresh = all.filter((s) => !dismissedEditSuggestions.has(s.id));
     setEditSuggestions(fresh);
-    setEditCheckNote(
-      fresh.length > 0
-        ? null
-        : all.length > 0
-          ? "No new suggestions — you have dismissed the rest."
-          : "No link suggestions found.",
-    );
+    setEditCheck({
+      body: articleEditForm.body,
+      note:
+        fresh.length > 0
+          ? null
+          : all.length > 0
+            ? "No new suggestions — you have dismissed the rest."
+            : "No link suggestions found.",
+    });
   }, [articleEditForm.body, allEntries, entryId, dismissedEditSuggestions]);
 
-  // A body that has changed has not been checked, whatever the last check said.
-  useEffect(() => setEditCheckNote(null), [articleEditForm.body]);
+  const editCheckNote =
+    editCheck.body === articleEditForm.body ? editCheck.note : null;
 
   const applyEditSuggestion = useCallback((suggestion) => {
     setArticleEditForm((prev) => ({ ...prev, body: applySuggestionToBody(prev.body, suggestion) }));

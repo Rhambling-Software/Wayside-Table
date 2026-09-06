@@ -181,13 +181,20 @@ export default function WikiDraftReview() {
   const [editedSidebarFields, setEditedSidebarFields] = useState(null); // null | [{label,value,visibility}]
   const [editedStats, setEditedStats] = useState(null); // null | {values, visibility}
   const [comments, setComments] = useState("");
-  const [loading, setLoading] = useState(true);
+  // Which article's review the page in hand was built from. "Loading" is that
+  // comparison rather than a flag the fetch effect has to raise on its way
+  // past (#182).
+  const [loadedFor, setLoadedFor] = useState(null);
   const [error, setError] = useState(null);
+  const reviewKey = `${campaignId}|${entryId}`;
+  const loading = loadedFor !== reviewKey;
   const [actionError, setActionError] = useState(null);
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState("idle"); // idle | saving | saved | dirty
   const [statsSaving, setStatsSaving] = useState(false);
-  const [statsSaveState, setStatsSaveState] = useState("idle"); // idle | saving | saved | dirty
+  // The draft a stat autosave last landed for. Everything else the indicator
+  // says is derived from the form; see `statsSaveState` below.
+  const [statsSavedFor, setStatsSavedFor] = useState(null);
   const [submitting, setSubmitting] = useState(false);
   const [resetting, setResetting] = useState(false); // #416 — reset a stuck `generating` draft
   const [resetError, setResetError] = useState(null);
@@ -204,8 +211,6 @@ export default function WikiDraftReview() {
 
   // ── Initial load ───────────────────────────────────────────────────────────
   useEffect(() => {
-    setLoading(true);
-    setError(null);
     Promise.all([
       fetchCampaign(campaignId),
       fetchLoreEntry(campaignId, entryId),
@@ -236,10 +241,11 @@ export default function WikiDraftReview() {
             sidebarFields,
           };
         }
+        setError(null);
       })
       .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, [campaignId, entryId]);
+      .finally(() => setLoadedFor(reviewKey));
+  }, [campaignId, entryId, reviewKey]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");
 
@@ -271,6 +277,20 @@ export default function WikiDraftReview() {
       cleaned.visibility !== (server.visibility ?? "gm")
     );
   }
+
+  // #182 — the stat indicator used to be state the autosave effect pushed
+  // around, including a "not dirty any more, go back to idle" write that fired
+  // on the render right after a save landed and so wiped "Saved" before anyone
+  // could read it. Only the two facts the *write* knows are stored now; the
+  // rest is arithmetic.
+  const statsDirty = isStatsDirty();
+  const statsSaveState = statsSaving
+    ? "saving"
+    : statsDirty
+      ? "dirty"
+      : draft?.id != null && statsSavedFor === draft.id
+        ? "saved"
+        : "idle";
 
   // Whether local edits differ from what's persisted on the draft.
   function isDirtyAgainst(local) {
@@ -449,24 +469,19 @@ export default function WikiDraftReview() {
   useEffect(() => {
     if (!draft || draft.status !== "ready") return;
     if (!editedStats || !statsSection) return;
-    if (!isStatsDirty()) {
-      setStatsSaveState((s) => (s === "saving" ? s : "idle"));
-      return;
-    }
-    setStatsSaveState("dirty");
+    if (!statsDirty) return;
     const cleanedStats = cleanedStatsPayload();
     const timer = setTimeout(async () => {
       try {
         setStatsSaving(true);
-        setStatsSaveState("saving");
         const updated = await patchLoreDraft(campaignId, entryId, draft.id, {
           current_stats: cleanedStats,
         });
         setDraft(updated);
-        setStatsSaveState("saved");
+        setStatsSavedFor(updated.id);
       } catch (e) {
+        // The edits are still dirty, so the indicator says so on its own.
         setActionError(`Autosave failed: ${e.message}`);
-        setStatsSaveState("dirty");
       } finally {
         setStatsSaving(false);
       }

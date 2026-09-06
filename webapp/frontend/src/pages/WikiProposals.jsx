@@ -155,7 +155,10 @@ export default function WikiProposals() {
   const [allEntries, setAllEntries] = useState([]);
   const [proposals, setProposals] = useState([]);
   const [relProposals, setRelProposals] = useState([]);
-  const [loading, setLoading] = useState(true);
+  // Which campaign the queue in hand belongs to. "Loading" is that comparison
+  // rather than a flag the fetch effect has to raise before it starts (#182).
+  const [loadedFor, setLoadedFor] = useState(null);
+  const loading = loadedFor !== campaignId;
   const [error, setError] = useState(null);
 
   const [editingProposalId, setEditingProposalId] = useState(null);
@@ -175,7 +178,6 @@ export default function WikiProposals() {
   const isBusy = (id, action) => busy?.id === id && busy.action === action;
 
   useEffect(() => {
-    setLoading(true);
     Promise.all([
       fetchCampaign(campaignId),
       fetchMembers(campaignId),
@@ -189,9 +191,10 @@ export default function WikiProposals() {
         setAllEntries(entries);
         setProposals(props);
         setRelProposals(rels);
+        setError(null);
       })
       .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
+      .finally(() => setLoadedFor(campaignId));
   }, [campaignId]);
 
   const isGm = members.some((m) => m.user_id === user?.id && m.role === "gm");

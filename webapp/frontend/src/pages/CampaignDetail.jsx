@@ -597,10 +597,15 @@ export default function CampaignDetail() {
   // campaign links a registry system (the wizard's "step 1"). The endpoint
   // returns [] when unlinked/schema-less, but we also gate the section render
   // on game_system_ref so players and unlinked campaigns never fetch it.
+  // Guard on the id the effect actually depends on, so the dependency list is
+  // the whole of what the effect reads. It used to read the ref object and
+  // depend on its id, which is a difference exhaustive-deps could see and
+  // nobody else could (#182).
+  const linkedSystemId = campaign?.game_system_ref?.id ?? null;
   useEffect(() => {
-    if (!isGm || !campaign?.game_system_ref) {
+    if (!isGm || !linkedSystemId) {
       setConvertQueue(null);
-      return;
+      return undefined;
     }
     const controller = new AbortController();
     setConvertQueueLoading(true);
@@ -615,7 +620,7 @@ export default function CampaignDetail() {
       })
       .finally(() => setConvertQueueLoading(false));
     return () => controller.abort();
-  }, [id, isGm, campaign?.game_system_ref?.id]);
+  }, [id, isGm, linkedSystemId]);
 
   // Availability conflict hints for the new-session proposed times (#104,
   // lighter-weight sibling of the VotingGrid overlay).
