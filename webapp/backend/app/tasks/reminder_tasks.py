@@ -13,7 +13,7 @@ from app.models.lore_entry import LoreEntry
 from app.models.session import Session
 from app.notifications.discord import discord_backend
 from app.notifications.email import email_backend
-from app.services import campaign_service
+from app.services import campaign_service, post_session_tasks as pst
 from app.services.bot_pubsub import (
     publish_bot_event,
     session_url_extra,
@@ -425,18 +425,34 @@ def send_recap_email(self, session_id: str) -> None:
                     session = await db.get(Session, session_id)
                     if session is None:
                         return None
+                    # From here on the session exists, so every outcome is
+                    # recordable against it (#380).
+                    await pst.mark(db, session.id, pst.RECAP_EMAIL, pst.RUNNING)
+
+                    async def _skip(reason: str):
+                        await pst.mark(
+                            db, session.id, pst.RECAP_EMAIL, pst.SKIPPED, reason
+                        )
+                        return None
+
                     campaign = await campaign_service.get_live_campaign(
                         db, session.campaign_id
                     )
                     if campaign is None or not campaign.recap_email_enabled:
-                        return None
+                        return await _skip(
+                            "Recap emails are turned off for this campaign."
+                        )
                     if _archived_so_stays_quiet(
                         campaign, "send_recap_email", session_id
                     ):
-                        return None
+                        return await _skip(
+                            "The campaign is archived, so it sends nothing."
+                        )
                     smtp_cfg = await get_smtp_config(db)
                     if smtp_cfg is None:
-                        return None
+                        return await _skip(
+                            "No mail server is configured for this instance."
+                        )
                     # Attendees who opted in and have an email address
                     att_result = await db.execute(
                         select(SessionAttendance, User)
@@ -464,6 +480,13 @@ def send_recap_email(self, session_id: str) -> None:
         finally:
             loop.close()
 
+        if data and not data["recipients"]:
+            pst.mark_sync(
+                session_id,
+                pst.RECAP_EMAIL,
+                pst.SKIPPED,
+                "Nobody on the attendance list has opted in to recap emails.",
+            )
         if not data or not data["recipients"]:
             return
 
@@ -483,6 +506,8 @@ def send_recap_email(self, session_id: str) -> None:
         safe_campaign = html.escape(data["campaign_name"])
         safe_summary = html.escape(data["summary"]).replace(chr(10), "<br>")
 
+        sent = 0
+        refused: list[str] = []
         for to_email, display_name in data["recipients"]:
             html_body = (
                 f"<h2>Session Recap: {safe_title}</h2>"
@@ -512,10 +537,40 @@ def send_recap_email(self, session_id: str) -> None:
                         if cfg.username:
                             server.login(cfg.username, cfg.password)
                         server.sendmail(cfg.from_address, to_email, msg.as_string())
+                sent += 1
             except Exception as exc:
                 logger.warning("Recap email to %s failed: %s", to_email, exc)
+                refused.append(type(exc).__name__)
+
+        # #380 — "the mail server refused every address" used to be a log line
+        # nobody reads and a party that never got its recap. Some-but-not-all
+        # still counts as sent, with the shortfall recorded.
+        if sent == 0:
+            pst.mark_sync(
+                session_id,
+                pst.RECAP_EMAIL,
+                pst.FAILED,
+                f"The mail server refused every recipient ({refused[0]})."
+                if refused
+                else "The mail server refused every recipient.",
+            )
+        else:
+            pst.mark_sync(
+                session_id,
+                pst.RECAP_EMAIL,
+                pst.SUCCEEDED,
+                f"Sent to {sent} of {sent + len(refused)} recipients."
+                if refused
+                else None,
+            )
 
     except Exception as exc:
+        pst.mark_sync(
+            session_id,
+            pst.RECAP_EMAIL,
+            pst.FAILED,
+            f"{type(exc).__name__}: {exc}",
+        )
         raise self.retry(
             exc=exc, countdown=self.default_retry_delay * (2**self.request.retries)
         )
@@ -3013,6 +3068,14 @@ def process_audio(
 
                 enqueue_failures = on_session_summary_available(
                     session_id_str, str(session.campaign_id), first_time=True
+                )
+
+                # #380 — the four tasks with no status of their own get theirs
+                # written here, at the moment they are handed to the broker, so
+                # "queued" is visible before any of them starts and a refused
+                # enqueue is visible instead of silent.
+                await pst.record_fanout(
+                    db, session.id, first_time=True, failed=enqueue_failures
                 )
 
                 # #413 — lore_generation_status was committed as `pending`
@@ -5818,9 +5881,23 @@ def update_campaign_storyline(
     """
     import asyncio
 
-    asyncio.run(
-        _update_campaign_storyline_async(session_id, full_regenerate=full_regenerate)
-    )
+    try:
+        asyncio.run(
+            _update_campaign_storyline_async(
+                session_id, full_regenerate=full_regenerate
+            )
+        )
+    except Exception as exc:
+        # #380 — the body marks its own running/skipped/succeeded transitions;
+        # this catches everything that escapes it (including a retry giving up)
+        # so a crashed rebuild is distinguishable from one that never started.
+        pst.mark_sync(
+            session_id,
+            pst.CAMPAIGN_STORYLINE,
+            pst.FAILED,
+            f"{type(exc).__name__}: {exc}",
+        )
+        raise
 
 
 @task_body(task_name="update_campaign_storyline", subject="session", loads=Session)
@@ -5834,6 +5911,7 @@ async def _update_campaign_storyline_async(
     from app.models.campaign_storyline import CampaignStoryline
 
     campaign_id = session.campaign_id
+    await pst.mark(db, session.id, pst.CAMPAIGN_STORYLINE, pst.RUNNING)
 
     # All summarised sessions for this campaign in chronological order.
     # Include confirmed — process_audio fires before auto_complete_sessions.
@@ -5862,6 +5940,13 @@ async def _update_campaign_storyline_async(
         logger.info(
             "update_campaign_storyline: no summarised sessions for campaign %s",
             campaign_id,
+        )
+        await pst.mark(
+            db,
+            session.id,
+            pst.CAMPAIGN_STORYLINE,
+            pst.SKIPPED,
+            "No summarised sessions in this campaign yet.",
         )
         return
 
@@ -5907,6 +5992,14 @@ async def _update_campaign_storyline_async(
             campaign_id,
             storyline.manually_edited_at,
         )
+        await pst.mark(
+            db,
+            session.id,
+            pst.CAMPAIGN_STORYLINE,
+            pst.SKIPPED,
+            "The storyline was edited by hand — regenerate it explicitly to "
+            "rebuild.",
+        )
         return
 
     storyline.body = new_body
@@ -5916,6 +6009,7 @@ async def _update_campaign_storyline_async(
     # generated again and the mark no longer applies.
     storyline.manually_edited_at = None
     await db.commit()
+    await pst.mark(db, session.id, pst.CAMPAIGN_STORYLINE, pst.SUCCEEDED)
     logger.info(
         "update_campaign_storyline: campaign %s updated (%d chapters)",
         campaign_id,
@@ -5946,7 +6040,16 @@ def generate_journal_entry(self, session_id: str) -> None:
     """
     import asyncio
 
-    asyncio.run(_generate_journal_entry_async(session_id))
+    try:
+        asyncio.run(_generate_journal_entry_async(session_id))
+    except Exception as exc:
+        pst.mark_sync(
+            session_id,
+            pst.JOURNAL_ENTRY,
+            pst.FAILED,
+            f"{type(exc).__name__}: {exc}",
+        )
+        raise
 
 
 @llm_task(
@@ -5961,10 +6064,19 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
     from app.models.campaign import CampaignMember
     from app.models.session_note import NoteVisibility, SessionNote
 
+    await pst.mark(db, session.id, pst.JOURNAL_ENTRY, pst.RUNNING)
+
     if not session.summary:
         logger.info(
             "generate_journal_entry: session %s has no summary, skipping",
             session.id,
+        )
+        await pst.mark(
+            db,
+            session.id,
+            pst.JOURNAL_ENTRY,
+            pst.SKIPPED,
+            "This session has no summary to write from.",
         )
         return
 
@@ -5980,11 +6092,32 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
             "generate_journal_entry: public note already exists for session %s, skipping",
             session.id,
         )
+        await pst.mark(
+            db,
+            session.id,
+            pst.JOURNAL_ENTRY,
+            pst.SKIPPED,
+            "A public journal note already exists for this session.",
+        )
         return
 
     # Policy 3 (skip, with a warning) — the journal entry is an optional
     # narrative extra, gated separately by campaign.journal_entry_enabled.
-    llm_cfg = await llm()
+    #
+    # Re-raised, never swallowed (#380): llm_task catches its own private
+    # sentinel here to apply the SKIP policy, and a body that ate it would hide
+    # the policy from ever running. This only writes down what happened first.
+    try:
+        llm_cfg = await llm()
+    except Exception:
+        await pst.mark(
+            db,
+            session.id,
+            pst.JOURNAL_ENTRY,
+            pst.SKIPPED,
+            "No LLM is configured — set one in Admin → Bot Settings.",
+        )
+        raise
 
     campaign = await campaign_service.get_live_campaign(db, session.campaign_id)
     if campaign is None or not campaign.journal_entry_enabled:
@@ -5992,6 +6125,13 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
             "generate_journal_entry: journal entry disabled for campaign %s, skipping session %s",
             session.campaign_id,
             session.id,
+        )
+        await pst.mark(
+            db,
+            session.id,
+            pst.JOURNAL_ENTRY,
+            pst.SKIPPED,
+            "Journal entries are turned off for this campaign.",
         )
         return
 
@@ -6047,11 +6187,25 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
             session.id,
             exc,
         )
+        await pst.mark(
+            db,
+            session.id,
+            pst.JOURNAL_ENTRY,
+            pst.FAILED,
+            f"The AI call failed: {type(exc).__name__}",
+        )
         return
 
     if not entry_text:
         logger.warning(
             "generate_journal_entry: empty LLM response for session %s", session.id
+        )
+        await pst.mark(
+            db,
+            session.id,
+            pst.JOURNAL_ENTRY,
+            pst.FAILED,
+            "The AI returned an empty journal entry.",
         )
         return
 
@@ -6063,6 +6217,7 @@ async def _generate_journal_entry_async(db, session, llm) -> None:
     )
     db.add(note)
     await db.commit()
+    await pst.mark(db, session.id, pst.JOURNAL_ENTRY, pst.SUCCEEDED)
     logger.info(
         "generate_journal_entry: journal entry created for session %s", session.id
     )
@@ -6087,7 +6242,9 @@ _SESSION_TITLE_STORYLINE_CHARS = 4000
     max_retries=2,
     default_retry_delay=60,
 )
-def generate_session_title_suggestions(self, campaign_id: str) -> None:
+def generate_session_title_suggestions(
+    self, campaign_id: str, session_id: str | None = None
+) -> None:
     """Pre-generate thematic next-session title suggestions for a campaign.
 
     Triggered automatically after a GM approves a session transcript
@@ -6099,10 +6256,30 @@ def generate_session_title_suggestions(self, campaign_id: str) -> None:
     No-ops silently if the LLM is not configured. Safe to call at any time —
     idempotent in the sense that it always replaces the stored suggestion set
     with the latest generation attempt.
+
+    ``session_id`` is optional and carries no work: it names the session whose
+    summary triggered this run, so the run can report its status there (#380).
+    The manual "regenerate" endpoint omits it — a GM who just pressed the
+    button is already watching the result, and there is no session the run
+    belongs to.
     """
     import asyncio
 
-    asyncio.run(_generate_session_title_suggestions_async(campaign_id))
+    try:
+        asyncio.run(
+            _generate_session_title_suggestions_async(
+                campaign_id, session_id=session_id
+            )
+        )
+    except Exception as exc:
+        if session_id:
+            pst.mark_sync(
+                session_id,
+                pst.TITLE_SUGGESTIONS,
+                pst.FAILED,
+                f"{type(exc).__name__}: {exc}",
+            )
+        raise
 
 
 @llm_task(
@@ -6115,7 +6292,9 @@ def generate_session_title_suggestions(self, campaign_id: str) -> None:
     # configured would otherwise warn forever instead of just once per run.
     skip_level=logging.INFO,
 )
-async def _generate_session_title_suggestions_async(db, campaign, llm) -> None:
+async def _generate_session_title_suggestions_async(
+    db, campaign, llm, *, session_id: str | None = None
+) -> None:
     from datetime import datetime, timezone
 
     from sqlalchemy import select
@@ -6123,10 +6302,26 @@ async def _generate_session_title_suggestions_async(db, campaign, llm) -> None:
     from app.models.campaign_storyline import CampaignStoryline
     from app.models.session import SessionStatus
 
+    async def _mark(status: str, detail: str | None = None) -> None:
+        """No-op when this run has no session to report against (#380)."""
+        if session_id:
+            await pst.mark(db, session_id, pst.TITLE_SUGGESTIONS, status, detail)
+
+    await _mark(pst.RUNNING)
+
     # Policy 3 (skip, with a warning) — suggestions are a convenience; the
     # GM can always title a session by hand. See settings_service's module
     # docstring.
-    llm_cfg = await llm()
+    #
+    # Re-raised, never swallowed: llm_task catches its own sentinel here to
+    # apply the SKIP policy. See generate_journal_entry for the same shape.
+    try:
+        llm_cfg = await llm()
+    except Exception:
+        await _mark(
+            pst.SKIPPED, "No LLM is configured — set one in Admin → Bot Settings."
+        )
+        raise
 
     # Bounded "campaign so far" context: identity, the living storyline
     # (if any), and the last few completed sessions' summaries — each
@@ -6203,11 +6398,13 @@ async def _generate_session_title_suggestions_async(db, campaign, llm) -> None:
             campaign.id,
             type(exc).__name__,
         )
+        await _mark(pst.FAILED, f"The AI call failed: {type(exc).__name__}")
         return
 
     campaign.next_session_title_suggestions = suggestions
     campaign.next_session_title_suggestions_generated_at = datetime.now(timezone.utc)
     await db.commit()
+    await _mark(pst.SUCCEEDED)
     logger.info(
         "generate_session_title_suggestions: campaign %s — %d suggestions " "generated",
         campaign.id,

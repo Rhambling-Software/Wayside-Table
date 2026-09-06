@@ -290,6 +290,7 @@ async def build_session_response(
         audio_processing_error=session.audio_processing_error,
         content_approved_at=session.content_approved_at,
         content_approved_by_id=session.content_approved_by_id,
+        post_session_tasks=session.post_session_tasks,
         lore_generation_status=(
             session.lore_generation_status.value
             if session.lore_generation_status is not None
@@ -423,10 +424,17 @@ async def update_session(
         # Summary changed after the fact (GM hand-edit) — not the initial
         # transcription, so first_time=False skips the once-only side effects
         # (recap email, lore proposals).
+        from app.services import post_session_tasks
         from app.services.summary_events import on_session_summary_available
 
-        on_session_summary_available(
+        failed = on_session_summary_available(
             str(session.id), str(session.campaign_id), first_time=False
+        )
+        # #380 — record what was queued (and what the broker refused) so the
+        # session page can say which of the six post-session tasks are in
+        # flight instead of showing nothing at all.
+        await post_session_tasks.record_fanout(
+            db, session.id, first_time=False, failed=failed
         )
 
     if rescheduled:

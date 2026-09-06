@@ -52,6 +52,7 @@ import { detachSeriesFromSession } from "../api/series.js";
 import { fetchSessionGold, fetchSessionLoot, fetchSessionXp } from "../api/loot.js";
 import DateTimePicker from "../components/DateTimePicker.jsx";
 import VotingGrid from "../components/VotingGrid.jsx";
+import PostSessionChecklist from "../components/PostSessionChecklist.jsx";
 import ProcessingQueueNote from "../components/ProcessingQueueNote.jsx";
 import SessionHighlights from "../components/SessionHighlights.jsx";
 import SessionRsvp from "../components/SessionRsvp.jsx";
@@ -1270,6 +1271,11 @@ export default function SessionDetail() {
               isGm={isGm}
               onAction={() => fetchSession(id).then(setSession).catch(() => {})}
             />
+
+            {/* All six post-session tasks in one place (#380) — the two the
+                section above reports, plus the four that used to report
+                nowhere. Renders nothing until something has been recorded. */}
+            <PostSessionChecklist session={session} isGm={isGm} />
 
             {/* Quotes & memorable moments (#116) */}
             <SessionHighlights sessionId={id} isGm={isGm} />

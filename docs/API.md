@@ -714,6 +714,16 @@ Returns full session details including time slots and transcript data. Requires 
   "transcript_updated_at": "datetime | null",
   "audio_processing_status": "processing | ready | failed | trashed | approved | null",
   "audio_processing_error": "string | null",
+  "post_session_tasks": {
+    "campaign_storyline": {
+      "status": "queued | running | succeeded | failed | skipped",
+      "error": "string | null",
+      "at": "datetime"
+    },
+    "journal_entry": { "...": "same shape" },
+    "title_suggestions": { "...": "same shape" },
+    "recap_email": { "...": "same shape" }
+  },
   "processing_wait": {
     "kind": "asr | llm",
     "position": 3,
@@ -733,6 +743,17 @@ Returns full session details including time slots and transcript data. Requires 
   ]
 }
 ```
+
+`post_session_tasks` (#380) carries a status for the four downstream tasks that
+had none: the campaign-storyline rebuild, the journal entry, the next-session
+title suggestions and the party-wide recap email. The other two of the six
+report through `audio_processing_status` and `lore_generation_status`, and are
+deliberately not duplicated here.
+
+It is `null` when this session's fan-out predates the column, and a **missing
+key** means "no record" — never "failed". `skipped` is a deliberate no-op (the
+campaign is archived, journal entries are off, the storyline was hand-edited)
+and is distinct from `failed`, whose `error` says what went wrong.
 
 `processing_wait` is null except while this session's processing is queued
 behind a provider's concurrency cap (#356) — the ordinary case is null. It is

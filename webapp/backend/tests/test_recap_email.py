@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import delete as sa_delete
+from sqlalchemy import delete as sa_delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -233,6 +233,85 @@ async def test_no_recap_email_is_sent_for_an_archived_campaign(engine):
         assert await _attempt_recap(archived[0]) == []
     finally:
         await _cleanup(*archived)
+
+
+# ── The recap's status is written down (#380) ─────────────────────────────────
+
+
+async def _recap_task_status(session_id) -> dict | None:
+    async with _pg_session() as db:
+        tasks = await db.scalar(
+            select(Session.post_session_tasks).where(Session.id == session_id)
+        )
+    return (tasks or {}).get("recap_email")
+
+
+async def test_a_sent_recap_records_itself_as_succeeded(engine):
+    """Before this, the only trace a recap had ever been sent was in the
+    recipients' inboxes."""
+    seeded = await _seed_recap(
+        title="Session 20",
+        summary="They reached the coast.",
+        campaign_name="Statused",
+    )
+    try:
+        assert len(await _attempt_recap(seeded[0])) == 1
+        status = await _recap_task_status(seeded[0])
+    finally:
+        await _cleanup(*seeded)
+
+    assert status is not None
+    assert status["status"] == "succeeded"
+
+
+async def test_an_archived_campaign_records_the_recap_as_skipped_not_failed(engine):
+    """Deliberately not sending is not a failure, and a checklist that cannot
+    tell the two apart is worse than no checklist."""
+    seeded = await _seed_recap(
+        title="Session 21",
+        summary="They reached the coast again.",
+        campaign_name="Archived And Statused",
+        is_archived=True,
+    )
+    try:
+        assert await _attempt_recap(seeded[0]) == []
+        status = await _recap_task_status(seeded[0])
+    finally:
+        await _cleanup(*seeded)
+
+    assert status is not None
+    assert status["status"] == "skipped"
+    assert "archived" in status["error"]
+
+
+async def test_a_mail_server_that_refuses_everything_records_a_failure(engine):
+    """The loop logs each refusal and moves on, which used to mean a party that
+    silently never got its recap."""
+
+    class _RefusingSMTP(_FakeSMTP):
+        def sendmail(self, from_address, to_email, message):
+            raise OSError("connection refused")
+
+    seeded = await _seed_recap(
+        title="Session 22",
+        summary="Nobody heard about it.",
+        campaign_name="Refused",
+    )
+    try:
+        engine_, factory = _nullpool_sessionmaker()
+        try:
+            with patch("smtplib.SMTP", _RefusingSMTP), patch(
+                "app.database.AsyncSessionLocal", factory
+            ):
+                await asyncio.to_thread(send_recap_email.run, str(seeded[0]))
+        finally:
+            await engine_.dispose()
+        status = await _recap_task_status(seeded[0])
+    finally:
+        await _cleanup(*seeded)
+
+    assert status is not None
+    assert status["status"] == "failed"
 
 
 # ── /ask error hygiene ─────────────────────────────────────────────────────────

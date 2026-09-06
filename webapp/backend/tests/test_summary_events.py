@@ -25,7 +25,7 @@ async def test_first_time_fires_all_five_tasks(
 
     mock_storyline.delay.assert_called_once_with("session-1")
     mock_journal.delay.assert_called_once_with("session-1")
-    mock_titles.delay.assert_called_once_with("campaign-1")
+    mock_titles.delay.assert_called_once_with("campaign-1", "session-1")
     mock_recap.delay.assert_called_once_with("session-1")
     mock_lore.delay.assert_called_once_with("session-1")
 
@@ -46,7 +46,7 @@ async def test_not_first_time_skips_recap_and_lore(
 
     mock_storyline.delay.assert_called_once_with("session-1")
     mock_journal.delay.assert_called_once_with("session-1")
-    mock_titles.delay.assert_called_once_with("campaign-1")
+    mock_titles.delay.assert_called_once_with("campaign-1", "session-1")
     mock_recap.delay.assert_not_called()
     mock_lore.delay.assert_not_called()
 
@@ -70,6 +70,6 @@ async def test_one_broker_failure_does_not_block_the_others(
 
     mock_storyline.delay.assert_called_once_with("session-1")
     mock_journal.delay.assert_called_once_with("session-1")
-    mock_titles.delay.assert_called_once_with("campaign-1")
+    mock_titles.delay.assert_called_once_with("campaign-1", "session-1")
     mock_recap.delay.assert_called_once_with("session-1")
     mock_lore.delay.assert_called_once_with("session-1")

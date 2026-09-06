@@ -194,6 +194,16 @@ class SessionResponse(BaseModel):
     content_approved_at: datetime | None = None
     content_approved_by_id: uuid.UUID | None = None
     transcript_feedback_counts: TranscriptFeedbackCounts | None = None
+    # Status of the four post-session tasks that had none (#380): the
+    # campaign-storyline rebuild, the journal entry, the next-session title
+    # suggestions and the party recap email. Shaped
+    # {task: {status, error, at}}; null when this session's fan-out predates
+    # the column, and a missing key means "no record", never "failed".
+    #
+    # The other two of the six report through audio_processing_status and
+    # lore_generation_status above — they are not duplicated here, so there is
+    # exactly one source for each fact.
+    post_session_tasks: dict | None = None
     # Lore generation pipeline status (null = never triggered)
     lore_generation_status: str | None = None
     lore_generation_error: str | None = None
