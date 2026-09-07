@@ -146,3 +146,12 @@ does differently for a player. Sample data as in CONCEPTS.md; the viewer is
 - **C7:** home = campaign timeline heads; session = S12's card expanded on
   the timeline (player version); table = the now card full screen (phone) and
   on the TV; after = scroll to S11 → recap; the index → Halloran.
+
+---
+
+**Amendment (2026-09-07, owner's decision):** the players' review page no longer
+carries the in-person material. Its `table` surface shows the phone frame only,
+and the in-person note and question are gone. The shared-screen frame each
+player fragment still contains is shown on the **GMs'** page instead, as a
+seventh section per concept, so GMs give the feedback on it. The fragments are
+unchanged; `assemble_audience.py` does the split.

@@ -31,7 +31,7 @@ if AUD == "players":
     DEK = ("Ryan is redesigning Quest Board and wants the player side to be decided by the people who play. "
            "Below are seven different ways the app could be organised, drawn as grey sketches so the question is "
            "\"how does this work\" rather than \"is it pretty\", plus the app as it is today for comparison.")
-    HOW1 = " Each version has four drawings: your home screen, a session, the game night itself, and afterwards. Phone on the right, laptop on the left, except on game night, where the left is a screen everyone at an in-person table would look at."
+    HOW1 = " Each version has four drawings: your home screen, a session, the game night itself on your phone, and afterwards. Phone on the right, laptop on the left."
     HOW2 = " Under every version there is a five-point scale and a box. A word or two is plenty; \"I'd never open that tab\" is exactly the kind of thing that helps."
     HOW3 = " At the end: pick your two favourites and answer four short questions about how you actually use it now. About fifteen minutes in all."
     LEGEND_EXTRA = ""
@@ -39,7 +39,7 @@ if AUD == "players":
     QUESTIONS = [
         ("q1", "How do you find out when we're playing today, and does that work?", "Discord, the app, someone texting you, memory."),
         ("q2", "During a game, do you have your phone open? What do you look at, and what do you wish you could?", "Notes, the map, the revealed cards, nothing at all."),
-        ("q3", "If we played in person, what would you want on a screen in the room, and what on your own phone?", "Think of a TV on the wall or a tablet propped up on the table."),
+        ("q3", "What would make you open Quest Board between games, without being asked to?", "The recap, the wiki, checking when the next one is, nothing."),
         ("q4", "What is the one thing about Quest Board you would fix first?", ""),
     ]
     NARR = "player"
@@ -51,7 +51,7 @@ else:
     DEK = ("Seven different ways the app could be organised, drawn as grey sketches so the question is structure, "
            "not style, plus today's app for comparison. Every version shows the six screens a GM lives in: home, "
            "the campaign, a session, Prep, the table, and review. Regions only a GM sees are tagged GM.")
-    HOW1 = " Six drawings per version, desktop on the left and phone on the right. The dashed line is where the first screen ends; what sits below it is scrolling."
+    HOW1 = " Six drawings per version, desktop on the left and phone on the right, plus a seventh: the shared screen everyone would look at if the table were in one room. The dashed line is where the first screen ends; what sits below it is scrolling."
     HOW2 = " Under every version there is a five-point scale and a box. Say what you would use and what would get in your way at the table."
     HOW3 = " At the end: pick your two favourites and answer four short questions about how you run a game now. Twenty minutes, thirty if you read every callout."
     LEGEND_EXTRA = ('<span><span class="gm" style="font:8px var(--mono)">GM</span> only GMs see this</span>'
@@ -94,6 +94,33 @@ def lint(k, frag):
             problems.append(f"<{tag}> open {o} / close {c}")
     return problems
 
+FRAME_RE = re.compile(r'<div class="frame desktop">.*?<div class="fold"></div>\s*</div>', re.S)
+MARK_RE = re.compile(r'<span class="n">(\d+)</span>')
+LI_RE = re.compile(r'<li>.*?</li>', re.S)
+
+def _renumber(html_block, keep):
+    """Renumber the callout markers in `keep` order (old numbers) to 1..k."""
+    mapping = {old: i + 1 for i, old in enumerate(keep)}
+    return MARK_RE.sub(lambda m: '<span class="n">%d</span>' % mapping[int(m.group(1))], html_block)
+
+def split_table(frag):
+    """From a player fragment's `table` surface: (phone-only section, shared-screen section pieces)."""
+    m = re.search(r'<section class="surface" data-surface="table".*?</section>', frag, re.S)
+    sec = m.group(0)
+    desk = FRAME_RE.search(sec).group(0)
+    callouts_html = re.search(r'<ol class="callouts">(.*?)</ol>', sec, re.S).group(1)
+    lis = LI_RE.findall(callouts_html)
+    d_marks = [int(x) for x in MARK_RE.findall(desk)]
+    rest = sec.replace(desk, "")
+    p_marks = [int(x) for x in MARK_RE.findall(rest)]
+    def ol(marks):
+        return '<ol class="callouts">' + "".join(lis[n - 1] for n in marks if 0 < n <= len(lis)) + '</ol>'
+    phone_sec = re.sub(r'<ol class="callouts">.*?</ol>', lambda _: ol(p_marks), rest, flags=re.S)
+    phone_sec = _renumber(phone_sec, p_marks)
+    phone_sec = re.sub(r'<p class="cap-text">.*?</p>', '<p class="cap-text">Game night, on your own phone.</p>', phone_sec, count=1, flags=re.S)
+    desk_sec = _renumber(desk, d_marks)
+    return phone_sec, desk_sec, ol(d_marks) if d_marks else ""
+
 SCALE = [(1, "Wouldn't want it"), (2, "Not for me"), (3, "Fine"), (4, "I'd like it"), (5, "I'd love it")]
 
 blocks, chips, tops, report = [], [], [], {}
@@ -104,11 +131,25 @@ for c in meta:
         frag = read(os.path.basename(path)); report[k] = lint(k, frag)
     else:
         frag = f'<p class="cap-text">(drawings for {k} not rendered yet)</p>'; report[k] = ["MISSING FILE"]
+    extra = ""
+    ppath = os.path.join(os.path.dirname(path), f"p{kl[1:]}.html")
+    if AUD == "players" and os.path.exists(path):
+        phone_sec, _, _ = split_table(frag)
+        frag = re.sub(r'<section class="surface" data-surface="table".*?</section>', lambda _: phone_sec, frag, flags=re.S)
+    elif AUD == "gms" and os.path.exists(ppath):
+        _, desk_sec, desk_callouts = split_table(read(os.path.basename(ppath)))
+        extra = (f'<section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4>'
+                 f'<p class="cap-text">{html.escape(c["inperson"])}</p></header><div class="pair">{desk_sec}</div>{desk_callouts}</section>')
+        frag = frag.replace("</section>", "</section>" + extra, frag.count("</section>")) if False else frag
+        # place it after the GM `table` surface
+        m = re.search(r'<section class="surface" data-surface="table".*?</section>', frag, re.S)
+        if m:
+            frag = frag[:m.end()] + extra + frag[m.end():]
     scale = "".join(
         f'<label><input type="radio" name="rate-{k}" value="{v}"><span>{html.escape(t)}</span><span class="v">{v}</span></label>'
         for v, t in SCALE)
     cls = "concept baseline" if k == "C0" else "concept"
-    inperson = f'<p class="inperson"><b>If the table is in one room:</b> {html.escape(c["inperson"])}</p>'
+    inperson = f'<p class="inperson"><b>If the table is in one room:</b> {html.escape(c["inperson"])}</p>' if AUD == "gms" else ""
     blocks.append(f'''
 <section class="block {cls}" id="{kl}" data-k="{k}">
   <header>
