@@ -1,0 +1,540 @@
+<section class="surface" data-surface="home">
+  <header><h4>Home</h4><p class="cap-text">Dashboard as built: one narrow column — heading and three form toggles, then "Needs you" if anything is pending, then the campaign list.</p></header>
+  <div class="pair">
+    <div class="frame desktop">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Campaigns…</span><span class="sp"></span><span class="muted">Mara<span class="cond">hidden below sm</span></span><span>Profile</span><span>Admin<span class="adm">admin</span></span><span>☀</span><span>Sign out<span class="n">4</span></span></div>
+      <div class="body">
+        <div class="row"><span class="h1">Your Campaigns</span><span class="right btn">Import</span><span class="btn">Join</span><span class="btn primary">New Campaign</span></div>
+        <div class="card ghost">New Campaign form <span class="cond">if New Campaign</span> · Join form <span class="cond">if Join</span> · Import form <span class="cond">if Import</span> — each toggle closes the other two<span class="n">1</span></div>
+        <div class="panel hi"><div class="ph">Needs you <span class="cond">absent when nothing is pending</span><span class="n">2</span></div>
+          <div class="pb"><ul class="list tight">
+            <li><span class="pill solid">Session in progress</span> S12 — Under the Saltworks <span class="right muted">Ashes of Varn</span></li>
+            <li><span class="pill">Vote on a time</span> S13 <span class="right muted">Ashes of Varn · 3 times</span></li>
+            <li><span class="pill">RSVP</span> S12 — Under the Saltworks <span class="right muted">Tue 19:30</span></li>
+            <li><span class="pill">Transcript to review</span><span class="gm">GM</span> S11 — The Amphora <span class="right muted">Ashes of Varn</span></li>
+            <li><span class="pill">Suggested wiki updates</span><span class="gm">GM</span> 5 waiting <span class="right muted">Ashes of Varn</span></li>
+          </ul></div></div>
+        <div class="stack">
+          <div class="card"><div class="row"><b>Ashes of Varn</b><span class="right chip">GM</span></div><div class="muted">Pathfinder 2e <span class="chip">Linked</span></div><div class="txt">Next session in 3d 4h<span class="n">3</span></div></div>
+          <div class="card"><div class="row"><b>Saltmarsh Irregulars</b><span class="right chip">Player</span></div><div class="muted">D&amp;D 5e</div><div class="txt">Next session in 6d 2h</div></div>
+        </div>
+        <div class="cap">Archived Campaigns <span class="cond">if any</span></div>
+        <div class="card fill"><span class="muted">Hidden from the default active list</span></div>
+        <div class="cap">Deleted Campaigns <span class="cond">if any</span></div>
+        <div class="card fill"><span class="muted">Restorable until they are purged</span><span class="right btn">Restore</span></div>
+        <div class="hr"></div>
+        <div class="muted">Help: Running your first campaign · Joining a campaign</div>
+      </div>
+      <div class="fold"></div>
+    </div>
+    <div class="frame phone">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Campaigns…</span><span class="sp"></span><span>Profile</span><span>☀</span></div>
+      <div class="body">
+        <div class="h1">Your Campaigns</div>
+        <div class="row"><span class="btn">Import</span><span class="btn">Join</span><span class="btn primary">New Campaign</span></div>
+        <div class="card ghost">Create / Join / Import form <span class="cond">if toggled</span></div>
+        <div class="panel hi"><div class="ph">Needs you</div>
+          <div class="pb"><ul class="list tight">
+            <li><span class="pill solid">Session in progress</span> S12</li>
+            <li><span class="pill">Vote on a time</span> S13</li>
+            <li><span class="pill">RSVP</span> S12 · Tue 19:30</li>
+            <li><span class="pill">Transcript to review</span><span class="gm">GM</span> S11</li>
+            <li><span class="pill">Suggested wiki updates</span><span class="gm">GM</span> 5</li>
+          </ul></div></div>
+        <div class="stack">
+          <div class="card"><div class="row"><b>Ashes of Varn</b><span class="right chip">GM</span></div><div class="muted">Pathfinder 2e</div><div class="txt">Next session in 3d 4h</div></div>
+          <div class="card"><div class="row"><b>Saltmarsh Irregulars</b><span class="right chip">Player</span></div><div class="muted">D&amp;D 5e</div><div class="txt">Next session in 6d 2h</div></div>
+        </div>
+        <div class="cap">Archived Campaigns <span class="cond">if any</span></div>
+        <div class="card fill"><span class="muted">Hidden from the default active list</span></div>
+        <div class="cap">Deleted Campaigns <span class="cond">if any</span></div>
+        <div class="card fill"><span class="muted">Restorable until purged</span><span class="right btn">Restore</span></div>
+        <div class="hr"></div>
+        <div class="muted">Help: Running your first campaign · Joining a campaign</div>
+      </div>
+      <div class="fold"></div>
+    </div>
+  </div>
+  <ol class="callouts">
+    <li>Three inline form toggles sit above the attention list in the DOM, so opening New Campaign, Join or Import pushes "Needs you" down the page it is meant to head; each toggle also silently closes the other two.</li>
+    <li>"Needs you" is conditional and renders after the heading and the forms, never first. Its fetch swallows its own errors by design, so a broken attention feed and an empty one are indistinguishable — nothing on the page says which you are looking at.</li>
+    <li>The countdown is the only forward-looking fact on the dashboard. It re-renders every 60s but never re-fetches, so it will keep counting down to a session that has since been rescheduled or cancelled.</li>
+    <li>Outside a campaign the bar carries no campaign links at all — the switcher is the only way in, which is why every campaign sub-page starts at depth 1 or worse. The whole right-hand cluster (name, Profile, Admin, ☀, Sign out) is unpadded text links, among the smallest tap targets measured.</li>
+  </ol>
+</section>
+
+<section class="surface" data-surface="campaign">
+  <header><h4>Campaign</h4><p class="cap-text">CampaignDetail: a 3-column grid at xl, 2 from lg, 1 below — and nothing is hidden at any width, so the phone gets every panel in DOM order.</p></header>
+  <div class="pair">
+    <div class="frame desktop">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span>Sessions</span><span>Prep<span class="gm">GM</span></span><span>Wiki</span><span>Highlights<span class="n">1</span></span><span class="sp"></span><span>Profile</span><span>☀</span><span>Sign out</span></div>
+      <div class="body">
+        <div class="muted">← Campaigns / Ashes of Varn</div>
+        <div class="banner">Discord notifications are failing <span class="cond">if delivery failing</span> — shown to every member, not just the GM, above everything else</div>
+        <div class="panel"><div class="ph">Getting this campaign going <span class="gm">GM</span><span class="cond">until all 4 done</span></div>
+          <div class="pb"><div class="steps"><span class="done"></span><span class="done"></span><span></span><span></span></div>
+          <div class="muted">2 of 4 still to do · Set the campaign's timezone · Invite your players · Connect Discord · Schedule your first session</div></div></div>
+        <div class="cols">
+          <div class="stack hi">
+            <div class="panel"><div class="ph">Ashes of Varn</div><div class="pb stack">
+              <div class="muted">Pathfinder 2e <span class="chip">Linked</span> · Europe/London</div>
+              <div class="lines"><span></span><span></span></div>
+              <div class="row"><span class="chip">Analytics<span class="n">2</span></span><span class="btn">Edit</span><span class="btn">Archive</span><span class="btn">Export</span><span class="btn">Delete</span><span class="gm">GM</span></div>
+              <div class="card ghost">Edit Campaign — name, system, timezone, Discord channel + test rows <span class="cond">if Edit</span></div>
+              <div class="cap">Members (6)</div>
+              <ul class="list tight">
+                <li>Mara <span class="chip">GM</span><span class="right muted">Edit</span></li>
+                <li>Idris <span class="muted">Idris Vale</span><span class="right muted">Edit · Delete</span></li>
+                <li>Wren <span class="muted">+ Add character</span><span class="right muted">Unlink</span></li>
+                <li>Tobiah <span class="muted">Tobiah Rell</span><span class="right muted">Edit · Delete</span></li>
+                <li>Kestrel <span class="muted">Kestrel</span><span class="right muted">Edit · Delete</span></li>
+                <li>Juno <span class="muted">Juno of the Weir</span><span class="right muted">Edit · Delete</span></li>
+              </ul>
+              <div class="row"><span class="search">Add a member</span><span class="btn">Invite players</span></div>
+              <div class="card ghost">Invite link + code <span class="cond">if Invite players</span></div>
+            </div></div>
+            <div class="panel"><div class="ph">Session Search</div><div class="pb"><span class="search">Find a session</span></div></div>
+            <div class="panel"><div class="ph">Stat conversion <span class="gm">GM</span><span class="cond">if a system is linked</span></div><div class="pb"><span class="muted">Step 1 — link a game system. Step 2 — convert an NPC or creature.</span></div></div>
+          </div>
+          <div class="w2 stack">
+            <div class="panel"><div class="ph">Sessions</div><div class="pb">
+              <div class="tabs"><span class="on">Upcoming (2)</span><span>Completed (9)</span><span>Cancelled (1)</span></div>
+              <div class="row"><span class="btn primary">+ New Session</span><span class="gm">GM</span><span class="n">3</span></div>
+              <div class="card ghost">New session form — title + suggestion chips, date and time, propose times <span class="cond">if + New Session</span></div>
+              <ul class="list tight">
+                <li><span class="pill solid">Confirmed</span> S12 — Under the Saltworks <span class="right muted">Tue 19:30 · 4 of 6</span></li>
+                <li><span class="pill">Proposed</span> S13 <span class="right muted">vote open · 3 times</span></li>
+                <li><span class="pill">Completed</span> S11 — The Amphora <span class="right muted">Ready for review</span></li>
+              </ul>
+            </div></div>
+            <div class="panel"><div class="ph">Recurring Series <span class="gm">GM</span></div><div class="pb"><span class="muted">Every Tuesday 19:30 · next 3 generated</span></div></div>
+            <div class="panel"><div class="ph">Quests</div><div class="pb"><ul class="list tight"><li><span class="dot"></span> Find the amphora's owner</li><li><span class="dot o"></span> Who lit the Chapel lamp?</li></ul></div></div>
+            <div class="panel"><div class="ph">Loot &amp; XP</div><div class="pb"><div class="table">
+              <div><span>Item</span><span>To</span><span>Session</span></div>
+              <div><span>Lantern shard</span><span>Wren</span><span>S11</span></div>
+              <div><span>420 XP · 60 gp</span><span>Party</span><span>S11</span></div>
+            </div></div></div>
+            <div class="card"><div class="tabs"><span class="on">Campaign Journal</span><span>Wiki <span class="badge">5</span></span></div>
+              <div class="row"><span class="btn">Highlights</span><span class="btn">Prep<span class="gm">GM</span></span></div>
+              <ul class="list tight"><li>S11 — The Amphora <span class="right muted">GM notes</span></li><li>S10 — The Bell <span class="right muted">GM notes</span></li></ul></div>
+          </div>
+          <div class="stack">
+            <div class="panel"><div class="ph">Milestones</div><div class="pb"><ul class="list tight"><li>The Chapel bell rings <span class="right muted">S9</span></li><li>Halloran's bargain <span class="right muted">S11</span></li></ul></div></div>
+            <div class="cap">Timeline</div>
+            <div class="timeline">
+              <div>S9 — The Bell</div>
+              <div>Halloran's bargain</div>
+              <div class="now">S11 — The Amphora</div>
+              <div>S12 — Under the Saltworks</div>
+            </div>
+          </div>
+        </div>
+        <div class="card ghost">Modals: merge a cancelled session's notes · delete campaign (type the name) · erase member recordings (type the name)<span class="n">4</span></div>
+      </div>
+      <div class="fold"></div>
+    </div>
+    <div class="frame phone">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span class="sp"></span><span>☀</span></div>
+      <div class="body">
+        <div class="muted">← Campaigns / Ashes of Varn</div>
+        <div class="row"><span>Sessions</span><span>Prep<span class="gm">GM</span></span><span>Wiki</span><span>Highlights</span></div>
+        <div class="banner">Discord notifications are failing <span class="cond">if failing</span></div>
+        <div class="panel"><div class="ph">Getting this campaign going <span class="gm">GM</span></div><div class="pb"><div class="steps"><span class="done"></span><span class="done"></span><span></span><span></span></div><span class="muted">2 of 4 still to do</span></div></div>
+        <div class="cols">
+          <div class="stack hi">
+            <div class="panel"><div class="ph">Ashes of Varn<span class="n">5</span></div><div class="pb stack">
+              <div class="muted">Pathfinder 2e · Europe/London</div>
+              <div class="lines"><span></span><span></span></div>
+              <div class="row"><span class="chip">Analytics</span><span class="btn">Edit</span><span class="btn">Archive</span><span class="btn">Export</span><span class="btn">Delete</span></div>
+              <div class="card ghost">Edit Campaign form <span class="cond">if Edit</span></div>
+              <div class="cap">Members (6)</div>
+              <ul class="list tight">
+                <li>Mara <span class="chip">GM</span><span class="right muted">Edit</span></li>
+                <li>Idris <span class="muted">Idris Vale</span><span class="right muted">Edit · Delete</span></li>
+                <li>Wren <span class="muted">+ Add character</span><span class="right muted">Unlink</span></li>
+                <li>Tobiah <span class="muted">Tobiah Rell</span><span class="right muted">Edit · Delete</span></li>
+                <li>Kestrel <span class="muted">Kestrel</span><span class="right muted">Edit · Delete</span></li>
+                <li>Juno <span class="muted">Juno of the Weir</span><span class="right muted">Edit · Delete</span></li>
+              </ul>
+              <div class="row"><span class="search">Add a member</span><span class="btn">Invite players</span></div>
+              <div class="card ghost">Invite link + code <span class="cond">if Invite</span></div>
+            </div></div>
+            <div class="panel"><div class="ph">Session Search</div><div class="pb"><span class="search">Find a session</span></div></div>
+            <div class="panel"><div class="ph">Stat conversion <span class="gm">GM</span></div><div class="pb"><span class="muted">Convert an NPC to a stat block.</span></div></div>
+          </div>
+          <div class="stack">
+            <div class="panel"><div class="ph">Sessions</div><div class="pb">
+              <div class="tabs"><span class="on">Upcoming (2)</span><span>Completed (9)</span></div>
+              <div class="row"><span class="btn primary">+ New Session</span><span class="gm">GM</span></div>
+              <ul class="list tight">
+                <li><span class="pill solid">Confirmed</span> S12 <span class="right muted">Tue 19:30</span></li>
+                <li><span class="pill">Proposed</span> S13 <span class="right muted">vote open</span></li>
+                <li><span class="pill">Completed</span> S11 <span class="right muted">Ready</span></li>
+              </ul>
+            </div></div>
+            <div class="panel"><div class="ph">Recurring Series <span class="gm">GM</span></div><div class="pb"><span class="muted">Every Tuesday 19:30</span></div></div>
+            <div class="panel"><div class="ph">Quests</div><div class="pb"><ul class="list tight"><li><span class="dot"></span> Find the amphora's owner</li><li><span class="dot o"></span> Who lit the Chapel lamp?</li></ul></div></div>
+            <div class="panel"><div class="ph">Loot &amp; XP</div><div class="pb"><span class="muted">Lantern shard → Wren · 420 XP · 60 gp</span></div></div>
+            <div class="card"><div class="tabs"><span class="on">Campaign Journal</span><span>Wiki <span class="badge">5</span></span></div><ul class="list tight"><li>S11 — The Amphora</li></ul></div>
+          </div>
+          <div class="stack">
+            <div class="panel"><div class="ph">Milestones</div><div class="pb"><ul class="list tight"><li>The Chapel bell rings <span class="right muted">S9</span></li><li>Halloran's bargain <span class="right muted">S11</span></li></ul></div></div>
+            <div class="cap">Timeline</div>
+            <div class="timeline"><div>S9 — The Bell</div><div class="now">S11 — The Amphora</div><div>S12 — Under the Saltworks</div></div>
+          </div>
+        </div>
+      </div>
+      <div class="fold"></div>
+    </div>
+  </div>
+  <ol class="callouts">
+    <li>Inside a campaign the bar gains four links — Sessions · Prep (GM) · Wiki · Highlights. Analytics is in no nav bar anywhere in the app.</li>
+    <li>…because its only entry point in the whole product is this one text link, two-thirds of the way down the left rail's info panel.</li>
+    <li>"+ New Session" lives inside the Sessions tab bar and "Edit Campaign" is a disclosure inside Panel 1 — the two things a GM opens this page to do are both below the fold on desktop, and much further down on a phone.</li>
+    <li>Three confirmation tiers coexist on one page with no rule distinguishing them: typed-name modals (delete campaign, erase member recordings), plain native confirm() (remove member, delete character, archive, regenerate invite code, delete milestone), and none at all. This file has the most confirm() calls in the app.</li>
+    <li>The grid is one column below lg and nothing here is hidden at any width, so the phone gets the entire left rail — info, edit form, six members with their per-character rows, the invite panel — before the session list. Answering "are you in for Tuesday?" means scrolling past the whole roster; milestones and the timeline land last of all.</li>
+  </ol>
+</section>
+
+<section class="surface" data-surface="session">
+  <header><h4>Session</h4><p class="cap-text">SessionDetail for S11 "The Amphora" — completed, transcript ready for review. Same 3/2/1-column grid as the campaign page.</p></header>
+  <div class="pair">
+    <div class="frame desktop">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span>Sessions</span><span>Prep<span class="gm">GM</span></span><span>Wiki</span><span>Highlights</span><span class="sp"></span><span>Profile</span><span>☀</span></div>
+      <div class="body">
+        <div class="row hi"><span class="muted">← Campaign</span><span>S11 — The Amphora</span><span class="btn primary">Prep this session<span class="gm">GM</span></span><span class="btn">Shelf →<span class="gm">GM</span></span><span class="btn">At the table →</span><span class="n">1</span></div>
+        <div class="panel"><div class="ph">Previously on <span class="cond">only while confirmed / in progress</span></div><div class="pb"><div class="lines"><span></span><span></span><span></span></div></div></div>
+        <div class="cols">
+          <div class="stack">
+            <div class="panel"><div class="ph">S11 — The Amphora</div><div class="pb stack">
+              <div class="row"><span class="chip">The Amphora</span><span class="chip">The Drowned Tide</span><span class="gm">GM</span></div>
+              <div><span class="pill">Completed</span><span class="n">5</span></div>
+              <div class="txt">Tue 19:30 · Europe/London</div>
+              <div class="muted">Your time: 14:30 · America/Denver</div>
+              <div class="banner">Attendance at risk — 2 of 6 have not answered <span class="cond">if at risk</span></div>
+              <div class="row"><span class="btn">Reschedule</span><span class="btn">Reopen for voting</span><span class="cond">confirmed / in progress only</span></div>
+              <div class="row"><span class="btn">Cancel session</span><span class="btn">Mark completed</span><span class="btn">Detach from series</span><span class="gm">GM</span><span class="n">2</span></div>
+            </div></div>
+          </div>
+          <div class="w2 stack">
+            <div class="panel"><div class="ph">Are you in? <span class="cond">confirmed / tentative only</span></div><div class="pb">
+              <div class="row"><span class="btn">Yes</span><span class="btn">Maybe</span><span class="btn">No</span></div>
+              <ul class="list tight"><li><span class="dot"></span> Idris · Yes</li><li><span class="dot o"></span> Wren · Maybe</li><li><span class="dot o"></span> Juno · No answer</li></ul></div></div>
+            <div class="card fill"><span class="muted">Recordings erased <span class="cond">if a member erased theirs</span></span></div>
+            <div class="panel"><div class="ph">Recording <span class="gm">GM</span></div><div class="pb stack">
+              <div class="clock">01:42:07</div>
+              <ul class="list tight"><li><span class="dot"></span> Mara</li><li><span class="dot"></span> Idris</li><li><span class="dot o"></span> Kestrel · present but silent</li></ul>
+              <div class="row"><span class="btn">Start</span><span class="btn">Stop</span><span class="muted">live over SSE — the only one in the app</span></div></div></div>
+            <div class="panel"><div class="ph">Transcript &amp; Summary <span class="pill solid">Ready for review</span></div><div class="pb stack">
+              <div class="cap">Session Summary</div>
+              <div class="lines"><span></span><span></span><span></span><span></span></div>
+              <div class="row"><span class="btn">Edit</span><span class="btn">Transcript ▾</span><span class="btn primary">Approve summary</span><span class="btn">Retry processing</span><span class="gm">GM</span></div>
+              <div class="muted">Queued behind 2 sessions — about 6 minutes <span class="cond">while processing</span><span class="n">4</span></div></div></div>
+            <div class="panel"><div class="ph">Post-session processing</div><div class="pb"><ul class="list tight">
+              <li>Transcript &amp; summary <span class="right pill">Ready for review</span></li>
+              <li>Suggested wiki updates <span class="right pill">Ready to review</span></li>
+              <li>Campaign storyline <span class="right pill">Done</span></li>
+              <li>Journal entry <span class="right pill">Done</span></li>
+              <li>Next-session titles <span class="right pill">Queued</span></li>
+              <li>Recap email <span class="right pill">Failed</span></li>
+            </ul></div></div>
+            <div class="panel"><div class="ph">Highlights</div><div class="pb"><ul class="list tight">
+              <li>"We do not open the amphora." <span class="right btn">Approve</span><span class="gm">GM</span></li>
+              <li>"Halloran knew the tide by name." <span class="right btn">Approve</span></li>
+            </ul></div></div>
+            <div class="panel"><div class="ph">Time slots <span class="cond">vote mode</span></div><div class="pb"><div class="grid-vote">
+              <div class="h">Member</div><div>Tue 19:30</div><div>Wed 20:00</div><div>Sat 18:00</div>
+              <div class="h">Idris</div><div class="y">Yes</div><div class="m">Maybe</div><div>No</div>
+              <div class="h">Wren</div><div class="y">Yes</div><div>No</div><div class="y">Yes</div>
+              <div class="h">Juno</div><div></div><div></div><div></div>
+            </div></div></div>
+            <div class="panel"><div class="ph">Session Notes</div><div class="pb"><div class="input area">Shared notes for this session…</div></div></div>
+            <div class="panel"><div class="ph">Loot &amp; XP this session</div><div class="pb"><span class="muted">Lantern shard → Wren · 420 XP · 60 gp · read-only here</span></div></div>
+            <div class="panel"><div class="ph">My Notes</div><div class="pb"><div class="input area">Private to you</div></div></div>
+            <div class="panel"><div class="ph">GM Notes <span class="gm">GM</span></div><div class="pb"><div class="input area">Shared with the players</div></div></div>
+          </div>
+          <div class="stack">
+            <div class="banner">Attendance auto-fill <span class="gm">GM</span><span class="cond">completed sessions</span></div>
+            <div class="panel"><div class="ph">Attendance <span class="gm">GM</span></div><div class="pb"><ul class="list tight">
+              <li>Idris <span class="right">Present</span></li><li>Wren <span class="right">Present</span></li><li>Juno <span class="right">Absent</span></li>
+            </ul></div></div>
+            <div class="panel"><div class="ph">Add to Calendar</div><div class="pb"><span class="btn">Google Calendar</span></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="fold"></div>
+    </div>
+    <div class="frame phone">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span class="sp"></span><span>☀</span></div>
+      <div class="body">
+        <div class="row hi"><span class="muted">← Campaign</span><span>S11 — The Amphora</span><span class="btn primary">Prep this session</span><span class="btn">Shelf →</span><span class="btn">At the table →</span></div>
+        <div class="panel"><div class="ph">Previously on <span class="cond">confirmed / in progress</span></div><div class="pb"><div class="lines"><span></span><span></span></div></div></div>
+        <div class="cols">
+          <div class="stack">
+            <div class="panel"><div class="ph">S11 — The Amphora</div><div class="pb stack">
+              <div><span class="pill">Completed</span></div>
+              <div class="txt">Tue 19:30 · Europe/London</div>
+              <div class="muted">Your time: 14:30</div>
+              <div class="row"><span class="btn">Cancel session</span><span class="btn">Mark completed</span><span class="gm">GM</span></div>
+            </div></div>
+          </div>
+          <div class="stack">
+            <div class="panel"><div class="ph">Are you in? <span class="cond">confirmed / tentative</span></div><div class="pb"><div class="row"><span class="btn big">Yes</span><span class="btn big">Maybe</span><span class="btn big">No</span></div></div></div>
+            <div class="panel"><div class="ph">Recording <span class="gm">GM</span></div><div class="pb"><div class="clock">01:42:07</div><div class="row"><span class="btn">Start</span><span class="btn">Stop</span></div></div></div>
+            <div class="panel"><div class="ph">Transcript &amp; Summary <span class="pill solid">Ready</span></div><div class="pb"><div class="lines"><span></span><span></span><span></span></div><div class="row"><span class="btn primary">Approve summary</span><span class="btn">Retry</span></div></div></div>
+            <div class="panel"><div class="ph">Post-session processing</div><div class="pb"><ul class="list tight"><li>Transcript &amp; summary <span class="right pill">Ready</span></li><li>Suggested wiki updates <span class="right pill">Ready</span></li><li>Campaign storyline <span class="right pill">Done</span></li><li>Journal entry <span class="right pill">Done</span></li><li>Next-session titles <span class="right pill">Queued</span></li><li>Recap email <span class="right pill">Failed</span></li></ul></div></div>
+            <div class="panel"><div class="ph">Highlights</div><div class="pb"><ul class="list tight"><li>"We do not open the amphora." <span class="right btn">Approve</span></li></ul></div></div>
+            <div class="panel"><div class="ph">Time slots <span class="cond">vote mode</span></div><div class="pb"><span class="muted">Voting grid</span></div></div>
+            <div class="panel"><div class="ph">Session Notes</div><div class="pb"><div class="input area">Shared notes…</div></div></div>
+            <div class="panel"><div class="ph">Loot &amp; XP this session</div><div class="pb"><span class="muted">420 XP · 60 gp</span></div></div>
+            <div class="panel"><div class="ph">My Notes</div><div class="pb"><div class="input area">Private to you</div></div></div>
+            <div class="panel"><div class="ph">GM Notes <span class="gm">GM</span></div><div class="pb"><div class="input area">Shared with players</div></div></div>
+          </div>
+          <div class="stack">
+            <div class="panel"><div class="ph">Attendance <span class="gm">GM</span></div><div class="pb"><ul class="list tight"><li>Idris <span class="right">Present</span></li><li>Juno <span class="right">Absent</span></li></ul></div></div>
+            <div class="panel"><div class="ph">Add to Calendar<span class="n">3</span></div><div class="pb"><span class="btn">Google Calendar</span></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="fold"></div>
+    </div>
+  </div>
+  <ol class="callouts">
+    <li>Breadcrumb, title and three link chips share one flex row with no flex-wrap and no truncate on the title, so a long session name plus "Prep this session", "Shelf →" and "At the table →" has no defined overflow behaviour at any width — and it is the first thing a phone renders.</li>
+    <li>12 native confirm() dialogs live in this file alone — cancel, mark completed, detach from series, withdraw approval, reopen for voting, remove a timeslot — including "Approve summary", which posts to Discord and publishes quotes to players. None uses the typed-name pattern the campaign page reserves for its irreversible actions.</li>
+    <li>Collapsed to one column the middle column's deliberate "Are you in? first" ordering survives, but the left rail's GM lifecycle buttons land above it and the right rail — attendance, and the only "Add to Calendar" — lands below every panel, including both notes boxes.</li>
+    <li>Two independent 5s polls run here plus the app's only SSE stream, and there are no spinners anywhere in the product: every busy state is a text swap ("Approving…", "Transcribing…"). The queue note and elapsed timer exist because a silent "Processing…" read as broken.</li>
+    <li>The status pills on this page carry no dark: prefix, so they render in their dark palette in light mode too — and this file's status map has no in_progress entry at all, so a session actually being played shows an undefined badge.</li>
+  </ol>
+</section>
+
+<section class="surface" data-surface="prep">
+  <header><h4>Prep</h4><p class="cap-text">CampaignPlanning ("Prep"), GM-only: a six-group tool palette, the active tool, and the Generation History rail — the most breakpoint-differentiated page in the app.</p></header>
+  <div class="pair">
+    <div class="frame desktop">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span>Sessions</span><span>Prep</span><span>Wiki</span><span>Highlights</span><span class="sp"></span><span>Profile</span><span>☀</span></div>
+      <div class="nowbar"><span class="muted">← Ashes of Varn</span><span class="sp"></span><span class="muted">Pre-generating name suggestions…<span class="cond">hidden below lg</span></span><span class="btn">Session Shelf<span class="cond">hidden below sm</span></span><span class="n">3</span></div>
+      <div class="layout">
+        <div class="sidebar hi">
+          <div class="grp">Tools<span class="n">1</span></div>
+          <div class="item on">Session Prep</div>
+          <div class="item">Story Arcs</div>
+          <div class="item">Quests</div>
+          <div class="item">NPCs</div>
+          <div class="item">Names</div>
+          <div class="item">At the Table</div>
+        </div>
+        <div class="main">
+          <div class="tabs"><span class="on">Session Prep</span><span>Beat Planner</span><span>Series Titles</span></div>
+          <div class="muted">sub-tabs are hidden below md<span class="n">2</span></div>
+          <div class="h1">Session Prep</div>
+          <div class="txt">Generate a structured prep sheet for an upcoming session — a strong start, scenes, secrets &amp; clues, NPCs, and open quests — grounded in the session's prep notes and the campaign wiki.</div>
+          <div class="stack">
+            <div class="cap">Session</div>
+            <div class="input">S12 — Under the Saltworks · Tue 19:30</div>
+            <div class="cap">Notes for this session</div>
+            <div class="input area">The tide gate is jammed; Halloran wants the amphora back…</div>
+            <div class="cap">What I want from this session (this sheet only)</div>
+            <div class="input">A hard choice at the tide gate</div>
+            <div class="row"><span class="btn primary">Generate</span><span class="muted">usually under a minute on a warm model</span></div>
+          </div>
+          <div class="panel"><div class="ph">Prep sheet</div><div class="pb">
+            <div class="lines"><span></span><span></span><span></span><span></span><span></span></div>
+            <div class="row"><span class="btn">Save to this session</span><span class="btn">Add to shelf</span><span class="btn">Save as wiki article</span><span class="btn">Append to entry</span><span class="btn">Copy</span></div>
+          </div></div>
+        </div>
+        <div class="aside">
+          <div class="cap">Generation History</div>
+          <ul class="list tight">
+            <li>Session Prep <span class="right muted">2m ago</span></li>
+            <li>Rumor Mill <span class="right muted">18m</span></li>
+            <li>Instant NPC <span class="right muted">1h</span></li>
+            <li>Read-Aloud Description <span class="right muted">yesterday</span></li>
+          </ul>
+          <div class="muted">own column only at lg; a full-width row below the palette at md<span class="n">4</span></div>
+        </div>
+      </div>
+      <div class="fold"></div>
+    </div>
+    <div class="frame phone">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span class="sp"></span><span>☀</span></div>
+      <div class="body">
+        <div class="muted">← Ashes of Varn</div>
+        <div class="cap">Tool</div>
+        <div class="input hi">Session Prep ▾ — all 13 tools, grouped</div>
+        <div class="h1">Session Prep</div>
+        <div class="txt">Generate a structured prep sheet grounded in the session's prep notes and the campaign wiki.</div>
+        <div class="cap">Session</div>
+        <div class="input">S12 — Under the Saltworks</div>
+        <div class="cap">Notes for this session</div>
+        <div class="input area">The tide gate is jammed…</div>
+        <div class="cap">What I want from this session (this sheet only)</div>
+        <div class="input">A hard choice at the tide gate</div>
+        <div class="row"><span class="btn primary">Generate</span></div>
+        <div class="panel"><div class="ph">Prep sheet</div><div class="pb"><div class="lines"><span></span><span></span><span></span></div><div class="row"><span class="btn">Save to this session</span><span class="btn">Add to shelf</span><span class="btn">Copy</span></div></div></div>
+        <div class="cap">Generation History</div>
+        <ul class="list tight">
+          <li>Session Prep <span class="right muted">2m ago</span></li>
+          <li>Rumor Mill <span class="right muted">18m</span></li>
+          <li>Instant NPC <span class="right muted">1h</span></li>
+        </ul>
+        <div class="card ghost">No "Session Shelf" link and no prefetch status here — both are hidden below their breakpoints<span class="n">5</span></div>
+      </div>
+      <div class="fold"></div>
+    </div>
+  </div>
+  <ol class="callouts">
+    <li>The palette is this page's only navigation and is hidden below md; the phone gets a native select in its place. That select is the single mobile-only element in the entire audited component set — one of them against fifteen desktop-only rules — so this is the one page where a hidden control was given a substitute.</li>
+    <li>The sub-tabs (Beat Planner, Series Titles under Session Prep) are hidden below md with no counterpart, but the select's groups do list all 13 tools, so nothing is stranded — only the sense of which group you are in.</li>
+    <li>The "Session Shelf" link is hidden below sm and the prefetch status text below lg; five distinct hidden/shown rules run on this one page, and these two vanish with nothing in their place — so a GM on a phone cannot reach the shelf from Prep.</li>
+    <li>Generation History is a persistent scratchpad but only earns its own column at lg; between md and lg it becomes a full-width row under the palette and the tool, which is below the fold at the width most laptops actually use.</li>
+    <li>Switching the Beat Planner's session dropdown with unsaved notes fires the app's only "you will lose these if you continue" confirm inside a widget — a fourth, undocumented confirmation shape.</li>
+  </ol>
+</section>
+
+<section class="surface" data-surface="table">
+  <header><h4>Table</h4><p class="cap-text">SessionShelf, the GM's live board during play. Both frames are the shelf — the phone one is what a GM actually gets below the sm breakpoint.</p></header>
+  <div class="pair">
+    <div class="frame desktop">
+      <div class="topbar"><span class="muted">← Session</span><span>/</span><span class="brand">Session Shelf</span><span class="sp"></span><span class="input">S12 — Under the Saltworks</span><span class="input">Copy from…</span><span class="btn">Find <span class="kbd">Ctrl K</span></span><span class="btn">Table view</span><span class="btn">Recording</span><span class="btn">End-of-session sweep</span></div>
+      <div class="nowbar hi"><span class="cap">every control in the bar above is hidden below sm — no hamburger, no second row, no substitute<span class="n">1</span></span></div>
+      <div class="body">
+        <div class="panel"><div class="ph">Previously on</div><div class="pb"><div class="lines"><span></span><span></span></div></div></div>
+        <div class="tabs"><span class="on">All 8</span><span>The tide gate 3</span><span>Chapel stair 2</span><span>Unfiled 3</span></div>
+        <div class="cap">Shown to the table (2) <span class="cond">if anything revealed</span></div>
+        <div class="deck"><div class="card">Keeper Halloran</div><div class="card">The tide gate</div></div>
+        <div class="board">
+          <div class="card" style="left:10px;top:8px"><b>Keeper Halloran</b><div class="row"><span class="muted">Wiki</span><span class="right">×<span class="n">3</span></span></div></div>
+          <div class="card" style="left:205px;top:8px"><b>Strong start</b><div class="muted">Generated</div></div>
+          <div class="card" style="left:400px;top:8px"><b>The Drowned Chapel</b><div class="muted">Wiki<span class="n">2</span></div></div>
+          <div class="card" style="left:595px;top:8px"><b>Rumours at the Saltworks</b><div class="muted">Generated</div></div>
+          <div class="card" style="left:10px;top:82px"><b>Order of the Lantern</b><div class="muted">Wiki</div></div>
+          <div class="card" style="left:205px;top:82px"><b>If they split up…</b><div class="muted">Note</div></div>
+          <div class="card" style="left:400px;top:82px"><b>Loot parcel — tide vault</b><div class="muted">Generated</div></div>
+          <div class="card" style="left:595px;top:82px"><b>Idris Vale</b><div class="muted">Wiki</div></div>
+        </div>
+        <div class="panel"><div class="ph">On stage <span class="muted">3 / 8</span><span class="cond">floats over the board's right edge</span></div><div class="pb">
+          <b>The Drowned Chapel</b>
+          <div class="lines"><span></span><span></span><span></span></div>
+          <div class="row"><span class="btn">‹</span><span class="btn">›</span><span class="btn primary">Reveal to table</span><span class="btn">Close</span><span class="kbd">1-9</span><span class="kbd">Esc</span><span class="n">4</span></div>
+        </div></div>
+      </div>
+      <div class="fold"></div>
+    </div>
+    <div class="frame phone">
+      <div class="topbar"><span class="muted">← Session</span><span>/</span><span class="brand">Session Shelf</span></div>
+      <div class="body">
+        <div class="panel"><div class="ph">Previously on</div><div class="pb"><div class="lines"><span></span><span></span></div></div></div>
+        <div class="tabs"><span class="on">All 8</span><span>The tide gate 3</span></div>
+        <div class="cap">Shown to the table (2)</div>
+        <div class="deck"><div class="card">Keeper Halloran</div><div class="card">The tide gate</div></div>
+        <div class="board hi">
+          <div class="card" style="left:8px;top:8px"><b>Keeper Halloran</b><div class="row"><span class="muted">Wiki</span><span class="right">×</span></div></div>
+          <div class="card" style="left:170px;top:8px"><b>Strong start</b><div class="muted">Generated</div></div>
+          <div class="card" style="left:332px;top:8px"><b>The Drowned Chapel</b><div class="muted">Wiki</div></div>
+          <div class="card" style="left:494px;top:8px"><b>Rumours at the Saltworks</b><div class="muted">Generated</div></div>
+          <div class="card" style="left:8px;top:82px"><b>Order of the Lantern</b><div class="muted">Wiki</div></div>
+          <div class="card" style="left:170px;top:82px"><b>If they split up…</b><div class="muted">Note</div></div>
+          <div class="card" style="left:332px;top:82px"><b>Loot parcel — tide vault</b><div class="muted">Generated</div></div>
+          <div class="card" style="left:494px;top:82px"><b>Idris Vale</b><div class="muted">Wiki</div></div>
+        </div>
+        <div class="card ghost">No session switcher, no Find, no Table view, no Recording, no sweep — the header toolbar is gone and nothing replaces it<span class="n">5</span></div>
+      </div>
+      <div class="fold"></div>
+    </div>
+  </div>
+  <ol class="callouts">
+    <li>All six header controls are hidden below sm with no mobile counterpart anywhere in the file: session switcher, "Copy from…", Find, Table view, Recording, End-of-session sweep. The board itself is touch-capable, so the one part of this page that works on a phone is the part whose chrome disappeared.</li>
+    <li>An unplaced card cascades to 24 + (index mod 4) x 280 pixels across a page with no horizontal scroll, so the fourth column starts at 864px: clipped on a 1024px laptop, off-screen entirely on a phone. The only way to a card past the edge is to drag the ones in front of it.</li>
+    <li>The card-remove × is the one clearly destructive action in the product with no confirm at all, and it is also the smallest target measured — a bare glyph with no padding, in a card header.</li>
+    <li>Ctrl-K, 1-9 to spotlight, [ and ] to cycle, Esc to clear: all of them shortcuts for controls that are themselves hidden below sm, so the keyboard path and the visible path fail at the same width.</li>
+    <li>The player's Table view is the single-column page that does work on a phone — it polls every 8s, re-polls on focus, and keeps the last good reveals with "Connection lost, retrying…" rather than blanking. The GM's only link to it is in this hidden toolbar.</li>
+  </ol>
+</section>
+
+<section class="surface" data-surface="review">
+  <header><h4>Review</h4><p class="cap-text">The two review-and-wiki pages the audit measured: WikiArticle on the desktop frame (fixed category rail, fixed infobox), WikiProposals on the phone frame (the GM's approval queue).</p></header>
+  <div class="pair">
+    <div class="frame desktop">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span>Sessions</span><span>Prep<span class="gm">GM</span></span><span>Wiki</span><span>Highlights</span><span class="sp"></span><span>Profile</span><span>☀</span></div>
+      <div class="nowbar hi"><span class="muted">← Wiki /</span><span class="btn">New article</span><span class="btn">Edit article</span><span class="btn">Add to shelf</span><span class="btn">History</span><span class="btn">Rephrase with LLM</span><span class="btn">Generate backstory</span><span class="btn">Generate stat block</span><span class="btn">Delete</span><span class="gm">GM</span><span class="n">1</span></div>
+      <div class="layout">
+        <div class="sidebar">
+          <span class="search">Find an article</span>
+          <div class="grp">Characters</div>
+          <div class="item">Idris Vale</div>
+          <div class="grp">NPCs</div>
+          <div class="item on">Keeper Halloran</div>
+          <div class="grp">Places</div>
+          <div class="item">The Drowned Chapel</div>
+          <div class="grp">Factions</div>
+          <div class="item">Order of the Lantern</div>
+          <div class="item muted">Load more</div>
+          <div class="grp">hidden below md<span class="n">2</span></div>
+        </div>
+        <div class="main">
+          <div class="h1">Keeper Halloran <span class="pill">NPC</span></div>
+          <div class="muted">Also known as the Tidewarden</div>
+          <div class="txt">He keeps the chapel lamp lit, and has never said for whom.</div>
+          <div class="lines"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="card ghost">Version history <span class="cond">if History</span> · Open draft review <span class="cond">if a draft exists — it replaces the three LLM buttons</span></div>
+          <div class="cap">Character Timeline <span class="cond">if the entry has events</span></div>
+          <div class="timeline"><div>Lit the lamp again <span class="muted">S9</span></div><div class="now">Bargained for the amphora <span class="muted">S11</span></div></div>
+          <div class="panel"><div class="ph">GM notes <span class="gm">GM</span></div><div class="pb"><span class="muted">private — players never see this</span></div></div>
+          <div class="panel"><div class="ph">Private notes <span class="pl">player</span></div><div class="pb"><div class="input area">Secrets, plans, and private character context…</div></div></div>
+          <div class="panel"><div class="ph">Relationships</div><div class="pb"><ul class="list tight"><li>Ally of <span class="chip">Idris Vale</span></li><li>Member of <span class="chip">Order of the Lantern</span></li></ul></div></div>
+          <div class="panel"><div class="ph">Character Owners</div><div class="pb"><span class="muted">Primary owners can view private notes.</span></div></div>
+        </div>
+        <div class="aside">
+          <div class="cap">Infobox<span class="n">3</span></div>
+          <div class="img"></div>
+          <div class="table">
+            <div><span>Type</span><span>NPC</span></div>
+            <div><span>Status</span><span>Alive</span></div>
+            <div><span>Faction</span><span>Order of the Lantern</span></div>
+            <div><span>Ally of</span><span>Idris Vale</span></div>
+            <div><span>Sessions</span><span>S11 — The Amphora</span></div>
+          </div>
+          <div class="muted">256px fixed, sticky from lg</div>
+        </div>
+      </div>
+      <div class="fold"></div>
+    </div>
+    <div class="frame phone">
+      <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span class="sp"></span><span>☀</span></div>
+      <div class="body">
+        <div class="muted">← Campaign / Wiki / Suggested wiki updates<span class="n">4</span></div>
+        <div class="h1">Suggested wiki updates <span class="badge">5</span><span class="gm">GM</span></div>
+        <div class="banner">"The Drowned Chapel" was added to the wiki <span class="cond">after an approval</span></div>
+        <div class="cap">Suggested articles <span class="badge">3</span></div>
+        <div class="stack">
+          <div class="card hi"><div class="row"><span class="pill">Place</span><b>The tide gate</b></div>
+            <div class="muted">from S11 — The Amphora</div>
+            <div class="lines"><span></span><span></span><span></span></div>
+            <div class="row"><span class="btn">Review merge…</span><span class="btn primary">Approve</span><span class="btn">Edit</span><span class="btn">Discard</span></div>
+            <div class="muted">card, type colours and the inline edit form are hardcoded dark<span class="n">5</span></div></div>
+          <div class="card"><div class="row"><span class="pill">NPC</span><b>Sister Weir</b></div>
+            <div class="muted">from S11 — The Amphora</div>
+            <div class="lines"><span></span><span></span></div>
+            <div class="row"><span class="btn">Review merge…</span><span class="btn primary">Approve</span><span class="btn">Edit</span><span class="btn">Discard</span></div></div>
+          <div class="card"><div class="row"><span class="pill">Item</span><b>The amphora</b></div>
+            <div class="muted">from S11 — The Amphora</div>
+            <div class="row"><span class="btn">Review merge…</span><span class="btn primary">Approve</span><span class="btn">Discard</span></div></div>
+        </div>
+        <div class="cap">Suggested relationships <span class="badge">2</span></div>
+        <ul class="list">
+          <li>Keeper Halloran — member of — Order of the Lantern <span class="right btn">Approve</span></li>
+          <li>Idris Vale — owes — Keeper Halloran <span class="right btn">Discard</span></li>
+        </ul>
+      </div>
+      <div class="fold"></div>
+    </div>
+  </div>
+  <ol class="callouts">
+    <li>Up to eight conditional GM buttons share one row with no flex-wrap — the equivalent row on the wiki home page does wrap. None is styled as the primary action; only "Delete" is differentiated at all, by a red outline, so the reading order of this row is left-to-right accident.</li>
+    <li>The category rail is hidden below md and it holds this page's only copy of the wiki search box, so on a phone an article offers no search and no category navigation at all — only the body's own links and the back button. The wiki home page moved its search into the main column for precisely this reason; the article page did not follow.</li>
+    <li>The infobox — type, status, faction, the sessions an entry appears in — is a fixed 256px aside and the last child of the article row, so below lg it stacks beneath the whole body, the timeline, both notes boxes and the relationships. This page is also the one place the product still raises a native alert(): a failed Delete.</li>
+    <li>This queue is the GM's only route to approving generated wiki content, sits at depth 3, and has no nav entry: it is reached from the wiki home page's sidebar (itself hidden below md) or its main-column button.</li>
+    <li>Ten dark: utilities against seven hardcoded-dark lines — the proposal cards, the type colours and the whole inline edit form are dark unconditionally, so in light mode this page is a light shell wrapped around dark cards. The sharpest light/dark inconsistency measured.</li>
+  </ol>
+</section>

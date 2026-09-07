@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board redesign feedback</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Atkinson+Hyperlegible:wght@400;700&display=swap">
+<style>
+:root{--bg:#F3F5F8;--surface:#fff;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;--accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8}
+@media (prefers-color-scheme: dark){:root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;--accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40}}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Atkinson Hyperlegible",system-ui,sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:60px 22px}
+h1{font-family:"Bricolage Grotesque",system-ui,sans-serif;font-size:36px;margin:0 0 10px;line-height:1.1}
+p{color:var(--ink-2);max-width:56ch}
+a.card{display:block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin:14px 0;text-decoration:none;color:var(--ink)}
+a.card:hover{border-color:var(--accent)}
+a.card b{font-family:"Bricolage Grotesque",system-ui,sans-serif;font-size:19px;display:block;margin-bottom:2px}
+a.card span{color:var(--ink-2);font-size:15px}
+small{color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Quest Board is being redesigned.</h1>
+  <p>Seven ways it could work, drawn as grey sketches so the question is how it works rather than how it looks. Pick the page for you; the link Ryan sent you carries the key that lets your answers save.</p>
+  <a class="card" id="players" href="/players"><b>I play in the group</b><span>Four screens per version, phone first. About fifteen minutes.</span></a>
+  <a class="card" id="gms" href="/gms"><b>I run games</b><span>Six screens per version, the GM's side. Twenty to thirty minutes.</span></a>
+  <p><small>No account is needed. Nothing is stored except what you type, under the name you give.</small></p>
+</div>
+<script>
+(function(){
+  var k = new URLSearchParams(location.search).get('k');
+  if(!k) return;
+  ['players','gms'].forEach(function(id){ var a = document.getElementById(id); a.href = '/' + id + '?k=' + encodeURIComponent(k); });
+})();
+</script>
+</body>
+</html>

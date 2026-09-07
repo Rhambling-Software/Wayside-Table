@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Quest Board feedback · readout</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=Atkinson+Hyperlegible:wght@400;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{--bg:#F3F5F8;--surface:#fff;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;--accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;--good:#2F7D4F;--poor:#A63D3D;
+  --display:"Bricolage Grotesque",system-ui,sans-serif;--body:"Atkinson Hyperlegible",system-ui,sans-serif;--mono:"IBM Plex Mono",ui-monospace,monospace}
+@media (prefers-color-scheme: dark){:root{--bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;--accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40;--good:#6CC08B;--poor:#E07A7A}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body)}
+.wrap{max-width:1160px;margin:0 auto;padding:28px 22px 80px}
+h1,h2,h3{font-family:var(--display);margin:0;line-height:1.15}
+h1{font-size:34px}h2{font-size:22px;margin:34px 0 12px}h3{font-size:17px;margin:0 0 6px}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.keybar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:16px 0 8px}
+input[type=password]{font:inherit;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--surface);color:var(--ink);min-width:280px}
+button,a.btn{font:inherit;font-weight:700;padding:8px 14px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;cursor:pointer;text-decoration:none;display:inline-block}
+button.secondary,a.btn.secondary{background:var(--surface);color:var(--accent-ink)}
+.status{font-family:var(--mono);font-size:12.5px;color:var(--ink-2)}
+.status.bad{color:var(--poor)}.status.ok{color:var(--good)}
+table{border-collapse:collapse;width:100%;background:var(--surface);border:1px solid var(--line);font-size:14px}
+th,td{text-align:left;padding:6px 9px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);font-weight:500;background:var(--bg)}
+td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.tblwrap{overflow-x:auto;border-radius:6px}
+.bars{display:inline-flex;gap:2px;vertical-align:middle;margin-left:6px}
+.bars i{display:inline-block;width:9px;background:var(--accent-soft);border:1px solid var(--line);height:14px;position:relative}
+.bars i b{position:absolute;left:0;right:0;bottom:0;background:var(--accent);display:block}
+.resp{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:12px 0}
+.resp .meta{font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.resp .rat{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.resp .rat span{font-family:var(--mono);font-size:12px;border:1px solid var(--line);border-radius:4px;padding:2px 6px}
+.resp .rat span.top{border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.resp dl{margin:6px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:14.5px}
+.resp dt{font-family:var(--mono);font-size:12px;color:var(--ink-2);padding-top:2px}
+.resp dd{margin:0;white-space:pre-wrap}
+.filters{display:flex;gap:8px;margin:10px 0}
+.filters button{background:var(--surface);color:var(--ink);border-color:var(--line)}
+.filters button.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink)}
+.empty{color:var(--ink-2)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="eyebrow">Quest Board · redesign feedback</div>
+  <h1>Readout</h1>
+  <div class="keybar">
+    <input type="password" id="key" placeholder="Admin key" autocomplete="off">
+    <button id="load">Load</button>
+    <a class="btn secondary" id="csv" href="#" hidden>Download CSV</a>
+    <button class="secondary" id="forget" hidden>Forget key on this device</button>
+    <span class="status" id="status">Enter the admin key.</span>
+  </div>
+  <div class="filters" id="filters" hidden>
+    <button data-aud="all" class="on">Everyone</button><button data-aud="players">Players</button><button data-aud="gms">GMs</button>
+  </div>
+
+  <h2>Ratings by concept</h2>
+  <div class="tblwrap"><table id="summary"><thead><tr><th>Concept</th><th>Answers</th><th>Average</th><th>1 · 2 · 3 · 4 · 5</th><th>Top-two picks</th></tr></thead><tbody><tr><td colspan="5" class="empty">Nothing loaded.</td></tr></tbody></table></div>
+
+  <h2>Every response</h2>
+  <div id="responses"><p class="empty">Nothing loaded.</p></div>
+</div>
+<script>
+(function(){
+  var NAMES = {C0:"Today, as built",C1:"Campaign Desk",C2:"Session First",C3:"Console & Companion",C4:"The Feed",C5:"Command Deck",C6:"Book & Table",C7:"Timeline"};
+  var KEYS = Object.keys(NAMES);
+  var QUESTIONS = {
+    players:{q1:"How do you find out when we're playing, and does that work?",q2:"During a game, is your phone open? What do you look at, what do you wish you could?",q3:"In person: what on a room screen, what on your phone?",q4:"The one thing you'd fix first"},
+    gms:{q1:"Where do you lose time between sessions?",q2:"At the table: glance at vs press; never more than one tap away",q3:"In one room: laptop / tablet / phone, and the shared screen",q4:"Which borrowable pieces matter"}
+  };
+  var keyEl = document.getElementById('key'), status = document.getElementById('status');
+  var data = [], aud = 'all';
+  try{ var k = localStorage.getItem('qb-feedback-admin'); if(k){ keyEl.value = k; } }catch(e){}
+  function setStatus(t, c){ status.textContent = t; status.className = 'status' + (c ? ' ' + c : ''); }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(ch){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]; }); }
+  async function load(){
+    var key = keyEl.value.trim();
+    if(!key){ setStatus('Enter the admin key.', 'bad'); return; }
+    setStatus('Loading…');
+    try{
+      var res = await fetch('/api/responses', {headers:{'X-Admin-Key': key}});
+      if(res.status === 403){ setStatus('That key is not accepted.', 'bad'); return; }
+      if(!res.ok){ setStatus('Server error ' + res.status, 'bad'); return; }
+      data = await res.json();
+      try{ localStorage.setItem('qb-feedback-admin', key); }catch(e){}
+      document.getElementById('csv').href = '/api/export.csv?key=' + encodeURIComponent(key);
+      document.getElementById('csv').hidden = false;
+      document.getElementById('forget').hidden = false;
+      document.getElementById('filters').hidden = false;
+      setStatus(data.length + ' response' + (data.length === 1 ? '' : 's') + ' loaded ' + new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}), 'ok');
+      render();
+    }catch(e){ setStatus('Could not reach the server.', 'bad'); }
+  }
+  function render(){
+    var rows = data.filter(function(d){ return aud === 'all' || d.audience === aud; });
+    var tb = document.querySelector('#summary tbody'); tb.innerHTML = '';
+    if(!rows.length){ tb.innerHTML = '<tr><td colspan="5" class="empty">No responses' + (aud === 'all' ? '' : ' from ' + aud) + ' yet.</td></tr>'; }
+    KEYS.forEach(function(k){
+      var vals = rows.map(function(d){ return d.ratings && d.ratings[k]; }).filter(function(v){ return v != null; });
+      if(!rows.length) return;
+      var dist = [0,0,0,0,0]; vals.forEach(function(v){ dist[v-1]++; });
+      var avg = vals.length ? (vals.reduce(function(a,b){ return a+b; }, 0) / vals.length) : null;
+      var tops = rows.filter(function(d){ return (d.top||[]).indexOf(k) >= 0; }).length;
+      var mx = Math.max.apply(null, dist.concat([1]));
+      var bars = '<span class="bars">' + dist.map(function(n){ return '<i title="' + n + '"><b style="height:' + Math.round(n / mx * 100) + '%"></b></i>'; }).join('') + '</span>';
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td><b>' + k + '</b> ' + esc(NAMES[k]) + '</td><td class="num">' + vals.length + '</td><td class="num">' + (avg == null ? '—' : avg.toFixed(2)) + '</td><td>' + dist.join(' · ') + bars + '</td><td class="num">' + tops + '</td>';
+      tb.appendChild(tr);
+    });
+    var host = document.getElementById('responses'); host.innerHTML = '';
+    if(!rows.length){ host.innerHTML = '<p class="empty">Nothing yet.</p>'; return; }
+    rows.forEach(function(d){
+      var div = document.createElement('div'); div.className = 'resp';
+      var rat = KEYS.map(function(k){ var v = d.ratings && d.ratings[k]; var isTop = (d.top||[]).indexOf(k) >= 0; return '<span class="' + (isTop ? 'top' : '') + '">' + k + (v != null ? ' ' + v + '/5' : ' —') + (isTop ? ' ★' : '') + '</span>'; }).join('');
+      var qs = QUESTIONS[d.audience] || {};
+      var dl = '';
+      KEYS.forEach(function(k){ if(d.comments && d.comments[k]) dl += '<dt>' + k + '</dt><dd>' + esc(d.comments[k]) + '</dd>'; });
+      Object.keys(d.answers || {}).forEach(function(q){ dl += '<dt>' + esc(qs[q] || q) + '</dt><dd>' + esc(d.answers[q]) + '</dd>'; });
+      div.innerHTML = '<h3>' + esc(d.name || '(no name)') + ' <span class="meta">· ' + esc(d.audience) + ' · ' + esc((d.receivedAt || '').replace('T', ' ').slice(0, 16)) + '</span></h3><div class="rat">' + rat + '</div>' + (dl ? '<dl>' + dl + '</dl>' : '<p class="empty">Ratings only, no comments.</p>');
+      host.appendChild(div);
+    });
+  }
+  document.getElementById('load').addEventListener('click', load);
+  keyEl.addEventListener('keydown', function(e){ if(e.key === 'Enter') load(); });
+  document.getElementById('forget').addEventListener('click', function(){ try{ localStorage.removeItem('qb-feedback-admin'); }catch(e){} keyEl.value=''; setStatus('Forgotten.'); });
+  document.querySelectorAll('#filters button').forEach(function(b){ b.addEventListener('click', function(){ aud = b.getAttribute('data-aud'); document.querySelectorAll('#filters button').forEach(function(x){ x.classList.toggle('on', x === b); }); render(); }); });
+  if(keyEl.value) load();
+})();
+</script>
+</body>
+</html>

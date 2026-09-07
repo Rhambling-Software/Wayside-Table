@@ -1,0 +1,13 @@
+services:
+  feedback:
+    build: .
+    image: qb-feedback
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${FEEDBACK_PORT:-18090}:8000"
+    volumes:
+      - feedback_data:/data
+
+volumes:
+  feedback_data:
