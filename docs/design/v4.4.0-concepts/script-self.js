@@ -26,7 +26,10 @@
     }catch(e){ return 'anon' + Math.random().toString(36).slice(2,10); }
   }
   var RID = rid();
-  var URL_ONE = '/api/responses/' + AUD + '/' + RID;
+  // The site may be served under a path prefix (…/feedback/players); derive it
+  // from where this page lives so the API calls land beside it.
+  var BASE = location.pathname.replace(/\/(players|gms)\/?$/, '');
+  var URL_ONE = BASE + '/api/responses/' + AUD + '/' + RID;
 
   function collect(){
     var d = {audience: AUD, name: (form.name.value||'').trim(), ratings:{}, comments:{}, top:[], answers:{}, updatedAt: new Date().toISOString(), version: 2};

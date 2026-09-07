@@ -30,9 +30,10 @@ small{color:var(--ink-2)}
 </div>
 <script>
 (function(){
+  // Served at the root or under a prefix (…/feedback/); build links from here.
+  var BASE = location.pathname.replace(/\/(index\.html)?\/?$/, '');
   var k = new URLSearchParams(location.search).get('k');
-  if(!k) return;
-  ['players','gms'].forEach(function(id){ var a = document.getElementById(id); a.href = '/' + id + '?k=' + encodeURIComponent(k); });
+  ['players','gms'].forEach(function(id){ var a = document.getElementById(id); a.href = BASE + '/' + id + (k ? '?k=' + encodeURIComponent(k) : ''); });
 })();
 </script>
 </body>

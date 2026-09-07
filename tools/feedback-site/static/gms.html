@@ -309,7 +309,7 @@ button.btn:disabled{opacity:.5;cursor:default}
   <h1>Seven ways Quest Board could work for the GM</h1>
   <p class="dek">Seven different ways the app could be organised, drawn as grey sketches so the question is structure, not style, plus today's app for comparison. Every version shows the six screens a GM lives in: home, the campaign, a session, Prep, the table, and review. Regions only a GM sees are tagged GM.</p>
   <div class="steps-how">
-    <div><b>1 · Look</b> Six drawings per version, desktop on the left and phone on the right. The dashed line is where the first screen ends; what sits below it is scrolling.</div>
+    <div><b>1 · Look</b> Six drawings per version, desktop on the left and phone on the right, plus a seventh: the shared screen everyone would look at if the table were in one room. The dashed line is where the first screen ends; what sits below it is scrolling.</div>
     <div><b>2 · Rate each one</b> Under every version there is a five-point scale and a box. Say what you would use and what would get in your way at the table.</div>
     <div><b>3 · Answer four questions</b> At the end: pick your two favourites and answer four short questions about how you run a game now. Twenty minutes, thirty if you read every callout.</div>
   </div>
@@ -793,7 +793,23 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>Ctrl-K, 1-9 to spotlight, [ and ] to cycle, Esc to clear: all of them shortcuts for controls that are themselves hidden below sm, so the keyboard path and the visible path fail at the same width.</li>
     <li>The player's Table view is the single-column page that does work on a phone — it polls every 8s, re-polls on focus, and keeps the last good reveals with "Connection lost, retrying…" rather than blanking. The GM's only link to it is in this hidden toolbar.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">The only shared screen is a laptop showing the players&#x27; Table view: a newest-first list in 14 px text. Recording exists only through the Discord bot.</p></header><div class="pair"><div class="frame desktop">
+      <div class="topbar hi"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span>Sessions</span><span>Wiki</span><span>Highlights</span><span class="sp"></span><span class="muted">Idris</span><span>Profile</span><span>Theme</span><span>Sign out<span class="n">1</span></span></div>
+      <div class="body">
+        <div class="screen-note">A laptop propped at the end of the table · signed in as one of the players</div>
+        <div class="row"><span class="muted">← Session</span><span>At the table — S12 "Under the Saltworks"</span><span class="right pill">Connection lost, retrying…</span></div>
+        <div class="panel"><div class="ph">Previously on <span class="cond">collapsible</span></div><div class="pb"><div class="lines"><span></span><span></span></div></div></div>
+        <div class="cap">Revealed cards · newest first<span class="n">2</span></div>
+        <div class="stack">
+          <div class="card"><b>The Drowned Chapel</b><div class="muted">shown at 19:52</div><div class="lines"><span></span><span></span><span></span></div></div>
+          <div class="card"><b>Keeper Halloran</b><div class="muted">shown at 19:31</div><div class="lines"><span></span><span></span></div></div>
+          <div class="card"><b>The tide gate</b><div class="muted">shown at 19:08</div><div class="lines"><span></span><span></span></div></div>
+        </div>
+        <div class="card ghost">Nothing here says who is in the room, nothing says the room is being recorded, there is no clock, and there is no code to pair with — somebody signs this laptop in and finds the page<span class="n">3</span></div>
+        <div class="cap">The text is the size it is on a phone, because it is the phone page</div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>The whole app comes with it — campaign switcher, Profile, Sign out — because the only way to get this onto a television is for one of you to sign in on it, in front of everyone.</li><li>On a screen across the room this is still a web page at reading size: the card that matters is the top of a list, set at the size you would hold in your hand. From two metres away nobody at the table can read it.</li><li>The screen never says who is here and never says the room is being recorded, and there is nothing to write on. If you are at the table without a phone, this is all you get.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">The two review-and-wiki pages the audit measured: WikiArticle on the desktop frame (fixed category rail, fixed infobox), WikiProposals on the phone frame (the GM's approval queue).</p></header>
@@ -1419,7 +1435,38 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>Find is a fab opening a bottom sheet, because the header controls hidden on phone today are exactly the ones a GM needs while running.</li>
     <li>Players stay in the same tab slot and get the Table view; role changes what a tab contains, never where it is.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">The Table view page gains a Big screen toggle: the latest reveal full-bleed, earlier reveals as a strip. The Recording panel gains a Source selector (Discord voice, this device, a file).</p></header><div class="pair"><div class="frame desktop">
+      <div class="body">
+        <div class="screen-note">Big screen · Ashes of Varn · S12 "Under the Saltworks"</div>
+        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
+        <div class="cols">
+          <div class="w2">
+            <div class="img"></div>
+            <div class="lines"><span></span><span></span><span></span></div>
+          </div>
+          <div>
+            <div class="xl">Who is here<span class="n">2</span></div>
+            <ul class="list tight">
+              <li><span class="dot"></span> Mara</li>
+              <li><span class="dot"></span> Idris</li>
+              <li><span class="dot"></span> Wren</li>
+              <li><span class="dot"></span> Tobiah</li>
+              <li><span class="dot"></span> Kestrel</li>
+              <li><span class="dot o"></span> Juno</li>
+            </ul>
+            <div class="row"><span class="pill solid">Recording</span><span class="clock">01:42:07</span></div>
+          </div>
+        </div>
+        <div class="cap">Shown earlier</div>
+        <div class="deck">
+          <div class="card"><b>Keeper Halloran</b></div>
+          <div class="card"><b>The tide gate</b></div>
+          <div class="card"><b>Rumours at the saltworks</b></div>
+        </div>
+        <div class="screen-note">Nothing on this screen can be pressed · it follows the GM's laptop<span class="n">3</span></div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>On the shared screen the card the GM is showing fills it, at a size the far end of the table can read. Everything else on that screen is small, so there is only ever one thing to look at.</li><li>Who is in the room and whether the room is being recorded stay on that screen the whole night, so nobody has to ask, and nobody needs a phone to know.</li><li>There is nothing on it to press: it follows the GM's laptop. Setting it up means opening this page on the television's browser and switching Big screen on — no code to type, but somebody has to be signed in on that machine.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">Review is a badged second-level page: one cross-session queue in three tabs, plus the wiki article it feeds.</p></header>
@@ -2013,7 +2060,24 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>The shelf becomes a swipeable deck rather than a grid, because one-handed at a table you flick rather than aim.</li>
     <li>A player opening the same Play tab gets the revealed cards and their notes; the phase is shared, the contents are role-swapped.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">The Play tab has a &quot;Show on the table screen&quot; mode: a presentation of the reveals with the Now bar as a big header. Players with phones keep the phone Play tab.</p></header><div class="pair"><div class="frame desktop">
+      <div class="nowbar"><span class="cap">Now</span><span class="xl">Ashes of Varn · S12 "Under the Saltworks"</span><span class="right clock">01:42:07</span><span class="dot"></span><span class="xl">Recording</span></div>
+      <div class="body">
+        <div class="screen-note">Just shown · 19:52</div>
+        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
+        <div class="img"></div>
+        <div class="lines"><span></span><span></span><span></span></div>
+        <div class="hr"></div>
+        <div class="screen-note">At the table</div>
+        <div class="row xl"><span class="dot"></span>Mara<span class="dot"></span>Wren<span class="dot"></span>Tobiah<span class="dot"></span>Kestrel<span class="dot"></span>Idris<span class="dot o"></span>Juno<span class="n">2</span></div>
+        <div class="screen-note">5 of 6 here · Juno has not arrived</div>
+        <div class="hr"></div>
+        <div class="screen-note">Earlier tonight</div>
+        <div class="row"><span class="chip">Keeper Halloran</span><span class="chip">Rumour: the amphora</span><span class="chip">The tide gate</span></div>
+        <div class="screen-note">Paired · Ashes of Varn · S12 · shown from Mara's screen<span class="n">3</span></div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>The screen across the room shows one thing at a time, at a size you can read from the far end of the table: whatever Mara has just put up. Earlier cards stay as small labels underneath, so nobody has to ask what the last one was.</li><li>Who the screen counts as being here is listed under the card, and the clock and the word Recording run along the top — so you can see the evening is being recorded, and that it is still going, without asking anyone.</li><li>The screen has no buttons at all — it is driven from Mara's laptop, and the small line at the bottom only says which session it is tied to. If you came without a phone, nothing here needs you to hold one, and all of it turns up in the recap the next morning.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">The Review tab is where a session is approved; only the campaign-wide suggestion queue stays outside it.</p></header>
@@ -2600,7 +2664,24 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>A player's table is what has been revealed, ahead of everything else in the scroll: their job here is to look, not to manage a page.</li>
     <li>Notes are private and there is deliberately no "Ask the GM" — the companion refuses to open an inbound channel the GM would have to watch while running a scene.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">A third face: the Table screen, a display-only shell (no navigation; reveals, who&#x27;s here, the recording indicator) that the Console drives. The Companion is optional at the table.</p></header><div class="pair"><div class="frame desktop">
+      <div class="fs">
+        <div class="screen-note">Ashes of Varn · S12 "Under the Saltworks"</div>
+        <div class="screen-note">Just shown · 19:52</div>
+        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
+        <div class="img"></div>
+        <div class="lines"><span></span><span></span><span></span></div>
+        <div class="hr"></div>
+        <div class="row xl"><span class="dot"></span>Mara<span class="dot"></span>Wren<span class="dot"></span>Tobiah<span class="dot"></span>Kestrel<span class="dot"></span>Idris<span class="dot o"></span>Juno<span class="n">2</span></div>
+        <div class="screen-note">5 of 6 here · Juno has not arrived</div>
+        <div class="row"><span class="clock">01:42:07</span><span class="dot"></span><span class="xl">Recording</span></div>
+        <div class="hr"></div>
+        <div class="screen-note">Earlier tonight</div>
+        <div class="row"><span class="chip">Keeper Halloran</span><span class="chip">Rumour: the amphora</span><span class="chip">The tide gate</span></div>
+        <div class="screen-note">Paired · Ashes of Varn · S12 · shown from Mara's screen<span class="n">3</span></div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>The screen everyone looks at shows one card, very large, and dark so it does not light up the room: whatever Mara has just put up. It is a face of the same app rather than a shared browser window someone has to keep tidy.</li><li>Names of who is at the table and the running clock are up there for the room to see, so you can tell the evening is being recorded and who is counted as here without asking mid-scene.</li><li>There is nothing to press on it — no menu, no buttons, nothing that can be knocked out of place by a passing elbow — and the one small line at the bottom says which session it is tied to. Come with no phone at all and this screen plus Mara is the whole of your evening; the same cards are in the recap afterwards.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">Console (desktop): the Queue — one work list across all sessions, each row opening a detail pane. Companion (phone): the Wiki tab — search and list, and the article as a single reading column.</p></header>
@@ -3161,7 +3242,32 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>On a player's phone the pinned Live card is the entire table UI: there is no table view to find, and no second place where "is it recording?" is answered.</li>
     <li>Reveals stream into the column the player was already reading, so a card that arrives while they are looking away is still there to scroll back to.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">A Live board mode of the feed: only reveals and highlights, at big type. It works, but a feed is text-dense and the mode has to strip most of it away to become a screen you read from across a table.</p></header><div class="pair"><div class="frame desktop">
+      <div class="body">
+        <div class="screen-note">Paired &middot; Ashes of Varn &middot; S12 &ldquo;Under the Saltworks&rdquo; &middot; Live board</div>
+        <div class="cap">Just shown to the table</div>
+        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
+        <div class="img"></div>
+        <div class="xl">A tide-flooded nave under the saltworks</div>
+        <div class="hr"></div>
+        <div class="cols">
+          <div class="w2">
+            <div class="cap">Earlier tonight<span class="n">2</span></div>
+            <div class="row"><span class="chip">Keeper Halloran</span><span class="chip">The tide table</span></div>
+            <div class="xl">&ldquo;The bell rang twice&rdquo; &mdash; Wren</div>
+          </div>
+          <div>
+            <div class="cap">At the table</div>
+            <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren</div>
+            <div class="xl"><span class="dot"></span> Tobiah <span class="dot"></span> Juno</div>
+            <div class="xl"><span class="dot o"></span> Kestrel</div>
+          </div>
+        </div>
+        <div class="hr"></div>
+        <div class="row"><span class="pill solid">Recording</span><span class="clock">01:42:07</span></div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>On a screen everyone in the room can see: the card Mara has just shown, big enough to read from the other side of the table, plus who is here and whether it is recording. There is nothing to press &mdash; it is driven from Mara&rsquo;s laptop &mdash; so a player with nothing in their hands can still follow the whole night.</li><li>Being honest about this one: nearly all of the app has to be thrown away to make that screen. A feed is small text, and small text is unreadable across a room, so the board keeps only the cards and one quoted line. Everything else waits on your phone, or in tomorrow&rsquo;s recap.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">GM-only feed items carry the review actions inline; only decisions that need evidence open the panel. The Wiki tab stays the ordinary wiki beside them.</p></header>
@@ -3735,7 +3841,35 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>Reveal is the only thumb-sized target on the phone because it is the only thing a GM does without looking; everything else on the panel can afford to be small.</li>
     <li>A player's strip collapses to one item. The same shell with fewer panels is this concept's whole answer to role &mdash; cheap to build, and it leaves the player with a workspace they never needed.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">A Present panel that opens in a second window on the TV. The panel model already treats a second screen as one more panel, so this is the cheapest shared screen of the seven; it is also the least designed for reading at distance.</p></header><div class="pair"><div class="frame desktop">
+      <div class="body">
+        <div class="screen-note">Present &middot; second window on the table screen &middot; paired with code 4729 &middot; Ashes of Varn</div>
+        <div class="panel">
+          <div class="ph">S12 &ldquo;Under the Saltworks&rdquo;</div>
+          <div class="pb">
+            <div class="cap">Shown to the table</div>
+            <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
+            <div class="img"></div>
+            <div class="xl">A tide-flooded nave under the saltworks</div>
+            <div class="hr"></div>
+            <div class="cols">
+              <div class="w2">
+                <div class="cap">At the table</div>
+                <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren</div>
+                <div class="xl"><span class="dot"></span> Tobiah <span class="dot"></span> Juno <span class="dot o"></span> Kestrel</div>
+              </div>
+              <div>
+                <div class="cap">Recording<span class="n">2</span></div>
+                <div class="clock">01:42:07</div>
+                <div class="row"><span class="pill solid">On</span></div>
+              </div>
+            </div>
+            <div class="cap">Earlier: Keeper Halloran &middot; the tide table</div>
+          </div>
+        </div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>The screen in the room is the same panel you have on your phone, opened in a second window on the TV: the card Mara has just shown, at a size that reads from across the table. Nothing on it can be pressed, and pairing it is typing the four digits in the corner.</li><li>It also carries who is at the table tonight and whether the game is being recorded, so a player with nothing in their hands still knows both. This is the cheapest of the shared screens to build, and the plainest to look at &mdash; it was designed for a desk, not for a room.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">A queue on the rail; the item opens beside it and the summary opens the verified events beside that, so approval is a comparison rather than a leap of faith.</p></header>
@@ -4310,7 +4444,23 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>The phone's Reveal is a thumb target and the cards become a swipeable deck; the desktop gets a grid because a desk can hold one open at a glance and a hand cannot.</li>
     <li>The deck is what both faces share. A player's Table face is this same dark screen &mdash; deck of revealed cards, a recording indicator, my notes, Leave &mdash; with Stop, the spotlight controls and Reveal simply absent, so the difference between the faces is what you may do, not where anything is.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">Table mode gains a third face for the shared screen: dark, one spotlight at a time, who&#x27;s here, the clock, paired by a short code. The strongest fit of the seven, because the mode already exists and the face is a variant of it.</p></header><div class="pair"><div class="frame desktop">
+      <div class="fs">
+        <div class="screen-note">Paired &middot; Ashes of Varn &middot; S12 "Under the Saltworks"</div>
+        <div class="cap">Showing now<span class="n">1</span></div>
+        <div class="stack hi">
+          <div class="huge">Keeper Halloran</div>
+          <div class="xl">Keeper of the tide gate &middot; Order of the Lantern</div>
+          <div class="lines"><span></span><span></span><span></span></div>
+        </div>
+        <div class="hr"></div>
+        <div class="cap">Who's here<span class="n">2</span></div>
+        <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren <span class="dot"></span> Tobiah <span class="dot"></span> Kestrel <span class="dot o"></span> Juno</div>
+        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="muted">Juno is not here tonight</span></div>
+        <div class="screen-note">No buttons on this screen &mdash; Mara's device drives it</div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>The screen in the room shows one thing at a time, big enough to read from the far side of the table: the name, what it is, and a line or two. When Mara reveals the next thing, this becomes that.</li><li>Who is here and the recording clock are the only other things on it, and there is nothing to press &mdash; so if you came without a phone you still see everything the group is looking at, and nobody has to pass a laptop around.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">Review is a page in the contents: the suggestions queue, with a merge compared vertically in one column.</p></header>
@@ -4904,7 +5054,27 @@ button.btn:disabled{opacity:.5;cursor:default}
     <li>Clock, recording state and Stop are kept in one column: the recording is the only thing at the table that cannot be redone, so its state must never take a scroll to read.</li>
     <li>Players get the identical object with the shelf removed, which is what makes a reveal need no explanation: what the GM pushed is literally what appears, in the same place, on their screen.</li>
   </ol>
-</section>
+</section><section class="surface" data-surface="inperson"><header><h4>The shared screen, if the table is in one room</h4><p class="cap-text">The now card, full screen, on the TV, with reveals appearing on it as they happen. The same thing the concept already does for a phone, on a bigger screen.</p></header><div class="pair"><div class="frame desktop">
+      <div class="fs">
+        <div class="screen-note">Paired &middot; Ashes of Varn &middot; S12 "Under the Saltworks"</div>
+        <div class="cap">Just revealed<span class="n">1</span></div>
+        <div class="stack hi">
+          <div class="huge">Keeper Halloran</div>
+          <div class="xl">Keeper of the tide gate &middot; Order of the Lantern</div>
+        </div>
+        <div class="cap">Earlier tonight</div>
+        <ul class="list">
+          <li><span class="xl">The Drowned Chapel</span><span class="right muted">21:04</span></li>
+          <li><span class="xl">Tide table</span><span class="right muted">20:38</span></li>
+        </ul>
+        <div class="hr"></div>
+        <div class="cap">Who's here<span class="n">2</span></div>
+        <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren <span class="dot"></span> Tobiah <span class="dot"></span> Kestrel <span class="dot o"></span> Juno</div>
+        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="muted">Juno is not here tonight</span></div>
+        <div class="screen-note">No buttons on this screen &mdash; Mara's device drives it</div>
+      </div>
+      <div class="fold"></div>
+    </div></div><ol class="callouts"><li>The screen in the room is tonight's card at full size: the newest thing Mara shows the group is the biggest thing on it, and what came before stays listed underneath in the order it happened.</li><li>Who is here and the recording clock are the only other things on it, and there is nothing to press &mdash; so a player who came without a phone still sees everything, and nobody has to lean over someone's laptop.</li></ol></section>
 
 <section class="surface" data-surface="review">
   <header><h4>Review</h4><p class="cap-text">The completed card carries its own Review section; verified events are a small timeline inside the big one, and the wiki links back to it.</p></header>
@@ -5092,7 +5262,10 @@ button.btn:disabled{opacity:.5;cursor:default}
     }catch(e){ return 'anon' + Math.random().toString(36).slice(2,10); }
   }
   var RID = rid();
-  var URL_ONE = '/api/responses/' + AUD + '/' + RID;
+  // The site may be served under a path prefix (…/feedback/players); derive it
+  // from where this page lives so the API calls land beside it.
+  var BASE = location.pathname.replace(/\/(players|gms)\/?$/, '');
+  var URL_ONE = BASE + '/api/responses/' + AUD + '/' + RID;
 
   function collect(){
     var d = {audience: AUD, name: (form.name.value||'').trim(), ratings:{}, comments:{}, top:[], answers:{}, updatedAt: new Date().toISOString(), version: 2};
