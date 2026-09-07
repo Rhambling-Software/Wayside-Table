@@ -12,6 +12,16 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Fixed**
 
+- **[webapp] Pages served beside the app on the same hostname no longer get
+  bounced to the dashboard** (#535). The installed app's service worker answered
+  every navigation on its hostname with the app shell, so a page the reverse
+  proxy serves under a path of its own, such as the design-review feedback site
+  at `/feedback/`, loaded as Quest Board and was sent to the dashboard by the
+  router, in any browser that had visited the app before. The worker now leaves
+  `/feedback/` alone, uncached, as it already did for the API and the sign-in
+  flow. Browsers that hold the old worker pick up the new one on their next
+  visit and are right after one reload.
+
 - **[webapp] Editing a summary and then clicking away no longer loses what you
   wrote** (#464). Correcting a session's summary or transcript and then heading
   off somewhere else — the nav bar, a campaign link, the browser's Back button —
