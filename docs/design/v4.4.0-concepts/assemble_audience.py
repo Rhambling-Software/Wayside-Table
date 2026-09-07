@@ -31,9 +31,9 @@ if AUD == "players":
     DEK = ("Ryan is redesigning Quest Board and wants the player side to be decided by the people who play. "
            "Below are seven different ways the app could be organised, drawn as grey sketches so the question is "
            "\"how does this work\" rather than \"is it pretty\", plus the app as it is today for comparison.")
-    HOW1 = " Each version has four drawings: your home screen, a session, the game night itself on your phone, and afterwards. Phone on the right, laptop on the left."
+    HOW1 = " Each version has four screens: your home screen, a session, the game night itself, and afterwards, each drawn for a phone and for a laptop. On a phone, tap through the screens one at a time; tap Full size on a laptop drawing to look at it properly."
     HOW2 = " Under every version there is a five-point scale and a box. A word or two is plenty; \"I'd never open that tab\" is exactly the kind of thing that helps."
-    HOW3 = " At the end: pick your two favourites and answer four short questions about how you actually use it now. About fifteen minutes in all."
+    HOW3 = " At the end: pick your two favourites and answer four short questions about how you actually use it now. Ten to fifteen minutes; you can stop and come back, it saves as you go."
     LEGEND_EXTRA = ""
     OVERALL_INTRO = "Two picks, four questions, your name, and you are done. Everything here is about how you play, not about how the app is built."
     QUESTIONS = [
@@ -51,7 +51,7 @@ else:
     DEK = ("Seven different ways the app could be organised, drawn as grey sketches so the question is structure, "
            "not style, plus today's app for comparison. Every version shows the six screens a GM lives in: home, "
            "the campaign, a session, Prep, the table, and review. Regions only a GM sees are tagged GM.")
-    HOW1 = " Six drawings per version, desktop on the left and phone on the right, plus a seventh: the shared screen everyone would look at if the table were in one room. The dashed line is where the first screen ends; what sits below it is scrolling."
+    HOW1 = " Six screens per version, desktop on the left and phone on the right, plus a seventh: the shared screen everyone would look at if the table were in one room. On a phone, tap through the screens one at a time. The dashed line is where the first screen ends; what sits below it is scrolling."
     HOW2 = " Under every version there is a five-point scale and a box. Say what you would use and what would get in your way at the table."
     HOW3 = " At the end: pick your two favourites and answer four short questions about how you run a game now. Twenty minutes, thirty if you read every callout."
     LEGEND_EXTRA = ('<span><span class="gm" style="font:8px var(--mono)">GM</span> only GMs see this</span>'
@@ -191,6 +191,7 @@ for a, b in [
     ("{{CONCEPTS}}", "\n".join(blocks)), ("{{TOPS}}", "".join(tops)), ("{{QUESTIONS}}", questions),
     ("{{SCRIPT}}", SCRIPT), ("{{SAVENOTE}}", SAVENOTE),
     ("{{AUDIENCE_JSON}}", json.dumps(AUD)), ("{{KEYS_JSON}}", json.dumps([c["k"] for c in meta])),
+    ("{{PHONE_FIRST}}", "true" if AUD == "players" else "false"),
 ]:
     page = page.replace(a, b)
 assert "{{" not in page, re.findall(r"\{\{[A-Z_]+\}\}", page)
