@@ -50,7 +50,12 @@ export default defineConfig({
         // rather than the browser's offline page.
         navigateFallback: "/index.html",
         // ...but never hijack the backend. These must always hit the network.
-        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/public\//],
+        // `/feedback/` is a separate site the edge proxy serves under this
+        // origin for the v4.4.0 design review (tools/feedback-site); without
+        // this entry the worker answers its navigations with the app shell and
+        // the router bounces them to the dashboard. Any non-app path served on
+        // this hostname needs the same treatment.
+        navigateFallbackDenylist: [/^\/api\//, /^\/auth\//, /^\/public\//, /^\/feedback(\/|$)/],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
@@ -69,6 +74,12 @@ export default defineConfig({
             // The OIDC flow and public share links must never be intercepted.
             urlPattern: ({ url }) =>
               url.pathname.startsWith("/auth/") || url.pathname.startsWith("/public/"),
+            handler: "NetworkOnly",
+          },
+          {
+            // The design-review feedback site under /feedback/ is not this app;
+            // its pages and its API go straight to the network, uncached.
+            urlPattern: ({ url }) => url.pathname === "/feedback" || url.pathname.startsWith("/feedback/"),
             handler: "NetworkOnly",
           },
         ],

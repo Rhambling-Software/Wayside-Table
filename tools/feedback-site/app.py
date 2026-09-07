@@ -164,27 +164,32 @@ def _page(name: str) -> FileResponse:
     return FileResponse(STATIC_DIR / f"{name}.html", media_type="text/html; charset=utf-8")
 
 
-@app.get("/", response_class=HTMLResponse)
+# GET and HEAD: link previewers and uptime checks probe with HEAD, and a 405
+# there reads as a dead link in some clients.
+PAGE = {"methods": ["GET", "HEAD"], "response_class": HTMLResponse}
+
+
+@app.api_route("/", **PAGE)
 async def index() -> FileResponse:
     return _page("index")
 
 
-@app.get("/players", response_class=HTMLResponse)
+@app.api_route("/players", **PAGE)
 async def players() -> FileResponse:
     return _page("players")
 
 
-@app.get("/gms", response_class=HTMLResponse)
+@app.api_route("/gms", **PAGE)
 async def gms() -> FileResponse:
     return _page("gms")
 
 
-@app.get("/admin", response_class=HTMLResponse)
+@app.api_route("/admin", **PAGE)
 async def admin() -> FileResponse:
     return _page("admin")
 
 
-@app.get("/health", response_class=PlainTextResponse)
+@app.api_route("/health", methods=["GET", "HEAD"], response_class=PlainTextResponse)
 async def health() -> str:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     return "ok"
