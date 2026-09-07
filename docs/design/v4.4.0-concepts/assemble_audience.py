@@ -1,0 +1,174 @@
+"""Build the players' and GMs' review pages from audience.html + meta.json + fragments.
+
+usage: python assemble_audience.py players|gms [--target artifact|self]
+
+--target artifact (default): a fragment for the Artifact tool, saving through
+  the artifact database.
+--target self: a complete standalone document for the self-hosted feedback
+  site (tools/feedback-site/static/), saving through its API.
+"""
+import re, os, sys, json, html
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+AUD = sys.argv[1]
+assert AUD in ("players", "gms")
+TARGET = sys.argv[sys.argv.index("--target") + 1] if "--target" in sys.argv else "artifact"
+assert TARGET in ("artifact", "self")
+
+def read(name):
+    with open(os.path.join(HERE, name), encoding="utf-8") as f:
+        return f.read()
+
+kit_css = read("kit.css")
+KIT_CLASSES = set(re.findall(r"\.([a-zA-Z][\w-]*)", kit_css)) | {"surface", "pair", "callouts", "cap-text"}
+meta = json.loads(read("meta.json"))
+
+if AUD == "players":
+    PREFIX, ORDER = "p", ["home", "session", "table", "after"]
+    TITLE = "Quest Board for Players"
+    EYEBROW = "for players"
+    HEADLINE = "Seven ways Quest Board could work for you"
+    DEK = ("Ryan is redesigning Quest Board and wants the player side to be decided by the people who play. "
+           "Below are seven different ways the app could be organised, drawn as grey sketches so the question is "
+           "\"how does this work\" rather than \"is it pretty\", plus the app as it is today for comparison.")
+    HOW1 = " Each version has four drawings: your home screen, a session, the game night itself, and afterwards. Phone on the right, laptop on the left, except on game night, where the left is a screen everyone at an in-person table would look at."
+    HOW2 = " Under every version there is a five-point scale and a box. A word or two is plenty; \"I'd never open that tab\" is exactly the kind of thing that helps."
+    HOW3 = " At the end: pick your two favourites and answer four short questions about how you actually use it now. About fifteen minutes in all."
+    LEGEND_EXTRA = ""
+    OVERALL_INTRO = "Two picks, four questions, your name, and you are done. Everything here is about how you play, not about how the app is built."
+    QUESTIONS = [
+        ("q1", "How do you find out when we're playing today, and does that work?", "Discord, the app, someone texting you, memory."),
+        ("q2", "During a game, do you have your phone open? What do you look at, and what do you wish you could?", "Notes, the map, the revealed cards, nothing at all."),
+        ("q3", "If we played in person, what would you want on a screen in the room, and what on your own phone?", "Think of a TV on the wall or a tablet propped up on the table."),
+        ("q4", "What is the one thing about Quest Board you would fix first?", ""),
+    ]
+    NARR = "player"
+else:
+    PREFIX, ORDER = "c", ["home", "campaign", "session", "prep", "table", "review"]
+    TITLE = "Quest Board for GMs"
+    EYEBROW = "for GMs"
+    HEADLINE = "Seven ways Quest Board could work for the GM"
+    DEK = ("Seven different ways the app could be organised, drawn as grey sketches so the question is structure, "
+           "not style, plus today's app for comparison. Every version shows the six screens a GM lives in: home, "
+           "the campaign, a session, Prep, the table, and review. Regions only a GM sees are tagged GM.")
+    HOW1 = " Six drawings per version, desktop on the left and phone on the right. The dashed line is where the first screen ends; what sits below it is scrolling."
+    HOW2 = " Under every version there is a five-point scale and a box. Say what you would use and what would get in your way at the table."
+    HOW3 = " At the end: pick your two favourites and answer four short questions about how you run a game now. Twenty minutes, thirty if you read every callout."
+    LEGEND_EXTRA = ('<span><span class="gm" style="font:8px var(--mono)">GM</span> only GMs see this</span>'
+                    '<span><span class="cond" style="font:8px var(--mono)">if …</span> only in that state</span>')
+    OVERALL_INTRO = "Two picks, four questions, your name. Each version also says where its shared screen would live if the table were in one room; say whether that matches how you would run it."
+    QUESTIONS = [
+        ("q1", "Where do you lose time between sessions today: scheduling, prep, or reviewing what the app produced?", ""),
+        ("q2", "At the table, what do you need to glance at, and what do you need to press? What must never be more than one tap away?", ""),
+        ("q3", "If your table were in one room, what would you run from a laptop, a tablet, or a phone, and what would go on a shared screen?", "Recording from a microphone on the table is later work; assume it exists."),
+        ("q4", "Which of the borrowable pieces matter to you: a queue of everything awaiting approval, a live card while recording, opening the transcript beside the events it was built from, an index of who appears in a session?", ""),
+    ]
+    NARR = "gm"
+
+def lint(k, frag):
+    problems = []
+    surfaces = re.findall(r'<section class="surface" data-surface="([a-z]+)"', frag)
+    if surfaces != ORDER:
+        problems.append(f"surfaces are {surfaces}, expected {ORDER}")
+    if re.search(r"<(style|script|html|head|body)\b", frag):
+        problems.append("contains style/script/html/head/body")
+    for s in ORDER:
+        m = re.search(r'<section class="surface" data-surface="%s".*?</section>' % s, frag, re.S)
+        if not m:
+            continue
+        block = m.group(0)
+        d, p, folds = block.count('class="frame desktop'), block.count('class="frame phone'), block.count('class="fold"')
+        if d != 1 or p != 1:
+            problems.append(f"{s}: {d} desktop / {p} phone frames")
+        if folds < 2:
+            problems.append(f"{s}: only {folds} fold(s)")
+    used = set()
+    for cls in re.findall(r'class="([^"]+)"', frag):
+        used |= set(cls.split())
+    unknown = sorted(used - KIT_CLASSES)
+    if unknown:
+        problems.append("unknown classes: " + ", ".join(unknown))
+    for tag in ("div", "section", "ul", "ol", "li", "span"):
+        o = len(re.findall(r"<%s\b" % tag, frag)); c = frag.count("</%s>" % tag)
+        if o != c:
+            problems.append(f"<{tag}> open {o} / close {c}")
+    return problems
+
+SCALE = [(1, "Wouldn't want it"), (2, "Not for me"), (3, "Fine"), (4, "I'd like it"), (5, "I'd love it")]
+
+blocks, chips, tops, report = [], [], [], {}
+for c in meta:
+    k = c["k"]; kl = k.lower()
+    path = os.path.join(HERE, "fragments", f"{PREFIX}{kl[1:]}.html")
+    if os.path.exists(path):
+        frag = read(os.path.basename(path)); report[k] = lint(k, frag)
+    else:
+        frag = f'<p class="cap-text">(drawings for {k} not rendered yet)</p>'; report[k] = ["MISSING FILE"]
+    scale = "".join(
+        f'<label><input type="radio" name="rate-{k}" value="{v}"><span>{html.escape(t)}</span><span class="v">{v}</span></label>'
+        for v, t in SCALE)
+    cls = "concept baseline" if k == "C0" else "concept"
+    inperson = f'<p class="inperson"><b>If the table is in one room:</b> {html.escape(c["inperson"])}</p>'
+    blocks.append(f'''
+<section class="block {cls}" id="{kl}" data-k="{k}">
+  <header>
+    <div class="k">{k}</div>
+    <div><h2>{html.escape(c["name"])}</h2><p class="what">{html.escape(c[NARR])}</p>{inperson}</div>
+  </header>
+  {frag}
+  <div class="take">
+    <h4>Your take on {k} {html.escape(c["name"])}</h4>
+    <div class="scale">{scale}</div>
+    <textarea name="comment-{k}" placeholder="What would you use? What would you never touch? What is missing?"></textarea>
+  </div>
+</section>''')
+    chips.append(f'<a href="#{kl}" data-k="{k}">{k} {html.escape(c["name"])}</a>')
+    tops.append(f'<label><input type="checkbox" name="top" value="{k}">{k} {html.escape(c["name"])}</label>')
+chips.append('<a href="#overall">Overall</a>')
+
+questions = "".join(
+    f'<div class="q"><label class="ql" for="{q}">{html.escape(t)}</label>'
+    + (f'<div class="hint">{html.escape(h)}</div>' if h else "")
+    + f'<textarea id="{q}" data-q="{q}"></textarea></div>'
+    for q, t, h in QUESTIONS)
+
+if TARGET == "self":
+    SCRIPT = read("script-self.js")
+    SAVENOTE = ("Your answers save as you go, under the name you give at the bottom, using the key on the link "
+                "Ryan sent you. Come back on this device any time to change them. If saving is unavailable, a "
+                "\"Copy my answers\" button appears instead.")
+else:
+    SCRIPT = read("script-artifact.js")
+    SAVENOTE = ("Your answers save as you go, under the name you give at the bottom. Come back any time on this "
+                "device to change them. If saving is unavailable, a \"Copy my answers\" button appears instead.")
+
+page = read("audience.html")
+for a, b in [
+    ("{{TITLE}}", TITLE), ("{{AUDIENCE_EYEBROW}}", EYEBROW), ("{{HEADLINE}}", HEADLINE), ("{{DEK}}", DEK),
+    ("{{HOW1}}", HOW1), ("{{HOW2}}", HOW2), ("{{HOW3}}", HOW3), ("{{LEGEND_EXTRA}}", LEGEND_EXTRA),
+    ("{{OVERALL_INTRO}}", OVERALL_INTRO), ("{{KIT_CSS}}", kit_css), ("{{CHIPS}}", "\n  ".join(chips)),
+    ("{{CONCEPTS}}", "\n".join(blocks)), ("{{TOPS}}", "".join(tops)), ("{{QUESTIONS}}", questions),
+    ("{{SCRIPT}}", SCRIPT), ("{{SAVENOTE}}", SAVENOTE),
+    ("{{AUDIENCE_JSON}}", json.dumps(AUD)), ("{{KEYS_JSON}}", json.dumps([c["k"] for c in meta])),
+]:
+    page = page.replace(a, b)
+assert "{{" not in page, re.findall(r"\{\{[A-Z_]+\}\}", page)
+
+if TARGET == "self":
+    # The artifact viewer wraps a fragment; the self-hosted server does not.
+    head_end = page.index('<div class="wrap">')
+    doc_head = "\n".join([
+        "<!doctype html>", '<html lang="en">', "<head>", '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<meta name="robots" content="noindex">', "",
+    ])
+    page = doc_head + page[:head_end] + "</head>\n<body>\n" + page[head_end:] + "\n</body>\n</html>\n"
+    out = os.environ.get("FEEDBACK_SITE_STATIC") or os.path.join(
+        os.path.expanduser("~"), "coding", "Quest-Board", "tools", "feedback-site", "static", f"{AUD}.html")
+else:
+    out = os.path.join(os.path.dirname(HERE), f"{AUD}.html")
+with open(out, "w", encoding="utf-8") as f:
+    f.write(page)
+print(f"wrote {out} ({len(page)//1024} KB)")
+for k, probs in report.items():
+    print(k, "OK" if not probs else "; ".join(probs))

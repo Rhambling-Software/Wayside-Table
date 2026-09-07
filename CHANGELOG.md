@@ -32,6 +32,15 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Internal** (no operator-visible change)
 
+- **[repo] The v4.4.0 design record and a self-hosted feedback site** (#361,
+  #362, #535). `docs/design/v4.4.0-concepts/` holds the brief's sources, the
+  surface inventory, the wireframe kit and the sixteen concept fragments that
+  build the checkpoint A review pages. `tools/feedback-site/` is a small,
+  separate container (FastAPI, a JSON-file store) that serves the players' and
+  GMs' review pages with a form and an admin readout, so beta testers without
+  accounts can answer. It shares nothing with Quest Board and is not deployed
+  with it.
+
 - **[webapp] Backend support for an admin view of every campaign on the
   instance** (#437). `GET /api/admin/campaigns` returns each campaign's
   ownership, member/session counts, Discord routing flags and retention

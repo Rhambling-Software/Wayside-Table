@@ -1,0 +1,37 @@
+{
+ "wrong_today": [
+  "<b>The Shelf is desktop-only.</b> All six header controls (session switcher, copy-from, find, table view, recording, end-of-session sweep) are hidden below the <code>sm</code> breakpoint with no substitute, and cards cascade in 280px steps off a 390px screen with no horizontal scroll. Removing a card has no confirmation.",
+  "<b>The campaign page is one long column on a phone</b>, 3,592 lines of it, in the order it accreted: banners, the first-run card, the member list with per-member character forms, then the sessions a player came for.",
+  "<b>The admin page's nine-tab bar</b> has neither wrapping nor horizontal scroll; it has no declared phone behaviour at all.",
+  "<b>Status colours are hard-coded dark.</b> 100 of 130 badge and status classes carry no <code>dark:</code> prefix, so pills, the boxed error component and the wiki article's whole Markdown body render in dark colours on a light theme.",
+  "<b>Nothing is a component.</b> The primary button is 87 inline copies of one class string; the card is 60 verbatim copies; there is no Button, Card or EmptyState. Six files carry their own copy of the 13 wiki entry-type labels; two pages carry different session-status maps, and one lacks <code>in_progress</code>.",
+  "<b>Type and targets are too small for a table.</b> 97% of sized text is 12px or 14px; the largest heading size appears three times in the whole app; checkboxes are 16px; several remove and toggle controls are bare glyphs with no padding. No typeface and no icon set are declared anywhere.",
+  "<b>Confirmation has three tiers and no rule</b>: a typed-name dialog for four actions, a native <code>confirm()</code> for 39, and nothing for a handful. One <code>alert()</code> survives.",
+  "<b>Busy states are a label swap.</b> There are no progress indicators anywhere; three of some thirty busy sites say more than \"Verb…\". 33 raw date calls in 13 files bypass the timezone-correct helper.",
+  "<b>Seven reachable routes sit three or more clicks deep</b>; Analytics has no nav entry; the bare help index is unreachable."
+ ],
+ "routes": [
+  {"path":"/dashboard","purpose":"Campaign list, Needs you, create / join / import","audience":"any member","reached":"wordmark, post-login, catch-all","depth":0,"loc":565},
+  {"path":"/campaigns/:id","purpose":"Campaign hub: info and members, sessions, journal ↔ wiki tab, milestones, timeline","audience":"members; many controls GM-only","reached":"dashboard card, nav Sessions, breadcrumbs","depth":1,"loc":3592},
+  {"path":"/sessions/:id","purpose":"One session: schedule and RSVP, recording, transcript and summary, checklist, highlights, notes, attendance","audience":"members; recording, attendance, approval GM-only","reached":"session rows, Needs you, countdown link","depth":2,"loc":1876},
+  {"path":"/sessions/:id/shelf","purpose":"GM's free-form live board: drag and resize cards, spotlight, reveal","audience":"GM (no client-side gate on the page itself)","reached":"session page, Prep","depth":3,"loc":1586},
+  {"path":"/sessions/:id/table","purpose":"Player mirror of the shelf: only what has been revealed","audience":"any member","reached":"session page, Shelf","depth":3,"loc":176},
+  {"path":"/campaigns/:id/planning","purpose":"Prep: six job groups, thirteen tools, arcs, quests, notes","audience":"GM only","reached":"nav Prep, Prep this session","depth":2,"loc":1143},
+  {"path":"/campaigns/:id/wiki","purpose":"Wiki front page: generated narrative plus the category sidebar","audience":"members; generate GM-only","reached":"nav Wiki","depth":2,"loc":536},
+  {"path":"/campaigns/:id/wiki/:entryId","purpose":"Read an article: infobox, relationships, timeline, notes","audience":"members","reached":"wiki sidebar, article rail, search","depth":3,"loc":2336},
+  {"path":"/campaigns/:id/wiki/:entryId/edit","purpose":"Edit an article","audience":"GM, or the character's own player","reached":"Edit article button","depth":4,"loc":"shared"},
+  {"path":"/campaigns/:id/wiki/:entryId/draft","purpose":"Review a generated draft: rephrase, merge, backstory, stat block","audience":"GM only","reached":"article, Review merge…","depth":4,"loc":1138},
+  {"path":"/campaigns/:id/wiki/proposals","purpose":"Suggested wiki updates queue","audience":"GM only","reached":"wiki home, campaign page row, Needs you","depth":3,"loc":538},
+  {"path":"/campaigns/:id/wiki/new","purpose":"New article form","audience":"GM only","reached":"wiki home","depth":3,"loc":633},
+  {"path":"/campaigns/:id/highlights","purpose":"Approved quotes, newest first","audience":"members","reached":"nav Highlights","depth":2,"loc":151},
+  {"path":"/campaigns/:id/analytics","purpose":"Frequency, attendance, vote participation; share link","audience":"members; share GM-only","reached":"one link on the campaign page; not in the nav","depth":2,"loc":260},
+  {"path":"/profile","purpose":"Display name, timezone, availability, absences, calendar feed, Discord link, delete account","audience":"any user","reached":"nav Profile","depth":1,"loc":925},
+  {"path":"/admin","purpose":"Instance admin: users, notifications, bot, retention, recordings, backup, wiki pipeline, import, audit log (nine tabs)","audience":"admin","reached":"nav Admin","depth":1,"loc":2476},
+  {"path":"/join/:code","purpose":"Invite landing: campaign preview, sign in, join","audience":"public","reached":"URL only (shared outside the app)","depth":"—","loc":193},
+  {"path":"/help, /help/:guide","purpose":"The GM and player guides","audience":"public","reached":"login, dashboard footer, invite page; the bare index is unlinked","depth":1,"loc":154},
+  {"path":"/login","purpose":"Sign-in","audience":"public","reached":"entry point","depth":"—","loc":69},
+  {"path":"/analytics/share/:token","purpose":"Read-only shared analytics","audience":"public","reached":"URL only","depth":"—","loc":169},
+  {"path":"/auth-error","purpose":"OIDC failure message","audience":"public","reached":"backend redirect only","depth":"—","loc":27},
+  {"path":"three legacy redirects","purpose":"/lore, /wiki/entries, /recording → their new homes","audience":"—","reached":"old bookmarks and Discord embeds","depth":"—","loc":"—"}
+ ]
+}

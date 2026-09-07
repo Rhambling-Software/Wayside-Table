@@ -1,0 +1,360 @@
+<title>Quest Board Redesign Concepts</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root{
+  --bg:#F3F5F8;--surface:#FFFFFF;--ink:#171C26;--ink-2:#525C6B;--line:#D6DBE3;
+  --accent:#2957A4;--accent-ink:#1E4382;--accent-soft:#E3EBF8;
+  --wf-paper:#FFFFFF;--wf-ink:#2A3242;--wf-line:#B7C0CD;--wf-fill:#EEF1F5;--wf-fill-2:#DBE0E8;
+  --good:#2F7D4F;--mid:#B7791F;--poor:#A63D3D;
+  --display:"Bricolage Grotesque","Atkinson Hyperlegible",system-ui,sans-serif;
+  --body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+    --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40;
+    --wf-paper:#1D222B;--wf-ink:#D6DBE4;--wf-line:#4A5261;--wf-fill:#262C36;--wf-fill-2:#313845;
+    --good:#6CC08B;--mid:#E0B25A;--poor:#E07A7A;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#11141A;--surface:#181C24;--ink:#E6E9EF;--ink-2:#A0A9B7;--line:#2A3038;
+  --accent:#8DB1EA;--accent-ink:#B7CDF3;--accent-soft:#1D2A40;
+  --wf-paper:#1D222B;--wf-ink:#D6DBE4;--wf-line:#4A5261;--wf-fill:#262C36;--wf-fill-2:#313845;
+  --good:#6CC08B;--mid:#E0B25A;--poor:#E07A7A;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+@media (prefers-reduced-motion: reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 var(--body)}
+a{color:var(--accent-ink);text-decoration-thickness:1px;text-underline-offset:2px}
+a:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--display);text-wrap:balance;margin:0;line-height:1.15}
+h1{font-size:clamp(30px,4vw,44px);font-weight:700;letter-spacing:-.01em}
+h2{font-size:26px;font-weight:700}
+h3{font-size:19px;font-weight:700}
+h4{font-family:var(--display);font-size:16px;font-weight:700;margin:0}
+p{margin:0 0 .8em;max-width:68ch}
+ul,ol{max-width:72ch}
+li{margin:.25em 0}
+code,kbd{font-family:var(--mono);font-size:.86em;background:var(--accent-soft);padding:.05em .35em;border-radius:3px}
+.eyebrow{font-family:var(--mono);font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2)}
+.dek{font-size:18px;color:var(--ink-2);max-width:62ch}
+.shell{display:grid;grid-template-columns:232px minmax(0,1fr);gap:40px;max-width:1240px;margin:0 auto;padding:32px 28px 80px}
+nav.index{position:sticky;top:20px;align-self:start;font-size:14px}
+nav.index .grp{font-family:var(--mono);font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-2);margin:18px 0 6px}
+nav.index a{display:block;padding:3px 0;color:var(--ink);text-decoration:none;border-left:2px solid transparent;padding-left:10px}
+nav.index a:hover{border-left-color:var(--accent)}
+nav.index a .k{font-family:var(--mono);font-size:11px;color:var(--ink-2);margin-right:6px}
+main{min-width:0}
+section.block{margin:0 0 56px}
+section.block>header{margin-bottom:18px}
+.status{display:flex;gap:10px;flex-wrap:wrap;margin:14px 0 0;font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.status span{border:1px solid var(--line);padding:2px 8px;border-radius:3px;background:var(--surface)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:20px 32px}
+@media (max-width:900px){.grid2{grid-template-columns:1fr}}
+.card-note{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:16px 18px}
+.card-note h4{margin-bottom:6px}
+table.t{border-collapse:collapse;width:100%;font-size:14px;background:var(--surface);border:1px solid var(--line)}
+table.t th,table.t td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+table.t th{font-family:var(--mono);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);font-weight:500;background:var(--bg)}
+table.t tr:last-child td{border-bottom:0}
+table.t td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:right}
+.tblwrap{overflow-x:auto;border-radius:6px}
+details{border:1px solid var(--line);border-radius:6px;background:var(--surface);padding:0 16px;margin:12px 0}
+details summary{cursor:pointer;padding:12px 0;font-weight:700;font-family:var(--display)}
+details[open] summary{border-bottom:1px solid var(--line);margin-bottom:12px}
+details .tblwrap{margin-bottom:14px}
+
+/* lifecycle strip */
+.life{display:flex;gap:0;align-items:stretch;margin:14px 0 22px;overflow-x:auto}
+.life>div{flex:1;min-width:150px;border:1px solid var(--line);background:var(--surface);padding:10px 12px;position:relative}
+.life>div+div{border-left:0}
+.life>div .st{font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--accent-ink)}
+.life>div .wh{font-size:13.5px;color:var(--ink-2);margin-top:4px}
+
+/* concept blocks */
+.concept{border-top:2px solid var(--ink);padding-top:22px;margin-bottom:72px}
+.concept>header{display:grid;grid-template-columns:auto 1fr;gap:18px 26px;align-items:start;margin-bottom:22px}
+.concept .k{font-family:var(--display);font-size:56px;font-weight:700;line-height:.9;color:var(--accent);letter-spacing:-.02em}
+.concept .thesis{font-size:17px;color:var(--ink-2);max-width:66ch;margin-top:8px}
+.concept .baseline .k{color:var(--ink-2)}
+.pos{display:grid;grid-template-columns:repeat(6,1fr);gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden;margin:0 0 26px;font-size:13.5px}
+.pos>div{background:var(--surface);padding:10px 12px}
+.pos>div b{display:block;font-family:var(--mono);font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2);font-weight:500;margin-bottom:4px}
+@media (max-width:1000px){.pos{grid-template-columns:1fr 1fr 1fr}}
+@media (max-width:600px){.pos{grid-template-columns:1fr}}
+
+.surface{margin:0 0 34px}
+.surface>header{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin-bottom:10px}
+.surface>header h4{font-size:17px}
+.cap-text{color:var(--ink-2);font-size:14px;margin:0}
+.pair{display:flex;gap:24px;align-items:flex-start;flex-wrap:wrap;overflow-x:auto;padding-bottom:4px}
+.callouts{margin:12px 0 0;padding-left:0;list-style:none;counter-reset:c;font-size:14px;display:grid;grid-template-columns:1fr 1fr;gap:6px 24px;max-width:960px}
+@media (max-width:760px){.callouts{grid-template-columns:1fr}}
+.callouts li{position:relative;padding-left:26px;margin:0}
+.callouts li::before{counter-increment:c;content:counter(c);position:absolute;left:0;top:2px;width:17px;height:17px;border-radius:50%;
+  background:var(--accent);color:#fff;font:700 10.5px/17px var(--mono);text-align:center}
+.after{display:grid;grid-template-columns:1fr 1fr;gap:20px 32px;margin-top:8px}
+@media (max-width:900px){.after{grid-template-columns:1fr}}
+.after h4{margin-bottom:8px}
+.after ul,.after ol{padding-left:20px;margin:0;font-size:14.5px}
+.after .journeys li{margin:.3em 0}
+.after .journeys li b{font-family:var(--mono);font-weight:500;font-size:12.5px;color:var(--accent-ink);margin-right:6px}
+.frame-legend{display:flex;gap:16px;flex-wrap:wrap;font-size:13.5px;color:var(--ink-2);margin:10px 0 0}
+.frame-legend span{display:inline-flex;align-items:center;gap:6px}
+
+/* comparison */
+.matrix td.f{text-align:center;font-size:18px;line-height:1}
+.f .g{color:var(--good)}.f .m{color:var(--mid)}.f .p{color:var(--poor)}
+.legend{font-size:13.5px;color:var(--ink-2);margin-top:8px}
+.rec{background:var(--accent-soft);border:1px solid var(--line);border-radius:6px;padding:18px 20px;margin-top:22px}
+.rec h3{margin-bottom:8px}
+
+/* view switch */
+.viewbar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 0;margin-bottom:26px;display:flex;gap:14px;align-items:center;font-size:14px}
+.viewbar label{font-family:var(--mono);font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-2)}
+.viewbar select{font:inherit;padding:4px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);color:var(--ink)}
+.bysurface{display:none}
+body.by-surface .byconcept{display:none}
+body.by-surface .bysurface{display:block}
+.bysurface .concept-tag{font-family:var(--mono);font-size:12px;color:var(--accent-ink);letter-spacing:.06em;text-transform:uppercase;margin:34px 0 8px}
+.bysurface h2{margin:56px 0 10px;border-top:2px solid var(--ink);padding-top:22px}
+
+@media (max-width:1000px){
+  .shell{grid-template-columns:1fr;gap:24px;padding:22px 16px 60px}
+  nav.index{position:static;display:flex;flex-wrap:wrap;gap:4px 14px;border-bottom:1px solid var(--line);padding-bottom:12px}
+  nav.index .grp{display:none}
+  nav.index a{border-left:0;padding:2px 0}
+}
+</style>
+<style>
+{{KIT_CSS}}
+</style>
+
+<div class="shell">
+<nav class="index" aria-label="Page index">
+  <div class="grp">Brief</div>
+  <a href="#brief">The brief</a>
+  <a href="#reading">How to read the concepts</a>
+  <div class="grp">Concepts</div>
+  <a href="#c0"><span class="k">C0</span>Today, as built</a>
+  <a href="#c1"><span class="k">C1</span>Campaign Desk</a>
+  <a href="#c2"><span class="k">C2</span>Session First</a>
+  <a href="#c3"><span class="k">C3</span>Console &amp; Companion</a>
+  <a href="#c4"><span class="k">C4</span>The Feed</a>
+  <a href="#c5"><span class="k">C5</span>Command Deck</a>
+  <a href="#c6"><span class="k">C6</span>Book &amp; Table</a>
+  <a href="#c7"><span class="k">C7</span>Timeline</a>
+  <div class="grp">Decide</div>
+  <a href="#compare">Comparison</a>
+  <a href="#recommend">Recommendation</a>
+  <a href="#respond">How to respond</a>
+</nav>
+
+<main>
+<section class="block" id="top">
+  <header>
+    <div class="eyebrow">Quest Board · v4.4.0 UX Overhaul · checkpoint A</div>
+    <h1>Quest Board Redesign Concepts</h1>
+    <p class="dek">Seven structural answers to the same product, drawn low-fidelity so they can be compared without being seduced by polish, plus the app as it stands today. The job of this page is a decision: which two or three concepts, or which parts of several, go on to full mockups.</p>
+    <div class="status"><span>Milestone v4.4.0</span><span>Issues #361 · #362</span><span>Tracking #535</span><span>{{DATE}}</span></div>
+  </header>
+</section>
+
+<section class="block" id="brief">
+  <header><div class="eyebrow">Brief · #361</div><h2>The brief</h2></header>
+
+  <h3>The product in one strip</h3>
+  <p>Quest Board runs a tabletop RPG group: a GM and their players, a campaign, and the sessions that move through it. Everything the app does hangs off one lifecycle, and every concept below is judged on how well it carries a person through it.</p>
+  <div class="life">
+    <div><div class="st">Proposed</div><div class="wh">Vote on candidate times, in the web grid or a Discord poll</div></div>
+    <div><div class="st">Confirmed</div><div class="wh">"Are you in?" · roster · reminders · prep</div></div>
+    <div><div class="st">In progress</div><div class="wh">Bot records per speaker · Shelf · Reveal to table · Table view</div></div>
+    <div><div class="st">Completed</div><div class="wh">Six post-session tasks · GM reviews and approves</div></div>
+    <div><div class="st">Canon</div><div class="wh">Wiki entries, storyline, highlights, recap</div></div>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <h3>Six journeys, the acceptance bar</h3>
+      <p>Every concept is walked through these. A design that makes one of them harder than today is a regression whatever else it improves.</p>
+      <ol>
+        <li><b>J1</b> A GM's first campaign: create, timezone, invite, Discord, first session.</li>
+        <li><b>J2</b> A player is notified, votes, RSVPs, and sees the confirmed session.</li>
+        <li><b>J3</b> A GM preps: notes, the prep sheet, cards on the shelf, open quests.</li>
+        <li><b>J4</b> A live session: start recording, run the table, reveal, take notes, stop.</li>
+        <li><b>J5</b> After the session: the checklist, transcript and summary review, approval, suggested wiki updates.</li>
+        <li><b>J6</b> A player finds out what happened: recap, wiki, highlights.</li>
+      </ol>
+    </div>
+    <div>
+      <h3>What is wrong today</h3>
+      <p>v4.3.0 fixed the plumbing: a nav bar, one vocabulary, Needs you, web RSVP, the checklist, honest errors. What remains is structural and visual, and it is measured, not inferred.</p>
+      <ul>
+        {{WRONG_TODAY}}
+      </ul>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:22px">
+    <div>
+      <h3>Constraints</h3>
+      <ul>
+        <li>Used live at a table, usually on a phone or tablet, in the dark, with one thumb.</li>
+        <li>Two roles with different needs (GM, player) and one instance admin; a GM is often a player elsewhere.</li>
+        <li>Must work for a group that does not use Discord; Discord is an amplifier, not a requirement.</li>
+        <li>Self-hosted: no third-party CDNs at runtime, a strict Content-Security-Policy, small hosts. Fonts and icons ship with the app.</li>
+        <li>Dark mode already exists (class-based, a theme hook) and must survive; the browser chrome colour follows it.</li>
+        <li>The backend API is the contract. This milestone adds endpoints; it does not reshape them.</li>
+        <li>Installable PWA; the session table view is kept open for hours.</li>
+        <li>Target standard for accessibility: WCAG 2.2 AA, keyboard-complete journeys, no status by colour alone.</li>
+        <li><b>The table may be in one room.</b> The live surfaces need a shared-screen face readable at distance and driven from the GM's device; the recording surface must not assume Discord voice is its only source; and no step of play may require every player to hold a device. The in-person features come later (#542); the seams are designed now.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>What must survive</h3>
+      <ul>
+        <li>The Recording panel's honesty: last known state, "connection lost, showing the reading from … ago".</li>
+        <li>Four-stage status labelling on suggested wiki updates and drafts; "failed" reads differently from "not yet".</li>
+        <li>Session times in the campaign's timezone and the viewer's, side by side.</li>
+        <li>Needs you; the post-session checklist; the "Previously on" cold open.</li>
+        <li>Reveal to table with GM and player-safe sides; the spotlight; keyboard shortcuts on the Shelf (kept, with touch equivalents).</li>
+        <li>The voting grid; "Are you in?" with Maybe as a real answer.</li>
+        <li>Destructive actions that explain their consequence and, for a campaign, ask for its name.</li>
+        <li>The player Table view's single-column layout, which the audit called the model for the rest.</li>
+        <li>Every URL. Bookmarks and Discord embeds link to today's routes.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3 style="margin-top:26px">Vocabulary: what is left to decide</h3>
+  <p>v4.3.0 settled the names (Prep, Wiki, Quests, Highlights, suggested wiki updates, tool labels) in one module. Five loose ends remain, each with a recommendation the mockups will use unless overruled.</p>
+  <div class="tblwrap"><table class="t">
+    <tr><th>Concept</th><th>Names today</th><th>Recommendation</th><th>Why</th></tr>
+    <tr><td>The GM's live board</td><td>Session Shelf, Shelf, Session Reference Shelf, "the board"</td><td><b>Shelf</b> for the GM's board; <b>Table</b> for the live mode and the players' view</td><td>"Shelf" is where cards wait; "the table" is where play happens. The two words already carry the two meanings.</td></tr>
+    <tr><td>The stand-alone notes editor</td><td>Beat Planner, beat notes, prep notes</td><td><b>Fold it into Session Prep</b> (open in #534)</td><td>The prep panel carries the same editor; a second, roomier copy of one editor is the kind of duplicate the audit named.</td></tr>
+    <tr><td>The narrative record</td><td>Storyline, campaign story, journal, journal entry, recap</td><td><b>Story</b> for the assembled narrative; <b>Recap</b> for one session's summary; <b>Journal</b> retired from labels</td><td>One reading object, one per-session object. "Journal" names an implementation (the generated entry), not a thing a player asks for.</td></tr>
+    <tr><td>What Prep produces</td><td>prep sheet, prep notes, Session Prep Sheet, generated sheet</td><td><b>Prep sheet</b> (generated) and <b>notes</b> (the GM's own), never combined into one noun</td><td>They are edited differently and saved to different places; the names should say so.</td></tr>
+    <tr><td>Wiki entry types</td><td>13 types, labels copied in four files</td><td>One taxonomy module; labels unchanged</td><td>Filed in #534; a rename is not needed, a single source is.</td></tr>
+  </table></div>
+
+  <details>
+    <summary>Surface inventory: every route as built today</summary>
+    <p>Purpose, audience, how each is reached, and the minimum clicks from the dashboard. "URL only" means nothing in the app links to it.</p>
+    <div class="tblwrap">{{INVENTORY_TABLE}}</div>
+  </details>
+</section>
+
+<section class="block" id="reading">
+  <header><div class="eyebrow">Wireframes · #362</div><h2>How to read the concepts</h2></header>
+  <p>Each concept answers the five questions the audit posed, plus a sixth added at checkpoint A: where its shared screen lives when the table is in one room. The answers are the concept; the drawings are evidence.</p>
+  <div class="pos" style="margin-top:14px">
+    <div><b>Attention</b>Where does "something needs you" live?</div>
+    <div><b>Spine</b>What is the navigation, and what is it made of?</div>
+    <div><b>Primary object</b>Is the campaign or the session the thing you are looking at?</div>
+    <div><b>GM and player</b>Mirrored, separate, or one view with role density?</div>
+    <div><b>At the table</b>What does a live session look like on a phone?</div>
+    <div><b>In person</b>Where is the shared screen when the table is in one room?</div>
+  </div>
+  <p>Every concept draws the same six surfaces at desktop and phone width: <b>Home</b>, <b>Campaign</b>, <b>Session</b>, <b>Prep</b>, <b>At the table</b>, <b>Review and wiki</b>. The secondary surfaces (Highlights, Analytics, Profile, Admin, the public pages) follow the shell and are placed in words. Drawings are deliberately grey: the question is structure, not style.</p>
+  <div class="frame-legend">
+    <span><i style="display:inline-block;width:22px;border-top:1px dashed var(--accent)"></i> the first screen ends here; below it is scroll</span>
+    <span><span class="gm" style="font:8px var(--mono)">GM</span> only GMs see this</span>
+    <span><span class="pl" style="font:8px var(--mono)">player</span> what players see instead</span>
+    <span><span class="cond" style="font:8px var(--mono)">if …</span> only in that state</span>
+    <span><span class="n" style="font:700 8.5px var(--mono)">1</span> a callout, explained under the frames</span>
+    <span><i style="display:inline-block;width:14px;height:10px;outline:2px solid var(--accent);outline-offset:2px"></i> the element that embodies the concept</span>
+  </div>
+  <div class="viewbar" style="margin-top:22px">
+    <label for="view">Group by</label>
+    <select id="view"><option value="concept">Concept (read one answer at a time)</option><option value="surface">Surface (compare the same screen across concepts)</option></select>
+  </div>
+</section>
+
+<div class="byconcept">
+{{CONCEPTS}}
+</div>
+<div class="bysurface" id="bysurface"></div>
+
+<section class="block" id="compare">
+  <header><div class="eyebrow">Decide</div><h2>Comparison</h2></header>
+  <h3>Positions side by side</h3>
+  <div class="tblwrap"><table class="t">
+    <tr><th></th><th>Attention</th><th>Spine</th><th>Primary object</th><th>GM and player</th><th>At the table</th><th>In person</th></tr>
+    <tr><td><b>C0</b> Today</td><td>Needs you on the dashboard</td><td>Top bar + campaign switcher</td><td>Campaign</td><td>Mirrored, conditional sections</td><td>Three partial screens</td><td>A laptop showing the phone Table view</td></tr>
+    <tr><td><b>C1</b> Campaign Desk</td><td>Needs you + badges on second-level nav</td><td>Top bar + sidebar / bottom tabs</td><td>Campaign</td><td>Mirrored, role density</td><td>Responsive Shelf grid + Table view</td><td>Big screen toggle; recording Source selector</td></tr>
+    <tr><td><b>C2</b> Session First</td><td>Now bar on every page</td><td>Top bar + session strip</td><td>Session</td><td>Same page; Review is GM's, Play differs by role</td><td>The Play phase, full-screen on phone</td><td>Play as a presentation, Now bar as header</td></tr>
+    <tr><td><b>C3</b> Console &amp; Companion</td><td>Companion's Next tab; Console's Queue</td><td>Bottom tabs / sidebar + palette</td><td>Next session / campaign</td><td>Two shells</td><td>Companion Table tab; Console Table mode</td><td>A third, display-only Table screen</td></tr>
+    <tr><td><b>C4</b> The Feed</td><td>Unread + "waiting on me" filter</td><td>Campaign rail + feed tabs</td><td>The event</td><td>One feed, GM-only items</td><td>Live card; reveals stream in</td><td>A Live board that strips the feed</td></tr>
+    <tr><td><b>C5</b> Command Deck</td><td>Rail badges + Home panel</td><td>Icon rail + command palette</td><td>Whatever is open</td><td>Same shell, fewer panels</td><td>Recording beside Shelf</td><td>A Present panel in a second window</td></tr>
+    <tr><td><b>C6</b> Book &amp; Table</td><td>This week page; nothing in Table</td><td>Table of contents / none</td><td>Campaign (Book), session (Table)</td><td>Mirrored; Table has two faces</td><td>A full-screen mode entered automatically</td><td>Table mode's third face, paired by code</td></tr>
+    <tr><td><b>C7</b> Timeline</td><td>The now marker</td><td>Top bar + jump rail</td><td>Session in time</td><td>Mirrored</td><td>The now card, full screen</td><td>The now card on the TV</td></tr>
+  </table></div>
+
+  <h3 style="margin-top:26px">Fit against the six journeys</h3>
+  <div class="tblwrap"><table class="t matrix">
+    <tr><th></th><th>J1 first campaign</th><th>J2 vote → RSVP</th><th>J3 prep</th><th>J4 live</th><th>J5 review</th><th>J6 recap</th><th>Phone at the table</th><th>Build cost</th><th>Backend change</th></tr>
+    {{MATRIX}}
+  </table></div>
+  <p class="legend"><span class="f"><span class="g">●</span></span> strong &nbsp; <span class="f"><span class="m">◐</span></span> adequate &nbsp; <span class="f"><span class="p">○</span></span> weak. Ratings are the design lead's judgment from the walkthroughs, not measurements; they exist to be argued with.</p>
+
+  <h3 style="margin-top:26px">Worth borrowing whatever else is chosen</h3>
+  <div class="grid2">
+    <div class="card-note"><h4>From C2</h4>The Now bar; the Plan · Play · Review phases; verified events beside the summary.</div>
+    <div class="card-note"><h4>From C3</h4>The GM's Queue, one work list across sessions; the player's Next tab as the whole of their attention.</div>
+    <div class="card-note"><h4>From C4</h4>The Live card pinned while recording; notification items you can act on in place; setup steps as the first items a new campaign shows.</div>
+    <div class="card-note"><h4>From C5</h4>"Open beside" for merge review and for the transcript against the summary; a command palette for GMs.</div>
+    <div class="card-note"><h4>From C6</h4>Table mode: full-screen, dark, thumb-sized, entered when the session starts; the running table of contents on long pages.</div>
+    <div class="card-note"><h4>From C7</h4>The index: who and what appears in the sessions on screen; "Appears in S11, S9" on every wiki article.</div>
+  </div>
+
+  <div class="rec" id="recommend">
+    <h3>Recommendation</h3>
+    <p>Carry <b>C2 Session First</b> and <b>C6 Book &amp; Table</b> to mockups as the two leading directions, with <b>C1 Campaign Desk</b> as the conservative control. C2 is the direct answer to the audit's central finding, that one session's prep, shelf, recording and review live in four places. C6 is the direct answer to the other one, that three of the four table surfaces do not work on a phone, and it gives recaps and the wiki the calm reading layout players actually use them in. They combine without strain: Plan and Review are Book pages, Play is the Table. The in-person constraint added at checkpoint A points the same way: C6's Table mode already has the shape of a shared screen and needs only a third face, and C2's Play tab becomes a presentation; C3's display-only Table screen is the other strong answer and is borrowable.</p>
+    <p>Not recommended for mockups, with the reason: <b>C3</b> doubles the surface area for a benefit the design system can deliver inside one shell; <b>C4</b> is the most interesting product idea here and the wrong milestone for it, since it needs an in-app event store and read markers before a single screen can be drawn honestly; <b>C5</b> serves the GM at a desk and nobody at a table; <b>C7</b> makes the wiki and prep second-class to earn a structure that C2's session strip gives more cheaply.</p>
+    <p style="margin-bottom:0">Borrow regardless: C3's Queue, C4's Live card and inline actions, C5's open-beside for merge review, C7's index aside.</p>
+  </div>
+</section>
+
+<section class="block" id="respond">
+  <header><div class="eyebrow">Next</div><h2>How to respond</h2></header>
+  <p>Reply in the conversation with the concepts to carry forward, by letter, and any elements to take from the others. Overrule any recommendation above; the point of drawing seven was to have real alternatives. Two or three directions become full mockups with realistic sample data at desktop, tablet and phone widths, GM and player, with loading, error and empty states (#363). That is checkpoint B, and nothing is built before it.</p>
+  <h3 style="margin-top:22px">Two pages for the beta testers</h3>
+  <p>The same seven concepts are presented separately for each audience, in plain language, with a short form under every concept and four questions at the end. Answers save to the page's own store under the name each person gives; ask for a readout at any time and the responses come back as a table.</p>
+  <ul>
+    <li><b>For players:</b> <a href="https://claude.ai/code/artifact/f30840a2-f03b-4fc7-be11-81c7df827548">https://claude.ai/code/artifact/f30840a2-f03b-4fc7-be11-81c7df827548</a>. Four screens per concept, phone first: home, a session, game night (with the shared screen at an in-person table drawn where the laptop would be), and afterwards.</li>
+    <li><b>For GMs:</b> <a href="https://claude.ai/code/artifact/fd850062-665a-4951-bef8-af77dfb6734c">https://claude.ai/code/artifact/fd850062-665a-4951-bef8-af77dfb6734c</a>. The six GM screens per concept, each with where its shared screen would live in a room.</li>
+  </ul>
+</section>
+</main>
+</div>
+
+<script>
+(function(){
+  var sel=document.getElementById('view');
+  var built=false;
+  function build(){
+    if(built)return;built=true;
+    var order=['home','campaign','session','prep','table','review'];
+    var names={home:'Home',campaign:'Campaign',session:'Session',prep:'Prep',table:'At the table',review:'Review and wiki'};
+    var host=document.getElementById('bysurface');
+    order.forEach(function(s){
+      var h=document.createElement('h2');h.textContent=names[s];host.appendChild(h);
+      document.querySelectorAll('.byconcept .concept').forEach(function(c){
+        var src=c.querySelector('.surface[data-surface="'+s+'"]');if(!src)return;
+        var tag=document.createElement('div');tag.className='concept-tag';
+        tag.textContent=c.getAttribute('data-k')+' · '+c.getAttribute('data-name');host.appendChild(tag);
+        var clone=src.cloneNode(true);host.appendChild(clone);
+      });
+    });
+  }
+  sel.addEventListener('change',function(){
+    if(sel.value==='surface'){build();document.body.classList.add('by-surface');}
+    else{document.body.classList.remove('by-surface');}
+  });
+  try{var v=localStorage.getItem('qb-concepts-view');if(v==='surface'){sel.value='surface';build();document.body.classList.add('by-surface');}}catch(e){}
+  sel.addEventListener('change',function(){try{localStorage.setItem('qb-concepts-view',sel.value);}catch(e){}});
+})();
+</script>
