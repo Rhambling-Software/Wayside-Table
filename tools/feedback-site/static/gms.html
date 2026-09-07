@@ -106,6 +106,39 @@ button.btn:disabled{opacity:.5;cursor:default}
 .namebox{display:flex;gap:12px;align-items:end;flex-wrap:wrap}
 .namebox>div{flex:1;min-width:220px}
 .namebox input{margin-top:6px}
+
+/* ── phone treatment: nothing removed, everything paced ─────────────────── */
+.sstrip{display:none;gap:6px;overflow-x:auto;padding:2px 0 8px;margin:0 0 6px;scrollbar-width:thin}
+.sstrip .stab{flex:none;font:inherit;font-size:14px;padding:7px 12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);cursor:pointer}
+.sstrip .stab[aria-selected="true"]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-ink);font-weight:700}
+.fitwrap{position:relative;max-width:100%}
+.fitwrap .zoom{display:none;position:absolute;right:6px;top:6px;z-index:2;font:inherit;font-size:12.5px;font-weight:700;padding:5px 10px;border-radius:14px;border:1px solid var(--accent);background:var(--surface);color:var(--accent-ink)}
+.notes-toggle{display:none;font:inherit;font-size:14px;padding:6px 12px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink);margin-top:10px;cursor:pointer}
+.next-concept{display:block;margin-top:14px;font-size:15px}
+.lightbox{position:fixed;inset:0;z-index:50;background:rgba(10,12,16,.92);display:none;flex-direction:column}
+.lightbox.open{display:flex}
+.lightbox .lb-bar{display:flex;align-items:center;gap:12px;padding:10px 14px;color:#fff;font-size:14px}
+.lightbox .lb-bar button{margin-left:auto;font:inherit;font-weight:700;padding:7px 14px;border-radius:6px;border:1px solid #fff;background:transparent;color:#fff}
+.lightbox .lb-body{flex:1;overflow:auto;padding:0 14px 20px;touch-action:pan-x pan-y pinch-zoom;-webkit-overflow-scrolling:touch}
+.lightbox .lb-body .frame{margin:0 auto}
+@media (max-width:899px){
+  .sstrip{display:flex}
+  .concept .surface{display:none}
+  .concept .surface.sel{display:block}
+  .concept .surface>header{margin-bottom:8px}
+  .fitwrap .zoom{display:inline-block}
+  .callouts{display:none}
+  .callouts.open{display:grid}
+  .notes-toggle{display:inline-block}
+  nav.chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;padding:8px 0}
+  nav.chips a{flex:none}
+  .pair{flex-direction:column;overflow:visible;gap:16px}
+  .pair.phone-first{flex-direction:column-reverse}
+  .steps-how div{font-size:15px}
+  .savebar{padding:9px 14px 14px;margin-bottom:-90px}
+  .take{padding:14px 14px}
+  .scale label{min-width:0;flex:1 1 30%;font-size:13.5px;padding:8px 6px}
+}
 </style>
 <style>
 /* ── Wireframe kit ─────────────────────────────────────────────────────────
@@ -309,7 +342,7 @@ button.btn:disabled{opacity:.5;cursor:default}
   <h1>Seven ways Quest Board could work for the GM</h1>
   <p class="dek">Seven different ways the app could be organised, drawn as grey sketches so the question is structure, not style, plus today's app for comparison. Every version shows the six screens a GM lives in: home, the campaign, a session, Prep, the table, and review. Regions only a GM sees are tagged GM.</p>
   <div class="steps-how">
-    <div><b>1 · Look</b> Six drawings per version, desktop on the left and phone on the right, plus a seventh: the shared screen everyone would look at if the table were in one room. The dashed line is where the first screen ends; what sits below it is scrolling.</div>
+    <div><b>1 · Look</b> Six screens per version, desktop on the left and phone on the right, plus a seventh: the shared screen everyone would look at if the table were in one room. On a phone, tap through the screens one at a time. The dashed line is where the first screen ends; what sits below it is scrolling.</div>
     <div><b>2 · Rate each one</b> Under every version there is a five-point scale and a box. Say what you would use and what would get in your way at the table.</div>
     <div><b>3 · Answer four questions</b> At the end: pick your two favourites and answer four short questions about how you run a game now. Twenty minutes, thirty if you read every callout.</div>
   </div>
@@ -5234,6 +5267,89 @@ button.btn:disabled{opacity:.5;cursor:default}
 </div>
 </div>
 
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Drawing at full size">
+  <div class="lb-bar"><span id="lb-title">Desktop drawing</span><span>pinch or scroll to look around</span><button type="button" id="lb-close">Close</button></div>
+  <div class="lb-body" id="lb-body"></div>
+</div>
+<script>
+(function(){
+  var SURF = {home:"Home", campaign:"Campaign", session:"Session", prep:"Prep", table:"Game night", review:"Review & wiki", after:"Afterwards", inperson:"Shared screen"};
+  var narrow = window.matchMedia("(max-width: 899px)");
+  var PHONE_FIRST = false;
+
+  // One screen at a time per concept on a phone; all of them on a laptop.
+  document.querySelectorAll(".concept").forEach(function(c){
+    var secs = Array.prototype.slice.call(c.querySelectorAll(".surface"));
+    if(secs.length < 2) return;
+    var strip = document.createElement("div"); strip.className = "sstrip"; strip.setAttribute("role", "tablist");
+    secs.forEach(function(sec, i){
+      var b = document.createElement("button"); b.type = "button"; b.className = "stab"; b.setAttribute("role", "tab");
+      b.textContent = SURF[sec.getAttribute("data-surface")] || (sec.querySelector("h4") || {}).textContent || ("Screen " + (i + 1));
+      b.setAttribute("aria-selected", i === 0 ? "true" : "false");
+      b.addEventListener("click", function(){
+        secs.forEach(function(x, j){ x.classList.toggle("sel", j === i); });
+        strip.querySelectorAll(".stab").forEach(function(x, j){ x.setAttribute("aria-selected", j === i ? "true" : "false"); });
+        fitAll();
+      });
+      strip.appendChild(b);
+    });
+    secs[0].classList.add("sel");
+    secs[0].parentNode.insertBefore(strip, secs[0]);
+    if(PHONE_FIRST) c.querySelectorAll(".pair").forEach(function(p){ p.classList.add("phone-first"); });
+  });
+
+  // Desktop drawings: scaled to the phone's width, tap for full size.
+  var lb = document.getElementById("lightbox"), lbBody = document.getElementById("lb-body"), lbTitle = document.getElementById("lb-title");
+  function openLightbox(frame, title){
+    lbBody.innerHTML = ""; var clone = frame.cloneNode(true); clone.style.transform = ""; clone.style.transformOrigin = "";
+    lbBody.appendChild(clone); lbTitle.textContent = title; lb.classList.add("open"); document.body.style.overflow = "hidden";
+    document.getElementById("lb-close").focus();
+  }
+  function closeLightbox(){ lb.classList.remove("open"); document.body.style.overflow = ""; lbBody.innerHTML = ""; }
+  document.getElementById("lb-close").addEventListener("click", closeLightbox);
+  lb.addEventListener("click", function(e){ if(e.target === lb) closeLightbox(); });
+  document.addEventListener("keydown", function(e){ if(e.key === "Escape" && lb.classList.contains("open")) closeLightbox(); });
+
+  document.querySelectorAll(".frame.desktop").forEach(function(f){
+    var wrap = document.createElement("div"); wrap.className = "fitwrap";
+    f.parentNode.insertBefore(wrap, f); wrap.appendChild(f);
+    var z = document.createElement("button"); z.type = "button"; z.className = "zoom"; z.textContent = "Full size";
+    var sec = f.closest(".surface"); var title = sec ? ((sec.querySelector("h4") || {}).textContent || "Desktop drawing") + " (desktop)" : "Desktop drawing";
+    z.addEventListener("click", function(){ openLightbox(f, title); });
+    wrap.appendChild(z);
+  });
+  function fitAll(){
+    document.querySelectorAll(".fitwrap").forEach(function(wrap){
+      var f = wrap.querySelector(".frame.desktop"); if(!f) return;
+      if(!narrow.matches){ f.style.transform = ""; f.style.transformOrigin = ""; wrap.style.height = ""; return; }
+      var avail = wrap.clientWidth || wrap.parentNode.clientWidth; if(!avail) return;
+      var k = Math.min(1, avail / 680);
+      f.style.transformOrigin = "top left"; f.style.transform = "scale(" + k + ")";
+      wrap.style.height = Math.ceil(f.offsetHeight * k) + "px";
+    });
+  }
+  window.addEventListener("resize", fitAll); narrow.addEventListener ? narrow.addEventListener("change", fitAll) : narrow.addListener(fitAll);
+  if(document.fonts && document.fonts.ready) document.fonts.ready.then(fitAll);
+  fitAll();
+
+  // Notes folded on a phone.
+  document.querySelectorAll(".surface .callouts").forEach(function(ol){
+    var n = ol.querySelectorAll("li").length; if(!n) return;
+    var b = document.createElement("button"); b.type = "button"; b.className = "notes-toggle"; b.textContent = "Notes (" + n + ")"; b.setAttribute("aria-expanded", "false");
+    b.addEventListener("click", function(){ var open = ol.classList.toggle("open"); b.setAttribute("aria-expanded", open ? "true" : "false"); b.textContent = (open ? "Hide notes" : "Notes") + " (" + n + ")"; });
+    ol.parentNode.insertBefore(b, ol);
+  });
+
+  // A way forward at the end of each concept.
+  var concepts = Array.prototype.slice.call(document.querySelectorAll("section.concept"));
+  concepts.forEach(function(c, i){
+    var next = concepts[i + 1]; var take = c.querySelector(".take"); if(!next || !take) return;
+    var a = document.createElement("a"); a.className = "next-concept"; a.href = "#" + next.id;
+    var h = next.querySelector("h2"); a.textContent = "Next: " + (next.getAttribute("data-k") === "ALL" ? "Overall" : (next.getAttribute("data-k") + " " + (h ? h.textContent : ""))) + " ↓";
+    take.appendChild(a);
+  });
+})();
+</script>
 <script>
 (function(){
   var AUD = "gms";
