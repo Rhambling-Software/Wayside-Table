@@ -75,6 +75,7 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
   };
   var keyEl = document.getElementById('key'), status = document.getElementById('status');
   var data = [], aud = 'all';
+  var BASE = location.pathname.replace(/\/admin\/?$/, '');
   try{ var k = localStorage.getItem('qb-feedback-admin'); if(k){ keyEl.value = k; } }catch(e){}
   function setStatus(t, c){ status.textContent = t; status.className = 'status' + (c ? ' ' + c : ''); }
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"]/g, function(ch){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]; }); }
@@ -83,12 +84,12 @@ td.num{font-family:var(--mono);font-variant-numeric:tabular-nums;text-align:righ
     if(!key){ setStatus('Enter the admin key.', 'bad'); return; }
     setStatus('Loading…');
     try{
-      var res = await fetch('/api/responses', {headers:{'X-Admin-Key': key}});
+      var res = await fetch(BASE + '/api/responses', {headers:{'X-Admin-Key': key}});
       if(res.status === 403){ setStatus('That key is not accepted.', 'bad'); return; }
       if(!res.ok){ setStatus('Server error ' + res.status, 'bad'); return; }
       data = await res.json();
       try{ localStorage.setItem('qb-feedback-admin', key); }catch(e){}
-      document.getElementById('csv').href = '/api/export.csv?key=' + encodeURIComponent(key);
+      document.getElementById('csv').href = BASE + '/api/export.csv?key=' + encodeURIComponent(key);
       document.getElementById('csv').hidden = false;
       document.getElementById('forget').hidden = false;
       document.getElementById('filters').hidden = false;

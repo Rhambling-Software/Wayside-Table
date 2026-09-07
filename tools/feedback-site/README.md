@@ -51,6 +51,13 @@ address, capped in size, and validated against the concept list.
 
 ## Exposing it
 
+Today it is reached at **`https://questboard-dev.rhoving.com/feedback/`**: a
+Caddy `handle_path /feedback/*` on the dev hostname strips the prefix and
+proxies to this container, so the app itself serves at its root. The pages
+derive their base path from the address they are served at, so the same build
+works at a root or under a prefix.
+
+
 The container listens on 8000 and publishes `FEEDBACK_PORT` (18090 by
 default) on the host. Put it behind the usual reverse proxy with TLS; on this
 project's infrastructure that is one entry in `caddy-ansible`'s site list

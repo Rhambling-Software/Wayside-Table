@@ -309,7 +309,7 @@ button.btn:disabled{opacity:.5;cursor:default}
   <h1>Seven ways Quest Board could work for you</h1>
   <p class="dek">Ryan is redesigning Quest Board and wants the player side to be decided by the people who play. Below are seven different ways the app could be organised, drawn as grey sketches so the question is "how does this work" rather than "is it pretty", plus the app as it is today for comparison.</p>
   <div class="steps-how">
-    <div><b>1 · Look</b> Each version has four drawings: your home screen, a session, the game night itself, and afterwards. Phone on the right, laptop on the left, except on game night, where the left is a screen everyone at an in-person table would look at.</div>
+    <div><b>1 · Look</b> Each version has four drawings: your home screen, a session, the game night itself on your phone, and afterwards. Phone on the right, laptop on the left.</div>
     <div><b>2 · Rate each one</b> Under every version there is a five-point scale and a box. A word or two is plenty; "I'd never open that tab" is exactly the kind of thing that helps.</div>
     <div><b>3 · Answer four questions</b> At the end: pick your two favourites and answer four short questions about how you actually use it now. About fifteen minutes in all.</div>
   </div>
@@ -339,7 +339,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept baseline" id="c0" data-k="C0">
   <header>
     <div class="k">C0</div>
-    <div><h2>Today, as built (v4.3.0)</h2><p class="what">This is Quest Board as it is now, drawn the same way as the others so you can compare: a dashboard with a &quot;Needs you&quot; list, the campaign page, a long session page with &quot;Are you in?&quot; near the top, and the Table view during play. Rate it too. If it already works for you, that is worth knowing.</p><p class="inperson"><b>If the table is in one room:</b> The only shared screen is a laptop showing the players&#x27; Table view: a newest-first list in 14 px text. Recording exists only through the Discord bot.</p></div>
+    <div><h2>Today, as built (v4.3.0)</h2><p class="what">This is Quest Board as it is now, drawn the same way as the others so you can compare: a dashboard with a &quot;Needs you&quot; list, the campaign page, a long session page with &quot;Are you in?&quot; near the top, and the Table view during play. Rate it too. If it already works for you, that is worth knowing.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">The dashboard as a player: the heading and its three buttons, then "Needs you" if anything is waiting, then your campaigns — the same single column on a phone and on a laptop.</p></header>
@@ -522,31 +522,15 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Table</h4><p class="cap-text">Left: the shared screen at an in-person table — today that can only be the player Table view on a laptop, as it is. Right: a player's own phone, the same page.</p></header>
+  <header><h4>Table</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="topbar hi"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span>Sessions</span><span>Wiki</span><span>Highlights</span><span class="sp"></span><span class="muted">Idris</span><span>Profile</span><span>Theme</span><span>Sign out<span class="n">2</span></span></div>
-      <div class="body">
-        <div class="screen-note">A laptop propped at the end of the table · signed in as one of the players</div>
-        <div class="row"><span class="muted">← Session</span><span>At the table — S12 "Under the Saltworks"</span><span class="right pill">Connection lost, retrying…</span></div>
-        <div class="panel"><div class="ph">Previously on <span class="cond">collapsible</span></div><div class="pb"><div class="lines"><span></span><span></span></div></div></div>
-        <div class="cap">Revealed cards · newest first<span class="n">1</span></div>
-        <div class="stack">
-          <div class="card"><b>The Drowned Chapel</b><div class="muted">shown at 19:52</div><div class="lines"><span></span><span></span><span></span></div></div>
-          <div class="card"><b>Keeper Halloran</b><div class="muted">shown at 19:31</div><div class="lines"><span></span><span></span></div></div>
-          <div class="card"><b>The tide gate</b><div class="muted">shown at 19:08</div><div class="lines"><span></span><span></span></div></div>
-        </div>
-        <div class="card ghost">Nothing here says who is in the room, nothing says the room is being recorded, there is no clock, and there is no code to pair with — somebody signs this laptop in and finds the page<span class="n">3</span></div>
-        <div class="cap">The text is the size it is on a phone, because it is the phone page</div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="topbar"><span class="brand">Quest Board</span><span class="input">Ashes of Varn</span><span class="sp"></span><span>Profile</span></div>
       <div class="body">
         <div class="muted">← Session / At the table</div>
         <div class="h1">S12 — Under the Saltworks</div>
-        <div class="banner hi">Connection lost, retrying… — the cards you already have stay on screen<span class="n">4</span></div>
+        <div class="banner hi">Connection lost, retrying… — the cards you already have stay on screen<span class="n">1</span></div>
         <div class="panel"><div class="ph">Previously on <span class="cond">collapsible</span></div><div class="pb"><div class="lines"><span></span><span></span></div></div></div>
         <div class="cap">Revealed cards · newest first</div>
         <div class="stack">
@@ -561,12 +545,7 @@ button.btn:disabled{opacity:.5;cursor:default}
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>On a screen across the room this is still a web page at reading size: the card that matters is the top of a list, set at the size you would hold in your hand. From two metres away nobody at the table can read it.</li>
-    <li>The whole app comes with it — campaign switcher, Profile, Sign out — because the only way to get this onto a television is for one of you to sign in on it, in front of everyone.</li>
-    <li>The screen never says who is here and never says the room is being recorded, and there is nothing to write on. If you are at the table without a phone, this is all you get.</li>
-    <li>What it does do well: when the connection drops it keeps the cards you already have and says so instead of going blank, and it looks again the moment you come back to it.</li>
-  </ol>
+  <ol class="callouts"><li>What it does do well: when the connection drops it keeps the cards you already have and says so instead of going blank, and it looks again the moment you come back to it.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -714,7 +693,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept" id="c1" data-k="C1">
   <header>
     <div class="k">C1</div>
-    <div><h2>Campaign Desk</h2><p class="what">The same shape as today, tidied up. Your phone gets a bar of tabs along the bottom (Sessions · Table · Wiki · More), your home screen gets a &quot;This week&quot; list, and the session page&#x27;s buttons sit in a row under the title that stays put while you scroll. Nothing moves to a new place; it just gets easier to reach.</p><p class="inperson"><b>If the table is in one room:</b> The Table view page gains a Big screen toggle: the latest reveal full-bleed, earlier reveals as a strip. The Recording panel gains a Source selector (Discord voice, this device, a file).</p></div>
+    <div><h2>Campaign Desk</h2><p class="what">The same shape as today, tidied up. Your phone gets a bar of tabs along the bottom (Sessions · Table · Wiki · More), your home screen gets a &quot;This week&quot; list, and the session page&#x27;s buttons sit in a row under the title that stays put while you scroll. Nothing moves to a new place; it just gets easier to reach.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">Above all your games: what is waiting on you, when you next play, and last week in one line — your campaigns move to the side.</p></header>
@@ -941,40 +920,9 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Table</h4><p class="cap-text">Left: the shared screen at an in-person table — the Table view with Big screen switched on. Right: a player's own phone, in the same tab bar as the wiki.</p></header>
+  <header><h4>Table</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="body">
-        <div class="screen-note">Big screen · Ashes of Varn · S12 "Under the Saltworks"</div>
-        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
-        <div class="cols">
-          <div class="w2">
-            <div class="img"></div>
-            <div class="lines"><span></span><span></span><span></span></div>
-          </div>
-          <div>
-            <div class="xl">Who is here<span class="n">2</span></div>
-            <ul class="list tight">
-              <li><span class="dot"></span> Mara</li>
-              <li><span class="dot"></span> Idris</li>
-              <li><span class="dot"></span> Wren</li>
-              <li><span class="dot"></span> Tobiah</li>
-              <li><span class="dot"></span> Kestrel</li>
-              <li><span class="dot o"></span> Juno</li>
-            </ul>
-            <div class="row"><span class="pill solid">Recording</span><span class="clock">01:42:07</span></div>
-          </div>
-        </div>
-        <div class="cap">Shown earlier</div>
-        <div class="deck">
-          <div class="card"><b>Keeper Halloran</b></div>
-          <div class="card"><b>The tide gate</b></div>
-          <div class="card"><b>Rumours at the saltworks</b></div>
-        </div>
-        <div class="screen-note">Nothing on this screen can be pressed · it follows the GM's laptop<span class="n">3</span></div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="topbar"><span class="brand">Quest Board</span><span>S12 ▾</span><span class="sp"></span><span class="me"></span></div>
       <div class="nowbar"><span class="pill solid">Recording</span><span class="clock">01:42:07</span><span class="sp"></span><span class="muted">the room mic</span></div>
@@ -995,17 +943,12 @@ button.btn:disabled{opacity:.5;cursor:default}
         <div class="item"><span class="ic"></span>Sessions</div>
         <div class="item on"><span class="ic"></span>Table</div>
         <div class="item"><span class="ic"></span>Wiki</div>
-        <div class="item"><span class="ic"></span>More<span class="n">4</span></div>
+        <div class="item"><span class="ic"></span>More<span class="n">1</span></div>
       </div>
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>On the shared screen the card the GM is showing fills it, at a size the far end of the table can read. Everything else on that screen is small, so there is only ever one thing to look at.</li>
-    <li>Who is in the room and whether the room is being recorded stay on that screen the whole night, so nobody has to ask, and nobody needs a phone to know.</li>
-    <li>There is nothing on it to press: it follows the GM's laptop. Setting it up means opening this page on the television's browser and switching Big screen on — no code to type, but somebody has to be signed in on that machine.</li>
-    <li>Your own phone shows the same card and gives you somewhere to write. It sits in the same bar as the wiki, so looking up who Halloran is and coming back does not lose your place.</li>
-  </ol>
+  <ol class="callouts"><li>Your own phone shows the same card and gives you somewhere to write. It sits in the same bar as the wiki, so looking up who Halloran is and coming back does not lose your place.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -1125,7 +1068,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept" id="c2" data-k="C2">
   <header>
     <div class="k">C2</div>
-    <div><h2>Session First</h2><p class="what">The app opens on this week&#x27;s game. Every session page has three tabs: Plan (vote, &quot;Are you in?&quot;, your notes), Play (during the game), and Review (what happened). A thin &quot;Now&quot; bar at the top of every page names the one thing waiting on you, so you never have to go looking for it.</p><p class="inperson"><b>If the table is in one room:</b> The Play tab has a &quot;Show on the table screen&quot; mode: a presentation of the reveals with the Now bar as a big header. Players with phones keep the phone Play tab.</p></div>
+    <div><h2>Session First</h2><p class="what">The app opens on this week&#x27;s game. Every session page has three tabs: Plan (vote, &quot;Are you in?&quot;, your notes), Play (during the game), and Review (what happened). A thin &quot;Now&quot; bar at the top of every page names the one thing waiting on you, so you never have to go looking for it.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">Signing in as a player: a strip that always names the nearest session and the one answer it wants from you, then one card per group for this week.</p></header>
@@ -1325,30 +1268,13 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Table</h4><p class="cap-text">Left: the shared screen at an in-person table. Right: a player's own phone. Both are the Play part of the same session page — the shared screen is that page shown large, with the Now strip as its header.</p></header>
+  <header><h4>Table</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="nowbar"><span class="cap">Now</span><span class="xl">Ashes of Varn · S12 "Under the Saltworks"</span><span class="right clock">01:42:07</span><span class="dot"></span><span class="xl">Recording</span></div>
-      <div class="body">
-        <div class="screen-note">Just shown · 19:52</div>
-        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
-        <div class="img"></div>
-        <div class="lines"><span></span><span></span><span></span></div>
-        <div class="hr"></div>
-        <div class="screen-note">At the table</div>
-        <div class="row xl"><span class="dot"></span>Mara<span class="dot"></span>Wren<span class="dot"></span>Tobiah<span class="dot"></span>Kestrel<span class="dot"></span>Idris<span class="dot o"></span>Juno<span class="n">2</span></div>
-        <div class="screen-note">5 of 6 here · Juno has not arrived</div>
-        <div class="hr"></div>
-        <div class="screen-note">Earlier tonight</div>
-        <div class="row"><span class="chip">Keeper Halloran</span><span class="chip">Rumour: the amphora</span><span class="chip">The tide gate</span></div>
-        <div class="screen-note">Paired · Ashes of Varn · S12 · shown from Mara's screen<span class="n">3</span></div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="nowbar"><span class="cap">Now</span><span class="pill">Playing</span><span class="clock">01:42</span><span class="dot right"></span><span class="txt">Recording</span></div>
       <div class="body">
-        <div class="tabs hi"><span>Plan</span><span class="on">Play</span><span>Review<span class="pl">read-only</span></span><span class="n">4</span></div>
+        <div class="tabs hi"><span>Plan</span><span class="on">Play</span><span>Review<span class="pl">read-only</span></span><span class="n">1</span></div>
         <div class="h1">Shown to the table</div>
         <div class="deck">
           <div class="card"><b>The Drowned Chapel</b><div class="muted">Place · 19:52</div><div class="lines"><span></span><span></span><span></span></div></div>
@@ -1367,12 +1293,7 @@ button.btn:disabled{opacity:.5;cursor:default}
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>The screen across the room shows one thing at a time, at a size you can read from the far end of the table: whatever Mara has just put up. Earlier cards stay as small labels underneath, so nobody has to ask what the last one was.</li>
-    <li>Who the screen counts as being here is listed under the card, and the clock and the word Recording run along the top — so you can see the evening is being recorded, and that it is still going, without asking anyone.</li>
-    <li>The screen has no buttons at all — it is driven from Mara's laptop, and the small line at the bottom only says which session it is tied to. If you came without a phone, nothing here needs you to hold one, and all of it turns up in the recap the next morning.</li>
-    <li>Your own phone is the same evening's page, still showing Plan · Play · Review: cards arrive here to swipe back through, your private notes sit under them, and leaving the table is just tapping Plan.</li>
-  </ol>
+  <ol class="callouts"><li>Your own phone is the same evening's page, still showing Plan · Play · Review: cards arrive here to swipe back through, your private notes sit under them, and leaving the table is just tapping Plan.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -1481,7 +1402,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept" id="c3" data-k="C3">
   <header>
     <div class="k">C3</div>
-    <div><h2>Console &amp; Companion</h2><p class="what">You get a small app of your own with five tabs: Next (the next game and &quot;Are you in?&quot;), Table (during play), Recap, Wiki, and Me. Nothing in it is about running the game; that lives in a separate, bigger app for the GM. If we play in person, the Table tab is optional: the same thing shows on a screen everyone can see.</p><p class="inperson"><b>If the table is in one room:</b> A third face: the Table screen, a display-only shell (no navigation; reveals, who&#x27;s here, the recording indicator) that the Console drives. The Companion is optional at the table.</p></div>
+    <div><h2>Console &amp; Companion</h2><p class="what">You get a small app of your own with five tabs: Next (the next game and &quot;Are you in?&quot;), Table (during play), Recap, Wiki, and Me. Nothing in it is about running the game; that lives in a separate, bigger app for the GM. If we play in person, the Table tab is optional: the same thing shows on a screen everyone can see.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">A player gets a phone app of their own — five tabs along the bottom — and it opens on Next: the coming evening and the answer it wants from you. On a laptop it is the same app in a narrow column.</p></header>
@@ -1666,26 +1587,9 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Table</h4><p class="cap-text">Left: the shared screen at an in-person table. Right: a player's own phone. The big screen is a third face of the same app — display only, driven from Mara's device; the phone is optional at the table.</p></header>
+  <header><h4>Table</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="fs">
-        <div class="screen-note">Ashes of Varn · S12 "Under the Saltworks"</div>
-        <div class="screen-note">Just shown · 19:52</div>
-        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
-        <div class="img"></div>
-        <div class="lines"><span></span><span></span><span></span></div>
-        <div class="hr"></div>
-        <div class="row xl"><span class="dot"></span>Mara<span class="dot"></span>Wren<span class="dot"></span>Tobiah<span class="dot"></span>Kestrel<span class="dot"></span>Idris<span class="dot o"></span>Juno<span class="n">2</span></div>
-        <div class="screen-note">5 of 6 here · Juno has not arrived</div>
-        <div class="row"><span class="clock">01:42:07</span><span class="dot"></span><span class="xl">Recording</span></div>
-        <div class="hr"></div>
-        <div class="screen-note">Earlier tonight</div>
-        <div class="row"><span class="chip">Keeper Halloran</span><span class="chip">Rumour: the amphora</span><span class="chip">The tide gate</span></div>
-        <div class="screen-note">Paired · Ashes of Varn · S12 · shown from Mara's screen<span class="n">3</span></div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="topbar"><span class="brand">Table · S12</span><span class="sp"></span><span class="me"></span></div>
       <div class="body with-tabbar">
@@ -1695,7 +1599,7 @@ button.btn:disabled{opacity:.5;cursor:default}
           <div class="card"><b>Keeper Halloran</b><div class="muted">NPC · 19:31</div><div class="lines"><span></span><span></span><span></span></div></div>
           <div class="card"><b>Rumour: the amphora</b><div class="muted">19:08</div><div class="lines"><span></span><span></span></div></div>
         </div>
-        <div class="muted">3 so far · swipe back through them<span class="n">4</span></div>
+        <div class="muted">3 so far · swipe back through them<span class="n">1</span></div>
         <div class="h2">Recording</div>
         <div class="card"><div class="row"><span class="dot"></span><span class="clock">01:42</span><span class="chip">still running</span></div>
           <div class="muted">Mara stops it at the end of the night</div></div>
@@ -1715,12 +1619,7 @@ button.btn:disabled{opacity:.5;cursor:default}
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>The screen everyone looks at shows one card, very large, and dark so it does not light up the room: whatever Mara has just put up. It is a face of the same app rather than a shared browser window someone has to keep tidy.</li>
-    <li>Names of who is at the table and the running clock are up there for the room to see, so you can tell the evening is being recorded and who is counted as here without asking mid-scene.</li>
-    <li>There is nothing to press on it — no menu, no buttons, nothing that can be knocked out of place by a passing elbow — and the one small line at the bottom says which session it is tied to. Come with no phone at all and this screen plus Mara is the whole of your evening; the same cards are in the recap afterwards.</li>
-    <li>Your phone, if you brought one, is the Table tab: the same cards to swipe back through when you missed a name, then the recording clock, who is here, and your private notes.</li>
-  </ol>
+  <ol class="callouts"><li>Your phone, if you brought one, is the Table tab: the same cards to swipe back through when you missed a name, then the recording clock, who is here, and your private notes.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -1818,7 +1717,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept" id="c4" data-k="C4">
   <header>
     <div class="k">C4</div>
-    <div><h2>The Feed</h2><p class="what">Your home is a feed of what happened, like a group chat that only says useful things: &quot;Session 13 proposed — vote&quot;, &quot;Tuesday confirmed — are you in?&quot;, &quot;Recording started&quot;, &quot;Recap ready&quot;. You answer inside the item. During a game, the things the GM reveals appear in the same feed as they happen.</p><p class="inperson"><b>If the table is in one room:</b> A Live board mode of the feed: only reveals and highlights, at big type. It works, but a feed is text-dense and the mode has to strip most of it away to become a screen you read from across a table.</p></div>
+    <div><h2>The Feed</h2><p class="what">Your home is a feed of what happened, like a group chat that only says useful things: &quot;Session 13 proposed — vote&quot;, &quot;Tuesday confirmed — are you in?&quot;, &quot;Recording started&quot;, &quot;Recap ready&quot;. You answer inside the item. During a game, the things the GM reveals appear in the same feed as they happen.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">Your home page is the feed: everything the group has done, newest first, with the vote and the invitation answered inside the item you read them in.</p></header>
@@ -2006,44 +1905,19 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Game night</h4><p class="cap-text">The feed stripped down to a board, and the feed on your phone. Left: the shared screen at an in-person table. Right: a player&rsquo;s own phone.</p></header>
+  <header><h4>Game night</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="body">
-        <div class="screen-note">Paired &middot; Ashes of Varn &middot; S12 &ldquo;Under the Saltworks&rdquo; &middot; Live board</div>
-        <div class="cap">Just shown to the table</div>
-        <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
-        <div class="img"></div>
-        <div class="xl">A tide-flooded nave under the saltworks</div>
-        <div class="hr"></div>
-        <div class="cols">
-          <div class="w2">
-            <div class="cap">Earlier tonight<span class="n">2</span></div>
-            <div class="row"><span class="chip">Keeper Halloran</span><span class="chip">The tide table</span></div>
-            <div class="xl">&ldquo;The bell rang twice&rdquo; &mdash; Wren</div>
-          </div>
-          <div>
-            <div class="cap">At the table</div>
-            <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren</div>
-            <div class="xl"><span class="dot"></span> Tobiah <span class="dot"></span> Juno</div>
-            <div class="xl"><span class="dot o"></span> Kestrel</div>
-          </div>
-        </div>
-        <div class="hr"></div>
-        <div class="row"><span class="pill solid">Recording</span><span class="clock">01:42:07</span></div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="topbar"><span class="brand">Ashes of Varn &#9662;</span><span class="sp"></span><span>Bell</span><span class="badge">3</span><span class="me"></span></div>
       <div class="body">
         <div class="tabs"><span class="on">Feed</span><span>Sessions</span><span>Wiki</span><span>More</span></div>
-        <div class="card fill"><div class="row"><span class="pill solid">Live</span><span class="cond">while the game is running</span><span class="n">3</span></div>
+        <div class="card fill"><div class="row"><span class="pill solid">Live</span><span class="cond">while the game is running</span><span class="n">1</span></div>
           <b>S12 &ldquo;Under the Saltworks&rdquo;</b>
           <div class="clock">01:42:07</div>
           <div class="muted">Recording &middot; 5 at the table &middot; Kestrel away tonight</div></div>
         <div class="cap">New since you looked</div>
-        <div class="card hi"><div class="row"><span class="dot"></span><b>Shown to the table: The Drowned Chapel</b><span class="n">4</span></div>
+        <div class="card hi"><div class="row"><span class="dot"></span><b>Shown to the table: The Drowned Chapel</b><span class="n">2</span></div>
           <div class="img"></div>
           <div class="lines"><span></span><span></span><span></span></div>
           <div class="muted">01:38</div></div>
@@ -2060,12 +1934,7 @@ button.btn:disabled{opacity:.5;cursor:default}
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>On a screen everyone in the room can see: the card Mara has just shown, big enough to read from the other side of the table, plus who is here and whether it is recording. There is nothing to press &mdash; it is driven from Mara&rsquo;s laptop &mdash; so a player with nothing in their hands can still follow the whole night.</li>
-    <li>Being honest about this one: nearly all of the app has to be thrown away to make that screen. A feed is small text, and small text is unreadable across a room, so the board keeps only the cards and one quoted line. Everything else waits on your phone, or in tomorrow&rsquo;s recap.</li>
-    <li>Your phone answers &ldquo;is this being recorded, and how long have we been going?&rdquo; without anyone having to ask out loud.</li>
-    <li>When Mara shows the table something it lands in the list you already had open, and it stays there. Looking away, arriving late or going to make tea costs you nothing: you scroll back.</li>
-  </ol>
+  <ol class="callouts"><li>Your phone answers &ldquo;is this being recorded, and how long have we been going?&rdquo; without anyone having to ask out loud.</li><li>When Mara shows the table something it lands in the list you already had open, and it stays there. Looking away, arriving late or going to make tea costs you nothing: you scroll back.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -2151,7 +2020,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept" id="c5" data-k="C5">
   <header>
     <div class="k">C5</div>
-    <div><h2>Command Deck</h2><p class="what">This one is built for the GM&#x27;s desk, where things sit side by side. For you it is simpler: one panel at a time on your phone, a strip at the bottom to switch between the ones you have open, and a search box that finds anything: a game, a place, a person.</p><p class="inperson"><b>If the table is in one room:</b> A Present panel that opens in a second window on the TV. The panel model already treats a second screen as one more panel, so this is the cheapest shared screen of the seven; it is also the least designed for reading at distance.</p></div>
+    <div><h2>Command Deck</h2><p class="what">This one is built for the GM&#x27;s desk, where things sit side by side. For you it is simpler: one panel at a time on your phone, a strip at the bottom to switch between the ones you have open, and a search box that finds anything: a game, a place, a person.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">Home is one panel: what is waiting on you and what is happening this week. One search field reaches everything else &mdash; a game, a place, a person.</p></header>
@@ -2355,43 +2224,15 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Game night</h4><p class="cap-text">The same panel, opened in a second window on the TV, and one panel on your phone. Left: the shared screen at an in-person table. Right: a player&rsquo;s own phone.</p></header>
+  <header><h4>Game night</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="body">
-        <div class="screen-note">Present &middot; second window on the table screen &middot; paired with code 4729 &middot; Ashes of Varn</div>
-        <div class="panel">
-          <div class="ph">S12 &ldquo;Under the Saltworks&rdquo;</div>
-          <div class="pb">
-            <div class="cap">Shown to the table</div>
-            <div class="huge hi">The Drowned Chapel<span class="n">1</span></div>
-            <div class="img"></div>
-            <div class="xl">A tide-flooded nave under the saltworks</div>
-            <div class="hr"></div>
-            <div class="cols">
-              <div class="w2">
-                <div class="cap">At the table</div>
-                <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren</div>
-                <div class="xl"><span class="dot"></span> Tobiah <span class="dot"></span> Juno <span class="dot o"></span> Kestrel</div>
-              </div>
-              <div>
-                <div class="cap">Recording<span class="n">2</span></div>
-                <div class="clock">01:42:07</div>
-                <div class="row"><span class="pill solid">On</span></div>
-              </div>
-            </div>
-            <div class="cap">Earlier: Keeper Halloran &middot; the tide table</div>
-          </div>
-        </div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="topbar"><span class="brand">Quest Board</span><span class="sp"></span><span class="me"></span></div>
       <div class="nowbar"><span class="chip">Ashes of Varn</span><span class="pill solid">Playing now</span></div>
       <div class="body with-tabbar">
         <div class="panel hi">
-          <div class="ph">Table view<span class="pl">yours</span><span class="n">3</span></div>
+          <div class="ph">Table view<span class="pl">yours</span><span class="n">1</span></div>
           <div class="pb">
             <div class="row"><span class="pill">Recording</span><span class="clock">01:42:07</span></div>
             <div class="cap">Shown to the table</div>
@@ -2407,7 +2248,7 @@ button.btn:disabled{opacity:.5;cursor:default}
             <div class="row"><span class="btn big">Save</span></div>
           </div>
         </div>
-        <div class="muted">Only this panel is open.<span class="n">4</span></div>
+        <div class="muted">Only this panel is open.<span class="n">2</span></div>
       </div>
       <div class="tabbar">
         <div class="item on"><span class="ic"></span>Table view</div>
@@ -2417,12 +2258,7 @@ button.btn:disabled{opacity:.5;cursor:default}
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>The screen in the room is the same panel you have on your phone, opened in a second window on the TV: the card Mara has just shown, at a size that reads from across the table. Nothing on it can be pressed, and pairing it is typing the four digits in the corner.</li>
-    <li>It also carries who is at the table tonight and whether the game is being recorded, so a player with nothing in their hands still knows both. This is the cheapest of the shared screens to build, and the plainest to look at &mdash; it was designed for a desk, not for a room.</li>
-    <li>Your own phone shows the same cards as they arrive, with your notes underneath them, kept to yourself.</li>
-    <li>Honest about it: a player ends up with one panel and a switcher that has almost nothing in it. This version is built for someone with a big screen and a keyboard, and at the table it gives you an ordinary page with a spare row at the bottom.</li>
-  </ol>
+  <ol class="callouts"><li>Your own phone shows the same cards as they arrive, with your notes underneath them, kept to yourself.</li><li>Honest about it: a player ends up with one panel and a switcher that has almost nothing in it. This version is built for someone with a big screen and a keyboard, and at the table it gives you an ordinary page with a spare row at the bottom.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -2529,7 +2365,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept" id="c6" data-k="C6">
   <header>
     <div class="k">C6</div>
-    <div><h2>Book &amp; Table</h2><p class="what">Two modes. Between games, Quest Board reads like a book: a contents list, the recap as a page of prose, the wiki as articles. During a game it becomes &quot;the Table&quot;: a dark, full-screen view of what has been revealed, with big buttons, and a way out that is always visible. If we play in person, the same Table shows on a screen in the room, one thing at a time.</p><p class="inperson"><b>If the table is in one room:</b> Table mode gains a third face for the shared screen: dark, one spotlight at a time, who&#x27;s here, the clock, paired by a short code. The strongest fit of the seven, because the mode already exists and the face is a variant of it.</p></div>
+    <div><h2>Book &amp; Table</h2><p class="what">Two modes. Between games, Quest Board reads like a book: a contents list, the recap as a page of prose, the wiki as articles. During a game it becomes &quot;the Table&quot;: a dark, full-screen view of what has been revealed, with big buttons, and a way out that is always visible. If we play in person, the same Table shows on a screen in the room, one thing at a time.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">Book mode: home is a page you read. What is waiting on you in a line each, then a paragraph for each campaign you play in &mdash; the same page on a phone and on a laptop.</p></header>
@@ -2700,29 +2536,13 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Table (during play)</h4><p class="cap-text">While you are playing, the app goes dark and does one job. Left: the shared screen at an in-person table. Right: a player's own phone.</p></header>
+  <header><h4>Table (during play)</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="fs">
-        <div class="screen-note">Paired &middot; Ashes of Varn &middot; S12 "Under the Saltworks"</div>
-        <div class="cap">Showing now<span class="n">1</span></div>
-        <div class="stack hi">
-          <div class="huge">Keeper Halloran</div>
-          <div class="xl">Keeper of the tide gate &middot; Order of the Lantern</div>
-          <div class="lines"><span></span><span></span><span></span></div>
-        </div>
-        <div class="hr"></div>
-        <div class="cap">Who's here<span class="n">2</span></div>
-        <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren <span class="dot"></span> Tobiah <span class="dot"></span> Kestrel <span class="dot o"></span> Juno</div>
-        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="muted">Juno is not here tonight</span></div>
-        <div class="screen-note">No buttons on this screen &mdash; Mara's device drives it</div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="fs">
         <div class="row"><b>S12 "Under the Saltworks"</b><span class="pill">In progress</span></div>
-        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="n">3</span></div>
+        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="n">1</span></div>
         <div class="cap">Revealed to the table</div>
         <div class="deck hi">
           <div class="card"><b>Keeper Halloran</b><div class="muted">just now</div><div class="lines"><span></span><span></span></div></div>
@@ -2730,7 +2550,7 @@ button.btn:disabled{opacity:.5;cursor:default}
           <div class="card"><b>Tide table</b><div class="muted">20:38</div></div>
         </div>
         <div class="cap">On the screen in the room: Keeper Halloran</div>
-        <div class="cap">My notes<span class="pl">player</span><span class="n">4</span></div>
+        <div class="cap">My notes<span class="pl">player</span><span class="n">2</span></div>
         <div class="input area">Halloran wants the amphora, not the coin</div>
         <div class="hr"></div>
         <div class="btn big">Leave the table</div>
@@ -2738,12 +2558,7 @@ button.btn:disabled{opacity:.5;cursor:default}
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>The screen in the room shows one thing at a time, big enough to read from the far side of the table: the name, what it is, and a line or two. When Mara reveals the next thing, this becomes that.</li>
-    <li>Who is here and the recording clock are the only other things on it, and there is nothing to press &mdash; so if you came without a phone you still see everything the group is looking at, and nobody has to pass a laptop around.</li>
-    <li>On your own phone the same reveal arrives with a plain "recording" mark, so you always know whether tonight is being kept, without anyone having to ask.</li>
-    <li>Everything revealed tonight stays in a row you can swipe back through, with your own notes underneath, so checking a name again does not mean interrupting the table.</li>
-  </ol>
+  <ol class="callouts"><li>On your own phone the same reveal arrives with a plain "recording" mark, so you always know whether tonight is being kept, without anyone having to ask.</li><li>Everything revealed tonight stays in a row you can swipe back through, with your own notes underneath, so checking a name again does not mean interrupting the table.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -2838,7 +2653,7 @@ button.btn:disabled{opacity:.5;cursor:default}
 <section class="block concept" id="c7" data-k="C7">
   <header>
     <div class="k">C7</div>
-    <div><h2>Timeline</h2><p class="what">The campaign is a timeline you scroll: the next game at the top, &quot;now&quot; in the middle, past games below, and each one opens in place when you tap it. Beside it, an index of the people and places in the story, with the games they appeared in, so &quot;who was that merchant?&quot; is one tap.</p><p class="inperson"><b>If the table is in one room:</b> The now card, full screen, on the TV, with reveals appearing on it as they happen. The same thing the concept already does for a phone, on a bigger screen.</p></div>
+    <div><h2>Timeline</h2><p class="what">The campaign is a timeline you scroll: the next game at the top, &quot;now&quot; in the middle, past games below, and each one opens in place when you tap it. Beside it, an index of the people and places in the story, with the games they appeared in, so &quot;who was that merchant?&quot; is one tap.</p></div>
   </header>
   <section class="surface" data-surface="home">
   <header><h4>Home</h4><p class="cap-text">Each campaign appears as the top of its own story: what is coming, the night itself, and what just happened.</p></header>
@@ -3024,33 +2839,13 @@ button.btn:disabled{opacity:.5;cursor:default}
 </section>
 
 <section class="surface" data-surface="table">
-  <header><h4>Table (during play)</h4><p class="cap-text">Tonight's card, grown to fill the screen, with reveals arriving on it as they happen. Left: the shared screen at an in-person table. Right: a player's own phone.</p></header>
+  <header><h4>Table (during play)</h4><p class="cap-text">Game night, on your own phone.</p></header>
   <div class="pair">
-    <div class="frame desktop">
-      <div class="fs">
-        <div class="screen-note">Paired &middot; Ashes of Varn &middot; S12 "Under the Saltworks"</div>
-        <div class="cap">Just revealed<span class="n">1</span></div>
-        <div class="stack hi">
-          <div class="huge">Keeper Halloran</div>
-          <div class="xl">Keeper of the tide gate &middot; Order of the Lantern</div>
-        </div>
-        <div class="cap">Earlier tonight</div>
-        <ul class="list">
-          <li><span class="xl">The Drowned Chapel</span><span class="right muted">21:04</span></li>
-          <li><span class="xl">Tide table</span><span class="right muted">20:38</span></li>
-        </ul>
-        <div class="hr"></div>
-        <div class="cap">Who's here<span class="n">2</span></div>
-        <div class="xl"><span class="dot"></span> Mara <span class="dot"></span> Idris <span class="dot"></span> Wren <span class="dot"></span> Tobiah <span class="dot"></span> Kestrel <span class="dot o"></span> Juno</div>
-        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="muted">Juno is not here tonight</span></div>
-        <div class="screen-note">No buttons on this screen &mdash; Mara's device drives it</div>
-      </div>
-      <div class="fold"></div>
-    </div>
+    
     <div class="frame phone">
       <div class="fs">
         <div class="row"><b>S12 "Under the Saltworks"</b><span class="pill solid">In progress</span></div>
-        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="n">3</span></div>
+        <div class="row"><span class="clock">01:42:07</span><span class="pill solid">Recording</span><span class="n">1</span></div>
         <div class="cap">Just revealed</div>
         <div class="card hi"><b>Keeper Halloran</b> <span class="chip">NPC</span>
           <div class="muted">just now &middot; also on the screen in the room</div>
@@ -3061,7 +2856,7 @@ button.btn:disabled{opacity:.5;cursor:default}
           <li>The Drowned Chapel <span class="right muted">21:04</span></li>
           <li>Tide table <span class="right muted">20:38</span></li>
         </ul>
-        <div class="cap">My notes<span class="pl">player</span><span class="n">4</span></div>
+        <div class="cap">My notes<span class="pl">player</span><span class="n">2</span></div>
         <div class="input area">Halloran wants the amphora, not the coin</div>
         <div class="hr"></div>
         <div class="btn big">Back to the story</div>
@@ -3069,12 +2864,7 @@ button.btn:disabled{opacity:.5;cursor:default}
       <div class="fold"></div>
     </div>
   </div>
-  <ol class="callouts">
-    <li>The screen in the room is tonight's card at full size: the newest thing Mara shows the group is the biggest thing on it, and what came before stays listed underneath in the order it happened.</li>
-    <li>Who is here and the recording clock are the only other things on it, and there is nothing to press &mdash; so a player who came without a phone still sees everything, and nobody has to lean over someone's laptop.</li>
-    <li>Your phone shows the same reveal at the same moment, marked as recording, so you always know whether tonight is being kept without asking.</li>
-    <li>Notes you type here stay attached to this session, and "Back to the story" puts you back on the timeline at tonight &mdash; nothing you wrote is stranded in a screen you had to leave.</li>
-  </ol>
+  <ol class="callouts"><li>Your phone shows the same reveal at the same moment, marked as recording, so you always know whether tonight is being kept without asking.</li><li>Notes you type here stay attached to this session, and "Back to the story" puts you back on the timeline at tonight &mdash; nothing you wrote is stranded in a screen you had to leave.</li></ol>
 </section>
 
 <section class="surface" data-surface="after">
@@ -3173,7 +2963,7 @@ button.btn:disabled{opacity:.5;cursor:default}
   <div class="take">
     <h4>Which two would you pick?</h4>
     <div class="tops" id="tops"><label><input type="checkbox" name="top" value="C0">C0 Today, as built (v4.3.0)</label><label><input type="checkbox" name="top" value="C1">C1 Campaign Desk</label><label><input type="checkbox" name="top" value="C2">C2 Session First</label><label><input type="checkbox" name="top" value="C3">C3 Console &amp; Companion</label><label><input type="checkbox" name="top" value="C4">C4 The Feed</label><label><input type="checkbox" name="top" value="C5">C5 Command Deck</label><label><input type="checkbox" name="top" value="C6">C6 Book &amp; Table</label><label><input type="checkbox" name="top" value="C7">C7 Timeline</label></div>
-    <div class="q"><label class="ql" for="q1">How do you find out when we&#x27;re playing today, and does that work?</label><div class="hint">Discord, the app, someone texting you, memory.</div><textarea id="q1" data-q="q1"></textarea></div><div class="q"><label class="ql" for="q2">During a game, do you have your phone open? What do you look at, and what do you wish you could?</label><div class="hint">Notes, the map, the revealed cards, nothing at all.</div><textarea id="q2" data-q="q2"></textarea></div><div class="q"><label class="ql" for="q3">If we played in person, what would you want on a screen in the room, and what on your own phone?</label><div class="hint">Think of a TV on the wall or a tablet propped up on the table.</div><textarea id="q3" data-q="q3"></textarea></div><div class="q"><label class="ql" for="q4">What is the one thing about Quest Board you would fix first?</label><textarea id="q4" data-q="q4"></textarea></div>
+    <div class="q"><label class="ql" for="q1">How do you find out when we&#x27;re playing today, and does that work?</label><div class="hint">Discord, the app, someone texting you, memory.</div><textarea id="q1" data-q="q1"></textarea></div><div class="q"><label class="ql" for="q2">During a game, do you have your phone open? What do you look at, and what do you wish you could?</label><div class="hint">Notes, the map, the revealed cards, nothing at all.</div><textarea id="q2" data-q="q2"></textarea></div><div class="q"><label class="ql" for="q3">What would make you open Quest Board between games, without being asked to?</label><div class="hint">The recap, the wiki, checking when the next one is, nothing.</div><textarea id="q3" data-q="q3"></textarea></div><div class="q"><label class="ql" for="q4">What is the one thing about Quest Board you would fix first?</label><textarea id="q4" data-q="q4"></textarea></div>
     <div class="q namebox" style="margin-top:22px">
       <div><label class="ql" for="name">Your name</label><input type="text" id="name" name="name" placeholder="So Ryan knows whose answers these are" autocomplete="name"></div>
     </div>
@@ -3216,7 +3006,10 @@ button.btn:disabled{opacity:.5;cursor:default}
     }catch(e){ return 'anon' + Math.random().toString(36).slice(2,10); }
   }
   var RID = rid();
-  var URL_ONE = '/api/responses/' + AUD + '/' + RID;
+  // The site may be served under a path prefix (…/feedback/players); derive it
+  // from where this page lives so the API calls land beside it.
+  var BASE = location.pathname.replace(/\/(players|gms)\/?$/, '');
+  var URL_ONE = BASE + '/api/responses/' + AUD + '/' + RID;
 
   function collect(){
     var d = {audience: AUD, name: (form.name.value||'').trim(), ratings:{}, comments:{}, top:[], answers:{}, updatedAt: new Date().toISOString(), version: 2};
