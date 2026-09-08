@@ -90,6 +90,7 @@ from app.models.campaign_ai_settings import (
     CampaignAiSettings as CampaignAiSettings,
 )  # noqa: F401
 from app.models.content_pack import ContentPack as ContentPack  # noqa: F401
+from app.models.content_notice import ContentNotice as ContentNotice  # noqa: F401
 from app.models.reference_entry import (
     ReferenceEntry as ReferenceEntry,
 )  # noqa: F401

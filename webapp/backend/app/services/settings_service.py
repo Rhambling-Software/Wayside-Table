@@ -135,6 +135,11 @@ KEY_TRANSCRIPT_RETENTION_POLICY = "transcript_retention_policy"
 # outbound requests to a host of their choosing, which is a decision that
 # belongs to whoever runs the box, not to whoever runs a game on it.
 KEY_ALLOW_CAMPAIGN_AI_OVERRIDES = "allow_campaign_ai_overrides"
+# Where a rightsholder sends a notice about imported content (#555). Read by
+# any signed-in user so a licences page can print it, so it holds only what the
+# operator has chosen to publish — never encrypted, because encrypting a
+# published address would be theatre.
+KEY_CONTENT_NOTICE_CONTACT = "content_notice_contact"
 
 # ── Retention policy modes (issue #119) ────────────────────────────────────────
 # Audio (raw per-speaker WAV dir on the audio_temp volume) retention modes.
@@ -598,6 +603,64 @@ async def get_allow_campaign_ai_overrides(db: AsyncSession) -> bool:
     """
     value = await get_setting(db, KEY_ALLOW_CAMPAIGN_AI_OVERRIDES)
     return bool((value or {}).get("enabled", False))
+
+
+@dataclass
+class ContentNoticeContact:
+    """Where a rightsholder should write about imported content (#555).
+
+    Every field is a string and every field defaults to empty, so "not
+    configured" and "configured with nothing in it" are the same value and no
+    caller has to handle ``None``. The read endpoint is open to any signed-in
+    user, which is the point — a licences page that cannot name a contact is
+    not much of a licences page.
+
+    Quest Board neither validates nor uses any of this. It does not send mail
+    here, it does not check that the address resolves, and it certainly does
+    not decide what a notice arriving at it means. The operator publishes an
+    address and answers what arrives.
+    """
+
+    name: str = ""
+    email: str = ""
+    url: str = ""
+    postal_address: str = ""
+    instructions: str = ""
+
+    @property
+    def is_set(self) -> bool:
+        return any(
+            (self.name, self.email, self.url, self.postal_address, self.instructions)
+        )
+
+    def as_dict(self) -> dict:
+        return {
+            "name": self.name,
+            "email": self.email,
+            "url": self.url,
+            "postal_address": self.postal_address,
+            "instructions": self.instructions,
+        }
+
+
+async def get_content_notice_contact(db: AsyncSession) -> ContentNoticeContact:
+    """The published rightsholder-notice contact; all fields empty if unset."""
+    value = await get_setting(db, KEY_CONTENT_NOTICE_CONTACT) or {}
+    return ContentNoticeContact(
+        name=str(value.get("name") or "").strip(),
+        email=str(value.get("email") or "").strip(),
+        url=str(value.get("url") or "").strip(),
+        postal_address=str(value.get("postal_address") or "").strip(),
+        instructions=str(value.get("instructions") or "").strip(),
+    )
+
+
+async def set_content_notice_contact(
+    db: AsyncSession, contact: ContentNoticeContact
+) -> ContentNoticeContact:
+    """Publish (or, with an all-empty contact, withdraw) the notice contact."""
+    await set_setting(db, KEY_CONTENT_NOTICE_CONTACT, contact.as_dict())
+    return contact
 
 
 async def _campaign_override(db: AsyncSession, campaign_id, side: str):

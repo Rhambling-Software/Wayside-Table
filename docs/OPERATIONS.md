@@ -760,6 +760,108 @@ and instant when a provider is exactly what has gone wrong.
 
 ---
 
+## Handling a rightsholder notice
+
+Quest Board ships no game content. Everything in a content pack was loaded by
+someone on your instance, who affirmed at the point of import that they were
+entitled to and that **you** may remove it on a rightsholder's request. Sooner
+or later someone will make that request, and this section is what the software
+gives you to work with.
+
+> **This is not legal advice, and Quest Board is not making any of the
+> decisions.** What follows describes buttons.
+
+### What the software does
+
+- **Records the notice.** Who wrote in, their organisation and contact, what
+  they claim, what they say it is about (pack ids, record ids, or just a
+  description), when it arrived, and your notes. Filing a notice changes no
+  content and moves no status.
+- **Applies the actions you choose**, across every scope on the instance — an
+  instance-wide pack, a pack in *any* campaign including one you did not
+  import, or individual records inside either. Four actions: `disable`,
+  `enable`, `remove_pack`, `remove_records`.
+  - **Disable is immediate and reversible.** The pack leaves every search
+    result and every record fetch on the next query; every row is kept, so you
+    can put it back.
+  - **Removal is final.** `remove_pack` deletes the pack and its records;
+    `remove_records` deletes the named records and recounts the pack. Neither
+    is undoable, and Quest Board keeps no copy of what was uploaded.
+  - A batch is all-or-nothing. If one action in it fails, none of them applied.
+- **Tells the importer, in the app.** Every action that leaves a pack standing
+  writes the reason onto the pack itself, where its importer sees it: *"Disabled
+  on 2026-09-08 following rightsholder notice 0f3b…. The affirmation you made
+  at import (version 2026-09) noted that the operator may remove content on
+  such a request."* The version quoted is the one on *their* pack row — the
+  wording they actually agreed to, not whatever the current wording is.
+  Removing a pack outright leaves no row to carry a message, which is the
+  practical reason to disable first.
+- **Writes every action to the audit log**, with the notice id, the pack's
+  scope and key, who imported it and which affirmation version they made. The
+  audit row survives the content, so the log can still answer "why did this
+  go?" a year after the pack was deleted.
+- **Publishes a contact.** One operator-set address for notices, shown to any
+  signed-in user so a licences page can print it. Empty until you set it.
+
+There is no per-user notification channel in Quest Board — its notification
+backends are session-scheduling shaped (a Discord webhook, scheduling email) —
+so the in-app message on the pack and the audit row are the whole of the
+telling. If you want the importer emailed, do it yourself.
+
+### What the software does not decide
+
+- **Whether the claim is valid.** Nothing is disabled automatically, nothing
+  expires, and no notice ever moves its own status.
+- **Whether a counter-notice answers it.** You can record one against the
+  notice; it is stored, not weighed. Nothing is reinstated because one arrived.
+- **Repeat-infringer policy.** There is no counter, no threshold, no automatic
+  consequence for an importer who is named twice.
+- **The order of the statuses.** `received`, `reviewing`, `actioned`,
+  `rejected`, `counter-noticed` can be set in any order, because no single
+  order is right in every jurisdiction.
+- **What your obligations are.** Quest Board does not implement any notice
+  regime. Whether you must act, how fast, what you must tell whom, and what
+  records you must keep are yours to establish — with a lawyer, if the notice
+  is serious.
+
+Applying actions deliberately does **not** set a notice to `actioned`. You
+having acted and you considering the matter answered are two different facts,
+and only the first is one the software is entitled to record on its own.
+
+### The steps
+
+1. **Publish a contact before you need one.**
+   `PUT /api/admin/content-notices/contact` with a name, email, URL, postal
+   address and any instructions. It appears on
+   `GET /api/content-packs/notice-contact` for every signed-in user.
+2. **File the notice as it arrived.** `POST /api/admin/content-notices` with
+   the reporter, the claim, whatever it names, and `received_at`. Keep the
+   original wherever you keep correspondence and say where in `notes` — Quest
+   Board stores your summary, not the letter.
+3. **Find what it is about.** `GET /api/admin/content-packs/{id}` for a named
+   pack, or search the system's reference content. The pack row carries the
+   licence it declared, who imported it, when, and which affirmation they made.
+4. **Decide.** This is the step with no API call. Move the notice to
+   `reviewing` with a `PATCH` while you do it.
+5. **Act, if you are going to.**
+   `POST /api/admin/content-notices/{id}/actions`. Prefer `disable` first: it
+   takes the content out of reach immediately, is reversible if the claim turns
+   out to be wrong, and leaves the pack in place carrying the explanation for
+   its importer. Remove once you are sure.
+6. **Record what you decided.** `PATCH` the notice to `actioned` or `rejected`,
+   with `notes` saying why. If the importer disputes it, `PATCH` a
+   `counter_notice` and set the status to `counter-noticed`. None of this
+   changes any content; it is the file you will want if the same reporter
+   writes again.
+7. **Answer the reporter.** Also not an API call.
+
+Backups matter here: a removal is final in the live database, but a pack you
+removed today is still in yesterday's backup, and a restore brings it back.
+If a notice ends in removal, note it somewhere your restore procedure will
+reach.
+
+---
+
 ## Cutting a Release
 
 Releases are tagged from `main`. Pushing a `v*.*.*` tag fires

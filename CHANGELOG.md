@@ -12,31 +12,29 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 **Added**
 
-- **[webapp] Load the rules and bestiary content you already have, and look it
-  up without leaving Quest Board** (#553). Quest Board still ships no game
-  content of its own — bundling a monster manual would make every operator a
-  distributor of it. Instead there is now an importer: an administrator loads a
-  pack for the whole instance, a GM loads one for a single campaign, and either
-  affirms at the point of import that they are entitled to. Quest Board records
-  who affirmed what and when, shows the licence notice the pack carries,
-  searches it locally, and exports back only the records whose licence actually
-  permits it — the rest are listed in the export with the reason they were
-  withheld. This first slice reads Quest Board's own format in three shapes: a
-  `.qbpack` archive, a plain JSON array of records, and a CSV you can write in a
-  spreadsheet (`kind,name,level,traits,summary,body`). A reader for Open5e
-  follows. A campaign's own version of a
-  creature ranks above the instance-wide one of the same name and both are
-  shown, each saying which pack it came from; a GM's records stay GM-only until
-  they say otherwise. **Operators:** an administrator can disable any pack on
-  the instance — a campaign's included — which removes it from every search
-  immediately while keeping the rows, and can remove it outright; both actions,
-  and every import and export, are written to the audit log. Descriptions
-  imported as HTML are sanitised before they are stored, so nothing executable
-  survives an import. New migration `1c2d3e4f5a6b` adds `content_packs` and
-  `reference_entries`; the backend gains two dependencies, `nh3` and
-  `markdownify`. Full format reference in `docs/CONTENT-PACKS.md`. The screens
-  that drive it land with the v4.4.0 interface work; the API is documented in
-  `docs/API.md` in the meantime.
+- **[webapp] When a rightsholder writes in, there is now somewhere to put it
+  and something to do about it** (#555). An administrator can record a notice —
+  who wrote in, how to reach them, what they claim, what they say it is about,
+  when it arrived, and your own notes — and then act on it across everything on
+  the instance in one place: disable or remove a pack loaded for the whole
+  instance, a pack in *any* campaign including one you did not import, or
+  individual records inside either. Disabling is immediate and reversible and
+  takes the content out of every search on the next query; removal is final.
+  Whatever you do, the person who imported the content is told on the pack
+  itself, in a message naming the notice and quoting the affirmation *they*
+  agreed to at import — the version on their own pack row, not today's wording
+  — and every action is written to the audit log with the notice id, so the log
+  can still answer "why did this go?" after the pack itself no longer exists. A
+  batch of actions is all-or-nothing. There is also one operator-set contact
+  address for notices, readable by any signed-in user so a licences page can
+  print it. **Quest Board decides none of this.** Nothing is taken down
+  automatically, no notice moves its own status, no counter-notice reinstates
+  anything, and there is no repeat-infringer logic — whether a claim is valid
+  and what you are obliged to do about it are yours, and the software only
+  records and applies what you chose. New migration `2d3e4f5a6b7c` adds
+  `content_notices`; no existing table changes. What an operator actually does
+  with all this is written up in `docs/OPERATIONS.md` → "Handling a
+  rightsholder notice", and the endpoints are in `docs/API.md`.
 
 - **[webapp] Import a Foundry VTT compendium export** (#553). Upload the folder,
   a zip of it, or the single JSON array people share — Quest Board reads the
@@ -70,6 +68,32 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   it quietly; anything it genuinely could not read is reported as a warning on
   the import, alongside the ones the importer itself raises. Adds one backend
   dependency, `edn-format`, for reading `.orcbrew`.
+
+- **[webapp] Load the rules and bestiary content you already have, and look it
+  up without leaving Quest Board** (#553). Quest Board still ships no game
+  content of its own — bundling a monster manual would make every operator a
+  distributor of it. Instead there is now an importer: an administrator loads a
+  pack for the whole instance, a GM loads one for a single campaign, and either
+  affirms at the point of import that they are entitled to. Quest Board records
+  who affirmed what and when, shows the licence notice the pack carries,
+  searches it locally, and exports back only the records whose licence actually
+  permits it — the rest are listed in the export with the reason they were
+  withheld. This first slice reads Quest Board's own format in three shapes: a
+  `.qbpack` archive, a plain JSON array of records, and a CSV you can write in a
+  spreadsheet (`kind,name,level,traits,summary,body`). A reader for Open5e
+  follows. A campaign's own version of a
+  creature ranks above the instance-wide one of the same name and both are
+  shown, each saying which pack it came from; a GM's records stay GM-only until
+  they say otherwise. **Operators:** an administrator can disable any pack on
+  the instance — a campaign's included — which removes it from every search
+  immediately while keeping the rows, and can remove it outright; both actions,
+  and every import and export, are written to the audit log. Descriptions
+  imported as HTML are sanitised before they are stored, so nothing executable
+  survives an import. New migration `1c2d3e4f5a6b` adds `content_packs` and
+  `reference_entries`; the backend gains two dependencies, `nh3` and
+  `markdownify`. Full format reference in `docs/CONTENT-PACKS.md`. The screens
+  that drive it land with the v4.4.0 interface work; the API is documented in
+  `docs/API.md` in the meantime.
 
 **Fixed**
 
